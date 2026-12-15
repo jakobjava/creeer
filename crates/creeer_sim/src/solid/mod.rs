@@ -3,6 +3,9 @@
 
 mod body;
 pub mod bonds;
+mod bonds_load;
+#[cfg(test)]
+mod bonds_load_tests;
 #[cfg(test)]
 mod bonds_tests;
 #[cfg(test)]
@@ -40,6 +43,9 @@ mod tests_contact;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
+pub use bonds_load::{
+    DragPoint, WeightedPoint, compound_load, hinge_utilisation, junction_utilisation,
+};
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
@@ -197,6 +203,16 @@ pub struct SolidBody {
     /// the spec (save v32+), translated with the cells, pruned with the
     /// cells under them by every cut.
     pub marks: Vec<Mark>,
+    /// Alloy constituent fractions (pool constituent names by mass share)
+    /// for a solid born from a frozen pool (G3.2 S6, save v33+): empty for
+    /// every single-material solid, whose law stays its material row's.
+    /// With `cooling_rate_k_s` and `density` (porosity) this is all a born
+    /// casting's synthesised law needs — recomputed, never stored twice.
+    pub alloy: Vec<(String, f64)>,
+    /// Cooling rate (K/s) through the freezing range recorded when this
+    /// solid froze (0: not a casting, or unrecorded). DAS/grain/strength
+    /// synthesis reads it; see `items/casting.rs`.
+    pub cooling_rate_k_s: f64,
     /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
     pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
@@ -215,6 +231,8 @@ impl PartialEq for SolidBody {
             && self.external == other.external
             && self.heat == other.heat
             && self.marks == other.marks
+            && self.alloy == other.alloy
+            && self.cooling_rate_k_s == other.cooling_rate_k_s
     }
 }
 
@@ -243,6 +261,8 @@ impl SolidBody {
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
             marks: Vec::new(),
+            alloy: Vec::new(),
+            cooling_rate_k_s: 0.0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
@@ -266,6 +286,8 @@ impl SolidBody {
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
             marks: Vec::new(),
+            alloy: Vec::new(),
+            cooling_rate_k_s: 0.0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }

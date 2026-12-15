@@ -1,5 +1,4 @@
-//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick
-//! as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
+//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
 
 use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
@@ -7,8 +6,7 @@ use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
 
-/// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound
-/// with bast (green spruce across its grain), as the game binds it.
+/// A 10 cm chert flake as knapping gives it, in a 36 mm green spruce haft's split end, bound with bast (green spruce across its grain), as the game binds it.
 pub(super) fn made_axe() -> Assembly {
     let haft = Piece::solid(
         "spruce_green",
@@ -40,8 +38,7 @@ pub(super) fn made_axe() -> Assembly {
     creeer_sim::making::bind_split(haft, flake, bast, 20e6, Some(1.8e6)).expect("binds")
 }
 
-/// Struck at a standing tree, a made axe holds together (every blow broke one off its haft: the
-/// flake was thicker than the haft's radius, so only lashed on).
+/// Struck at a standing tree, a made axe holds together (every blow broke one off its haft: the flake was thicker than the haft's radius, so only lashed on).
 #[test]
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     let (mut w, ada, t, tree, east) = axehand();
@@ -63,15 +60,13 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
     }
 }
 
-/// A felled stem cut through with a made axe: its binding holds (an edge cutting in stops over
-/// the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
+/// A felled stem cut through with a made axe: its binding holds (an edge cutting in stops over the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
-    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
-    // crown collides; the fall itself is not this test's subject).
+    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the crown collides; the fall itself is not this test's subject).
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
@@ -171,17 +166,22 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
-        // Aim last, from the stem's pose now (it settles between blows).
+        // GS-3 round-2 staging: haft across the stem's grain, held through the swing (ADR round-2 note).
+        let haft_turn = super::tools_items_tests3::haft_across_grain(&mut w, ada, stem_id);
+        // Aim last, from the stem's pose now: cast it from her shoulder line toward its axis, so the swing meets the face squarely.
         let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         let axis = pos + turn * mid;
         let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let outward = (me - axis)
-            .reject_from(axis.normalize())
-            .normalize_or(DVec3::X);
-        // Aim at the upper face facing Ada so a downward swing meets the
-        // fallen stem squarely instead of glancing down its vertical bark.
-        let aim_side = (outward + axis.normalize()).normalize();
-        let at = super::trees_tests_d::surface_point(&w, stem_id, axis, aim_side);
+        let shoulders = creeer_sim::reach::shoulders(me, axis.normalize());
+        let at = {
+            let solid = &w.solids.bodies[&stem_id];
+            let inv = turn.conjugate();
+            let origin = inv * (shoulders - pos);
+            let dir = (inv * (axis - shoulders)).normalize_or(DVec3::NEG_X);
+            solid
+                .raycast(origin, dir, (axis - shoulders).length() + 1.0)
+                .map_or(axis, |h| pos + turn * h.point)
+        };
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
@@ -201,7 +201,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
             continue;
         }
         landed += 1;
-        wait(&mut w, ada, 120);
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, haft_turn, 120);
         assert!(
             w.carried(ada).is_some(),
             "the made axe came apart: {:?}",

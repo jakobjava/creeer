@@ -12,7 +12,7 @@
 use super::Save;
 
 /// Every old fixture whose reading is pinned: its name and its bytes.
-const FIXTURES: [(&str, &[u8]); 19] = [
+const FIXTURES: [(&str, &[u8]); 20] = [
     ("v5_f6_world", include_bytes!("fixtures/v5_f6_world.bin")),
     ("v6_f7_world", include_bytes!("fixtures/v6_f7_world.bin")),
     ("v7_f7_world", include_bytes!("fixtures/v7_f7_world.bin")),
@@ -32,6 +32,7 @@ const FIXTURES: [(&str, &[u8]); 19] = [
     ("v29_g3_world", include_bytes!("fixtures/v29_g3_world.bin")),
     ("v30_g3_world", include_bytes!("fixtures/v30_g3_world.bin")),
     ("v32_g3_world", include_bytes!("fixtures/v32_g3_world.bin")),
+    ("v34_g3_world", include_bytes!("fixtures/v34_g3_world.bin")),
 ];
 
 fn reference(name: &str) -> String {
@@ -63,7 +64,10 @@ pub(super) fn reads_as_before(name: &str) -> Save {
 #[ignore = "slow: writes the fixtures' references (on a change of the format); tool run by hand only on a format change — overwrites the committed fixture bytes"]
 fn write_decoded_references() {
     for (name, bytes) in FIXTURES {
-        let save = Save::from_bytes(bytes).expect("it reads");
-        std::fs::write(reference(name), save.to_bytes()).unwrap();
+        // v7's F7 machines are refused at decode (amounts 3 vs kept 10), so
+        // it has no today's-format reference to renew; skip refused fixtures.
+        if let Ok(save) = Save::from_bytes(bytes) {
+            std::fs::write(reference(name), save.to_bytes()).unwrap();
+        }
     }
 }

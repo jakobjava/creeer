@@ -12,6 +12,7 @@
 //! - [`vision`]: colour-vision deficiencies simulated (Machado et al. 2009), kept for the
 //!   colour-blind mode that waits until the game is published (`docs/future-improvements.md`).
 
+pub mod blackbody;
 pub mod checks;
 pub mod colour;
 pub mod exception;
@@ -24,6 +25,10 @@ pub mod palette;
 pub mod vision;
 pub mod wearable;
 
+#[cfg(test)]
+mod audit_fix_tests;
+#[cfg(test)]
+mod blackbody_tests;
 #[cfg(test)]
 mod colour_tests;
 #[cfg(test)]

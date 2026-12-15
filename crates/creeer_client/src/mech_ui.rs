@@ -2,6 +2,7 @@
 //! cranking/brake interaction (G3.1, ADR-0045). UI window and HUD live in `mech_panel.rs`.
 
 use crate::mech_aim::{MECH_REACH, MechHit, aim_axle, aim_mech};
+use creeer_net::entity::{EntityId, Kind};
 use creeer_net::message::{Command, MechCommand, MechSpec};
 use creeer_render::Camera;
 use creeer_server::client::Connection;
@@ -65,6 +66,9 @@ pub struct MechPlacer {
     pub hammer_mass: f64,
     pub saw_radius: f64,
     pub(crate) pending: Option<u32>,
+    /// A loose solid gear picked for measured mounting (Gear tool, first
+    /// click): the next axle click mounts it by measurement.
+    pub(crate) pending_solid: Option<EntityId>,
     pub(crate) active_crank: Option<(u32, i8)>,
     pub(crate) queue: Vec<Command>,
     pub(crate) meshes: crate::mech_meshes::MechMeshes,
@@ -90,6 +94,7 @@ impl Default for MechPlacer {
             hammer_mass: 15.0,
             saw_radius: 0.25,
             pending: None,
+            pending_solid: None,
             active_crank: None,
             queue: Vec::new(),
             meshes: crate::mech_meshes::MechMeshes::default(),
@@ -104,7 +109,7 @@ impl MechPlacer {
     }
 
     pub fn cancel(&mut self) -> bool {
-        if self.pending.take().is_some() {
+        if self.pending.take().is_some() || self.pending_solid.take().is_some() {
             return true;
         }
         if self.tool != MechTool::None {
@@ -230,6 +235,34 @@ impl MechPlacer {
                 true
             }
             other => {
+                // Measured gear mounting (existing mount interaction, two
+                // clicks): with the Gear tool, first click a loose solid
+                // gear to pick it up, then click a shaft to mount it — the
+                // server measures its cells and fits its bore. With nothing
+                // picked, the Gear tool keeps its kit behaviour (creative
+                // and test spawners only).
+                if other == MechTool::Gear {
+                    if let Some(solid) = self.pending_solid {
+                        if let Some((axle, along)) = aim_axle(camera, c) {
+                            self.queue
+                                .push(Command::Mech(MechCommand::MountMeasuredGear {
+                                    axle: axle.id,
+                                    solid,
+                                    along,
+                                }));
+                            self.pending_solid = None;
+                        }
+                        return true;
+                    }
+                    if let Some(entity) = c
+                        .aim(camera.position, camera.forward(), MECH_REACH)
+                        .and_then(|a| a.body)
+                        && matches!(c.kinds.get(&entity), Some(Kind::Solid(_)))
+                    {
+                        self.pending_solid = Some(entity);
+                        return true;
+                    }
+                }
                 if let Some((axle, along)) = aim_axle(camera, c)
                     && let Some(spec) = self.attachment_spec(other)
                 {

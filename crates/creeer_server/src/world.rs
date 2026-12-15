@@ -1,5 +1,4 @@
-//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
-//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
+//! The authoritative world: bodies on a planet's terrain; the server checks requests (plan.md §1).
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -16,7 +15,6 @@ use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
 use std::{collections::HashMap, sync::Arc};
-
 /// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
@@ -25,16 +23,11 @@ pub const REACH: f64 = 500.0;
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-
-/// A planet's terrain from its file `planet` in the packs `data`.
-///
-/// # Errors
-/// If the file is not there or is not a valid planet.
+/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`); errors if invalid.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
 }
-
 /// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
@@ -48,7 +41,7 @@ pub struct ServerWorld {
     pub planet: String,
     /// Ticks stepped.
     pub tick: u64,
-    /// For each body of `world`: its id, and the player whose avatar it is.
+    /// Per body: its id, and the player whose avatar it is.
     ids: Vec<EntityId>,
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
@@ -99,10 +92,9 @@ pub struct ServerWorld {
     pub creative: bool,
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
-    /// Drag-stroke sessions by avatar (streamed aim, `drag.rs`).
-    drag_sessions: drag::DragSessions,
+    casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    drag_sessions: drag::DragSessions, // streamed-aim drag sessions by avatar
 }
-
 impl ServerWorld {
     fn reindex(&mut self) {
         self.index = self
@@ -112,7 +104,6 @@ impl ServerWorld {
             .map(|(i, id)| (*id, i))
             .collect();
     }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -125,15 +116,14 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body (compound pieces' ids).
+    /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
 
-    /// Adds `body` where it is under the pre-allocated `id` (a compound piece
-    /// becoming the root of its own body keeps its solid id as its entity id).
+    /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
         self.world.add(body);
@@ -151,8 +141,7 @@ impl ServerWorld {
         self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
-            self.people.insert(id, people::Person::default());
-            // Avatars are in the air and sea as every body is (ADR-0023), as their prediction steps them.
+            self.people.insert(id, people::Person::default()); // in air/sea too
         }
         self.players.push(player);
         id
@@ -160,10 +149,8 @@ impl ServerWorld {
 
     /// `player`'s avatar: the one they left, or a new one at the spawn point.
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
-        // Its look, chosen once (G1.3e).
-        self.look_of(player);
-        // Parked far away while its player was gone: back with its island.
-        self.flush();
+        self.look_of(player); // its look, chosen once (G1.3e)
+        self.flush(); // parked far away while gone: back with its island
         if let Some(key) = self.parked.find(|t| t.player.as_deref() == Some(player)) {
             self.unpark(key);
         }
@@ -176,8 +163,7 @@ impl ServerWorld {
         }
         let up = self.spawn.normalize();
         let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        // Side by side, two metres apart, a little above the ground.
-        #[allow(clippy::cast_precision_loss)] // a few
+        #[allow(clippy::cast_precision_loss)] // a few, two metres apart above ground
         let along = self.players.iter().flatten().count() as f64 * 2.0;
         let feet = self.ground_under(self.spawn + east * along) + up * 0.05;
         let id = self.add(character::body(feet, up, DT), Some(player.to_owned()));
@@ -187,18 +173,15 @@ impl ServerWorld {
 
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
-        // Any movement key leaves the bench stance (and is then processed
-        // normally below): the stance is where the player chose to stand.
+        // Any movement key leaves the bench stance (then processed normally below).
         if input.walk.length_squared() > 0.0 || input.jump {
             self.clear_stance(id);
         }
-        // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
-            return;
+            return; // a ragdoll: nothing to steer
         }
-        // Where the player steers what the hands hold (G2.10).
         if let Some(c) = self.carrying.get_mut(&id) {
-            c.input = input.hold;
+            c.input = input.hold; // steers what the hands hold (G2.10)
         }
         if let Some(i) = self.index(id) {
             let at = self.world.bodies[i].structure.position[0];
@@ -210,8 +193,7 @@ impl ServerWorld {
                 thrust: input.thrust,
                 load: self.items.load(id),
                 stopping: input.stopping,
-                // Brace for the hands' pull, anticipated so a sustained push holds its aim.
-                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull),
+                brace: self.carrying.get(&id).map_or(DVec3::ZERO, |c| c.pull), // anticipated hands pull
             };
             let p = self.surroundings.pressed_along(i, up);
             character::steer(&mut self.world, i, act, (up, water), p, &mut self.reactions);
@@ -273,11 +255,24 @@ mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
 mod hands;
+pub mod heat_scene;
 mod holes;
 mod hot_site;
 mod hot_site_build;
+mod hot_site_cast;
+mod hot_site_data;
+mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_reduce;
+mod hot_site_reduce_charge;
+mod hot_site_registry;
 mod hot_site_seat;
+mod hot_site_shaft;
+mod hot_site_shaft_data;
+mod hot_site_shaft_discover;
+mod hot_site_shaft_form;
+mod hot_site_shaft_reduce;
+mod hot_site_shaft_step;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
@@ -303,6 +298,11 @@ mod making_tests;
 mod making_tests2;
 #[cfg(test)]
 mod marks_tests;
+mod measured_gear;
+#[cfg(test)]
+mod measured_gear_tests;
+#[cfg(test)]
+mod measured_gear_tests2;
 mod mech;
 #[cfg(test)]
 mod mech_cam_tests;

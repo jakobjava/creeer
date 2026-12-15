@@ -1,7 +1,7 @@
 use super::*;
 use crate::body::BodyKind;
 use crate::ephemeris::Ephemeris;
-use crate::kepler::Elements;
+use crate::kepler::{Elements, hyperbolic_anomaly};
 use crate::rails::{Group, Particle};
 use crate::testkit;
 
@@ -55,6 +55,124 @@ fn lagrange_points_balance_gravity_and_the_centrifugal_force() {
         // L4 leads: it lies ahead of the secondary in its direction of motion.
         assert!((l4 - x2).dot(v2) > 0.0, "m = {m}");
     }
+}
+
+/// Audit m2: degenerate inputs to the public orbit helpers either give the finite
+/// documented value or refuse — never a silent NaN/inf formatted into a view.
+/// Contracts pinned here (see ADR-0097-orbit-minors):
+/// - `vis_viva` with v² < 0, a non-positive radius or μ, or any non-finite input
+///   is "no such orbit": 0 m/s.
+/// - `Body::density`/`surface_gravity` at a non-positive or non-finite radius (or
+///   non-finite/negative μ) are 0 (no such body).
+/// - Lagrange points with the relative velocity parallel to the separation have
+///   no orbital plane: L1–L3 stay on the line between the bodies (they depend only
+///   on the separation and the mass ratio) and L4/L5 keep the equilateral geometry
+///   in a deterministic arbitrary plane, so lead/trail are meaningless but the
+///   points are finite. Coincident bodies collapse every point to the common
+///   position.
+/// - Corotating axes with no orbital plane complete the separation direction to a
+///   deterministic orthonormal frame (identity axes when the bodies coincide), so
+///   `to_corotating`/`from_corotating` stay exact inverses.
+/// - The e = 1 anomalies are Barker's function and H = 0 (detailed in
+///   `kepler/tests.rs`); here they are pinned finite/non-NaN too.
+#[test]
+fn degenerate_orbit_inputs_do_not_silently_nan() {
+    // Scalar helpers: exact documented zeros, table-driven.
+    let finite_zero: [(&str, f64); 9] = [
+        ("vis_viva v2<0", vis_viva(1.0, 3.0, 1.0)),
+        ("vis_viva r=0", vis_viva(1.0, 0.0, 1.0)),
+        ("vis_viva r<0", vis_viva(1.0, -3.0, 1.0)),
+        ("vis_viva mu<0", vis_viva(-1.0, 1.0, 1.0)),
+        ("vis_viva NaN mu", vis_viva(f64::NAN, 1.0, 1.0)),
+        ("vis_viva NaN r", vis_viva(1.0, f64::NAN, 1.0)),
+        ("vis_viva inf a", vis_viva(1.0, 1.0, f64::INFINITY)),
+        ("hyperbolic_anomaly(0,1)", hyperbolic_anomaly(0.0, 1.0)),
+        (
+            "parabolic mean anomaly",
+            Elements {
+                mu: 1.0,
+                p: 2.0,
+                e: 1.0,
+                inclination: 0.0,
+                node: 0.0,
+                periapsis_argument: 0.0,
+                true_anomaly: 1.0,
+            }
+            .mean_anomaly()
+                - 0.600_649_828_874_345_6,
+        ),
+    ];
+    for (label, value) in finite_zero {
+        assert!(value.is_finite(), "{label}: {value}");
+        assert!(
+            value.abs() < 1e-15,
+            "{label}: {value} (expected the documented 0)"
+        );
+    }
+    // Non-degenerate vis-viva is unchanged: a circular orbit a = r.
+    let r = 7.0e6;
+    assert!((vis_viva(EARTH, r, r) - (EARTH / r).sqrt()).abs() < 1e-9);
+    // Body density/gravity at degenerate radius or μ.
+    for (label, mu, radius) in [
+        ("radius 0", EARTH, 0.0),
+        ("radius <0", EARTH, -1.0),
+        ("radius NaN", EARTH, f64::NAN),
+        ("radius inf", EARTH, f64::INFINITY),
+        ("mu NaN", f64::NAN, 6.371e6),
+        ("mu <0", -EARTH, 6.371e6),
+    ] {
+        let body = testkit::body(label, BodyKind::Planet, mu, radius);
+        assert_eq!(body.density(), 0.0, "{label} density");
+        assert_eq!(body.surface_gravity(), 0.0, "{label} surface gravity");
+    }
+    // Lagrange points, relative velocity parallel to the separation (h = 0).
+    let x1 = DVec3::ZERO;
+    let x2 = DVec3::X;
+    let points = lagrange_points((x1, DVec3::ZERO, 3.0), (x2, DVec3::X * 2.0, 1.0));
+    for (k, p) in points.iter().enumerate() {
+        assert!(p.is_finite(), "parallel L{}: {p}", k + 1);
+    }
+    // L1 stays on the segment between the bodies.
+    assert!(points[0].x > 0.0 && points[0].x < 1.0, "L1 {}", points[0]);
+    assert!(
+        points[0].y.abs() < 1e-15 && points[0].z.abs() < 1e-15,
+        "L1 {}",
+        points[0]
+    );
+    // L4/L5 keep the equilateral-triangle geometry (distance = separation to each body).
+    for p in [points[3], points[4]] {
+        assert!(((p - x1).length() - 1.0).abs() < 1e-12, "L4/L5 {p}");
+        assert!(((p - x2).length() - 1.0).abs() < 1e-12, "L4/L5 {p}");
+    }
+    assert!(
+        (points[3] - points[4]).length() > 1.0,
+        "L4 and L5 are distinct"
+    );
+    // Coincident bodies: every point is the common position.
+    let here = DVec3::new(1.0, 2.0, 3.0);
+    let collapsed = lagrange_points((here, DVec3::ZERO, 3.0), (here, DVec3::X * 5.0, 1.0));
+    for p in collapsed {
+        assert_eq!(p, here);
+    }
+    // Corotating frame, h = 0: finite, the secondary still on +x, exact round trip.
+    let a = (DVec3::ZERO, DVec3::ZERO);
+    let b = (DVec3::X, DVec3::X * 5.0);
+    let p = DVec3::new(-7.0, 4.0, 0.5);
+    let framed = to_corotating(p, a, b);
+    assert!(framed.is_finite(), "framed {framed}");
+    assert!(
+        (from_corotating(framed, a, b) - p).length() < 1e-12,
+        "round trip through the degenerate frame"
+    );
+    assert!(
+        (to_corotating(b.0, a, b) - DVec3::X).length() < 1e-12,
+        "secondary on +x"
+    );
+    // Corotating frame, coincident bodies: identity axes about the primary.
+    let c = (here, DVec3::ZERO);
+    let d = (here, DVec3::X * 5.0);
+    assert_eq!(to_corotating(p, c, d), p - here);
+    assert_eq!(from_corotating(p, c, d), here + p);
 }
 
 #[test]

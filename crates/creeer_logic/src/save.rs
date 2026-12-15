@@ -126,8 +126,11 @@ fn read_kind(r: &mut Reader<'_>) -> Result<Kind, DecodeError> {
 }
 
 impl Network {
-    /// The network as bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
+    /// The network as bytes, or why they cannot be written: a script whose `memory` a save
+    /// cannot keep (m2 — aliased or cyclic tables, functions, metatables, tables past the
+    /// depth cap) refuses here, at write, naming the feature. The flat subset every shipped
+    /// script uses writes exactly what [`Self::to_bytes`] always wrote.
+    pub fn try_to_bytes(&self) -> Result<Vec<u8>, String> {
         let mut w = Writer::new();
         w.varint(self.blocks.len() as u64);
         for (i, b) in self.blocks.iter().enumerate() {
@@ -148,6 +151,7 @@ impl Network {
         w.varint(self.script_count() as u64);
         for s in (0..self.script_count()).map(|i| self.script_of(i)) {
             let (memory, rng) = s.saved();
+            let memory = memory?;
             let (inputs, outputs) = s.pins();
             w.put(&s.source().to_owned());
             w.put(&inputs);
@@ -160,7 +164,17 @@ impl Network {
             }
             w.put(&s.halted().map(str::to_owned));
         }
-        w.finish()
+        Ok(w.finish())
+    }
+
+    /// The network as bytes.
+    ///
+    /// # Panics
+    /// If a script's `memory` cannot be kept in a save (m2), naming the refused feature —
+    /// the loud refusal [`Self::try_to_bytes`] returns as an `Err` instead.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.try_to_bytes()
+            .expect("a network whose scripts' memory can be kept in a save")
     }
 
     /// A network from bytes written by [`Self::to_bytes`].

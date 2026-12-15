@@ -79,10 +79,9 @@ pub enum Command {
     SetPost(Target),
     /// Composable mechanical power primitive action (G3.1, ADR-0045).
     Mech(super::MechCommand),
-    /// Rotates the player's blade orientation 90° (false: across grain / cross-cut; true: along
-    /// grain / cleave or rip, ADR-0046).
-    TurnBlade(bool),
-    /// Asks for entity `EntityId`'s whole shape again (rule e resync).
+    /// Asks for entity `EntityId`'s whole current shape again (ADR-0057
+    /// shape-truth, rule e): the client's solid revision did not follow a
+    /// `SolidCut` message, so it cannot apply the next one.
     WantSolid(EntityId),
     /// Take (or leave, `on: false`) a working stance at the aimed surface (the
     /// bench view): the server measures the top as seen and tells it back.
@@ -296,10 +295,6 @@ impl Encode for Command {
                 w.u8(30);
                 w.put(mech);
             }
-            Self::TurnBlade(turned) => {
-                w.u8(31);
-                w.u8(u8::from(*turned));
-            }
             Self::WantSolid(id) => {
                 w.u8(32);
                 w.put(id);
@@ -379,7 +374,6 @@ impl Decode for Command {
             26 => Self::Unfasten(r.get()?),
             27 => Self::SetPost(r.get()?),
             30 => Self::Mech(r.get()?),
-            31 => Self::TurnBlade(r.u8()? != 0),
             32 => Self::WantSolid(r.get()?),
             33 => Self::Stance {
                 target: r.get()?,

@@ -155,15 +155,10 @@ pub struct HearthLump {
     pub velocity_scale: f64,
 }
 
-/// One hearth step's book (research 5.3's interface: rates in, joules booked).
-/// Every joule that moved is a named field; the
-/// step's energy ledger is
-/// `dH_solid + dH_gas = air_enthalpy - exhaust_enthalpy - radiation
-/// - wall_loss + transfer_correction`
-/// where the correction is the enthalpy-basis difference between the solid
-/// row curve (sensible only, reaction heats lumped in) and the chem species
-/// enthalpies (formation included) for the species that crossed — computed
-/// from both sides independently in `step`, never as a ledger residual.
+/// One hearth step's book (research 5.3): every joule that moved is a
+/// named field; the energy ledger is `dH_solid + dH_gas = air -
+/// exhaust - radiation - wall + correction`, the correction computed
+/// from both sides independently in `step`, never as a residual.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HearthOutput {
     /// Lump temperatures after the step (K, lump order).
@@ -181,32 +176,32 @@ pub struct HearthOutput {
     pub exhaust_oxygen_mol: f64,
     /// Air parcel in this step (mol, at ambient conditions).
     pub air_in_mol: f64,
-    /// Fuel booking into the gas this step (mol): char carbon oxidised
-    /// (booked as CO2 up to the O2 the parcel holds, then CO, then
-    /// graphite — step-4 minor 3, so the oxygen debit never exceeds the
-    /// inventory), steam made, volatiles fed after the exact-element
-    /// booking of minor 1. Boudouard-gasified carbon (step 3b, mol C
-    /// leaving the solids as CO) is booked separately in
-    /// `gasified_carbon_mol` below; the two sum to the carbon the
-    /// solids lost to the gas by reaction.
+    /// Fuel booking into the gas this step (mol): oxidised char carbon
+    /// (CO2 up to held O2, then CO, then graphite), steam, volatiles
+    /// (exact-element booking). Boudouard-gasified carbon is booked
+    /// separately in `gasified_carbon_mol`; the two sum to reaction
+    /// carbon lost by the solids.
     pub oxidised_carbon_mol: f64,
     /// Char carbon gasified by CO2 this step (mol C, step 3b).
     pub gasified_carbon_mol: f64,
     pub steam_mol: f64,
     pub volatile_mol: f64,
-    /// Volatile burn rate (mol/s this step, minor 6): the volatile moles
-    /// fed into the parcel this step, consumed by the parcel equilibrium
-    /// — the burn model of research 5.3 (fed species do not accumulate;
-    /// equilibrium CO/H2/CH4 remainders are counted in the smoke
-    /// proxy's unburned fraction). Flame presentation rides on this
-    /// rate (research 5.7).
+    /// Volatile elements booked into the gas this step (kg of
+    /// C+H+O+N leaving the solids; the mass-ledger companion of
+    /// `volatile_mol`, round-1 blocker fix).
+    pub volatile_elements_kg: f64,
+    /// Ash mass retired from spent lumps into the hearth ash sink
+    /// this step (kg; see `Hearth::ash_kg`).
+    pub ash_retired_kg: f64,
+    /// Volatile burn rate (mol/s): moles fed this step, consumed by the
+    /// parcel equilibrium (research 5.3; remainders count in the smoke
+    /// proxy). Flame presentation rides on this rate (research 5.7).
     pub volatile_burn_mol_s: f64,
     /// Smoke proxy rate (mol/s): exhaust parcel plus its unburned fuel
     /// fraction (CO + CH4 + H2 in the exhaust parcel), research 5.3.
     pub smoke_proxy_mol_s: f64,
-    /// Booked joules this step: bed radiation out, gas wall loss out, air
-    /// enthalpy in, exhaust enthalpy out, bed<->gas bath transfer (into
-    /// the solids, internal), and the transfer-basis correction.
+    /// Booked joules this step: radiation/wall out, air in, exhaust
+    /// out, bath transfer (internal), transfer-basis correction.
     pub radiation_j: f64,
     pub wall_loss_j: f64,
     pub air_enthalpy_j: f64,
@@ -241,6 +236,10 @@ pub struct Hearth {
     /// may push/pop either pub vec between steps.
     pub layers: Vec<GasLump>,
     pub lumps: Vec<HearthLump>,
+    /// Ash sink (kg): ash mass retired from spent lumps (their
+    /// sensible heat transfers to the layer gas feed; the ash mass
+    /// itself lands here, never silently dropped — Law 3).
+    pub ash_kg: f64,
     pub reaction: Reaction,
     pub emissivity: f64,
     idx_o2: usize,
@@ -323,6 +322,7 @@ impl Hearth {
         Self {
             layers: vec![gas.clone()],
             gas,
+            ash_kg: 0.0,
             cfg,
             sys,
             lumps,
@@ -357,8 +357,12 @@ impl Hearth {
         )
     }
 
-    /// Mean temperature of the fuel lumps now (K).
+    /// Mean temperature of the fuel lumps now (K); an empty bed (all
+    /// lumps retired spent) reads the gas parcel temperature.
     pub fn bed_temperature_k(&self) -> f64 {
+        if self.lumps.is_empty() {
+            return self.gas.temperature_k;
+        }
         let n = self.lumps.len() as f64;
         self.lumps
             .iter()

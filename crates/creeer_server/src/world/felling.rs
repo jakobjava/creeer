@@ -350,12 +350,24 @@ impl ServerWorld {
 
     /// `kg` of chips of `material` (density `density` kg/m³) laid at `at`.
     pub(super) fn lay_chips(&mut self, material: &str, density: f64, kg: f64, at: DVec3) {
+        self.lay_chips_composition(&[(material.to_owned(), 1.0)], density, kg, at);
+    }
+
+    /// [`Self::lay_chips`] at an explicit composition (a casting's dust
+    /// fragments, round-1 item 3: `composition_of` on the fragment).
+    pub(super) fn lay_chips_composition(
+        &mut self,
+        composition: &[(String, f64)],
+        density: f64,
+        kg: f64,
+        at: DVec3,
+    ) {
         if kg <= 0.0 || kg.is_nan() {
             return;
         }
         let chips = Item::Bulk(Bulk {
             mass: kg,
-            composition: vec![(material.to_owned(), 1.0)],
+            composition: composition.to_vec(),
             temperature: 288.15,
             specific_heat: 2700.0,
             grain: CHIP,

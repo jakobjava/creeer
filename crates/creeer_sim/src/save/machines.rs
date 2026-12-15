@@ -69,11 +69,93 @@ pub(super) fn machine_bytes(machines: &[SavedMachine]) -> Vec<u8> {
     w.finish()
 }
 
+/// How many stocks a machine keeps: the counts restore indexes blindly, so decode
+/// refuses any other count instead of letting restore panic on it (ADR-0008: refused
+/// with where, never a crash). The powerhouse's stocks are 2 tank volumes, 3 species
+/// moles, 3 heat stores, air and reactor temperature; its stretch carries one rate
+/// and one trend per stock, and the last probe measured one rate and one stock per
+/// stock. `scale` needs no count: the probe resizes it to the measured rates before
+/// indexing it.
+const STOCKS: usize = 10;
+
+fn finite(here: &str, field: &str, values: &[f64]) -> Result<(), SaveError> {
+    for (k, &x) in values.iter().enumerate() {
+        if !x.is_finite() {
+            return Err(SaveError::Damaged(format!(
+                "{here}: {field}[{k}] is not finite"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// One machine as restore needs it: a kind this game handles, the kept counts of
+/// stocks, rates and trends, and finite numbers throughout.
+fn validate(index: usize, m: &SavedMachine) -> Result<(), SaveError> {
+    let here = format!("machine {index} (id {})", m.id);
+    // The only machine this game builds or writes is the powerhouse, and restore
+    // builds one whatever the kind says: another kind on disk is damaged or foreign,
+    // refused here rather than silently restored as a powerhouse.
+    if m.kind != "powerhouse" {
+        return Err(SaveError::Damaged(format!(
+            "{here}: unknown kind {:?}; the only kind this game keeps is \"powerhouse\"",
+            m.kind
+        )));
+    }
+    let kept = |field: &str, n: usize| -> Result<(), SaveError> {
+        if n == STOCKS {
+            Ok(())
+        } else {
+            Err(SaveError::Damaged(format!(
+                "{here}: {field} has {n}; this game keeps {STOCKS}"
+            )))
+        }
+    };
+    let s = &m.snapshot;
+    kept("amounts", s.amounts.len())?;
+    finite(&here, "amounts", &s.amounts)?;
+    if !s.time.is_finite() {
+        return Err(SaveError::Damaged(format!("{here}: time is not finite")));
+    }
+    finite(&here, "scale", &s.scale)?;
+    if let Some(st) = &s.stretch {
+        kept("stretch rates", st.rates.len())?;
+        kept("stretch trends", st.trends.len())?;
+        finite(&here, "rates", &st.rates)?;
+        for (k, &(_, a, b)) in st.trends.iter().enumerate() {
+            if !a.is_finite() || !b.is_finite() {
+                return Err(SaveError::Damaged(format!(
+                    "{here}: trends[{k}] is not finite"
+                )));
+            }
+        }
+        for (field, x) in [("at", st.at), ("began", st.began), ("ends", st.ends)] {
+            if !x.is_finite() {
+                return Err(SaveError::Damaged(format!(
+                    "{here}: stretch {field} is not finite"
+                )));
+            }
+        }
+    }
+    if let Some((t, rates, stocks)) = &s.measured {
+        kept("measured rates", rates.len())?;
+        kept("measured stocks", stocks.len())?;
+        if !t.is_finite() {
+            return Err(SaveError::Damaged(format!(
+                "{here}: measured time is not finite"
+            )));
+        }
+        finite(&here, "measured rates", rates)?;
+        finite(&here, "measured stocks", stocks)?;
+    }
+    Ok(())
+}
+
 /// The machines from the section's bytes.
 pub(super) fn machines_from(bytes: &[u8]) -> Result<Vec<SavedMachine>, SaveError> {
     let mut r = Reader::new(bytes);
     let mut machines = Vec::new();
-    for _ in 0..r.count(20)? {
+    for index in 0..r.count(20)? {
         let (id, kind, at, born) = (r.u32()?, r.get::<String>()?, r.get::<DVec3>()?, r.u64()?);
         let abstract_mode = r.u8()? == 1;
         let time = r.f64()?;
@@ -100,7 +182,7 @@ pub(super) fn machines_from(bytes: &[u8]) -> Result<Vec<SavedMachine>, SaveError
             0 => None,
             _ => Some((r.f64()?, read_floats(&mut r)?, read_floats(&mut r)?)),
         };
-        machines.push(SavedMachine {
+        let machine = SavedMachine {
             id,
             kind,
             at,
@@ -114,7 +196,9 @@ pub(super) fn machines_from(bytes: &[u8]) -> Result<Vec<SavedMachine>, SaveError
                 scale,
                 fast,
             },
-        });
+        };
+        validate(index, &machine)?;
+        machines.push(machine);
     }
     r.end()?;
     Ok(machines)

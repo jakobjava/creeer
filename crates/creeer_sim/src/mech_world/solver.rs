@@ -26,6 +26,8 @@ pub struct MechWorld {
     /// rebuilt by the provider like the step-5 chamber assemblies;
     /// never persisted (their state derives from the build).
     pub(super) shaft_chambers: Vec<super::work_chamber::ShaftChamber>,
+    /// Mounted measured gears' links to their solids (runtime only; see `gear_mount`).
+    pub(super) measured: std::collections::BTreeMap<MechId, super::gear_link::MeasuredLink>,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
     /// Test instrumentation: islands built by the last rebuilds (cumulative).
@@ -42,11 +44,9 @@ impl MechWorld {
             ..Self::default()
         }
     }
-
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
-
     pub fn parts(&self) -> impl Iterator<Item = &MechPart> {
         self.parts.values()
     }
@@ -76,8 +76,13 @@ impl MechWorld {
         }
         if self.dirty {
             let old = std::mem::take(&mut self.islands);
-            let (islands, _built) =
-                rebuild_islands(&self.parts, &self.belts, old, &self.pending_elem);
+            let (islands, _built) = rebuild_islands(
+                &self.parts,
+                &self.belts,
+                &self.measured,
+                old,
+                &self.pending_elem,
+            );
             self.islands = islands;
             #[cfg(test)]
             {

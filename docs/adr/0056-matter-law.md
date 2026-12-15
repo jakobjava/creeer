@@ -687,3 +687,684 @@ split test and measured numbers above stand; accept-the-split vs
 stratified-parcel is escalated, not decided here. Perf re-run after the
 fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
 0.080 ms — same order, machine load). No save/protocol change.
+
+## Addendum (2026-12-15): G3.2 metal S3 — crucible reduction
+
+- **Status:** Accepted as built (branch `agent/g3-metal-crucible`, step
+  S3 of `docs/research/g3-metal-casting.md` §4, on a base containing
+  the S2 merge `e4deb3f0` and the strata merge `af6fb7e0`, both
+  verified in `git log`). Save 31 / protocol 54 unchanged (no new
+  persisted field: the charge composition, grain and phase are
+  already-persisted `Bulk` state, the site is derived, and the
+  cumulative conversion books are runtime state like the parcel
+  history — a rebuild re-derives conversion from the composition).
+  No sim change at all: the reducing layer's gas is reachable through
+  the shipped public `Hearth` API (`gas_at`, pub `layers`/`sys`), so
+  the brief's additive-getter allowance was not needed. The server
+  crate gains direct `creeer_chem` (the shrinking core) and `serde`
+  (the pack-table parser) dependencies.
+- **Prior work:** Levenspiel's shrinking-core series as already
+  shipped in `creeer_chem::shrinking` and spent by char oxidation
+  (`fuel::oxidation_particle`'s Arrhenius-surface adapter form taken);
+  the reversible driving concentration documented there
+  (`C_A - C_A,eq`); species Gibbs/enthalpy polynomials (S0 rows,
+  equilibrium from `Species::g/h`, never a fitted curve); the
+  stratified parcel's top-cell CO (ADR-0065 step 3b — reduction
+  consumes that layer, the binding strata requirement); S1's element
+  pool (`LiquidPool`, metal products name material rows); S2's
+  intercepted-radiation exchange book and discovery/write-back path.
+  Literature bands for the row constants are stated in `data/hearth.ron`
+  (film: stagnant-sphere limit at charge conditions; product-layer
+  diffusivity: molecular diffusivity x porosity/tortuosity; surface:
+  apparent-activation bands for CuO-CO and SnO2-CO reduction). All
+  three are flagged estimates there.
+- **Decision:**
+  - **Reactions are pack data** (`data/hearth.ron`, table `hearth`,
+    parsed/validated by `hot_site_data::ReductionTable` like the
+    friction table): one row per charge species keyed by its name in
+    the charge composition — malachite calcination
+    (`Cu2CO3(OH)2(cr) -> 2 CuO(cr) + CO2 + H2O`), CuO reduction to the
+    `copper_c11000` pool, SnO2 reduction to the `tin_white` pool. A
+    row carries particle density (restating the mineral row where one
+    exists — pinned equal by test), film, diffusivity, Arrhenius
+    surface term and the stoichiometry the step books by; validation
+    refuses unknown species, a missing metal row, metal atoms that
+    disagree with the reactant formula, or calcination products that
+    do not balance atoms. No ore is named in code (LAWS 7): the step
+    loops rows against composition entries. A made-up table test
+    (diffusivity /100) converts strictly less with zero code change.
+  - **Kinetics:** one `Particle::convert` per distinct (species,
+    grain-class) per site-step (the bulk's one grain class; measured
+    counter ≤ 2 on the two-species rig). Radius from `Bulk.grain`,
+    molar density from the row density. Driving concentrations at the
+    charge temperature: reduction `C_CO - C_CO2/K^(1/co)` with
+    `K = exp(-dG/RT)` from species Gibbs energies (metal species
+    selected by phase at temperature — the liquid variant above
+    melting, never the solid polynomial extrapolated); calcination
+    `sqrt(Kp)*p_deg - (C_CO2+C_H2O)/2` the same way. Conversion `x`
+    is derived from the composition each step (metal made over metal
+    + oxide left; malachite left over malachite-equivalents), so caps
+    and site rebuilds re-derive identical state from persisted bulk —
+    no stored conversion state to save or desync.
+  - **Gas/carbon book (the crucible cycle, stated):** CO is consumed
+    at the particle from the top layer's gas; the charge's own carbon
+    (`C(gr)` constituent) regenerates it by the Boudouard change the
+    bed layers already book. Net external flux per mole of oxide is
+    charge carbon `-carbon_per_mol` and top-layer CO2
+    `+carbon_per_mol`; gross CO use caps the step at the top layer's
+    CO inventory (mouth-exchange budget). No second direct-carbon
+    path was invented (brief). No charge carbon, no reduction (the
+    degenerate arm pins exactly zero). Calcination CO2/H2O book
+    mole-for-mole into the top layer. Reaction heat is the species
+    enthalpy change at the charge temperature into the charge
+    sensible enthalpy.
+  - **Products:** reduced metal accumulates in the same bulk under
+    its material-row name (the S1 pool constituent); unreduced oxide
+    and gangue/flux stay as species constituents in the charge bulk.
+    The Cu ledger is `Cu in = Cu pool + Cu in charge species + skull`
+    with the skull defined operationally as the residual term (no
+    fitted sink): measured worst residual 1.65e-14 kg over the hour.
+    Bronze is pool mixing only (elements conserved to 1e-9 through
+    the S1 facade); alloy curves stay S6.
+  - **Build/write-back:** species-named charges carrying a row now
+    form sites where S2 refused them (no alloy curve exists for
+    species constituents): stratified 4-layer hearth (the evidenced
+    working point, ADR-0065 step 3b), sensible-enthalpy exchange on
+    the bulk's re-priced specific heat under the same S2 radiation
+    cap/refund book. Metal-row charges keep the exact S2 1-layer
+    path and numbers. Write-back copies the whole charge bulk (mass
+    and composition now move) and the crucible body's solver mass
+    follows its item mass (the bed invariant's other instance).
+- **Measured** (release rig: S2 bed geometry, 50 g born-char
+  lumps lit at 950 K, wall 1.0 W/K, gas 0.02 m3; 12 cm cube crucible
+  exchange 0.072 m2 at the fired-clay row emissivity; charge
+  2 kg malachite + 0.44 kg C + 0.1 kg quartz flux):
+
+  | Arm | Result |
+  |---|---|
+  | Yield, 200 L/min, 80 lumps, 10 mm grain, 1 h | Pool 0.7860 kg of 1.1496 kg Cu in = **68.4 %**; peak bed 1085 °C |
+  | Same at 5 mm grain | ~100 % reduced in the hour (fine powder completes; the plan band's losses are slag/skull, not modelled here) |
+  | Knee, 60 -> 120 L/min (doubling, 1 h each) | Pool 0.1813 -> 0.6707 kg; peak bed 825 -> 982 °C (monotonic past the knee) |
+  | Cu ledger, sampled hourly | worst residual 1.65e-14 kg (bound 1e-9), skull residual by construction |
+  | Calcination (300 L/min, 900 s) | Malachite gone at 595 °C (10 mm; 528 °C at 5 mm — bed-gas CO2/H2O pressures + egress lag, vs ~300-400 °C TG in swept air); CO2/H2O books mole-exact vs consumed (9.0451 mol); Cu under 450 °C ≤ 0.5 % of Cu in (first trace 393 °C) |
+  | Tin, 1 kg SnO2 + C, 200 L/min, 80 lumps, 30 min | Sn pool 0.3314 kg (42.1 %); Sn residual 6.0e-15 kg |
+  | Perf | 4 ore sites clean-window max 0.50 ms per 0.1 s step (budget 1.2 ms, mean 0.34 ms; converts/step ≤ 2) |
+
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | The S3 plan band 55–65 % in 1 h as the shipped assertion | Honest mid-band physics (10 mm grain, 200 L/min) measures 68.4 %; 5 mm measures ~100 %. No pack constant was adjusted to move the number | **Escalated, not tuned** (brief instruction): the band assumed slag/skull losses this slice deliberately does not model (replica recovery 75–92 % in research §1.2.2 includes them). The test asserts the measured reduction-limited band (60–75 %) with this table as its reason; the lead owns the band decision |
+  | 300 L/min hour-long rig arms | The pure stratified hearth (no site, no conversion) diverges non-finite at 2381 s on 80 lumps (peak readings to 3594 °C first) and at ~1158 s on 40 lumps; 20 lumps at 642 s. ≤200 L/min on 80 lumps runs the full hour finite (peak 1073 °C) | Pre-existing sim-hearth long-burn instability outside every shipped test window (all hearth sweeps run 600 s). Rig arms state 200 L/min; the instability is escalated as a sim bug (future-improvements), not worked around in server code |
+  | Fayalite slag formation `SiO2 + 2FeO -> Fe2SiO4(L)` in this slice | v1 crucible charges carry no FeO feed; unreduced metal books completely without it (ledger above) | Omitted per the brief's "only insofar as slag species are needed"; fayalite belongs to the bloomery (S4) where FeO exists. The species rows stay for that step |
+  | A cuprite (`Cu2O(cr)`) reduction row | Would make the S2 fix-round charge (`Cu2O(cr)`, expected unbuildable) build a site, changing that suite's pinned behaviour | Malachite->CuO covers the oxide-copper route first; cuprite is a one-row data addition when its charge form is played (future-improvements) |
+  | Stored per-species conversion state on the site | Composition-derived `x` re-derives identically after rebuilds and under caps | A stored `x` would need saving (new persisted state the brief forbids spending) and a second truth beside the composition |
+
+- **Validation:** 10 new tests (`hot_site_reduce_tests{,2}.rs`),
+  fail-first on the base (commit 1: no table, no `with_reduction`).
+  Existing hot-site suite (11 tests) green unchanged in behaviour —
+  metal-row charges step the bit-identical S2 path (the one fix-test
+  call site gained the table argument). `cargo xtask fast` result in
+  `AGENT_REPORT.md`.
+- **What S4/S5/S6 inherit:** S4's bloomery reuses the same row form
+  (a hematite row is data) and the same top-layer driving; S5 pouring
+  reads the pool constituent this step accumulates (slag tail makeup
+  is the unreduced oxide + flux booked here); S6 solidification
+  turns the pool constituent's phase (already re-read from the metal
+  rows' melting intervals each rebuild) into a born solid.
+- **Limits (also in docs/future-improvements.md):** reduction-limited
+  yield only — no slag-entrainment/prill-loss sink, so recovered Cu
+  overstates a real pour by that loss until S5/S6 book it; population
+  conversion at one grain class (a mixed-size charge needs per-class
+  bulks); charge carbon books as `C(gr)` (the charcoal pieces' own
+  devolatilisation inside the charge is not modelled beyond its
+  carbon); charge bulk density is not re-derived as mass leaves;
+  the ore-site global energy ledger does not close (reaction heat
+  books charge-side from species enthalpies while mole edits land in
+  the hearth's next-step feed — the S2 bronze ledger is unaffected
+  and still closes); cumulative books reset on site rebuild (like
+  the parcel history, stated in S2).
+
+### Fix round 1 (2026-12-15, REVIEW blockers B1/B2, minors M4–M9)
+
+Review verdict FIX FIRST (gate PASS; yield/ledgers/knee reproduced
+by the reviewer). Lead rulings, binding, closing this branch's
+report escalations: **R1** the shipped bands are accepted — yield
+60–75 % of ore Cu in 1 h (68.4 % measured) supersedes the brief's
+55–65 % plan band because the plan band assumed slag/skull losses
+this slice does not model (replica band 75–92 % includes those
+losses; here unreduced Cu stays in the charge species and is the
+visible lost yield), and the calcination band stands as shipped
+(gone by 620 °C at 10 mm; ≤0.5 % Cu in pool below 450 °C; onset
+thermodynamic at bed-gas CO2/H2O pressures ~450 °C, completion
+grain/ramp dependent: 595 °C at 10 mm, 528 °C at 5 mm). No pack
+constant was or may be tuned to move these numbers. **R2** grain
+10 mm confirmed as the reference charge (geometric mid of the
+research 5–20 mm band; ~100 % at 5 mm stays documented). **R3**
+the sim hearth long-burn divergence is not fixed here (outside the
+branch touch list; heat track owns it before S4 long burns; S3
+rigs stay ≤200 L/min, ≤3600 s). **R4** cuprite-row and fayalite
+deferrals accepted. **R5** the round-0 `world.rs` doc compression
+accepted retroactively (400-line gate, prose only). **R6** no
+production path forms a species-named charge bulk is an accepted
+tracked deferral (charge preparation is a later slice;
+future-improvements row added).
+
+Fixes (each test-first, red on `16157801`, commits `3636fb33` red /
+`c6944504` fix):
+
+1. **B1 — no tick-path pack parse.** `hot_sites_step` built the
+   reduction table (a 719 KB species re-parse) inside the first
+   10 Hz step and retried every step on failure. The table is now
+   attempted once at world construction (`boot.rs`, reusing the
+   startup species table via `from_data_with_species`) and the
+   outcome — success or cached failure — stored for the registry's
+   life (`hot_site_registry.rs`); the step path only reads it, and a
+   never-attempted Default registry caches a refusal without
+   parsing. Measured by counter seam (not wall-clock): good-pack
+   world builds exactly once at construction, first steps parse
+   zero times; bad-pack attempt caches `Some(None)` and 10 further
+   steps leave the build count at 1. No physics number moves.
+2. **B2 — stale covers the whole writeback.** `Entry::stale` now
+   compares the whole charge bulk bit-exact (the round-0 writeback
+   copies it whole, but stale compared only mass+temperature, so a
+   composition-only external change was silently reverted) plus the
+   bed row. A stale rebuild that cannot build its replacement now
+   drops the entry instead of letting the old site write its bulk
+   over the new matter. New `ServerWorld` tick tests (none existed
+   for ore charges): composition-only swap at equal mass/temperature
+   rebuilds onto the new species and survives writeback; an
+   unbuildable `Cu2O(cr)` replacement drops the site and survives
+   untouched.
+3. **M4 — row-owned cycle names.** Reduction rows now carry
+   `reductant`, `oxidised` and `donor` names; the step books donor
+   and gas fluxes by those names, and calcination product pressures
+   average over the row's own gas products. Remaining literals are
+   the hearth `System` lookup names passed in from the rows (the
+   shipped subset is fixed — API-forced) and the two reporting-book
+   labels. Proven by a made-up table converting a cuprite
+   (`Cu2O(cr)`) charge with an invented donor constituent (`ZzC`)
+   from row data alone (Cu pool 0.0502 kg in the hot arm).
+4. **M8 — perf at budget.** The 10×-loose assert is replaced by the
+   strata clean-window estimator at the stated 1.2 ms budget
+   (60-round windows, ≤40 reps, first window with max ≤1.2 ms
+   passes; no mean, no raised bound, no ignore). Reproduced:
+   rep 0 mean 0.34 ms, max 0.50 ms; suite run twice green.
+5. **M5 — layer count cited.** `with_layer_count(4)` keeps
+   ADR-0065 step 3b's evidenced working point, now commented as
+   such with a future-improvements row for site-configurable
+   layering. No invented config.
+6. **M7 — numbers refreshed** to the reproduced gate-run values:
+   peak bed 1085 °C, Cu residual 1.65e-14 kg, perf clean-window
+   max 0.50 ms (table above updated).
+
+No save/protocol change (31/54 stand); no sim, chem, mould/pour or
+solidification files touched; no pack constant or rig number moved.
+
+## Addendum (2026-12-15): G3.2 metal S6 — solidification and the born casting
+
+- **Status:** Accepted as built (branch `agent/g3-metal-solidify`, step S6
+  of `docs/research/g3-metal-casting.md` §4). Save 33, protocol 56 (next
+  free on the g3 base at this branch's tip; the lead renumbers at merge).
+  This is the branch that proves LAWS 7 for metals: no bronze kind
+  anywhere, only composition + data.
+- **Prior work:** research §2.2 (Chvorinov 1940; Flemings mushy-zone and
+  Niyama feeding criterion; Campbell defect catalogue; the enthalpy lump
+  as the Stefan problem's lumped form) and §1.9/§1.10 (effusivities,
+  DAS-Hall-Petch, porosity knockdowns, the sand-cast bronze bands the
+  curves must reproduce). S1's pool facade, S5's cavity/drain and S2's
+  10 Hz hot-site tick are consumed, not forked; `pour.rs`/`cavity.rs`
+  internals are untouched.
+- **Decision:**
+  - **Freeze node** (`items/casting.rs`): one lumped pool on its alloy
+    enthalpy curve (S1 sensible-cp weighting over the family melting
+    interval where a family matches — the wide Cu-Sn range, retiring the
+    S1 mixed-row sharp melt for family compositions) against a
+    semi-infinite mould face at perfect contact: flux
+    `q'' = e_m (T - T_mould)/sqrt(pi t)`, `e_m = sqrt(k rho c)` of the
+    mould row. Cumulative heat grows with `sqrt(t)`, so freezing time
+    scales with (V/A)^2 (Chvorinov measured: cube/plate ratio 2.75
+    against the squared prediction 2.78, equal volumes, same mould).
+    Cooling rate through the freezing range is recorded at the solidus
+    crossing (mushy-interval duration; the face-imposed sensible rate
+    for a sharp melt).
+  - **Born casting:** at f_s = 1 the cavity cells shrunk by the alloy's
+    linear shrinkage (data), `density = (poured + riser feed) / born
+    volume` (porosity implicit, research 1.9.2's book), temperature at
+    the solidus in `SolidHeat`, composition + cooling rate stored on the
+    solid (`SolidBody.alloy`, `cooling_rate_k_s`). Riser feed is booked
+    mass-for-mass out of the riser pool only while the riser's modulus
+    exceeds the casting's, it is still liquid, and the pack's
+    Niyama-style gate (`gradient/sqrt(cooling)` vs the critical curve,
+    flagged estimate) passes; the deficit it fills is
+    `sound_density x born_volume - poured`, floored at zero.
+  - **Alloy synthesis** (`creeer_materials::alloy`, data
+    `data/materials/alloy_curves.ron`): per family (base + solute
+    material ids) curves vs solute percent — density, E, shear, yield,
+    UTS, elongation, hardness, fracture, solidus, liquidus, latent,
+    shrinkage — plus global porosity knockdown curves (E about
+    -2 %/1 % porosity; yield/UTS/elongation fall far faster), DAS from
+    cooling rate, grain from DAS, Hall-Petch bump from grain; every
+    estimated number flagged in the data. `Densities::alloy_law`
+    (family, else mass-weighted constituent laws) behind
+    `Densities::law_for_solid`, now the one solid-law lookup (contact
+    work, powered contact, making, severance and bond commits read it;
+    body tagging and drawn colour read the dominant constituent).
+    The material string of a born casting is the synthesised family id
+    with its solute percent (`Cu-Sn-10`) — identity only; the law always
+    recomputes from composition + density + cooling rate.
+  - **Save/protocol:** the SOLI spec trails `alloy` + `cooling_rate_k_s`
+    at save 33 (literal `>= 33` gate; older specs decode empty/zero =
+    single-material behaviour, the one migration site in `spec_codec`),
+    protocol 56 on the marks precedent (55): the spec is the replicated
+    solid payload, so its trailing shape changes the wire. Only what
+    cannot be recomputed is stored: composition, cooling rate; porosity
+    re-derives from density against the sound-density curve. Fixtures:
+    v33 written, every decoded reference renewed at the new format.
+  - **Server live path** (`world/hot_site_cast.rs`, one call beside
+    `hot_sites_step` in `step.rs`): a mould pool is a hollow piece
+    holding a partly molten bulk outside the hot-site membership cache;
+    the cavity is the piece's inside box, the mould face its material
+    row. The 10 Hz step advances the node, writes the pool back, and at
+    f_s = 1 births the casting through `body_for_solid` into
+    `solids.bodies`, removing the pool bulk from the piece. No riser is
+    discovered in play yet (the sim node feeds a stated one).
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Pouring into a freezing pool through `LiquidPool::merge` (the S1 weighted curve) | A 60 K-superheat bronze fill never refused: every drain merge re-landed the pool on the weighted sharp interval (~1272 K), re-liquefying the alloy mush each step (end state 1272 K, f_s 0.01 at full fill, both pours) | `merge_pour` on the alloy curves (shipped): the same rig then refuses the cold pour at 0.091 kg of 0.262 kg capacity (f_s 0.30) while the 250 K pour fills (f_s 0.16) |
+  | Resolving a born casting's law from its material string alone | The string cannot carry porosity or cooling rate without lossy encoding | `law_for_solid` recomputes from the stored fields; the string is identity for replication/display only |
+  | A Newtonian (constant-h) face model | Freezing time would scale with V/A, not (V/A)^2, and chill-vs-sand contrast would ride on a fitted h per mould | Semi-infinite contact: the squared scaling and the effusivity contrast both fall out of one stated model with row data only |
+  | Storing porosity/DAS on the solid | Both re-derive from density + recorded cooling rate | Storing them would be a second source of truth able to drift from the composition at load |
+
+- **Validation:** T1 sand-cast 90/10 law inside the 1.10 bands (E
+  105-115 GPa, yield 100-180 MPa, UTS 250-350 MPa, elongation 10-20 %);
+  T2 deficit closes to 1e-12 kg both unfed and riser-fed, fully fed
+  porosity 0; T3 chill (steel effusivity 13569 from the row) records
+  >4x the sand cooling rate, finer grain, yield higher by >8 MPa at
+  equal porosity; T4 misrun rig above (60 K refuses at 35 % fill,
+  250 K fills); T5 the invented Cu-Zn test pack (`tests/packs/alloytest`)
+  casts and resolves its invented 30 % rows with no code change;
+  T6 alloy enthalpy round trip to 0.01 K; T7 server e2e pour -> freeze
+  -> born bronze (composition on the solid, born 1069 K) cooling
+  1069 -> 894 K in 60 s under the ordinary lump; T8 ratio 2.75 vs 2.78
+  predicted. Perf: freeze step clean-window worst 0.006 ms per pool
+  step (6-window min-of-batch-maxima, 4 pools), against the 5 ms tick
+  budget. Conversion is O(cells) once.
+- **Limits (also in docs/future-improvements.md, Heat):** the mould
+  face is perfect-contact semi-infinite (no mould warming, contact
+  resistance, open-top losses, or in-pool gradients/skin — hot tears
+  and cold shuts stay catalogue causes, not yet modelled defects);
+  the server mould is a hollow piece, not the S5 subtracted cavity
+  solid, and its born casting interpenetrates the piece's solid-box
+  hull until mould breaking/extraction exists; no riser or pour action
+  is discovered in play (the e2e drives the S5 drain by hand); cooling
+  rates at 10 Hz are crude for chill moulds that freeze inside two
+  steps; DAS/grain/Hall-Petch/porosity/Niyama/misrun numbers are
+  flagged estimates pending a measured casting rig; a pool started
+  from a single alloy row (`bronze_sn10_cast`) matches no family and
+  freezes on the weighted fallback with a constituent-mix law.
+
+### Fix round 1 (2026-12-15, REVIEW.md 14:02 FIX FIRST, items 1-11)
+
+Review verdict FIX FIRST (gate PASS, design PASS, three alloy-law
+seams). Every item was written as a failing test first and confirmed
+red on `2f2a3db5` before its fix; round-0 numbers (T1 bands, T2 mass
+closure, T3 chill, T5 invented, riser book) are unchanged and still
+asserted. No save/protocol change.
+
+1. **Fragments keep the alloy law inputs.** `components_with_law`
+   (bonds), both building-cut fragment births and the contact flake
+   now copy `alloy` + `cooling_rate_k_s` from the parent, like
+   pith/heat/marks. Severed halves resolve `law_for_solid` (sim test)
+   and `workpiece_law_solid` (server test); before, halves fell back
+   to `law("Cu-Sn-10") = None` and refused strikes.
+2. **Tool friction through the dominant constituent.**
+   `Densities::friction_for_solid` + `tool_friction_solid` /
+   `locked_contact_solid` (the `tag_solid` facade pattern): a steel
+   head on a Cu-Sn-10 casting resolves the packed steel-on-copper
+   pair (~0.54), not 0. Sizing pin: wedge depth shrinks by
+   `sqrt(tan/(tan+mu))` (sim rig at the ADR-0048 spruce wedge).
+3. **Chips/swarf carry the alloy composition.** `composition_of`
+   (alloy where present, else the single material) feeds
+   `lay_bulk_composition` / `lay_chips_composition` / the sawdust
+   heap (matched by full composition) at the hand, powered-saw and
+   compound-commit lay sites. Server test: chips off a casting carry
+   Cu/Sn shares, resolve in the pack, parent + chips close to
+   relative 1e-9.
+4. **Born density book.** Liquid density is now family data
+   (`liquid_density` curve, flagged estimates; Cu liquid ~8020
+   kg/m³ order). Fill volume = poured/liquid clamped to the cavity;
+   dimensional volume = fill x (1-s)^3; born volume = max of that
+   and mass-at-sound-density. Born density therefore never exceeds
+   sound (was 9234 vs 8750 in the e2e), the deficit books as
+   porosity or riser feed (never a silent floor), and T2's mass
+   identities are unchanged under the new book.
+5. **Fill-reflecting born shape + porosity tail.** A half-full mould
+   births a half-volume casting (sim pin: born volume <60 % of
+   cavity at half sound-mass pour, mass conserved). Porosity curves
+   now extend to 0.95 porosity continuing each shape (flagged
+   estimates) instead of clamping flat past 0.20 — p30 is materially
+   weaker than p20 on every knocked property.
+6. **Curve-domain refusal (the domain rule).** A family's domain is
+   its density curve's solute-percent range. A pair-dominated
+   composition outside it resolves no family, no melting, no law —
+   and `finish` refuses the birth and `Densities::alloy_law` refuses
+   before any weighted fallback (`family_domain_refused` decides).
+   25 % Sn refuses; 12 % (the last point) and the invented Cu-Zn
+   30 % (in-domain) still resolve.
+7. **`finish()` is one-shot.** A `finished` flag: a second call
+   returns `None` and books nothing (pool/riser masses pinned by
+   test); the riser split now happens only after the born cells
+   build, so a failed birth books no feed.
+8. **Floor clamp creates no heat.** The enthalpy floor is clamped
+   at the step-start enthalpy too: a mould hotter than the pool
+   books zero (was 1350 → 1500 K in one step; unreachable in play,
+   wrong for sim callers).
+9. **`merge_pour` contract.** Returns true iff merged: zero total
+   mass refuses before any division (was NaN), and the merged
+   composition's curve is probed before the bulks move, so false
+   never follows a merge (docstring and behaviour now agree).
+10. **`fill_refused`/`merge_pour` have no production caller** —
+    recorded in the casting module docs; misrun refusal lives in
+    the T4 rig until the deferred tilt-pour action calls them. No
+    new caller added.
+11. **Hinge/winkler on the one lookup.** All four remaining
+    `workpiece_law(&solid.material)` reads (hinge strength/overload,
+    winkler root/branch) now read `workpiece_law_solid`; a casting's
+    hinge section resolves in test (was `None`).
+## Addendum (2026-12-15): G3.2 metal S4 — bloomery shaft
+
+- **Status:** Accepted as built (branch `agent/g3-metal-bloomery`,
+  step S4 of `docs/research/g3-metal-casting.md` §4, on a base
+  containing the S3 merge and fix round 1, both verified in
+  `git log`). Save 32 / protocol 55 unchanged (brief's
+  expectation held: shaft inventories are `Bulk`s inside the
+  shaft piece plus the bed bulk, all saved by the S1 encoding;
+  the site and its books are derived runtime state). No
+  `creeer_chem` change. Sim hearth/fuel changed only for the T1
+  long-burn finiteness fix below (this track owns those files by
+  lead ruling R3 of the S3 fix brief).
+- **Prior work:** research §1.4 (shaft zones as emergent outcome,
+  reduction ladder 1.4.2, fayalite slag 1.4.3, failure modes
+  1.4.4), §1.5 decision table (same machinery, two vessel
+  shapes) and §4 S4 verbatim; §2 survey (Vintage Story/TFC chain
+  shape taken, GUI/timer forms rejected as before); Tylecote/
+  Crew replica bands (recovery 50-75 %, charcoal 2-5 kg/kg
+  bloom, runs 6-12 h for 10-30 kg blooms) as the test bands;
+  Levenspiel shrinking core as shipped; Ellingham/Baur-Glassner
+  equilibria computed from the pack's own species Gibbs energies
+  (the bench in Decision 1 — no external constant introduced);
+  S2 hot sites (discovery seat rule, intercepted-radiation book,
+  10 Hz step, sleep), S3 reduction (row form, crucible gas cycle,
+  composition-derived conversion, `with_layer_count(4)` working
+  point), S1 pool encoding (`phase_fraction_solid`, bulk-density
+  porosity carriage), ADR-0065 strata (layer gas per node).
+- **Decision:**
+  - **T1 long-burn finiteness first (lead ruling R3).** Probe at
+    the rig envelope (stratified 4-layer hearth, 80 x 50 g lumps,
+    300 L/min) reproduced the S3-recorded divergence at exactly
+    2381 s: one layer-1 lump at 12,148 K with 0.01 g of char
+    left, bed mean 3,867 K, then NaN. Root cause, two compounding
+    defects measured in the probe: (a) a lump burning its last
+    char divides its residual sensible heat by a vanishing mass
+    (specific enthalpy → ∞), then radiates at that temperature
+    into a hugely negative enthalpy and the curve inversion
+    diverges; (b) Boudouard-generated gas accumulates in the
+    parcels without bound (layer inventories 0.2 → 39 mol), so
+    layer temperatures drift to ~2,000 K on multi-hour burns.
+    Minimal fix shipped (bit-identical in every shipped 600 s
+    window; S3 yield re-measured 68.4 % unchanged): fuel-lump
+    temperature retargeting saturates at the stated solver guard
+    bounds (50-4,000 K; not curve-validity limits — the curve
+    extrapolates linearly past its breakpoints, round-1 R8
+    correction; the heat book itself is never clamped), and the hearth retires spent lumps (virgin/char/
+    water all spent) at step start, transferring their sensible
+    heat into their layer's gas feed — no zero-mass lump keeps a
+    temperature in the bed mean. The hour-long test closes its
+    energy ledger to 5.6e-8 relative. Defect (b) is **not** fixed
+    (see Measured and rejected): it remains a recorded limit and
+    the shaft rig states its envelope inside it.
+  - **Overall-via-CO hematite row, not the staged ladder**
+    (Decision in `data/hearth.ron`): `Fe2O3(cr) + 3CO -> 2Fe +
+    3CO2` as one S3-form reduction row (net donor carbon 1.5
+    mol/mol through the same cycle book). Bench from the pack's
+    species Gibbs energies: staged FeO->Fe equilibrium needs
+    46 % CO at 800 K rising to 79 % at 1600 K, while the
+    stratified parcel's layers carry at most ~28 % CO — the
+    staged last step's driving is negative above ~1150 K in
+    parcel gas (it runs in reality on direct carbon contact at
+    undiluted local CO, which the layer book cannot see). The
+    overall equilibrium needs 26-39 % CO and its driving stays
+    positive at every shaft temperature; the rig then lands in
+    the research band (below). Staged rows remain a one-row data
+    addition each when a direct-contact book exists.
+  - **Fayalite formation as a generic Formation row**:
+    `SiO2(a-qz) + Fe2O3(cr) + 0.888CO -> Fe2SiO4(cr) + 0.888CO2
+    + 0.056O2` per mole of silica (partner + reductant cycle book
+    as in Reduction; atom balance validated gross). Its Gibbs
+    balance is strongly favourable at shaft temperatures
+    (equilibrium CO ~0 %), so the row carries `min_temp` at the
+    `slag_fayalite` row's solidus (1150 °C): below it no melt
+    exists for the reaction to run in. Formation is applied per
+    node like reduction (no slag-zone code): in practice only
+    the hot lower nodes cross the gate with CO present.
+  - **Shaft site** (`hot_site_shaft*.rs`): node inventories are
+    the bulks inside a tall hollow piece (top first as charged),
+    seated on a support solid with a seated fuel bed at the base
+    — the S2 seat/containment rules, the tall-piece geometry
+    excluding crucibles by shape (one piece, one site kind). The
+    hearth parcel stratifies to the node count; node `i` (0 =
+    top) converts against layer `n-1-i` gas. Exchange per node:
+    radiation over the bore cross-section against the layer's
+    mean lump temperature under the S2 intercepted-radiation cap
+    (negative refunded to the lumps), plus node-to-node face
+    radiation between adjacent inventories (round-1 replacement
+    for the round-0 gas-stream convection; measured reasons in
+    the round-1 section). Burnt bed carbon is replaced lump-by-
+    lump from the bottom node's donor constituent (whole lumps
+    only; the remainder stays booked in the node). Solids
+    descend by plug flow at the pack descent rate
+    (`data/shaft.ron`, 4.5 kg/h): simultaneous pro-rata splits
+    from the before-state, merged downwards; the bottom outflow
+    routes by constituent — reduction metals to the bloom bulk
+    (slag entrained by the stated v1 rule: the slag share of the
+    node's slag+metal applied to the slag outflow), formation
+    solids to the slag pool under the `slag_fayalite` row name,
+    everything else to the furnace-bottom residue. Bloom
+    porosity rides as a bulk-density deficit at the pack value
+    (0.30, research 1.4.4 mid-band) against the constituents'
+    row densities; bloom `phase_fraction_solid` is 1 by
+    definition (drawn solid). The slag pool's phase reads its
+    row's melting interval at its own temperature each step.
+    Airflow is the S2 seam (discovered 0; `set_airflow_m3_s`
+    stated by rigs until an air mover is discovered). Inside-
+    bulk convention: nodes top-first, then bloom, slag, residue
+    (see Limits). No zone is named anywhere in code.
+  - **Sleep:** bed, every node and the slag pool below 200 °C —
+    bit-identical asleep, as S2.
+- **Measured** (release; rig = S3 hearth geometry/bed, Ø0.15 m
+  bore stated bench scale, 4 nodes of 2.5 kg ore at 60 % Fe2O3 +
+  0.75 kg charge carbon, 5 mm grain, descent 4.5 kg/h):
+
+  | Arm | Result |
+  |---|---|
+  | Hot rig, 200 L/min, 3 h (T2) | Bloom Fe 2.126 kg of 4.197 kg ore Fe = **50.7 %** (research band 50-75 %); charcoal 2.83 kg/kg bloom (real band 2-5); reduced 19.0 mol of 37.6 mol Fe2O3 (round-1 exchange book; round-0 convection measured 57.8 %) |
+  | Cold rig, 100 L/min (halved), 3 h (T4) | Bloom 38.5 % (out of band); 61.5 % of Fe still Fe2O3 — the 1.4.4 cold failure; slag formation ~0 (gate) |
+  | Fe ledger, sampled through both rigs (T5) | Worst residual 5.5e-12 / 7.2e-12 kg (bound 1e-9); C/O ledgers round-1 below |
+  | Slag window, stated inventories (T3) | Hot node (1550 K): formed 0.669 mol, pool liquid (phase 0 at 1287 °C); cold node (900 K): formed exactly 0 (gate), liquid exactly 0 |
+  | Bench arm at 300 L/min, 3 h (round-0 convection book, superseded) | Bloom 51.7 %, slag pool 0.541 kg, formed 3.64 mol (recorded history; the shipped rig states 200 L/min on the round-1 book) |
+  | Perf (T8) | 4 rig-scale shafts, clean-window max 1.04 ms per 0.1 s round (budget 1.2 ms), mean 0.59 ms |
+  | Discovery + rig-swap (T6, R2 naming) | Placed stack forms one shaft site (no crucible site on the piece); with the rig-scale swap + stated blast seam the written-back bloom bulk holds 7.6 g iron_bloom after 600 s (reduced 16.9 mol). Production end-to-end owned by `g3-heat-live-hook` |
+
+  Rig duration/extrapolation (stated): 3 h at Ø0.15 m bench
+  scale against real 6-12 h runs at Ø0.3-0.6 m. The rig states
+  the full charge upfront (batch) where real furnaces charge
+  gradually; descent residence (inventory/rate ≈ 2.9 h) is the
+  rig's plug-flow clock, chosen inside the replica throughput
+  band. Layer temperatures in the rig run inflated by the
+  parcel accumulation limit (peak bed mean 1886 °C at
+  200 L/min over 3 h — above the adiabatic ceiling in the
+  mean, an artefact recorded below, not a reading to trust;
+  the 50.7 % bloom is measured inside that envelope, R1).
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Staged ladder Fe2O3->Fe3O4->FeO->Fe on layer CO | Pack-Gibbs bench: FeO->Fe equilibrium 46-79 % CO vs parcel layers at most ~28 % CO; driving negative above ~1150 K on layer gas | Cannot produce a bloom in this gas book at slag-zone temperatures; overall-via-CO ships instead (donor cycle already books the direct-contact net). Staged rows return when a direct-contact/local-CO book exists |
+  | Generation-aware displacement in the hearth cascade (sequential layers, generated gas displaced same-step) | S3 copper yield 68.4 % -> 58.7 % (below the lead-ruled 60-75 % band); strata top-CO 0.214 -> 0.066 (bands pinned on the shipped semantics break); the long-burn test still failed, hotter and earlier (2194 K at 374 s) | Not minimal in effect: it re-prices every shipped hearth measurement. Burnout-only fix shipped; accumulation remains a recorded heat-track limit |
+  | Ash mass floor at lump birth (partition born char by the row's ash share) | Would change every shipped hearth number through the 3 % carbon repartition (the degenerate-sweep pin is ±2 K) | Retirement + retarget saturation fix the singularity without touching in-window arithmetic |
+  | Uncapped debit exchange for nodes (lateral area, lumps debited) | Bed quenched to its 950 K start and conversion fell to exactly 0 (initial debit ~15 kW/node at cold nodes exceeds early oxidation power) | Capped radiation + stream-capacity convection ships: heating is slower but the bed stays lit |
+  | First-calibration hematite kinetics (film 0.05, diffusivity 2e-5, surface a=1e3) | Rig bloom 0.6 % of ore Fe in 1 h at 200 L/min | Outside the packed-bed literature for hematite (film by the hearth's own Wakao correlation ~0.15 m/s at shaft velocity; cracked-pellet diffusivities to ~1e-4; surface above film velocity at 900-1200 °C). Row recalibrated inside those stated bands (recorded in `data/hearth.ron`), rig then lands in the research band with no band moved |
+  | Carbon pickup curve v1 | No measured curve in the research gives mean C % vs a temperature/CO exposure integral (only the 0.02-0.5 % range and its position dependence) | Deferred, not invented: bloom carbon is 0 in v1 (below range) — future-improvements row; the exposure integral is not booked unused |
+
+- **Validation:** T1 red-first at the rig envelope (fails 2381 s
+  on the base; green after the fix, energy ledger 5.6e-8 over
+  the hour; full `creeer_sim` suite green, degenerate sweep and
+  S3 yield bit-identical). Shaft: 7 new tests
+  (`hot_site_shaft_tests{,2,3}.rs`) — bloom band, cold failure,
+  slag window both sides, Fe ledger ≤1e-9, invented-row shaft
+  conversion (cuprite + invented donor, rows alone), perf
+  clean-window at budget, discovery + rig-swap through the
+  world tick (production end-to-end: `g3-heat-live-hook`, R2). Existing hot-site suite (33 tests incl. S2/S3)
+  green unchanged in behaviour. `cargo xtask fast` result in
+  `AGENT_REPORT.md`.
+- **What S5/S6/S7 inherit:** bloom and slag arrive as bulks with
+  composition (metal row + `slag_fayalite` entry, porosity as
+  density deficit) ready for the S6 born-solid path and S7 hot
+  work (slag shed on consolidation reads the same entry);
+  formation rows exist for crucible slags when FeO inventories
+  appear there; the shaft's product routing (metals/formation
+  solids/rest) is the generic shape any future reactor stack
+  reuses.
+- **Limits (also in docs/future-improvements.md):** plug-flow
+  homogenises each node (alternating ore/charcoal piles become
+  one mixed inventory per node; no per-layer charging);
+  accumulation-inflated layer temperatures on multi-hour burns
+  (rig peak bed mean 1768 °C is an artefact bound, recorded);
+  emptied nodes freeze at their last temperature (no thermal
+  mass — cosmetic, mass book exact); bloom carbon 0 (deferred
+  curve); slag tap and cold runnel solid not built (the pool
+  stays a bulk in the piece; the clay plug is an ordinary solid
+  and breaking it via existing contact work is the recorded
+  path — no tap mode exists or was added); re-oxidation of the
+  bloom passing the combustion layer unmodelled (research
+  failure mode, deferred); production geometry limits: bed
+  seated beside the piece on the support solid (not inside the
+  cavity at the shaft base), exposed-top radiation computed
+  from the support solid's top (a wide slab radiates a small
+  bed cold in seconds — the T6 swap precedent), airflow 0
+  until an air mover is discovered, inside-bulk convention
+  (last three bulks read as accumulators on rebuild after
+  external change); node count is the discovered bulk count
+  (layer count follows it, capped by the strata working-point
+  caution at high counts).
+
+### Fix round (2026-12-15, T1 scope note)
+
+The T1 fix is deliberately the smaller half of the long-burn
+root cause: burnout singularity fixed, parcel accumulation
+recorded as the heat track's remaining long-burn item
+(future-improvements, Heat). A rig needing credible layer
+temperatures past ~1 h at high blast needs the accumulation
+fix landed with its S2/S3 re-measurement owned by the heat
+track, not smuggled into a server slice.
+
+### Fix round 1 (2026-12-15, REVIEW fixes: blocker B1 + rulings R1-R9)
+
+Review verdict FIX FIRST (gate PASS; one parallel-load worst-tick
+flake in `server/tests.rs:306` reproduced only under full-suite
+load and passing standalone — untouched, unrelated). Each item
+test-first, red on `973c6619` recorded in `AGENT_REPORT.md`.
+
+- **B1 (blocker) — ash sink.** `retire_dead_lumps` dropped retired
+  ash mass silently (virgin beds lose ~0.8% of lump mass; the
+  born-char T1 rig at ash=0 could not see it). Fix: the hearth
+  carries an `ash_kg` sink; retirement adds each spent lump's ash
+  to it in the same step (sensible-heat transfer unchanged), the
+  step output books `ash_retired_kg` and `volatile_elements_kg`,
+  and server bed write-back mass includes the sink. Virgin-bed
+  burnout test (stratified, T1-rig shape): 20 of 80 virgin lumps
+  retire, sink holds exactly their ash (0.028000000 kg = 20 ×
+  50 g × row ash 0.028), mass ledger residual 5.2e-14 kg, ash
+  identity (sink + in-lump ash = pyrolysed × row fraction) exact.
+  Staging note measured: spruce-row virgin lumps cannot burn out
+  in-model (ash-layer diffusivity 2e-6 m²/s freezes their char —
+  2 g chips stall identically), so the test's virgin lumps use the
+  charcoal row (pyrolyses in-hearth, ash produced in-lump, burns
+  out like the T1 rig); the ash path under test is row-generic.
+- **R1 — accumulation deferral accepted** (heat track owns it;
+  future-improvements row updated). The round-0 artefact sentence
+  stands strengthened: rig layer temperatures are
+  artefact-inflated (peak bed mean 1886 °C, above the adiabatic
+  ceiling in the mean) and the 50.7 % bloom is measured inside
+  that envelope. No band retuned for it.
+- **R2 — T6 naming.** The test is a discovery + rig-swap test
+  (discovery asserted on placed matter; rig-scale swap per the
+  S2 item-3 precedent), not production end-to-end: discovered
+  airflow is 0 until a mover exists. True production
+  stack->site->bloom is owned by `g3-heat-live-hook` (mover/
+  nozzle routing sequenced after scene+bloomery+solidify).
+  Nozzle routing was not built here (R2).
+- **R3 — C/O ledgers asserted, with a stated boundary.** Shaft
+  C/O books close by construction (donor/oxidised cycle, feed
+  transfers, formation, exhaust/layer inventories counted in the
+  runner). Residuals over the 3 h hot rig: Fe 5.5e-12 kg (≤1e-9),
+  C 5.7e-9 kg, O 6.2e-8 kg. C/O do not meet 1e-9 kg: the residual
+  is the parcel equilibrium solver's element-polish tolerance
+  (1e-12 relative per solve, `finish.rs`) accumulated over
+  432k solves — worst-case systematic ~5e-7 kg, random-walk
+  ~1e-9 kg. Asserted envelope 1e-7 kg (derived in the test),
+  with this boundary stated here per R3's escape clause: the
+  shaft books exact; the residual is sim-solver tolerance, and
+  tightening it (finish.rs polish threshold) is sim work outside
+  this branch's touch list. Fe meets 1e-9 because iron never
+  enters the parcel solver.
+- **Exchange book replaced (measured).** Round-0 gas-stream
+  convection debited the layer parcel's temperature; measured
+  in round 1 it drove the parcel solver off its element books
+  (C −0.22 kg / O +0.30 kg over 3 h; reproduced in the pure
+  hearth by temperature edits alone, resid 0.35 mol within
+  600 steps). Debiting the lumps instead quenched CO generation
+  (bloom 57.8 % -> 6.6 % mass-share, 2.8 % hot-weighted). Shipped:
+  node-to-node face radiation (linearised radiative coefficient,
+  exact two-body exponential, energy conserved between nodes,
+  parcel and bed books untouched). Hot rig re-measures 50.7 %
+  bloom, charcoal 2.83 kg/kg (R7 band 2-5 restored, inside);
+  cold arm 38.5 % bloom / 61.5 % unreduced (failure signature
+  intact). No band moved for the artefact.
+- **R4 — donor honesty.** Feeding derives donor carbon from the
+  donor species' pack row (element shared with the row's
+  oxidised gas; fraction + kg/mol stored at attach; unnamed
+  donors book pure carbon, the S3 convention). A pack with more
+  than one distinct donor refuses loud at attach (panic before
+  mutation) instead of silently feeding the first. Tests:
+  multi-donor panic (red: silent first-donor), CH4-donor
+  stoichiometry (fed/burnt ratio distinguishes derived 1.335
+  from literal 1.000 — measured fed 0.2500 kg on 0.2189 kg
+  burnt, inside one feed lump of the derived expectation).
+- **R5 — slag validation.** `ShaftParams::validate` refuses a
+  slag row that is missing or carries no melting interval (load-
+  time, cached like the reduction table); the build re-checks
+  loud. Test: charcoal_wood named as slag_row refuses with the
+  interval message; slag_fayalite validates.
+- **R6 — discovery-loop perf.** Clean-window measurement of the
+  whole `hot_sites_step` (discovery + build + step) at rig
+  scale: first window max 0.384 ms, mean 0.189 ms — inside the
+  5 ms worst-tick budget with the ≤1.2 ms step budget (T8,
+  unchanged) reported separately.
+- **R7 — charcoal band restored** to the research 2-5 kg/kg
+  (measured 2.83 kg/kg on the round-1 book).
+- **R8 — retarget terminology.** Bounds renamed
+  `RETARGET_T_MIN/MAX_K` and documented as a solver saturation
+  guard (the curve extrapolates linearly past breakpoints —
+  `Enthalpy::state`); behaviour pinned by unit test (readback
+  saturates, heat book unclamped both signs). No behaviour
+  change; T1 rig numbers unchanged.
+- **R9 — diff hygiene.** `fuel.rs` doc lines truncated in
+  round 0 restored to full text from the base (docs only).
+
+No save/protocol change (32/55 stand). No shipped band moved:
+hearth sweeps, strata, S2/S3 rigs (Cu 68.4 % bit-identical) and
+the T1 long-burn test re-measure unchanged after B1/R8.

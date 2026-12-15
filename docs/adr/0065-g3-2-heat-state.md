@@ -1483,6 +1483,132 @@ from the build's geometry), and the same code steps wedge and piston
 builds (jam rig is a piston; blast rig a wedge). The §6.4 spawn-recipe
 fallback is not taken.
 
+## Addendum — Step 7: kiln walls, hollow-piece link, refractory failure (2026-12-13, agent/g3-heat-kiln; corrected in fix round 1, REVIEW.md 03:19)
+
+Research §8 step 7 / §2.4/§2.7/§2.8.2/§5.4, on branch
+`agent/g3-heat-kiln` (base g3 with the step-5 bellows merge
+`27398173`, save v31 / protocol 54 — **no save or protocol change**:
+wall islands, hollow links and refractory counters are derived
+runtime state like the step-4 registry; persistence is step 9's,
+deferred below). No named object kind anywhere (LAWS 1/7):
+walls are bounding solids recognised from matter at rebuild,
+damage is the ADR-0059 bond hook plus a leak area, and the
+clay-vs-stone fuel bill emerges from row `k` alone (no row tuned).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Research §5.4 (this milestone's survey) | Per-wall-solid cavity nodes, hollow-piece outer/inner nodes joined by `k·A/L`, wall→ambient conduction in series, ordinary `creeer_thermal::Network` — no new solver | **Taken verbatim.** One network per island (wall island / hollow link), existing `Link::{Conduction,Convection,Radiation}` and `Network::receive` only; `creeer_thermal` untouched |
+| Research §2.4 worked table (B.3) | `Q = k(T̄)·A·ΔT/L`: clay brick 0.8/0.20 m/2 m²/900 K = 7.2 kW; granite 2.5/0.30 = 15.0 kW | **Taken as the test rig** (§ Measured); the granite row's own `k(T)` curve (2.9→1.9 by 600 °C) is data and is reported against the table's nominal 2.5 separately |
+| Lumped-cavity radiation (Incropera enclosure theory, via research §5.4) | Contents of a closed cavity exchange with walls at `ε_eff·A`, `F≈1`; stated error ~10–20 % fast vs a view-factor network | **Taken with its error stated.** `grey_exchange(A_contents, ε_c, A_wall, ε_w, F_share)` per wall unit (ADR-0010 already accepts pairwise-only radiation) |
+| `heat_state::Lump` (step 1) + `MemberHeat` outer pattern | Two-node split for thick solids; outer convection+radiation to surroundings | **Taken.** Wall units are the same two-node construction (planar halves here: hot-face/cold-face, the §2.4 pair the shock gradient reads); the hollow link's outer/inner is the same split with the inner boundary at the charge |
+
+### Decision and API
+
+New `enclosure/wall.rs` + `enclosure/hollow.rs`;
+`heat_state/refractory.rs`; additive fields on `Lump` and on
+`EnclosureSpec` (`walls`, empty = step-4 path bit-identical).
+
+- **Wall nodes from solids.** Each stated `WallSolid { solid,
+  material, damage }` becomes two half-mass nodes (inner hot face
+  ← `heat.surface_k`, outer ← `heat.core_k`) joined by
+  `Conduction{k(T̄)·A/L}`: `A` is the summed hot-face area —
+  exterior faces (shared cell faces excluded) grouped by plane
+  (normal + offset), the largest group's total, measured from
+  the cells (fix round minor 5; single-cell values unchanged),
+  `L` its `min_thickness`. The outer node trades with the
+  surroundings by the still-air convection correlation plus
+  radiation at the row emissivity over half its exterior surface
+  (outer face + half the edge sides; the inner face belongs to
+  the cavity). Where a rebuild states walls, the hearth's stated
+  conductance and bed-to-ambient radiation area are zeroed and
+  the island books the loss instead: per step the enclosure
+  computes cavity radiation `σ·grey_i·(T_bed⁴ − T_inner,i⁴)·dt`
+  at start-of-step temperatures (Jacobi, the hearth's own split
+  discipline), deducts exactly those joules from the bed lumps
+  (`FuelLump::add_sensible_j`, pro-rata lump surface) and credits
+  them to the wall inner nodes (`Network::receive`) — one path,
+  never both books. Gas→wall direct convection is not separately
+  booked in this coupling (the cavity book is contents radiation;
+  the gas still trades with the bed through the hearth's bath
+  link) — stated limit below. This is lump↔*wall* radiation; the
+  step-4 addendum's rejection was lump↔*lump* cavity links for
+  clamp front-spreading, a different link, untouched and not
+  re-litigated here.
+- **Generic hollow-piece link.** `HollowLink::new(&HollowLinkSpec)`
+  (fix round blocker 1, LAWS 1/7): built only from measured
+  numbers — outer area, inner area, wall thickness, wall mass,
+  material row, charge mass/material, cavity area/emissivity,
+  jet speed, pressure, gravity, initial K. The constructor
+  matches no `Form` and names no object kind, so a block, rod or
+  lump wall measured the same way links the same way (the
+  pre-fix block-only, kind-named link is deleted). Conduction
+  area is the geometric mean of the measured outer/inner areas
+  (stated, form-independent); the outer node (wall mass) gets
+  lumped-cavity radiation `F≈1` + jet convection at a stated
+  nozzle speed, the inner node is the charge, joined by
+  `Conduction k·A/L` across the measured wall thickness.
+  Standalone rigs drive it with fixed cavity/gas nodes; the test
+  rig deducts its stored gain from the bed lumps exactly, as
+  the enclosure coupling does.
+- **Refractory hooks (all from pack rows; no row, no damage).**
+  `RefractoryState` lives on `Lump` and on each wall unit (runtime
+  only). Stated mappings, monotone and bounded in [0, 1]:
+  *gradient* — episode-based (fix round blocker 3): while the
+  node-pair gradient exceeds the row `shock_gradient`, the
+  episode's peak excess is tracked at damage
+  `0.02·(peak_excess/shock)²` (0.02 a stated universal modelling
+  constant, not per-material; every material enters through its
+  row shock value and its measured node gradient), banked when
+  the gradient falls back under the shock level. A wall held at
+  a steady operating gradient therefore holds constant damage
+  once its episode peak is set — measured 0.03788 at day 1 and
+  day 7 under a 732 K steady gradient — while a fast ramp's
+  overshoot peak damages more than a slow ramp's quasi-steady
+  peak (planar rig below). The pre-fix linear rate
+  `(excess/shock)·dt/τ` is deleted (it consumed a steady-gradient
+  wall in ~1 day: measured saturating to 1.0); *inversion* — a completed cycle (crossing of the
+  row inversion temperature by the mass-weighted mean node
+  temperature, then a crossing back; stated in the test) adds the
+  row's volume jump (granite 0.01); *service* — running maximum
+  strength loss at the hottest node, row strength-curve ratio ×
+  a linear fall from the service limit to zero at twice the
+  limit (granite's limit is its solidus, clay's its slump onset —
+  the row anchors where softening ends). Damage feeds the
+  existing bond machinery through `heat_state::apply_bond_damage`
+  (a bond severs when damage reaches its ADR-0059 scatter
+  tolerance), wired into `WallIsland` stepping on damage
+  increases only (fix round minor 7a — retained solid per unit,
+  never O(bonds) unconditionally) and books leak area
+  `Σ face_i × damage_i` at rebuild, split half inlet / half
+  outlet in the draft loop. `EnclosureOutput` gains
+  `cavity_to_wall_j` / `wall_to_ambient_j` so the combined
+  solid+gas+wall ledger closes in tests.
+- **Inheritance kept:** rigs stating no walls take the step-4
+  path unchanged (same `wall_g`, same radiation areas, new
+  output fields zero) — proven by the unchanged step-4 sweep and
+  golden-value asserts (fix round minor 9: draft 2.661876338200
+  Pa, bed 1002.42303576068 K and char 5.213306367913 kg after
+  600 s on the step-4 rig, wall output fields zero; a
+  rebuild-vs-rebuild equality remains only as an additional
+  determinism assert). `creeer_thermal`, hearth internals, bond
+  machinery (beyond the hook call and the scatter constant's
+  visibility), save/codec/protocol: untouched.
+
+### Measured (release tests)
+
+| Rig | Result |
+|---|---|
+| §2.4 conduction rig (face ΔT = 900 K across the wall; boundary cavity temps calibrated by bisection on cavity temp only so the measured inner−outer ΔT is 900 K ±5% — stated in the test, Q read afterwards, never fitted) | Clay brick `k` 0.8, L 0.20, face 2 m²: cavity 1380.9 K, faces **1099.9 °C / 199.9 °C**, ΔT_wall **900.0 K**, `k(T̄)` 0.800 at T̄ 923.0 K, **Q 7200 W** — inside the nominal band 5400–9000 W and at the row formula. Granite L 0.30: cavity 1421.5 K, faces **1137.6 °C / 237.6 °C**, ΔT_wall **900.0 K**, `k(T̄)` **1.900** at T̄ 960.7 K, **Q 11400 W** — inside the nominal band **11250–18750 W** (150 W over the lower edge: the row curve at the wall mean, honestly) and at the row formula `k(T̄)·A·ΔT_wall/L`. No row edited (fix round blocker 2, lead ruling: the table's ΔT is across the wall) |
+| Cavity→ambient system rig (characterised, NOT the §2.4 comparison: 900 K cavity→ambient with surface resistances in series) | Clay: **5857 W** conduction = 5859 W outer loss (inner 910 °C, outer 178 °C, ΔT_wall 732 K). Granite: **9011 W** = 9015 W outer (inner 905 °C, outer 210 °C, ΔT_wall 696 K). Decomposition of the pre-fix −40% vs the 15.0 kW nominal stands as the system characterisation (row `k` at mean −22% × surface-resistance ΔT share −23%); it no longer stands in for the §2.4 test. Ledgers close <1e-9 |
+| Hollow link window (step-3 rig variant: 100×50 g char, Ø0.10 m bed, 300 L/min, lit 1273 K; Rod-measured inputs R 0.08 m / L 0.24 m / wall 0.015 m; bed peaks 1156 °C with the sink booked) | Inner crosses **1050 °C at 575 s** with the outer then at 1095 °C (charge lags its wall); outer crosses **1150 °C at 669 s** with the inner then at 1084 °C (≥1050 °C by then); both inside the stated 300–2700 s windows; network ledger ≤1e-6 (measured <1e-9 in the pre-fix geometry); bed deductions = link stored gain to 1e-6. (Block-geometry rig measured inner 690 s / outer 753 s pre-fix; 20-lump beds and 950 K starts quench — rejected rigs below) |
+| Inversion: 20↔700 °C ×3 on a 0.2 m block lump | Granite **3 cycles, damage 0.0300** (= 3 × row jump 0.01); clay_fired control **0 cycles, 0.0000** (no inversion row) |
+| Gradient episode rigs (fix round blocker 3, three rigs) | **Steady hold** (planar clay L 0.20 m at a 732 K steady gradient > shock 350 K, held 7 days at dt 60 s): damage **0.03788 at day 1 and 0.03788 at day 7** (growth 0 ≤ 0.01, total < 0.5). **Planar fast vs slow** (one-face WallIsland, L 0.10 m stated rig — the §2.4 thin-brick row; cavity step to 1473 K vs 72 h ramp, same 1400 K hot-face peak): fast **0.08293**, slow **0.03860** (ratio 0.465 ≤ ½). **Lump block** (uniform heating to the same 900 K core peak, retained additional rig): fast **0.01121** (max gradient 612 K) vs slow 72 h ramp **0.00000** (max 17 K) |
+| Crack → leak → sag (step-4 pile + clay wall; wall driven past its 1050 °C service limit standalone to damage 0.0912) | Rebuild books leak **0.182 m²** (control 0.0000); final bed **125 °C vs control 213 °C (−88 K**, band ≥50 K stated in the test) and final gas 31 °C vs 269 °C; combined solid+gas+wall energy ledger rel **3.4e-13** |
+| No regression | Step-4 enclosure sweep, hearth sweep/strata, fuel and heat suites green unchanged (74 tests in the targeted run); step-4 golden values pinned (above) plus a bit-identical-rebuild determinism assert |
+| Perf (minor 9) | 60-node wall island (30 solids): **≤0.5 ms/step asserted** (was `<` the whole 5 ms tick pre-fix; reviewer measured 139 µs/step worst-of-5 under load). Estimator corrected to the step-3b window form after the plain rep-mean worst-of-5 proved preemption-dominated on this machine (CPU 100% from parallel agents; rep means swung 227 µs–1.47 ms at identical code): each of 5 reps searches up to 40 windows of 50 steps for a clean window (every step ≤0.5 ms), genuine cost fails every window. Measured worst clean-window max 55–495 µs/step across runs (0.4–9.9 % of the tick; unloaded rep means ~33 µs) — node count asserted == 60, the §5.4 bound |
+
 ### Measured and rejected
 
 | Experiment | Measurement | Verdict |
@@ -1492,6 +1618,12 @@ fallback is not taken.
 | Anticipated-interval torque without re-solve (Cam's form alone) | Sized in design at ~1e-3 relative ledger error: solved travel differs from anticipated by `½α·dt²` per tick and jam stiffness (`dp/dV ≈ −p_abs/V`) converts that directly into work error — over the ≤1e-6 tolerance | **Rejected as the booking.** Shipped form re-solves to a fixed point (above); the jam ledger then closes at 4e-7 |
 | Quick-return crank layouts (720-station sweep, 161 candidates) | Best delivery peak per unit stroke 0.470 vs the shipped layout's 0.493 — 5 % flatter delivery peaks | **Not taken for its own sake**; the shipped layout is that sweep's best family (0.65 m hinge distance, 70 mm crank, 0.80 m rod) at the reference stroke — recorded so step 8 does not re-search it |
 | `MechKind::Bellows` primitive | Research §6.4: hand pumping fits no shaft-kind mould; volume must track built geometry | **Rejected** (compliance above) |
+| Granite steady loss vs the §2.4 table value under the cavity→ambient rig | Measured 9011 W (−40 %): row `k(T̄)` 1.94 (−22 % vs nominal 2.5) × surface-resistance ΔT share 695/900 (−23 %) | **Rig definition rejected, superseded (fix round blocker 2).** The lead ruling: §2.4's ΔT is across the wall; on the calibrated ΔT_wall = 900 K rig granite reads 11400 W (inside 11250–18750, no row tuned, no surface link dropped — the conduction comparison needs none). The cavity→ambient numbers stay as the labelled system rig above |
+| Linear gradient rate `(excess/shock)·dt/τ` (pre-fix) | Steady hold at 732 K gradient saturates to damage 1.0 within a day; planar slow arm clamps at 1.0 (fast 0.0176) | **Rejected and deleted** (fix round blocker 3). Replaced by the episode mapping: steady hold 0.03788 day1 = day7; planar fast/slow 0.08293/0.03860 at L 0.10 m (at L 0.20 m the same mapping measured ratio 0.61 — thickness is the stated rig variable, recorded here); Lump rig retained as an additional rig (fast 0.01121, slow 0) |
+| Ledger-window steady-loss measurement | Island sleeps at steady state (1e-6 K/step threshold): a dissipated-joules window reads 0 | **Rejected measurement.** Steady loss is measured as the conduction-link flux from node temperatures, cross-checked against the outer face's own convection+radiation loss (agreement ≤0.1 % measured) |
+| Hollow-link rigs: 20-lump step-3 bed; 950 K lit starts (any bed); Rod wall 25 mm | Bed quenches monotonically under the booked link sink (peak = start); outer reaches only ~150–340 °C; the 25 mm Rod wall (5.74 kg shell) likewise quenches the 100-lump bed (peak 1002 °C) | **Rejected rigs.** Adopted: 100-lump (5 kg) bed on Ø0.10 m lit at 1273 K (research 2.2 glowing pockets) — bed peaks 1156 °C with the sink booked; Rod wall 15 mm (low end of the §2.7 15–25 mm range): crossings inner 575 s / outer 669 s. The kind-named Block-only link that panicked on other forms is deleted (blocker 1) |
+| Small forge-enclosure sag rigs (1–4 char lumps, draft vents, cold wall) | Bed never ignites (peak = 950 K start falling); wall sink ~10 kW at ΔT⁴ overwhelms draft-limited chemical power | **Rejected rigs.** Adopted: step-4 pile + driven damage 0.0912 (leak 0.182 m²): the leak first feeds the burn, then the through-flow overwhelms it and the bed/gas sag (−88 K final). At small damage (0.0117, leak 0.023 m²) the same rig runs *hotter* final (+78 K) — the sag is the high-flow regime, stated in the test |
+| Bond hook on single-cell wall solids | A one-cell box carries no internal bonds to sever | **Stated limit, not a workaround:** damage still books leak area; severing applies where multi-cell solids carry bonds. The hook is wired into `WallIsland` stepping (minor 7a: applied on damage increase only — a stepping test severs all bonds at full seeded damage, none at zero; direct hook test on a ringed stem unchanged) |
 
 ### Limits (also in docs/future-improvements.md, Heat)
 
@@ -1538,3 +1670,270 @@ assemblies from built matter (crank pin + rod solid + hinged boards
 reservoir stage's nozzle book into the hearth port, and persists
 nothing new (formation re-derives assemblies on load, step-5
 pattern). Kiln-wall work (step 7) consumes the same records.
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- **Counter/damage persistence is step 9's:** inversion cycles and
+  damage components are runtime state on `Lump`/wall units; a
+  save/load restarts them (a rebuild may seed the damaged fraction
+  from the previous runtime, as the sag rig does). Deferred row
+  added there per the brief.
+- No server hook feeds live wall solids into rebuilds yet (the
+  registry consumes stated `WallSolid`s, rig-driven like step 4).
+  Several components in one rebuild each build an island from
+  the same stated walls, so booked wall leak/sink duplicates
+  per component — non-conserving system-wide (fix round minor 6,
+  option (b) deferral: pinned by a 2-component test recording
+  0.286229 m² booked per component; the step-8/server hook must
+  own a single island — future-improvements row added).
+- Approximations stated in code: conduction area = summed
+  hot-face (coplanar) area; outer area = half the exterior;
+  planar halo masses 50/50; cavity `F≈1` (~10–20 % fast);
+  gas→wall convection not separately booked in the enclosure
+  coupling; service fall-to-zero at twice the limit is a stated
+  mapping pending row-curve fits per material (no per-material
+  code constants). One shared `retained_fraction` helper backs
+  `strength_fraction`/`service_loss_from` (minor 8; numbers
+  unchanged: inversion 0.0300, sag −88 K).
+- Gradient damage is episode-based (above): a steady operating
+  gradient holds its episode damage without growing (measured
+  0.03788 flat over 7 days); the shock-gradient row values
+  remain estimates (granite's unsourced in-row) to fit when
+  thermal-shock data is sourced.
+
+### Cost
+
+No tick work added (no production caller yet, by design — the
+registry remains rig-driven). Wall island step measured above:
+≤0.5 ms/step asserted (window estimator, minor 9 correction),
+clean-window maxima 55–495 µs/step for the full 60-node bound
+at dt 0.1 s under 100 % machine load; the enclosure step's
+cavity book is O(lumps + wall units) arithmetic on top of the
+unchanged hearth step, and bond severing runs only on damage
+increases (never O(bonds) per step unconditionally). Rebuild
+adds one face-area pass per stated wall solid.
+
+### Fix round 1 dispositions (2026-12-13, REVIEW.md 03:19 FIX FIRST @ `5c9675a2`)
+
+Red tests first (`b25e3436`: steady-hold saturating, planar slow
+clamping, granite nominal failing at 9011 W on the old rig,
+hot-face area 0.5 not 1.0 m², hollow link and bond-stepping
+accessors absent; goldens/pins green by design), then the fix
+(`4ae56835`), then this correction. Blocker 1: generic
+`HollowLink` from measured inputs, kind-named link deleted
+everywhere in code/ADR/future-improvements (research survey
+wording untouched). Blocker 2: §2.4 measured at its own
+definitions (table above); the pre-fix hybrid assert withdrawn
+by the lead ruling, nominal bands restored and passing, no row
+edited. Blocker 3: episode gradient mapping with all three
+rigs measured above (no escalation needed). Minor 4: ordering
+asserts restored (outer hotter at inner crossing; inner ≥1050 °C
+by the outer crossing; no first-crossing claim). Minor 5:
+summed coplanar hot-face area. Minor 6: option (b) deferral —
+pin test + Limits above + future-improvements row; silent keep
+rejected. Minor 7: option (a) wired into stepping. Minor 8:
+shared service helper + bonds-owned scatter constant (damage
+asserts unchanged). Minor 9: perf ≤0.5 ms/step; no-walls
+goldens. No save/protocol change.
+
+## Addendum — Step 8: play scene, perf gate, glow ramp (2026-12-15, agent/g3-heat-scene)
+
+### Prior work
+
+No new survey was needed: step 8's design is the research plan's
+own (`docs/research/g3-fire-and-heat.md` sections 5.6/5.7/8 step 8,
+the FAO clamp band 2.8.3, the step-3/5/6 rig bands), executed on
+the landed machinery of steps 3-7 and metal S2/S3. The one piece
+of outside data is the CIE 1931 2-degree colour matching table
+(380-780 nm, 5 nm steps; colour-vision laboratory values as
+carried by the colour-science project, BSD-3-Clause, source
+stated in `creeer_art/src/blackbody.rs`) — standard observer data,
+not a game approximation — and Charity's blackbody sRGB table
+(already cited in the sandbox ramp this step replaces), used as
+anchor checks, not as the ramp (see Measured and rejected).
+
+### Decision: one scripted scene composing the landed rigs
+
+`crates/creeer_server/src/world/heat_scene.rs` (+ `heat_scene_forge`
+/ `heat_scene_clamp` siblings) runs, in tick-counted bench time at
+the game's own rates (no time-skip mechanic added), the sequence
+the player will play:
+
+- **Forge (600 s bench).** Four S2 hot sites live (step-3 bed:
+  20 x 50 g born-char lumps at the 950 K lit start, O0.15 m top,
+  wall 1.0 W/K; 0.3 kg bronze charge in a stated 6 cm fired-clay
+  cube). Site 0 is driven by the step-5 reference chamber pumped
+  by the scripted hand (trapezoidal target, ADR-0036 grip numbers,
+  26 strokes/min): each 0.1 s window's booked nozzle moles become
+  the site's mean airflow through `HotSite::set_airflow_m3_s`, the
+  seam step 5 landed for this caller. Sites 1-3 run at the stated
+  steady 300 L/min (step-3 sweep peak arm) as rig input data.
+- **Clamp (9 h bench).** The step-4 pile (18 x 1 kg spruce lumps,
+  air-dry 0.15 mdb, lit at 425 degC): banked earth shell at the
+  calibrated 10 % uncovered share with the step-4 vent set open
+  for 6 h at 1 s steps, then sealed (vents shut, full shell; the
+  rebuild carries the reacting lump states — `FuelLump` gained a
+  `Clone` derive for exactly this state-preserving rebuild, API
+  only, no physics change) for 3 h, then opened and read out.
+
+The scene is rig-composed, not a `Play` Acts scene: stated plainly,
+the bench bypasses the hosted world entirely and no player build,
+charge, stack or pump in play is exercised. The live server hooks
+these rigs will eventually hang on do not exist yet (chamber
+formation from matter and nozzle-to-site routing, enclosure live
+feed — `docs/future-improvements.md` rows; owner pending the lead
+engineer's decision, ESCALATE.md 2026-12-15 — research step 9
+assigns save/protocol/parked, not formation). Fix round 1 measured
+the existing server grip path at the scene's player cadence
+(26 strokes/min, `chamber_tests2::pump_at_player_cadence`):
+**60 L/min mean** (about 2.5 L/cycle steady, peak grip 265 N near
+the 287 N cap, energy books closing; sealed twin delivers 0 at the
+cap) — below the sustained 260-340 L/min forge band, so the scene
+core stays on the scripted hand at the chamber's drive coordinate
+(step 5's player-action model). Shaft-driven blast (step 6)
+remains the recorded variant, per the brief's preference.
+`--play-bench heat` in the client runs the same runner headless
+(hour-scale burns cannot be paced at 60 fps in a frame bench) and
+prints the table; `--gate` fails outside the bands. Save 32 /
+protocol 55 unchanged: no temperature replicates yet (step 9 owns
+save/protocol/parked and replication; planet glow from replicated
+T is deferred there, recorded below).
+
+### Measured outcomes (bands vs sources)
+
+Forge segment (`heat_scene_tests::scene_outcome_bands`, T1):
+peak bed **1113 degC** at mean blast **285 L/min** (step-3 band
+1050-1350 degC at 200-400 L/min; step-5 sustained band 260-340
+L/min), final bed 975 degC, charge 1263 K, pool solid fraction
+reached **0.000** (fully molten at the peak; 0.062 at segment end
+as bed and charge cool together — melt-ready per S1's partly-
+molten band, fraction < 1). The three steady sites peaked at
+1135 degC (the step-3 steady arm). Clamp: char **4.868 kg** from
+18.0 kg dry (20.7 kg as stacked air-dry), i.e. **47.0 kg per
+200 kg air-dry** scaled — inside research 2.8.3's 33-50 kg band;
+virgin (brands) 0.000 kg, ash 0.144 kg, peak bed 755 degC. The
+scale statement is the ratio above, printed wherever the band is
+quoted. Brands at zero against the research's realistic 5-15 kg
+per 174 kg dry: the rig seals after the front has worked six
+hours vented, so the remaining virgin cooks out sealed; a player
+sealing earlier leaves brands this rig does not model as a
+separate outcome failure — recorded as a limit, not tuned.
+
+### Perf gate (T2) and determinism (T3)
+
+Scene ticks (72,600 master ticks: 36,000 forge at 60 Hz with four
+sites stepping at 10 Hz amortized, 36,600 clamp island steps
+including the fix-round cool/open segments):
+p50 0.018 ms, **p99 0.122 ms, raw worst 1.24 ms** in the
+unloaded bench run quoted at the gate (a later loaded-suite run
+of the same code recorded raw worst 26.54 ms with p99 unchanged
+at 0.122 ms class — scheduler preemption on the shared machine,
+not tick work). Assert form, following the step-3b strata
+precedent (ADR step 3b, perf estimator): raw worst/p99 always
+printed; the worst gate asserts a clean window exists (600
+consecutive ticks all <= 5 ms; a genuine sustained per-tick cost
+over budget fails every window, sabotage-proven there). The
+forest half stages four discovered sites in a live `ServerWorld`
+on the home terrain (49 generator trees within 30 m of the
+spawn; beds still awake at 478-532 K after 600 ticks) and times
+`step()`: p50 0.032-0.054 ms/tick across runs, raw p99 2.1-4.0 ms
+and raw worst 5.1-6.2 ms on this loaded machine (parallel agents
+compiling throughout; spikes cluster on the 10 Hz island ticks),
+clean 60-tick windows passing both gates in every run. The
+unloaded structural cost is the scene-run numbers plus step 3b's
+4-site measurement (0.102 ms per 0.1 s step); discovery churn is
+inside the forest tick times. No scene-owned cost needed fixing
+(sites sleep cold; membership is cache-only since S2 fix round 1).
+Replay (T3): two full runs, outcome hash (FNV-1a over the
+asserted temperatures/phase/masses) identical,
+`f345535cffaae174` both runs in the recorded run.
+
+### Glow ramp (T4) and style goldens
+
+`creeer_art::blackbody`: Planck spectrum integrated (Simpson,
+5 nm CIE table) to sRGB chromaticity, cached in a 2048-entry LUT
+(798-2400 K, linear interpolation in linear light; `None` below
+the Draper point). `physics_view`'s sandbox `incandescent` now
+reads it (research 5.7's replacement of the ad-hoc ramp; strength
+presentation unchanged). Test (T4): LUT vs an independent 1 nm
+Simpson integration, worst **DeltaE00 0.33** at 1948 K over
+798-2000 K (gate < 2). Charity anchors: 1500 K DeltaE00 1.88,
+2000 K 0.52 (pass); 1000 K measures 3.33 — Charity's green there
+sits off the Planck locus, so that anchor is rejected as an
+oracle (table below), not fitted to. Style-board entry: a
+`glow-ramp` image (13 cubes, 800-2000 K) generated by
+`--style-board --all`; **goldens pending user approval**
+(art-style 11.5) — `cargo xtask ci`'s style-board step will list
+`glow-ramp` as a missing golden until the user saves it; this
+branch does not self-approve. Generated values (800 K #ff0000,
+900 K #ff0000, 1000 K #ff1700, 1100 K #ff3300, 1200 K #ff4400,
+1300 K #ff5100, 1400 K #ff5c00, 1500 K #ff6600, 1600 K #ff6f00,
+1700 K #ff7700, 1800 K #ff7e00, 1900 K #ff8400, 2000 K #ff8b16 —
+printed by `--play-bench heat`, table in the validation report).
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Clamp vent 1 h then seal 3 h | Char scaled 53.0 kg/200 kg air-dry (band 33-50) | Rejected as the scene's tending: sealing before the front's burn-loss is paid overstates yield; vent extended (input choice, physics untouched) |
+| Clamp vent 3 h then seal 3 h | 50.6 kg/200 kg | Still over; vent extended to 6 h (step-4 sweep length): 47.0 kg, in band |
+| Charity 1000 K anchor (#ff3800) as ramp oracle | CIE Planck integration gives #ff1700, DeltaE00 3.33; 1500/2000 K anchors agree (1.88/0.52) | Rejected at 1000 K only; ramp follows the integration, discrepancy recorded here and in the test |
+| Analytic Gaussian CMF approximation (Wyman et al. coefficients as remembered) | DeltaE00 2.5-4.5 against the Charity anchors at 1000-2000 K | Rejected: memory-typed coefficients; shipped CIE table instead (source stated in code) |
+| Forge driven through the server grip path at player cadence (fix round 1 measured; originally an unproved rig-constant claim, corrected) | At 26 strokes/min the gripped board delivers about 2.5 L/cycle, **60 L/min mean**, peak grip 265 N, books closing (hand+bias 7.9 J vs delivered+leak 5.5 J); sealed twin delivers 0 at the 287 N cap. The 12 s rig's 12.5 L/cycle does not transfer to cadence | Measured bound replaces the claim: below the 260-340 L/min band, so rejected for the scene core this round; formation/routing owner pending the lead engineer's decision, scripted hand used per step 5's model |
+
+### Limits (formation owner pending the lead engineer's decision; save/protocol/parked/replication to step 9)
+
+- No live server hook: chamber formation from matter, nozzle-to-
+  hearth routing in play, enclosure live feed and wall feed all
+  remain rig-stated (future-improvements rows carried forward;
+  this scene feeds the site through step 5's stated seam). The
+  bench bypasses the hosted world; no player build/charge/stack/
+  pump in play is exercised by this scene.
+- Planet glow is not drawn from replicated temperature in play
+  (step 9 owns save/protocol replication); the LUT proves the
+  ramp and the sandbox reads it, the planet path still shows no
+  temperature.
+- Clamp brands read 0.000 kg (see above); the one-node lump's
+  sealed-virgin exotherm (peak 755 degC here) is the step-4
+  recorded limit, unchanged.
+- Kindling/ignition is not modelled: forge bed and clamp start
+  from the rigs' stated lit states (950 K / 425 degC), as steps
+  3-4 state theirs.
+- `cargo xtask ci` style-board will report `glow-ramp` missing
+  its golden until the user approves and saves it (11.5).
+
+### Fix round 1 dispositions (2026-12-15, REVIEW.md 13:44 FIX FIRST @ `81c26502`)
+
+Red tests first (`8570d93c` cadence parametrisation + measurement;
+`bef3c9ee` estimator/hash/clamp-ticks reds — 8 compile errors on
+`81c26502`), then the fix (`6efd9bff`), then this note.
+R1 (escalated, fenced): no hook built this round; the grip-path
+claim is now measured (Decision above; table row corrected).
+R2: one estimator `heat_scene::tick_gates_pass` (clean window,
+both gates inside it; windows 600 scene / 60 forest as named
+constants) now backs the scene test, the forest test and
+`--play-bench heat --gate` — the bench's former raw-worst/p99
+gate is removed in favour of it (recorded here, not silent);
+synthetic-vector tests pin sustained-6 ms false, one-spike true,
+sustained-3 ms false, short-input false. Bench rerun after the
+fix (loaded machine): exit 0, raw worst 4.08 ms, raw p99
+0.110 ms, estimator true. R3: clamp gains stepped COOL (3600 x
+1 s sealed; measured decay seal-end 254 degC -> 209 degC) and
+OPEN (600 x 1 s vented read-out; final bed 175 degC, char
+unchanged at 4.868 kg = 47.0 kg/200 kg — yield re-measured
+inside the band, no retune). R4: `ForgeOutcome` records pool
+mass at the minimum-fraction point and at segment end from the
+pool bulk (0.3 kg both, bronze charge mass conserved); the hash
+mixes both pool masses and both tick counts — new recorded hash
+**`3ecfdaf9a8ebd430`** (supersedes `f345535cffaae174`).
+R5: hand/chamber rig extracted to `heat_scene_rig.rs` (sources
+per constant; sim test helpers untouched — cross-crate promotion
+deferred in future-improvements). R6: dead oxidised-carbon book
+removed from `run_clamp` (totals unchanged). R7: blackbody docs
+corrected (LUT is chromaticity only; sandbox keeps its own
+strength; planet glow waits for step 9). R8: T4 labelled as
+quantisation/interpolation proof sharing CMF/matrix/formula
+with external agreement only at the Charity anchors; first LUT
+build measured **11.9 ms** single-threaded on the bench path
+(loaded machine), warmed by the bench's first lookup; no client
+startup restructure. `cargo xtask fast` passes after the round.

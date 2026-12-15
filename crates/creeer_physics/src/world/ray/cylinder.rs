@@ -13,10 +13,32 @@ pub(super) fn hit_cylinder(
     turn: DQuat,
     radius: f64,
     length: f64,
+    skip_inside: bool,
 ) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
     let half = 0.5 * length;
+    // Origin inside: met at once through the nearest surface — the side at
+    // `radius − ρ` or a cap at `half − |z|`, whichever is nearer — as every
+    // shape answers alike; on the axis there is no radial direction, so
+    // against the ray, never zero.
+    let rho = lo.truncate().length();
+    if skip_inside && rho < radius && lo.z.abs() < half {
+        return None;
+    }
+    if rho <= radius && lo.z.abs() <= half {
+        let n = if radius - rho <= half - lo.z.abs() {
+            if rho > 0.0 {
+                let r = lo.truncate() / rho;
+                DVec3::new(r.x, r.y, 0.0)
+            } else {
+                -ld
+            }
+        } else {
+            DVec3::new(0.0, 0.0, if lo.z < 0.0 { -1.0 } else { 1.0 })
+        };
+        return Some((0.0, turn * n.normalize_or_zero()));
+    }
     let mut best: Option<(f64, DVec3)> = None;
     let offer = |best: &mut Option<(f64, DVec3)>, t: f64, n: DVec3| {
         if t >= 0.0 && best.as_ref().is_none_or(|(bt, _)| t < *bt) {

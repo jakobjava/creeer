@@ -1,5 +1,5 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
-//! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
+//! two independent solid bodies with the held axe rolled a quarter turn, plus bow-saw kerf cutting.
 
 use super::strike_aim_tests::strike_tree_command;
 use super::trees_tests::{axehand, put, stand, wait};
@@ -75,12 +75,17 @@ fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
         );
         wait(&mut w, ada, 60);
     }
-    // Turn blade 90° along the grain (`Y` key -> Command::TurnBlade(true)) and strike!
-    // A wedge's crack runs its energy reach along the grain from the blow (the
+    // Turn the held axe (haft onto the log's grain; the player's Turn
+    // pose, steered through the hands and held there through every swing
+    // below): the edge locked along the haft then lies along the grain
+    // at every blow, as the deleted blade mode once commanded
+    // (GS-3, ADR-0071 D2b). A wedge's
+    // crack runs its energy reach along the grain from the blow (the
     // calibrated reach for this axe on a 1.5 m log, centred on the hit), so
     // riving is successive swings walking along the log, each station's crack
     // overlapping the last until the split runs end to end (ADR-0052).
-    w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
+    let grain = super::tools_items_tests3::grain_world(&w, log_id);
+    let rolled = super::tools_items_tests3::steer_haft_along(&mut w, ada, grain);
     let mut station = -0.78;
     while station <= 0.78 && w.solids.bodies.len() < 2 {
         // Each swing's impulse can roll the log metres during its raise,
@@ -94,7 +99,7 @@ fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
             let Some(&target_id) = w.solids.bodies.keys().next() else {
                 break;
             };
-            wait(&mut w, ada, 60);
+            super::tools_items_tests3::steer_held_turn(&mut w, ada, rolled, 60);
             let (p, orient) = {
                 let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
                 (s.position[0], s.orientation[0])
@@ -113,10 +118,10 @@ fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
                 w.apply(&Command::Drop, Some(ada)).unwrap();
             }
             put(&mut w, ada, g);
-            wait(&mut w, ada, 10);
+            super::tools_items_tests3::steer_held_turn(&mut w, ada, rolled, 10);
             if let Some(item) = w.remove_item(axe) {
                 w.put_in_hands(ada, item).ok();
-                wait(&mut w, ada, 30);
+                super::tools_items_tests3::steer_held_turn(&mut w, ada, rolled, 30);
             }
             let (p, orient) = {
                 let s = &w.world.bodies[w.index(target_id).unwrap()].structure;
@@ -152,7 +157,7 @@ fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
                 continue;
             }
             // A full swing cycle (2 s) plus margin, so the next swing is ready.
-            wait(&mut w, ada, 180);
+            super::tools_items_tests3::steer_held_turn(&mut w, ada, rolled, 180);
             let notes = w.take_notes();
             let bit = notes.iter().any(|(_, n)| n.contains("split"));
             if w.solids.bodies.len() >= 2 || bit {
@@ -235,6 +240,12 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
+    // GS-3 staging: haft across the rod's grain (the notch pose). The
+    // rod may be nudged a fraction of a degree while the axe settles
+    // beside it, so its axis is re-read after steering.
+    let up = w.world.bodies[w.index(id).unwrap()].structure.position[0].normalize();
+    super::tools_items_tests3::steer_haft_along(&mut w, ada, axis0.cross(up));
+    let axis0 = w.world.bodies[w.index(id).unwrap()].structure.orientation[0] * DVec3::X;
     let locked = w.lock_head(ada).expect("the axe in hand");
     let out = w.work_body(Some(ada), id, (top, way), (95.0, 0.0, &locked));
     assert!(

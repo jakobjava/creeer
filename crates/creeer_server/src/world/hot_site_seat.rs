@@ -5,7 +5,9 @@
 //! stated in that file's module docs.
 
 use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_sim::heat_state::{min_thickness, surface_area};
 use creeer_sim::items::Bulk;
+use creeer_sim::solid::SolidBody;
 
 /// Resting-contact band (m) for the support rule: solver-settled bodies
 /// rest within millimetres; the AABB/heap approximations add centimetres.
@@ -84,6 +86,49 @@ pub(super) fn dominant(bulk: &Bulk) -> Option<&str> {
         .iter()
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(name, _)| name.as_str())
+}
+
+/// One support solid's measured geometry in its tangent frame (the
+/// S2/S4 discovery inputs, computed once per solid per pass).
+pub(super) struct SolidGeom {
+    pub(super) slo: DVec3,
+    pub(super) shi: DVec3,
+    pub(super) top_area_m2: f64,
+    pub(super) volume_m3: f64,
+    pub(super) surface_area_m2: f64,
+    pub(super) thickness_m: f64,
+}
+
+/// The solid's projected range and measured sizes (`None` on a
+/// degenerate solid: no bounds or a non-positive measure).
+pub(super) fn solid_geom(
+    solid: &SolidBody,
+    scentre: DVec3,
+    sturn: DQuat,
+    basis: (DVec3, DVec3, DVec3),
+) -> Option<SolidGeom> {
+    let (blo, bhi) = solid.bounds()?;
+    let shalf = (bhi - blo) * 0.5;
+    let scentre_local = (blo + bhi) * 0.5;
+    let (lo, hi) = projected(scentre, sturn, shalf, basis);
+    let off = sturn * scentre_local;
+    let o = DVec3::new(off.dot(basis.0), off.dot(basis.1), off.dot(basis.2));
+    let (slo, shi) = (lo + o, hi + o);
+    let top_area_m2 = (shi.x - slo.x) * (shi.y - slo.y);
+    let volume_m3 = top_area_m2 * (shi.z - slo.z);
+    let surface_area_m2 = surface_area(solid);
+    let thickness_m = min_thickness(solid);
+    if !(top_area_m2 > 0.0 && volume_m3 > 0.0 && surface_area_m2 > 0.0 && thickness_m > 0.0) {
+        return None;
+    }
+    Some(SolidGeom {
+        slo,
+        shi,
+        top_area_m2,
+        volume_m3,
+        surface_area_m2,
+        thickness_m,
+    })
 }
 
 /// A heap bulk's bounding half extents (its body is the repose cone of

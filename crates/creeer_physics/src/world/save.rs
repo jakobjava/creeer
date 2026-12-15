@@ -13,108 +13,15 @@
 
 use super::anchor::{Anchor, Kept};
 use super::left::Left;
-use super::shape::{Shape, StaticShape};
+use super::shape::Shape;
 use super::sleep::Sleep;
 use super::surface::Surface;
 use super::{Body, World};
 use crate::structure::{Structure, read_solver, write_solver};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
-use std::sync::Arc;
 
-impl Encode for Shape {
-    fn encode(&self, w: &mut Writer) {
-        match self {
-            Self::Box { half } => {
-                w.u8(0);
-                w.put(half);
-            }
-            Self::Sphere { radius } => {
-                w.u8(1);
-                w.f64(*radius);
-            }
-            Self::Hull(hull) => {
-                w.u8(2);
-                w.put(hull.as_ref());
-            }
-        }
-    }
-}
-
-impl Decode for Shape {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let shape = match r.u8()? {
-            0 => Self::Box { half: r.get()? },
-            1 => Self::Sphere {
-                radius: r.finite()?,
-            },
-            2 => Self::Hull(Arc::new(r.get()?)),
-            _ => return Err(r.error("unknown shape")),
-        };
-        match &shape {
-            Self::Box { half } if half.min_element() <= 0.0 => Err(r.error("a box without volume")),
-            Self::Sphere { radius } if *radius <= 0.0 => Err(r.error("a ball without volume")),
-            _ => Ok(shape),
-        }
-    }
-}
-
-impl Encode for StaticShape {
-    fn encode(&self, w: &mut Writer) {
-        match self {
-            Self::Plane { normal, offset } => {
-                w.u8(0);
-                w.put(normal);
-                w.f64(*offset);
-            }
-            Self::Box {
-                center,
-                rotation,
-                half,
-            } => {
-                w.u8(1);
-                w.put(center);
-                w.put(rotation);
-                w.put(half);
-            }
-            Self::Cylinder {
-                center,
-                rotation,
-                radius,
-                length,
-            } => {
-                w.u8(3);
-                w.put(center);
-                w.put(rotation);
-                w.f64(*radius);
-                w.f64(*length);
-            }
-        }
-    }
-}
-
-impl Decode for StaticShape {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        Ok(match r.u8()? {
-            0 => Self::Plane {
-                normal: r.get()?,
-                offset: r.finite()?,
-            },
-            1 => Self::Box {
-                center: r.get()?,
-                rotation: r.get()?,
-                half: r.get()?,
-            },
-            3 => Self::Cylinder {
-                center: r.get()?,
-                rotation: r.get()?,
-                radius: r.finite()?,
-                length: r.finite()?,
-            },
-            _ => return Err(r.error("unknown fixed shape")),
-        })
-    }
-}
+mod shapes;
 
 impl Encode for Surface {
     fn encode(&self, w: &mut Writer) {

@@ -1,10 +1,14 @@
 //! Binary codec for `Bond`/`BondEnd` and `SolidSpec` (split from
 //! `codec.rs` for the 400-line limit). `SolidSpec` carries stored external
 //! bonds trailing since save v20, the stem pith axis since v21, the heat
-//! state since v26 and face marks since v32; readers below those
+//! state since v26, face marks since v32 and alloy composition with its
+//! recorded cooling rate since v33; readers below those
 //! (`Reader::versioned` from the SOLI section) decode the missing fields
-//! empty/cold — the one migration site. Standalone spec bytes (network,
-//! protocol 44+) always carry all of them.
+//! empty/cold — the one migration site. A `Bond` trails its anchor points,
+//! carried mass and drag area since save v33 (protocol 56); readers below
+//! 33 decode anchors at the centroid and zeros, as internal derivation
+//! does. Standalone spec bytes (network, protocol 44+) always carry all
+//! of them.
 
 use super::bonds::{BodyId, Bond, BondEnd, NodeId};
 use super::{Shape, SolidBase, SolidBody};
@@ -32,6 +36,13 @@ pub struct SolidSpec {
     /// Marks laid on its faces (save v32+; older payloads decode empty —
     /// no pre-marks solid ever carried one).
     pub marks: Vec<super::marks::Mark>,
+    /// Alloy constituent fractions (pool names by mass share) for a solid
+    /// born from a frozen pool (save v33+; older payloads decode empty —
+    /// no pre-casting solid was ever an alloy casting).
+    pub alloy: Vec<(String, f64)>,
+    /// Cooling rate (K/s) recorded at its freezing (save v33+; older
+    /// payloads decode 0, unrecorded).
+    pub cooling_rate_k_s: f64,
 }
 
 impl SolidBody {
@@ -47,6 +58,8 @@ impl SolidBody {
             pith: self.pith.clone(),
             heat: self.heat,
             marks: self.marks.clone(),
+            alloy: self.alloy.clone(),
+            cooling_rate_k_s: self.cooling_rate_k_s,
         }
     }
 
@@ -61,6 +74,8 @@ impl SolidBody {
             external: spec.external,
             heat: spec.heat,
             marks: spec.marks,
+            alloy: spec.alloy,
+            cooling_rate_k_s: spec.cooling_rate_k_s,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             pith: spec.pith,
@@ -143,21 +158,47 @@ impl Encode for Bond {
         w.f64(self.g_c);
         w.f64(self.damage);
         w.put(&self.slip);
+        w.put(&self.a_at);
+        w.put(&self.b_at);
+        w.f64(self.carried_kg);
+        w.f64(self.drag_area);
     }
 }
 
 impl Decode for Bond {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let a = r.get()?;
+        let b = r.get()?;
+        let area = r.finite()?;
+        let normal = r.get()?;
+        let centroid = r.get()?;
+        let t_peak = r.finite()?;
+        let g_c = r.finite()?;
+        let damage = r.finite()?;
+        let slip = r.get::<DVec3>()?;
+        // Save v33+ (standalone network bytes always): trailing anchor
+        // points, carried mass and drag area. Older SOLI bytes stored
+        // none — anchors read at the centroid, masses at zero, exactly
+        // the internal-derivation defaults.
+        let (a_at, b_at, carried_kg, drag_area) = if r.version() >= 33 {
+            (r.get()?, r.get()?, r.finite()?, r.finite()?)
+        } else {
+            (centroid, centroid, 0.0, 0.0)
+        };
         Ok(Self {
-            a: r.get()?,
-            b: r.get()?,
-            area: r.finite()?,
-            normal: r.get()?,
-            centroid: r.get()?,
-            t_peak: r.finite()?,
-            g_c: r.finite()?,
-            damage: r.finite()?,
-            slip: r.get::<DVec3>()?,
+            a,
+            b,
+            area,
+            normal,
+            centroid,
+            t_peak,
+            g_c,
+            damage,
+            slip,
+            a_at,
+            b_at,
+            carried_kg,
+            drag_area,
         })
     }
 }
@@ -182,6 +223,12 @@ impl Encode for SolidSpec {
         w.put(&self.pith);
         w.put(&self.heat);
         w.put(&self.marks);
+        w.varint(self.alloy.len() as u64);
+        for (name, share) in &self.alloy {
+            w.put(name);
+            w.f64(*share);
+        }
+        w.f64(self.cooling_rate_k_s);
     }
 }
 
@@ -234,6 +281,29 @@ impl Decode for SolidSpec {
         } else {
             Vec::new()
         };
+        // Save v33+: trailing alloy composition and recorded cooling rate.
+        // Older SOLI bytes stored neither (no solid was ever born from a
+        // pool) and decode empty/zero — the one migration site. Each entry
+        // is at least 9 bytes (a name length varint + an f64 share).
+        let (alloy, cooling_rate_k_s) = if r.version() >= 34 {
+            let entries = (0..r.count(9)?)
+                .map(|_| {
+                    let name: String = r.get()?;
+                    let share = r.finite()?;
+                    if !(0.0..=1.0).contains(&share) {
+                        return Err(r.error("alloy share outside [0, 1]"));
+                    }
+                    Ok((name, share))
+                })
+                .collect::<Result<Vec<_>, DecodeError>>()?;
+            let cooling = r.finite()?;
+            if cooling < 0.0 {
+                return Err(r.error("cooling rate negative"));
+            }
+            (entries, cooling)
+        } else {
+            (Vec::new(), 0.0)
+        };
         Ok(Self {
             shape,
             material,
@@ -244,6 +314,8 @@ impl Decode for SolidSpec {
             pith,
             heat,
             marks,
+            alloy,
+            cooling_rate_k_s,
         })
     }
 }

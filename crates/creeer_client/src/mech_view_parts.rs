@@ -351,6 +351,7 @@ mod tests {
             hooked: None,
             tension: 0.0,
             cam_lift: 0.0,
+            measured_solid: None,
         }
     }
 

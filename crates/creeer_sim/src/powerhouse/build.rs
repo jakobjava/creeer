@@ -10,7 +10,7 @@ use creeer_chem::System;
 use creeer_chem::electrolysis::Electrochemical;
 use creeer_chem::kinetics::Reaction;
 use creeer_chem::reactor::{Holding, Reactor};
-use creeer_electric::{Circuit, DcMachine, Diode, Electrolyzer, GROUND};
+use creeer_electric::{Circuit, DcMachine, DeviceTable, Electrolyzer, GROUND};
 use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_logic::{Kind, Limits, Network, Script};
 use creeer_materials::MaterialTable;
@@ -37,14 +37,9 @@ pub const GENERATOR: DcMachine = DcMachine {
     friction: 0.0,
 };
 
-/// A 150 A rectifier between the generator and the stack, so the stack cannot drive it as a
-/// motor (a fuel cell, with no hydrogen yet): 0.9 V at 140 A.
-const BLOCKING: Diode = Diode {
-    saturation: 1.0e-7,
-    emission: 1.2,
-    series: 2.0e-3,
-    light: 0.0,
-};
+// A 150 A rectifier between the generator and the stack, so the stack cannot drive it as a
+// motor (a fuel cell, with no hydrogen yet): 0.9 V at 140 A. Its row is the shipped
+// `BLOCKING` diode in `data/electric/devices.ron` (audit m8), loaded in `with_tank`.
 
 /// The upper tank's and the lower basin's areas (m²) and floors (m), and the water in them (m).
 const TANK: (f64, f64, f64) = (30.0, 25.0, 5.0);
@@ -201,13 +196,22 @@ impl Powerhouse {
         let (pipes, [upper, lower, valve, turbine]) = pipes((area, TANK.1, depth));
         let (d, frictions, runner, rotor) = drivetrain();
         let mut circuit = Circuit::new();
+        let devices = DeviceTable::reference();
         let plus = circuit.node();
         let generator = circuit.machine(plus, GROUND, GENERATOR);
         let stack_plus = circuit.node();
-        let rectifier = circuit.diode(plus, stack_plus, BLOCKING);
+        let rectifier = circuit.diode(
+            plus,
+            stack_plus,
+            devices
+                .diode("BLOCKING")
+                .expect("the shipped blocking diode row"),
+        );
         let cells = Electrolyzer {
             cells: 12.0,
-            ..Electrolyzer::ALKALINE_CELL
+            ..devices
+                .electrolyzer("ALKALINE_CELL")
+                .expect("the shipped alkaline cell row")
         };
         let stack = circuit.electrolyzer(stack_plus, GROUND, cells);
         let (sys, reactor, split) = electrolysis();

@@ -143,6 +143,42 @@ fn a_moving_body_approaching_a_still_particle_is_seen() {
     );
 }
 
+/// Audit m2: `Group::push` mirrors `Ephemeris::push` — a push naming a particle
+/// that does not exist refuses at push time, never mid-propagation.
+#[test]
+#[should_panic(expected = "no such body")]
+fn group_push_refuses_a_missing_particle() {
+    let mut group = Group::new(
+        0.0,
+        &[(DVec3::ZERO, DVec3::ZERO)],
+        vec![Particle { mass: 1.0, mu: 0.0 }],
+    );
+    group.push(Push {
+        body: 1,
+        start: 0.0,
+        end: 1.0,
+        force: DVec3::X,
+    });
+}
+
+/// Audit m2: a reversed push interval is refused at push time, exactly as
+/// `Ephemeris::push` refuses it (before, it was silently inert).
+#[test]
+#[should_panic(expected = "a push ends after it starts")]
+fn group_push_refuses_a_reversed_interval() {
+    let mut group = Group::new(
+        0.0,
+        &[(DVec3::ZERO, DVec3::ZERO)],
+        vec![Particle { mass: 1.0, mu: 0.0 }],
+    );
+    group.push(Push {
+        body: 0,
+        start: 2.0,
+        end: 1.0,
+        force: DVec3::X,
+    });
+}
+
 #[test]
 fn a_gravity_tractor_pulls_its_asteroid() {
     // A 1e10 kg asteroid and a 20 t ship 100 m from it, both in orbit about the Sun.

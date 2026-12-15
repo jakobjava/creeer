@@ -729,3 +729,404 @@ half) and `dig`'s rate factor 3.0 remains its calibrated ground
 abrasion fold — both recorded in `docs/future-improvements.md`.
 Powered contacts still lay grit/sawdust bulk where a hand blow on
 rock lays a flake solid (GS-13's powered finishes own that form).
+
+## Addendum: edge direction from the held pose (2026-12-15, GS-3; audit row 11)
+
+D2(b) landed as designed, with the step-0 audit forcing one choice the
+brief left open: where a head piece's edge direction in piece frame is
+owned. **It was owned nowhere.** `Edge` (`sim/src/items.rs`) carries
+angle/length/radius only; `Form` carries extents; `Assembly::head()`
+returns the piece without its part turn; no caller derived an edge
+direction from shape data. The conventions that do exist are the
+assembly frame's ("haft along +x, the head's edge towards +y",
+`items/assembly.rs`), `bind_split`'s head turn (longest axis across the
+haft), the catalogue recipes' head blocks (`tools.rs`: x along the
+haft, y the blade's extension, z its thickness — the model bounds'
+haft/extension/thickness axes in the same order), and the carry plan
+turn (`facing_frame * rotY(-90°)`: entity x = facing, y = up, z =
+sideways in world). Against those, the locked axis is the **haft axis**
+(entity +x): a blade's cutting edge runs along its haft (the edge arc's
+mid-tangent is haft-parallel, as the axe model's bounds lay out), so
+the piece axis locked is the one its part turn carries onto +x, folded
+back through that turn. In the at-side carry the haft points where the
+body faces — across the grain of standing stems, lying logs and laid
+boards alike, the notch every pin was played from. Turning the held
+tool a quarter turn about up (the Turn action's yaw) lays the haft,
+and with it the edge, along the grain: a cleave. Rolling about the
+haft itself leaves the edge line where it was, as it should — the
+brief's "Roll changes the cleave" wording does not survive this
+geometry, and the deviation is flagged here and in the task report
+for the lead: no new action is needed either way, since Turn (yaw)
+already orients what is held. No-edge heads (Blunt/Toothed/Auger
+profiles, and a locked entity whose body is gone at the blow) keep
+the former across-grain fallbacks verbatim at all three callers.
+
+**Derivation.** `LockedHead` gains `edge_axis_piece: DVec3` (unit,
+entity frame; zero = no wedge edge), captured by `lock_head` from the
+held item's head part (`Item::Made`: the swinging head part's form and
+turn; `Item::Piece`: its form as-is, the body frame being the piece
+frame). Identity stays locked exactly as W3-4 had it
+(entity/profile/hardness/material at swing start); only the pose
+follows, read at the blow by `locked_edge_world` under the locked
+entity's node orientation — the same follow-the-body rule `Aim::Body`
+applies to its aim point. `contact_work`, `contact_standing` and
+`strike_built_member` convert that world vector into the workpiece
+frame (the existing `turn.conjugate()` pattern, resp. the member
+frame axes) and pass it to the untouched sizing projection. One
+derivation per blow; no per-tick work (the brief's perf budget).
+
+**Deletions (same branch).** `Solids.blade_turned` + `set_blade_turned`
++ `blade_turned()`; the `Command::TurnBlade` server arm;
+`Command::TurnBlade` + tag 31 in `creeer_net` (refused as unknown at
+the new protocol); `SavedPerson.blade_turned` and the server save-tree
+funnel that carried it (`saved_people`/`restore_people`/`player_name`
+blob); client `Action::TurnBlade` + its TABLE row + Y binding, the
+wheel's Turn Blade sector (7 sectors now, divisor by sector count),
+both toggle sites (`planet_act`, `hud`), and `SolidView.blade_turned`.
+Net production change is negative in every crate touched except the
+locked-head derivation itself.
+
+**Save/protocol.** Save **31 → 32**: `PEOP` loses the trailing blade
+byte; versions 18..31 read and discard it (the `hurt` gate is literal
+`>= 18` as before, the byte gate `< 32`), so pre-32 saves load with
+hurt exactly as saved. Decoded fixture references renewed and
+byte-verified section by section: version stamp 31 → 32 only, every
+section body byte-identical (the fixtures carry no `PEOP` persons, so
+no blade byte existed to drop). Protocol **54 → 55**: tag 31 is an
+unknown command at 55 (codec test pins it).
+
+**LAWS 6 — player-action-list change (flagged for the lead).** No new
+action; one removed: Turn Blade (Y key and the wheel sector). What is
+held is thereafter oriented only by the pre-existing holding actions
+(Turn with the mouse — yaw about up is what lays the haft along the
+grain — Roll about its length, Slide) — the edge follows that pose
+physically, which is the whole point of the change. A
+settings file naming `turn_blade` loads by the existing
+unknown-action path (pinned by the bindings tests, unchanged).
+
+**Validation.** New:
+`yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches` (renamed in round 1, below)
+(player Strike on a side-face log point, hands steered through the
+swing: haft across the grain → groove note, CutWood only,
+4.646e-6 m³; haft turned onto the grain → split note, Split faces,
+2.782e-4 m³ — the ~60× is the ADR-0048 integrals at this incidence:
+fresh-surface energy quartered by cos²θ for the wedge's crushing
+integral vs G_split-priced reach for the cleave, pinned in the test),
+`a_mid_swing_swap_still_changes_no_head` (turned strike, axe swapped
+for a stone during the raise: still Split faces, removed volume
+inside the pinned 0.4–2.5 band of the turned control — the dropped
+axe pitches about the horizontal axis across its haft during the
+raise, tilting the edge toward vertical but inside the cleave
+alignment; identity, not pose, is what locked), codec tag-31 refusal
+at protocol 55, and the two `PEOP` version tests (pre-32 bytes load
+their hurt; v32 round-trips, exactly one byte per person shorter).
+Re-pointed with **every numeric assertion kept**:
+`a_clean_log_cleaves_along_grain_into_two_solid_halves` (haft turned
+onto the grain through every swing's waits — still ≥2 bodies) and
+`a_turned_blade_splits_a_board_along_its_grain_without_severing_it`
+(first notch from the natural carry, turned blows with the haft on
+the grain — kerf band 1.1–1.3e-4 m³ and both clearing assertions
+unchanged). The flag was also the implicit input to every natural-
+carry strike pin, so where the full gate measured a moved number the
+staging was re-derived from the pose with the number kept, comments
+saying so: the built-board trio now steers the haft across the grain
+in `axe_blow` (5-blow severance, utilisation 0.08 → 6.0 and the
+save/load notch identity all reproduced), and the crown stem loop
+steers haft-across at the stem through every blow (ledger still
+1e-9). Unchanged and green: the W3-4 swap proof (within its 1%
+band), the standing-notch replay pin (the standing handler's cast
+drive is horizontal, so the haft-parallel edge projects out and the
+sizing fallback the handler always had keeps the notch geometry),
+made-axe, wear and lumberjack suites. Tests were written first and
+watched failing on the tip (both turns notched alike under the flag;
+tag 31 decoded; v32 wrote the byte).
+
+**Measured and rejected.**
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Edge axis = the head form's thinnest axis (the wedge's opening axis; first GS-3 draft, committed and gated) | Full gate failed 7 tests: in the beside-the-log/board stances the carry's sideways (thinnest) axis *is* the grain, so natural blows cleave instead of notch — board notch depth stalled at 10.172 mm on blow 2 (`an_axe_cuts_a_built_board_through_by_geometry`), the crown stem never came in two in 200 blows, lumberjack's bucks never severed. On the log test it also measured inverted (carry 2.779e-4 m³ split, quarter-roll 4.646e-6 m³ groove) | **Rejected by measurement** — haft axis instead (above); the thinnest axis is the one carry axis across a *standing* stem's grain only |
+| Edge axis = blade extension (piece y; the assembly doc's "+y towards the edge") | In the carry plan turn entity y is world up for every stance: standing stems (grain up) would cleave on every natural blow in place of the pinned notch depths — derived from `facing_frame * rotY(-90°)` against the plan turn | **Rejected** by derivation against the standing pins (not implemented) |
+| Staging the turned pose as a blind quarter-yaw from the natural carry | Measured diagonal carry: haft·grain −0.769 natural, −0.640 after +90° yaw (probe in the roll test) — both cleave-side of the sizing threshold (2.779e-4 / 2.788e-4 m³, both "a split runs along the grain"), because the spawn facing sits ~40° to the grain in these stances | **Rejected as staging** — tests steer the haft onto its target direction (across for notch pins, along for cleave pins), which is the pose itself, not a counted turn |
+| Lock the world edge vector at swing start (audit row 11's first wording) | A tool rolled during the raise would keep the old edge — the brief's pose-at-blow rule (and `Aim::Body`'s) is the physical one | **Rejected** — piece-frame axis locked, pose read at the blow |
+
+**Limits.** No piece states its edge direction as data: the haft axis
+is the assembly/model convention, not the margin's measured dihedral
+(audit row 42's open half) — recorded in `docs/future-improvements.md`.
+The server held pose at the blow is
+the steered/carried pose (the swing's drawn arc remains client-side,
+as it was for every W3-4 lock; the standing-cast azimuth limit is
+fix-aim's row there). A locked entity gone by the blow falls back to
+across-grain, so a consumed tool's last blow notches rather than
+cleaves — degenerate by construction, never a wrong-gear blow.
+
+### Round-1 fixes (2026-12-15, review VERDICT: FIX FIRST)
+
+- **Action wheel (blocker, LAWS 4).** Deleting the eighth sector left
+  the draw stepping `TAU/8` while hover divided by 7 (offset `TAU/16`):
+  drawn wedges spanned 315° and labels drifted up to ~39° off hover by
+  sector 6, so clicking a drawn wedge fired a different choice. One
+  pure `sector_step()` (`TAU / SECTORS.len()`) now drives both paths,
+  hover offset `TAU / (2·sectors)`; `drawn_wedges_match_the_hover_sectors`
+  pins every drawn midpoint and both boundaries to their hover sector
+  (failed on the tip: 0.7853982 vs 0.8975979 rad).
+- **Standing fallback restored at the caller (minor 4).** A derived
+  edge parallel to the standing cast's `drive_dir` projected to nothing
+  in sizing, which substituted `any_orthonormal_vector()` — an
+  azimuth-fragile arbitrary direction. `contact_standing` now takes
+  its existing `horiz` across-grain fallback itself when the projected
+  derived edge degenerates (length ≤ 1e-9, edge ∥ drive); sizing is
+  untouched (GS-4's). Pinned by
+  `a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback`:
+  haft snapped exactly onto the stem-local drive (diagonal stance —
+  at the square-east azimuth glam's arbitrary pick coincides with
+  `horiz`, measured) removes bit-identical matter to the zero-axis
+  fallback blow (6.229419779790746e-6 m³; unfixed it removed
+  1.3837224179635843e-5 m³).
+- **`edge_axis_of` simplified (minor 3).** The part turn cancelled
+  (`turn · turn.conjugate() · X == X`): the body is now the direct
+  haft-axis return, docstring stating the convention plainly (made
+  frame haft is +x; form not consulted; a Y-form piece also gets +X —
+  the Limit above). Signature kept; every pin passes unchanged.
+- **Test-name honesty (minor 2).** The roll test is renamed
+  `yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches`
+  and its staging commented as the yaw it is; no assertion changed.
+- **Lead decision recorded:** the haft-axis/yaw derivation replacing
+  the briefed Roll/thinnest-axis mechanism is accepted by the trees
+  lead (thinnest variant failed 7 gate tests, measured above; rolling
+  about the haft leaves the edge line invariant, so the Turn yaw is
+  the operative rotation for the edge·grain pricing). Save 32 /
+  protocol 55 renumbering against `g3` is the merge seam's, not this
+  branch's.
+
+### Round-2 fixes (2026-12-15, merge-gate interaction)
+
+Merging `g3` (GS-4 continuous sizing `49d8f654`, fix-physics-core
+ray/hull `adbb3891`) into this branch turned the merge gate red on
+exactly two tests that pass on each parent alone — a three-way
+interaction (GS-3 pose-derived edge × GS-4 continuous pricing ×
+ray/hull settling), not a mis-merge. Conflicts resolved as unions
+(both behaviours kept); VERSION/PROTOCOL_VERSION took the higher
+numbers (save 33, protocol 57 — GS-3's PEOP drop collides with marks'
+32; the seam renumbers to next-free, and the `PEOP` gate stays the
+literal `< 32` discard). Decoded fixtures needed no renewal (no PEOP
+persons in any fixture; writer's skip for the decode-refused v7
+fixture restored after the auto-merge dropped it).
+
+- `a_made_axe_cuts_a_felled_stem_through_and_holds_together`: every
+  landed blow glanced (`normal_cos` 0.4286 < crit 0.4673, edge·grain
+  0.187, bark — lead-measured; on both parents the same staging lands
+  square, 0.9998/0.9917). GS-3's standing-edge change alters the
+  felling outcome, the stem settles differently under the new
+  ray/hull physics, and the test's per-blow aim (upper-outward face,
+  avatar re-put only beyond 2 m) grazes. Staging only, assertions
+  unchanged: haft steered across the stem's grain (the round-1
+  pattern) and the aim cast squarely from her shoulder line each
+  blow, held through the swing. Progress asserts, ledger and counts
+  all pass unchanged.
+- `a_mid_swing_swap_still_changes_no_head`: control 1.761928e-4 m³,
+  swapped 6.240415e-5 m³ (ratio 0.354, band 0.4–2.5) — the dropped
+  axe's pitch during the raise changed under the new hull physics,
+  and GS-4's continuous pricing makes cleave volume angle-sensitive
+  where the old flip was not. Staging only, band unchanged: the
+  dropped axe's orientation is pinned to the staged turn (spin
+  zeroed) through the raise, so the volume reflects the locked
+  head's presentation as the test intends. Swapped now
+  2.764081e-4 m³ (ratio 1.57; the fully-held staged cleave measures
+  2.782e-4 m³ in the yaw test — agreement to 0.6%).
+
+No production change in round 2; `sizing.rs` untouched. If the lead
+judges the made-axe presentation itself wrong in production (a
+relaxed diagonal carry grazing a settled stem is real), that is a
+playtest question, not a staging artefact — recorded here, not fixed
+here.
+## Addendum: GS-4 continuous grain-angle sizing (2026-12-15; audit row 34)
+
+D2(c) landed as designed. `sizing::plan` no longer flips cleave at a fixed
+grain angle: bite interpolates with edge angle, wedge crushing resistance
+is the workpiece law's Hankinson compression at the drive angle, and
+wedge-vs-split is priced per blow from the workpiece law's own numbers.
+No save/protocol change; the `plan()` signature (edge as a `DVec3`) is
+unchanged. Deleted: `cleave_orientation` (the `grain_align > 0.72`
+threshold) and the `end_grain_strike` 0.75 gate -- end grain enters
+through the σ(θ)/G terms below, not a branch.
+
+### Step 0: the tip measured (241 J steel axe, 30 cm log, square blow)
+
+Edge turned in the plane across the drive, angle from the grain (Z):
+
+| Case | 0° | 45° | 90° |
+|---|---|---|---|
+| Spruce on tip | split, half-reach 0.6592 m, removed 4.418e-4 m³ | wedge, depth 0.0153 m, removed 5.177e-6 m³ | wedge, depth 0.0153 m, removed 3.661e-6 m³ |
+| Oak on tip | split, half-reach 0.5493 m, removed 4.045e-4 m³ | wedge, depth 0.0111 m, removed 1.994e-6 m³ | wedge, depth 0.0111 m, removed 1.410e-6 m³ |
+
+The flip sits between 43° (spruce split, 4.418e-4 m³) and 44° (wedge,
+5.270e-6 m³): an 84× removed-volume step at acos(0.72) = 43.95°.
+**Finding:** the brief's nominal 44°/46° pair does not straddle that
+threshold -- cos44° = 0.719 already wedges on the tip (44°/46° removed
+5.270e-6/5.089e-6 m³, 3.5% apart). The continuity test therefore keeps
+the brief's name but strikes at 43°/45°, the pair that actually
+straddles the tip's threshold; its ε = 0.15 of the mean removed volume
+is set from this measurement (tip step 195% of mean; wedge-side
+variation across 44–46° on the tip ~2% per degree).
+
+### The continuous law (no new constants)
+
+- **Bite:** `bite(θ) = BITE_ACROSS + (BITE_WITH_GRAIN − BITE_ACROSS)·(edge·grain)²`
+  -- the two ADR-0048 process fits stay, labelled, as the lerp endpoints
+  (bit-identical at 0°/90°). The fresh-surface glance gate is unchanged
+  apart from reading this bite.
+- **Wedge crushing:** the existing wedge integral with
+  `σ(θ) = SEVER_PRESSURE_RATIO · Hankinson(f_c_par, f_c_perp, n_c, θ_drive)`,
+  θ_drive the drive angle to the grain and n_c the law's compression
+  Hankinson exponent (index 1). A 90° drive reads `f_c_perp` as before;
+  an end-grain drive reads `f_c_par`, which is how end grain prices the
+  wedge out without a gate.
+- **Split advance:** the existing cleave pricing with two law/geometry
+  factors, both dimensionless and parameter-free:
+  (i) the mode-I share `o²`, `o = |across_edge · cleave_normal|` -- the
+  wedge faces separate along `across_edge`, the crack plane (grain +
+  drive) opens along its normal, and released energy goes as that
+  projection squared (G ∝ K²; `o = |edge·grain|/sin(drive, grain)` away
+  from the degenerate parallel case, where the fallback plane is the
+  opening plane itself so `o = 1`);
+  (ii) `G_eff` lerping `g_split → g_cross` by `(across_edge·grain)²`,
+  the bond law's lerp (`bonds.rs`) with the opening direction as the
+  crack normal -- opening across the fibres splits between them,
+  opening along them tears them. Crack area is then
+  `A = FRACTURE_SHARE · E_useful · o² / G_eff`, reach `A / split_width`
+  exactly as before.
+- **Mode choice:** severance progress bought by this blow -- wedge depth
+  over the solid's span along the drive vs split reach over its span
+  along the grain (both spans from the solid's own bounds). The larger
+  progress executes; the glance gate above is the "neither pays" case,
+  exactly as before, and both candidates tend to zero with the energy
+  (no minimum depth or reach).
+
+### Measured after (same sweep)
+
+Endpoints are unchanged to the printed precision -- spruce 90° depth
+0.0153 m and 0° half-reach 0.6592 m, oak 0.0111 m / 0.5493 m -- and no
+ADR-0048 pin moved: the 45° spruce notch test, the steel/stone/dull
+ratios, penetration bands and played blow counts all pass unedited.
+
+| Spruce, edge from grain | 0° | 20° | 30° | 35° | 40° | 43° | 45° | 90° |
+|---|---|---|---|---|---|---|---|---|
+| Removed (m³) | 4.418e-4 | 8.414e-5 | 3.734e-5 | 2.603e-5 | wedge 5.695e-6 | 5.367e-6 | 5.177e-6 | 3.661e-6 |
+
+Split removed volume now declines smoothly with angle instead of
+holding flat to a cliff; the priced crossover for both spruce and oak
+on this geometry falls between 35° and 40°. At 43°/45° both blows wedge
+and remove within 3.6% (|Δ|/mean), against the tip's 195% step across
+the same pair. Angled drives price through σ(θ) as designed (e.g. a
+20°-from-normal spruce blow: Hankinson compression at a 70° drive is
+2.01 MPa vs the across value 1.8 MPa, depth ratio 0.889 of square --
+inside the existing 0.8–0.97 band, which passes unedited).
+
+**Invented law decides its own mode**
+(`invented_wood_cleaves_by_its_own_energies`, law-2 pack): at 30° from
+the grain with a 95 J blow the pack invented law splits (split progress
+0.037 of grain span vs wedge 0.019 of drive span); cloning only
+`g_split ×20` wedges, and cloning only `f_c_perp /9` wedges -- same
+geometry, edge, friction and energy throughout, so the mode is read
+from the workpiece law alone.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Price by removed volume (more matter per blow wins) | With `G_eff` alone the spruce split at 90° still "removes" 1.44e-5 m³ (kerf × area at g_cross) against the wedge's 3.66e-6 m³, breaking the 90° endpoint pin; with the `o²` factor added it splits at 45° (1.4e-5 vs 5.2e-6 m³), breaking the ADR-0048 45° notch pin | **Rejected** -- severance-progress pricing instead (preserves every pin; the thin kerf slab's volume is not the split's effect) |
+| `G_eff` from the crack-plane normal only (bond lerp on `cleave_normal`) | The split plane always contains the grain, so this is `g_split` at every angle: no pricing dependence on edge angle at all once the wedge σ(θ) is in | **Rejected** -- the opening direction is what the fibres resist |
+| Keep a fixed angle threshold but move it | Any fixed cut in a continuous response recreates the step somewhere | **Rejected** (the row-34 finding itself) |
+
+**Limits (GS-4).** The outcome is still one binary `SolidCut`, so at the
+priced crossover the kind switches and removed volume steps by the
+ratio of the two geometries' sizes there -- measured ~4× for spruce at
+~37° on the 30 cm log (split ~2.2e-5 m³ vs wedge ~5.8e-6 m³), against
+the tip's 84× at 43.95°, and the split side now reaches that point
+continuously. A hybrid cut (notch with a priced split running ahead of
+it, beyond today's post-commit chip release) is recorded in
+`docs/future-improvements.md`. The `o²/G_eff` split pricing is a
+process model built from law data and geometry, not a measured
+mixed-mode fracture law (a Benzeggagh–Kenane law would need per-law
+mixed-mode data that no pack states). The unchanged `sizing.rs:56`
+hardness gate (`hardness_pa < 0.75·law.hardness`, auger branch) is a
+different gate and was not touched.
+
+## Addendum: GS-7 bond fields + generic pricing (2026-12-15)
+
+Prior work adapted, nothing invented: elastic fibre stress
+`σ = |F|/A + |M|/W` with `W = I/c` is the textbook bending formula
+(Timoshenko, strength of materials) already carried by `CrossSection`'s
+exact slice integrals (`section.rs`); the hinge price is ADR-0047's
+plastic block exactly as `structural_severances` calls it
+(`bonds_tick.rs`); the compound load mirrors `Tree::load_at` /
+`wind_on_crown` (`trees.rs:142,160`) term for term, with piece lists in
+place of species integrals. Wind constants are those files' own
+(`G = 9.80665` m/s², `AIR = 1.2` kg/m³, `CROWN_DRAG = 0.35`), restated
+in `bonds_load.rs` with the same values because sim modules do not
+share them today; mirroring `wind_on_crown`, `drag_area` (m²) replaces
+its species outline area, so `F = ½·AIR·C_d·drag_area·|wind|²` along
+the wind across the axis, and the line of action shifts by
+`F·h/weight` for a drag centre `h` above the station.
+
+**Bond fields.** `Bond` trails `a_at`, `b_at` (body-local anchor points
+per end, m), `carried_kg` (kg riding the bond) and `drag_area` (m²) in
+the codec. Internal derivation and every hand-built site set anchors at
+the centroid and masses at zero, so no derived bond changes value.
+Save **33** / protocol **56**: `Bond::decode` gates the trailing fields
+on `r.version() >= 33` (standalone bytes read `u32::MAX` and always
+carry them); pre-33 SOLI bytes decode anchors at the centroid and zeros
+— the internal-derivation defaults, never fabricated carried load.
+Decoded save references were renewed by the prescribed writer and
+byte-verified against the parent: every reference differs only at byte
+8 (version 32 → 33), except `v20`/`v21` (the fixtures carrying one
+external bond), which also grow by exactly 64 bytes — one bond's
+trailing `2×DVec3 + 2×f64`. Four tests asserting `VERSION == 32` now
+assert 33; that is the bump's own stamp, no expected physics moved.
+
+**Pricing (`solid/bonds_load.rs`, all pure, no allocation).**
+`junction_utilisation(law, slice, anchor, force_n, moment_nm)` prices
+elastic `σ` against `law.f_m_par`. `I` transfers to the anchor by
+parallel axis (`J_anchor = J_centroid + A·d·dᵀ`); a scalar moment has
+no bending axis, so the weakest principal direction about the anchor
+prices it (`W = I_min/c`, `c` the farthest vertex along that gradient).
+For a disc this is exact at any anchor on the axis of symmetry tested:
+`A = πr²`, `W = πr³/4`, pinned to 1e-9 relative at pure force and pure
+moment on an analytic disc section (a faceted stem slice differs at
+O(1/n²) and cannot state a circle to 1e-9). `hinge_utilisation(law,
+slice, anchor, weight_n, load_at)` returns the plastic utilisation and
+`(pivot, way)` body-local, the same call `structural_severances` makes
+per station; the anchor is the slice reference point (translation in
+the plane cancels). `compound_load(masses, carried, drags, station,
+axis, wind)` returns `(weight_n, load_at)` above a station: weight
+`Σm·g` over pieces plus per-bond `carried_kg` at their anchors, gravity
+line through the mass centre, wind shift as above. Lean/bow/crown
+asymmetry stay out — in a compound they are piece geometry.
+
+**Plan correction (`twin_laws_bracket_the_hinge`).** The tasks file
+says doubling `f_m_par` halves hinge utilisation. For the mandated
+plastic wrapper that is not so: the compression plateau (`f_c_par`)
+still prices its share, so doubling `f_m_par` alone only lowers the
+utilisation (measured ratio 0.82 in the test's bending-dominated regime
+— 1% of the crushing resultant — by direct disc-segment integration).
+Doubling both plateaus the block reads does halve it there (the block
+is homogeneous in `(f_t, f_c)` in the pure-bending limit; measured
+ratio 0.50 within 2%). The test pins all three relations; no expected
+value of any existing test changed.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Price the junction moment about the centroidal `I`, anchor only shifting the line | An offset anchor's moment stresses fibres about the anchor; ignoring the transfer understates `I` on the far side | **Rejected** — parallel-axis transfer is one line of the same tensor |
+| Mean/polar `I` for the scalar moment | No bending axis exists to average over; a disc hides the error, a blade section would not | **Rejected** — weakest principal direction is the honest scalar price |
+| Collapse carried mass into piece masses at the call site | GS-6's caller would re-derive "which mass rides which bond" per piece; the bond record already states it | **Rejected** — `carried` is an explicit input, priced at the bond anchor |
+| Exact resultant reduction (gravity + wind vectors, moment-solved line) | `structural_severances` prices an axial resultant along the grain axis; `Tree::load_at`'s shift algebra is the proven in-tree form and the equivalence test pins it | **Rejected** for this slice — transverse gravity is recorded below |
+
+**Limits (GS-7).** Guards, stated: zero force and moment price 0 at any
+slice; a positive load on a zero-area slice (or non-positive `f_m_par`)
+prices `+∞`, mirroring the plastic block, never NaN. `compound_load`
+assumes the gravity line runs parallel to `axis` (the `load_at`
+algebra): a compound leaned in the world frame must be handed its
+resultant in the axis frame by the GS-6/GS-10 caller, and wind along
+the axis does no bending here, as in `wind_on_crown`. Both deferrals
+are rows in `docs/future-improvements.md`. `Tree::load_at` is untouched
+and still live paths (dies in GS-11); nothing server-side calls the new
+functions yet — GS-6/GS-10 are their first callers.

@@ -1,9 +1,7 @@
-//! Review fixes for W3-10 `beam-cut` (REVIEW.md blockers 1-3, minors 4
-//! and 9): a set post keeps every element on its part solid, a turned
-//! blade splits a board along the grain without severing it across,
-//! repeated blows do not grow the struck member's collision hulls, and
-//! a removal too small for the old chip threshold still lays its chips
-//! (its mass goes somewhere, LAWS 3).
+//! Review fixes for W3-10 `beam-cut` (REVIEW.md blockers 1-3, minors 4 and 9): a set post keeps
+//! every element on its part solid, a rolled blade splits a board along the grain without
+//! severing it across, repeated blows do not grow the struck member's collision hulls, and a
+//! removal too small for the old chip threshold still lays its chips (its mass goes somewhere, LAWS 3).
 
 use super::building_cut_tests::{board, laid_bulk, mid_element, mid_face, total_volume};
 use super::building_tests::{centre, wait};
@@ -64,7 +62,7 @@ fn mapping(w: &ServerWorld, id: EntityId) -> Vec<(usize, bool)> {
 
 #[test]
 fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
-    // A turned blade (edge along the grain) at 100 J on a board that
+    // A rolled blade (edge along the grain, GS-3) at 100 J on a board that
     // already carries a crosswise notch at mid-span (so its solid's
     // cells are subdivided along the grain): the contact opens a
     // longitudinal kerf along the whole board (1.2 mm x 2 m x 50 mm =
@@ -80,7 +78,18 @@ fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
     let notched = blow(&mut w, ada, id, 100.0, at, way).expect("the notch blow");
     assert!(notched > 0.0, "the notch blow removed nothing");
     wait(&mut w, ada, 2);
-    w.apply(&Command::TurnBlade(true), Some(ada)).unwrap();
+    // Turn the held axe (haft onto the board's grain) through the hands
+    // (GS-3): the edge locked along the haft then lies along the grain
+    // at the blows below, as the deleted blade mode once commanded.
+    // Every number under it stays.
+    let axis = {
+        let s = &w.world.bodies[w.index(id).unwrap()].structure;
+        let e = (0..s.element_count())
+            .find_map(|e| s.member(e))
+            .expect("a member");
+        (s.position[e.1] - s.position[e.0]).normalize()
+    };
+    super::tools_items_tests3::steer_haft_along(&mut w, ada, axis);
     let elements0 = w.world.bodies[w.index(id).unwrap()]
         .structure
         .element_count();

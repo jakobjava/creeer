@@ -179,7 +179,7 @@ impl StepOutput {
 /// (severity peak, converted dry mass, char-particle reference). Built from
 /// a mass and a [`SolidHeat`] (the state on a solid), stepped against a
 /// passed reaction row and an explicit [`FuelEnvironment`].
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FuelLump {
     virgin_kg: f64,
     water_kg: f64,
@@ -206,6 +206,10 @@ pub struct FuelLump {
     /// step 3 derives it from the solid's cells; here it is stated).
     radius_m: f64,
     enthalpy: Arc<Enthalpy>,
+    /// Curve specific enthalpies at the retarget guard bounds
+    /// (`step.rs` RETARGET_T_MIN/MAX_K), cached at birth.
+    h_lo_j_kg: f64,
+    h_hi_j_kg: f64,
 }
 
 fn carbon_molar_kg() -> f64 {
@@ -253,6 +257,8 @@ impl FuelLump {
         let temp_k = heat.enthalpy_mean_k(material);
         let enthalpy = Arc::new(Enthalpy::new(&material.specific_heat, material.melting));
         let heat_j = mass_kg * enthalpy.at(temp_k);
+        let h_lo_j_kg = enthalpy.at(step::RETARGET_T_MIN_K);
+        let h_hi_j_kg = enthalpy.at(step::RETARGET_T_MAX_K);
         Self {
             virgin_kg: virgin,
             water_kg: water,
@@ -267,6 +273,8 @@ impl FuelLump {
             char_ref_kg: char,
             radius_m,
             enthalpy,
+            h_lo_j_kg,
+            h_hi_j_kg,
         }
     }
 
@@ -384,14 +392,6 @@ impl FuelLump {
             film: film_m_s,
             diffusivity: reaction.ash_diffusivity,
             surface: oxidation_surface(reaction, temp_k),
-        }
-    }
-
-    fn retarget(&mut self) {
-        let mass = self.mass_kg();
-        if mass > 0.0 {
-            let specific = self.heat_j / mass;
-            self.temp_k = self.enthalpy.temperature(specific, self.temp_k);
         }
     }
 }

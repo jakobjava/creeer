@@ -276,3 +276,91 @@ fn client_offer_and_server_accept_agree_on_reach() {
         );
     }
 }
+
+#[test]
+fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback() {
+    // GS-3 round 1 (review minor 4): held haft parallel to the cast drive
+    // makes the projected derived edge degenerate (edge ∥ drive). The
+    // caller must then take its across-grain fallback (`horiz`) exactly —
+    // not pass the parallel edge into sizing, which substitutes an
+    // arbitrary orthonormal azimuth. The reference blow is the same
+    // strike with a zero edge axis (the fallback by construction): both
+    // must remove identical matter and leave identical face kinds.
+    let run = |zero_edge: bool| -> (f64, bool) {
+        let (mut w, ada, t, tree, east, north) = ada_by_a_tree();
+        let r = tree.radius(0.7);
+        // A diagonal stance: at the square-east azimuth sizing's arbitrary
+        // orthonormal happens to coincide with `horiz` (measured: the
+        // exact-parallel blow then matches the fallback even unfixed);
+        // diagonal drive azimuths are where the substitution bites.
+        let side = (east + north).normalize_or(east);
+        stand(&mut w, ada, &t, side, r + 0.6);
+        wait(&mut w, ada, 30);
+        let at = facing_point(&w, ada, &t, &tree, 0.7);
+        let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let up = centre.normalize();
+        let eye = creeer_sim::reach::eye(centre, up);
+        let look = (at - eye).normalize_or(DVec3::X);
+        // The cast drive exactly as the handler computes it (stem-local
+        // azimuth of the look), carried back to world: the haft snapped
+        // onto it is parallel to `drive_dir` by construction, lean and
+        // all — a world-horizontal haft would sit degrees off it.
+        let turn = leaned(&w, &t);
+        let inv = turn.conjugate();
+        let aimed_local = inv * (at - t.base);
+        let facing = (aimed_local - tree.centreline_at(0.7))
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
+        let way_local = (inv * look).normalize_or(DVec3::X);
+        let drive_local = way_local.reject_from(DVec3::Z).normalize_or(-facing);
+        let drive_w = turn * drive_local;
+        super::tools_items_tests3::steer_haft_along(&mut w, ada, drive_w);
+        // Snap the held pose exactly onto the drive: a steered settle
+        // lands degrees off, and the degenerate case pinned here is
+        // exact parallelism (projected edge length ≤ 1e-9). No tick
+        // runs between the snap and the blow.
+        let axe = w.carried(ada).expect("the axe in hand");
+        let ai = w.index(axe).unwrap();
+        let q = w.world.bodies[ai].structure.orientation[0];
+        let haft = q * DVec3::X;
+        let want = if drive_w.dot(haft) < 0.0 {
+            -drive_w
+        } else {
+            drive_w
+        };
+        w.world.bodies[ai].structure.orientation[0] =
+            (creeer_math::glam::DQuat::from_rotation_arc(haft, want) * q).normalize();
+        let mut locked = w.lock_head(ada).expect("the axe head");
+        if zero_edge {
+            locked.edge_axis_piece = DVec3::ZERO;
+        }
+        let swing = super::tools_items_tests::held_swing(&w, ada);
+        let wood = w.forest().expect("trees").species[usize::from(t.species)]
+            .wood
+            .clone();
+        let virgin = super::spawn::standing_stem_solid(&tree, &wood, 0.7, None).volume();
+        w.contact_standing_tree(ada, t.id, at, look, (&swing, &locked))
+            .expect("the blow lands");
+        let solid = w.solids.standing.get(&t.id).expect("the played stem");
+        let split = solid.cells().iter().any(|c| {
+            c.faces
+                .iter()
+                .any(|f| f.surface == creeer_sim::solid::FaceSurface::Split)
+        });
+        (virgin - solid.volume(), split)
+    };
+    let (parallel_vol, parallel_split) = run(false);
+    let (fallback_vol, fallback_split) = run(true);
+    println!(
+        "haft-parallel removed {parallel_vol:.6e} m3 (split {parallel_split}); fallback {fallback_vol:.6e} m3 (split {fallback_split})"
+    );
+    assert!(fallback_vol > 0.0, "the fallback blow bit nothing");
+    assert_eq!(
+        parallel_vol, fallback_vol,
+        "a haft-parallel blow must take the across-grain fallback exactly"
+    );
+    assert_eq!(
+        parallel_split, fallback_split,
+        "both blows must leave the same face kinds"
+    );
+}

@@ -180,3 +180,100 @@ fn orifice_law_matches_the_appendix_b4_nozzle() {
     assert!((orifice_flow_m3_s(&port, -1000.0, 1.2) + q).abs() < 1e-15);
     assert_eq!(orifice_flow_m3_s(&port, 0.0, 1.2), 0.0);
 }
+
+#[test]
+fn virgin_bed_burnout_ash_ledger_closes() {
+    // Blocker 1 (S4 fix round 1): spent-lump retirement must not
+    // silently drop ash mass. Virgin (unpyrolysed at build) fuel
+    // lumps in the stratified hearth (T1 rig shape, 300 L/min):
+    // they pyrolyse in-hearth (ash produced in-lump by the row's
+    // ash fraction), their char burns away and the spent lumps
+    // retire — their ash must land in the hearth ash sink,
+    // booked, and total solid mass must close: mass in = lumps
+    // left + ash sink + booked gas losses (steam, oxidised/
+    // gasified carbon, volatile elements) to 1e-9 kg at every
+    // sampled step. The born-char T1 rig (ash = 0) cannot see
+    // this loss; virgin fuel can. Ash identity: sink + ash still
+    // in lumps = pyrolysed dry mass x the row ash fraction.
+    // Row choice stated: spruce-row virgin beds freeze with char
+    // remaining in this parcel model (ash-layer diffusivity
+    // 2e-6 m2/s makes oxidation layer-bound past any horizon —
+    // measured: 0.1 kg and 2 g spruce lumps both stall), so the
+    // virgin lumps use the charcoal row, whose char the model
+    // burns to burnout (the T1 rig's fuel). The ash path under
+    // test (pyrolysis ash -> retirement sink) is row-generic.
+    let material = mat("charcoal_wood");
+    let reaction = material.reaction.clone().expect("charcoal reacts");
+    let ash_frac = reaction.elements.ash;
+    let heat = SolidHeat {
+        surface_k: 950.0,
+        core_k: 950.0,
+        moisture_dry: 0.0,
+        charred: 0.0,
+    };
+    let radius = equiv_radius(0.05, material.density);
+    let top = std::f64::consts::PI * 0.075 * 0.075;
+    let lumps: Vec<HearthLump> = (0..80)
+        .map(|_| HearthLump {
+            lump: FuelLump::new(0.05, &heat, &material, radius),
+            radius_m: radius,
+            radiation_area_m2: top / 80.0,
+            velocity_scale: 1.0,
+        })
+        .collect();
+    let mut h = Hearth::new(rig_config(), lumps, reaction, material.emissivity).with_layer_count(4);
+    let mass_in: f64 = h.lumps.iter().map(|x| x.lump.mass_kg()).sum();
+    let m_c = creeer_materials::elements::atomic_weight(6) * 1e-3;
+    let i_h2o = h.sys.index("H2O").expect("steam species");
+    let m_h2o = h.sys.species[i_h2o].molar_mass;
+    let q = flow_m3_s(300.0);
+    let (mut steam_kg, mut carbon_kg, mut volatiles_kg) = (0.0f64, 0.0f64, 0.0f64);
+    let mut steps = 0usize;
+    let mut worst_residual = 0.0f64;
+    while steps < 200_000 {
+        let out = h.step(DT, q);
+        steam_kg += out.steam_mol * m_h2o;
+        carbon_kg += (out.oxidised_carbon_mol + out.gasified_carbon_mol) * m_c;
+        volatiles_kg += out.volatile_elements_kg;
+        steps += 1;
+        if steps.is_multiple_of(600) {
+            let solid_left: f64 = h.lumps.iter().map(|x| x.lump.mass_kg()).sum();
+            let residual =
+                (mass_in - solid_left - h.ash_kg - steam_kg - carbon_kg - volatiles_kg).abs();
+            worst_residual = worst_residual.max(residual);
+        }
+        if h.ash_kg > 0.0 {
+            break;
+        }
+    }
+    let solid_left: f64 = h.lumps.iter().map(|x| x.lump.mass_kg()).sum();
+    let residual = (mass_in - solid_left - h.ash_kg - steam_kg - carbon_kg - volatiles_kg).abs();
+    worst_residual = worst_residual.max(residual);
+    let ash_in_lumps: f64 = h.lumps.iter().map(|x| x.lump.ash_kg()).sum();
+    let virgin_left: f64 = h.lumps.iter().map(|x| x.lump.virgin_kg()).sum();
+    let pyrolysed_dry = mass_in - virgin_left;
+    let ash_expected_total = pyrolysed_dry * ash_frac;
+    println!(
+        "virgin burnout: {steps} steps, lumps left {}, mass in {mass_in:.6} kg,          ash sink {:.9} kg, ash in lumps {:.9} kg (pyrolysed-ash total {:.9} kg),          steam {steam_kg:.6} kg, carbon {carbon_kg:.6} kg, volatiles {volatiles_kg:.6} kg,          worst mass residual {worst_residual:.3e} kg",
+        h.lumps.len(),
+        h.ash_kg,
+        ash_in_lumps,
+        ash_expected_total
+    );
+    assert!(
+        h.ash_kg > 0.0,
+        "spent virgin lumps retired with ash into the sink ({:.9} kg)",
+        h.ash_kg
+    );
+    assert!(
+        worst_residual <= 1e-9,
+        "solid mass ledger residual {worst_residual:.3e} kg within 1e-9          (ash sink {:.9} kg of {mass_in:.6} kg in)",
+        h.ash_kg
+    );
+    assert!(
+        (h.ash_kg + ash_in_lumps - ash_expected_total).abs() <= 1e-9,
+        "ash identity: sink + in-lump ash {:.9} kg equals pyrolysed ash          {:.9} kg (row fraction {ash_frac})",
+        h.ash_kg + ash_in_lumps,
+        ash_expected_total
+    );
+}

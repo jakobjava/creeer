@@ -102,13 +102,22 @@ impl Body {
         self.mu / G
     }
 
-    /// Mean density (kg/m³).
+    /// Mean density (kg/m³). 0 for a degenerate body — a non-positive or
+    /// non-finite radius, or a non-finite/negative μ: no such body (audit m2,
+    /// signature unchanged; radius 0 used to give an infinite density).
     pub fn density(&self) -> f64 {
+        if !self.radius.is_finite() || self.radius <= 0.0 || !self.mu.is_finite() || self.mu < 0.0 {
+            return 0.0;
+        }
         self.mass() / (4.0 / 3.0 * std::f64::consts::PI * self.radius * self.radius * self.radius)
     }
 
-    /// Gravity at the surface (m/s²), ignoring rotation.
+    /// Gravity at the surface (m/s²), ignoring rotation. 0 for a degenerate body,
+    /// as [`density`](Self::density) (audit m2, signature unchanged).
     pub fn surface_gravity(&self) -> f64 {
+        if !self.radius.is_finite() || self.radius <= 0.0 || !self.mu.is_finite() || self.mu < 0.0 {
+            return 0.0;
+        }
         self.mu / (self.radius * self.radius)
     }
 }

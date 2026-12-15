@@ -1,0 +1,14 @@
+// The made-up-alloy test pack (G3.2 S6, LAWS law 2 acceptance): an invented
+// zinc row and an invented Cu-Zn alloy family, in values no shipped material
+// has, so the casting tests can prove a Cu-Zn pool casts, freezes and
+// resolves a law from data alone. It lives one directory deeper than the
+// example pack (`tests/packs/alloytest/`, not `tests/packs/` itself) so the
+// directory scans that load every pack in `tests/packs/` — the example mod's
+// tests with their exact counts — are untouched; the S6 test opens this
+// directory on purpose.
+Pack(
+    name: "invented_alloy",
+    version: "0.1.0",
+    description: "Invented zinc row and Cu-Zn alloy curves for the LAWS law 2 made-up-alloy test.",
+    requires: ["base"],
+)

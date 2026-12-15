@@ -23,7 +23,7 @@ impl ServerWorld {
         pivot_local: DVec3,
         across_local: DVec3,
     ) -> Option<(f64, f64, f64)> {
-        let law = self.workpiece_law(&solid.material)?;
+        let law = self.workpiece_law_solid(solid)?;
         if !law.f_m_par.is_finite() || law.f_m_par <= 0.0 || !law.f_v.is_finite() || law.f_v <= 0.0
         {
             return None;
@@ -130,7 +130,7 @@ impl ServerWorld {
         let Some(solid) = self.solids.bodies.get(&id) else {
             return false;
         };
-        let Some(law) = self.workpiece_law(&solid.material) else {
+        let Some(law) = self.workpiece_law_solid(solid) else {
             return false;
         };
         let Some(joint) = (self.world.joints().iter()).find(|j| j.a.0 == idx && j.b.is_none())

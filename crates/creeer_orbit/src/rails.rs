@@ -136,9 +136,19 @@ impl Group {
         (self.radau.x[i], self.radau.v[i])
     }
 
-    /// Adds a push on one of the particles (it must not start in the past).
+    /// Adds a push on one of the particles. Validation mirrors
+    /// `Ephemeris::push` exactly (audit m2): the interval assertions below are the
+    /// same checks with the group indices, so a bad push refuses here at push time
+    /// instead of panicking mid-propagation (an out-of-range `body` used to abort
+    /// inside the force loop, a reversed interval was silently inert).
+    ///
+    /// # Panics
+    /// If the push starts before the group's current time, ends before it starts,
+    /// or names a particle that does not exist.
     pub fn push(&mut self, push: Push) {
         assert!(push.start >= self.radau.t, "the past cannot be pushed");
+        assert!(push.end >= push.start, "a push ends after it starts");
+        assert!(push.body < self.particles.len(), "no such body");
         self.pushes.push(push);
     }
 

@@ -31,6 +31,16 @@ impl ServerWorld {
             .unwrap_or(0.0)
     }
 
+    /// Pair friction of a head on a solid: through its dominant
+    /// constituent (item 2 — a synthesised casting id names no pair).
+    pub(super) fn tool_friction_solid(&self, head: &str, solid: &SolidBody) -> f64 {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.friction_for_solid(head, solid))
+            .unwrap_or(0.0)
+    }
+
     /// The [`Contact`] of a swing's locked head (W3-4) at `energy` (J) on
     /// `workpiece`, travelling `aim` with edge `edge`: profile and hardness
     /// locked at the swing's start, pair friction resolved here on the
@@ -126,6 +136,19 @@ impl ServerWorld {
         }
     }
 
+    /// The workpiece law of a solid: its synthesised alloy law where it
+    /// was born from a pool (G3.2 S6), else its material row's — the one
+    /// solid-law read every strike path shares.
+    pub(super) fn workpiece_law_solid(
+        &self,
+        solid: &SolidBody,
+    ) -> Option<creeer_materials::MatterLaw> {
+        self.items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law_for_solid(solid))
+    }
+
     /// The one strike handler on any dynamic body, grained or grainless
     /// alike: the struck material's law decides what the contact does
     /// through the one sizing in `apply_contact`, and what comes off is
@@ -180,16 +203,18 @@ impl ServerWorld {
         if let Some(style) = locked.mark_style {
             return self.lay_mark_contact(by, piece_id, solid, hit, style, false);
         }
+        let inv = turn.conjugate();
         let grain = solid.grain.unwrap_or(DVec3::Z);
-        let turned = by.is_some_and(|b| self.blade_turned(b));
-        // Compute natural blade orientation in body-local space:
-        // turned == false -> across grain; turned == true -> along grain (cleave / rip planks!).
+        // The blow's edge (GS-3): locked head's edge axis under the held tool's pose, in this body's frame; rolling turns it along/across grain. No wedge edge: across grain, as before. Sizing projects it square to the drive.
         let perp_grain = grain
             .cross(hit.normal)
             .normalize_or(hit.normal.any_orthonormal_vector());
-        let edge_local = if turned { grain } else { perp_grain };
+        let edge_local = self
+            .locked_edge_world(locked)
+            .map(|w| inv * w)
+            .unwrap_or(perp_grain);
 
-        let Some(law) = self.workpiece_law(&solid.material) else {
+        let Some(law) = self.workpiece_law_solid(&solid) else {
             if let Some(by) = by {
                 self.note(by, format!("no material data for {}", solid.material));
             }
@@ -299,6 +324,8 @@ impl ServerWorld {
                 // as `heat_state::enthalpy_joules` books severed matter
                 // (G3.2 step 2; a cold-born flake invented the removal).
                 flake.heat = parent_heat;
+                flake.alloy = solid.alloy.clone();
+                flake.cooling_rate_k_s = solid.cooling_rate_k_s;
                 let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
                 let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
                     .normalize();
@@ -321,8 +348,8 @@ impl ServerWorld {
                 }
             }
             chip_note = Some(note.unwrap_or_else(|| {
-                self.lay_bulk(
-                    &material_name,
+                self.lay_bulk_composition(
+                    &self.composition_of(&solid),
                     density,
                     removed_mass,
                     hit_world,
@@ -336,8 +363,8 @@ impl ServerWorld {
         } else if removed_mass > 0.0 {
             // Any removal lays its matter whole, however small: the solid
             // has lost the volume either way (LAWS 3).
-            self.lay_bulk(
-                &material_name,
+            self.lay_bulk_composition(
+                &self.composition_of(&solid),
                 density,
                 removed_mass,
                 hit_world,

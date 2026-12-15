@@ -93,13 +93,13 @@ impl ServerWorld {
             return Err("nothing presented");
         };
         let (Some(work_law), Some(head_law)) = (
-            self.workpiece_law(&solid.material),
+            self.workpiece_law_solid(&solid),
             self.workpiece_law(head_material),
         ) else {
             restore(self, solid);
             return Err("no material data");
         };
-        let friction = self.tool_friction(head_material, &solid.material);
+        let friction = self.tool_friction_solid(head_material, &solid);
         let inv = turn.conjugate();
         let is_past = matches!(ray, Ray::Past { .. });
         let (origin, dir, max_t, disc) = match ray {
@@ -186,12 +186,14 @@ impl ServerWorld {
             self.lay_bark_strips(&mat, removed_mass, hit_world, *radius, Some(density));
         } else if removed_mass > dust_min_kg {
             match dust {
-                Dust::HeapAt(at) => self.lay_sawdust(&mat, density, removed_mass, at),
+                Dust::HeapAt(at) => {
+                    self.lay_sawdust(&self.composition_of(&solid), density, removed_mass, at)
+                }
                 Dust::None => {}
                 Dust::Scatter => {
                     let hit_world = pos + turn * hit.point;
-                    self.lay_bulk(
-                        &mat,
+                    self.lay_bulk_composition(
+                        &self.composition_of(&solid),
                         density,
                         removed_mass,
                         hit_world,
@@ -367,11 +369,14 @@ impl ServerWorld {
         }
     }
 
-    /// Sawdust at `at`: merged into the same matter's heap there, or laid new.
-    fn lay_sawdust(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
+    /// `mass` kg of sawdust of `material` at the blade `at`: merged into the laid dust heap of
+    /// the same matter already lying there (as digging merges into its heap), or laid as a new
+    /// heap beside the blade. Sawing a log through therefore leaves one pile, not one entity
+    /// per tick.
+    fn lay_sawdust(&mut self, composition: &[(String, f64)], density: f64, mass: f64, at: DVec3) {
         let dust = Bulk {
             mass,
-            composition: vec![(material.to_owned(), 1.0)],
+            composition: composition.to_vec(),
             temperature: 288.15,
             specific_heat: 2700.0,
             grain: 0.03,
@@ -382,8 +387,7 @@ impl ServerWorld {
         let ground = self.ground_under(at);
         let heap = (self.items.laid.iter())
             .find(|(_, (item, centre, _))| {
-                matches!(item, Item::Bulk(b)
-                    if b.composition.len() == 1 && b.composition[0].0 == material)
+                matches!(item, Item::Bulk(b) if b.composition == composition)
                     && (*centre - ground).length_squared() < 0.09
             })
             .map(|(&id, _)| id);

@@ -1,0 +1,35 @@
+// Invented Cu-Zn family for the law-2 made-up-alloy test (G3.2 S6): plausible
+// cast-brass values no shipped row has (70/30 brass density ~8450-8500 kg/m^3,
+// E ~102 GPa, cast yield/UTS in the 200/330 MPa order), flagged estimates in
+// every row. x = Zn mass percent. The porosity and Niyama blocks are omitted
+// on purpose: the base pack's stand (merge by replacing only what a file
+// states).
+(
+    families: [
+        (
+            id: "Cu-Zn",
+            base: "copper_c11000",
+            solute: "zinc_test",
+            density: [(0.0, 8940.0), (10.0, 8780.0), (30.0, 8450.0), (40.0, 8300.0)],
+            liquid_density: [(0.0, 8020.0), (10.0, 8000.0), (30.0, 7900.0), (40.0, 7850.0)],
+            youngs: [(0.0, 117.0e9), (10.0, 112.0e9), (30.0, 102.0e9), (40.0, 97.0e9)],
+            shear: [(0.0, 44.0e9), (10.0, 42.0e9), (30.0, 38.0e9), (40.0, 36.0e9)],
+            yield_strength: [(0.0, 70.0e6), (10.0, 120.0e6), (30.0, 210.0e6), (40.0, 260.0e6)],
+            ultimate: [(0.0, 170.0e6), (10.0, 240.0e6), (30.0, 330.0e6), (40.0, 380.0e6)],
+            elongation: [(0.0, 0.18), (10.0, 0.25), (30.0, 0.32), (40.0, 0.28)],
+            hardness: [(0.0, 0.55e9), (10.0, 0.75e9), (30.0, 1.15e9), (40.0, 1.35e9)],
+            fracture: [(0.0, 45000.0), (40.0, 45000.0)],
+            solidus: [(0.0, 1357.75), (10.0, 1300.0), (30.0, 1223.15), (40.0, 1190.0)],
+            liquidus: [(0.0, 1357.75), (10.0, 1320.0), (30.0, 1228.15), (40.0, 1200.0)],
+            latent: [(0.0, 205000.0), (10.0, 190000.0), (30.0, 175000.0), (40.0, 170000.0)],
+            shrinkage: [(0.0, 0.014), (10.0, 0.015), (30.0, 0.016), (40.0, 0.017)],
+            restitution: 0.3,
+            misrun_fraction: 0.3,
+            das: [(0.1, 107.7e-6), (1.0, 50.0e-6), (10.0, 23.2e-6), (100.0, 10.8e-6), (1000.0, 5.0e-6)],
+            grain: [(0.0, 0.0), (250.0e-6, 250.0e-6)],
+            hall_petch: [(4.0e-6, 60.0e6), (9.0e-6, 40.0e6), (25.0e-6, 24.0e6), (100.0e-6, 12.0e6), (400.0e-6, 6.0e6)],
+            sources: "Invented for the law-2 made-up-alloy test: plausible cast brass values near 70/30 brass handbooks, flagged estimates, no shipped table",
+        ),
+    ],
+    sources: Some("Invented Cu-Zn test-pack curves (law-2 probe); porosity and Niyama blocks inherited from the base pack by merge"),
+)

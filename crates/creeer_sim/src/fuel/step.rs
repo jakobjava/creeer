@@ -42,7 +42,34 @@ fn shrinking_rate(p: &Particle, x: f64, c: f64) -> f64 {
     }
 }
 
+/// Solver saturation guard bounds (K) for the retarget readback: a
+/// lump's temperature saturates at these bounds instead of
+/// extrapolating a vanishing-mass specific enthalpy without bound
+/// (burnout spike). These are NOT row-curve validity limits — the
+/// enthalpy curve extrapolates linearly past its breakpoints
+/// (`Enthalpy::state`) — they are a stated numerical guard on the
+/// temperature readback only; the `heat_j` book itself is never
+/// clamped (pinned by the test below; ADR-0056 S4 addendum).
+pub(crate) const RETARGET_T_MIN_K: f64 = 50.0;
+pub(crate) const RETARGET_T_MAX_K: f64 = 4000.0;
+
 impl FuelLump {
+    fn retarget(&mut self) {
+        let mass = self.mass_kg();
+        if mass > 0.0 {
+            let specific = self.heat_j / mass;
+            self.temp_k = if specific <= self.h_lo_j_kg {
+                RETARGET_T_MIN_K
+            } else if specific >= self.h_hi_j_kg {
+                RETARGET_T_MAX_K
+            } else {
+                self.enthalpy
+                    .temperature(specific, self.temp_k)
+                    .clamp(RETARGET_T_MIN_K, RETARGET_T_MAX_K)
+            };
+        }
+    }
+
     /// Steps the lump `dt` seconds against `env` under `reaction`.
     /// Order (operator split, stated): external heat and drying first
     /// (drying is paid from the step's external heat, so a wet lump's
@@ -273,5 +300,58 @@ impl FuelLump {
         self.heat_j += reaction_heat_j * (kg / carbon_kg) - departing;
         self.retarget();
         departing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RETARGET_T_MAX_K, RETARGET_T_MIN_K};
+    use crate::fuel::FuelLump;
+    use crate::fuel_tests::mat;
+    use crate::heat_state::SolidHeat;
+
+    #[test]
+    fn retarget_saturates_at_the_guard_bounds_while_the_heat_book_stays_unclamped() {
+        // R8 pin: the retarget bounds are a stated solver saturation
+        // guard for the vanishing-mass retarget (the enthalpy curve
+        // itself extrapolates linearly past its breakpoints), not
+        // curve-validity limits — and the sensible-heat book is
+        // never clamped, only the temperature readback saturates.
+        let material = mat("charcoal_wood");
+        let heat = SolidHeat {
+            surface_k: 950.0,
+            core_k: 950.0,
+            moisture_dry: 0.0,
+            charred: 1.0,
+        };
+        let mut lump = FuelLump::new(
+            0.05,
+            &heat,
+            &material,
+            crate::fuel::equiv_radius(0.05, material.density),
+        );
+        let before = lump.sensible_joules();
+        lump.add_sensible_j(1.0e9);
+        assert_eq!(
+            lump.temperature_k(),
+            RETARGET_T_MAX_K,
+            "specific enthalpy past the guard saturates the readback"
+        );
+        let gained = lump.sensible_joules() - before;
+        assert!(
+            (gained - 1.0e9).abs() <= 1.0,
+            "heat book unclamped: gained {gained:.1} J of the 1e9 J added"
+        );
+        lump.add_sensible_j(-2.0e9);
+        assert_eq!(
+            lump.temperature_k(),
+            RETARGET_T_MIN_K,
+            "negative plunge saturates at the low guard"
+        );
+        let lost = before + 1.0e9 - lump.sensible_joules();
+        assert!(
+            (lost - 2.0e9).abs() <= 1.0,
+            "heat book unclamped downward: lost {lost:.1} J of the 2e9 J removed"
+        );
     }
 }

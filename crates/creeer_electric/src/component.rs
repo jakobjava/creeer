@@ -72,6 +72,10 @@ pub enum Kind {
 }
 
 /// The resistance of a closed contact (Ω): a switch's, a fuse's or a breaker's.
+/// Audit m8 would make it a field of those kinds, sourced from pack rows; that needs
+/// the `Kind::Switch`/`Fuse`/`Breaker` literals in the client and tools benches (and
+/// the conductance in `mna`), outside this slice's whitelist, so it is STOPped there
+/// and recorded in the ADR: the shipped value stays this 1 mΩ, pinned bit for bit.
 pub const CONTACT: f64 = 1e-3;
 
 /// What a component remembers between steps.

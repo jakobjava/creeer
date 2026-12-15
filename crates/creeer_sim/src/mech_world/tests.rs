@@ -379,7 +379,8 @@ fn rebuild_scales_with_neighbours_not_parts() {
         axles.push(mw.mount_axle(MountHost::World, DVec3::new(x, y, 0.0), DVec3::Z, 0.04, 0.8));
     }
     mw.step(&ctx(1.0 / 60.0), |_, _| None);
-    let (_, compared) = super::topology_edges::collect_edges(&mw.parts, &mw.belts, &axles);
+    let (_, compared) =
+        super::topology_edges::collect_edges(&mw.parts, &mw.belts, &mw.measured, &axles);
     assert!(
         compared < 50,
         "2000 far-apart axles: {compared} candidate pairs compared (want < 50)"

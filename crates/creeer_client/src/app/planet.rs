@@ -113,12 +113,16 @@ impl Running {
         };
         // Whether the player's own body is not drawn: the camera at its eyes, or near them.
         let mut hide_own = false;
-        // 2D drafting (G3.0) and the measuring tape refresh in both walk and fly,
-        // from the camera as the last frame left it; a click re-aims, so the pin
-        // is exact either way.
-        planet
-            .draft
-            .update(&self.camera, &planet.session.connection);
+        // 2D drafting (G3.0) and the measuring tape refresh in both walk and
+        // fly, exactly once a frame (m14): walking refreshes here, from the
+        // camera as the last frame left it (a click re-aims, so the pin is
+        // exact either way); flying refreshes only after its move, below, with
+        // the post-move camera — never twice.
+        if planet.walking {
+            planet
+                .draft
+                .update(&self.camera, &planet.session.connection);
+        }
         if planet.walking {
             // The keys steer the avatar; the camera follows it.
             self.fly.look(&mut self.camera);
@@ -189,17 +193,17 @@ impl Running {
                 .update(dt, (walk, self.fly.jumping(), thrust));
             hide_own = planet.follow(&mut self.camera, dt);
         } else {
-            // Flying speed follows the height above the ground: the wheel sets how many
-            // heights per second (10 m/s base speed = one height per second at 10 m).
-            let base = self.fly.speed;
-            self.fly.speed = base * planet.altitude(self.camera.position).max(2.0) / 10.0;
-            self.fly.update(&mut self.camera, dt);
-            self.fly.speed = base;
-            // The stake preview (and measuring tape) refresh in fly mode too, as in
-            // walking: pinning must never use a preview frozen before the toggle.
-            planet
-                .draft
-                .update(&self.camera, &planet.session.connection);
+            // Flying speed follows the height above the ground, and the stake
+            // preview (and measuring tape) refresh once, after the move.
+            let altitude = planet.altitude(self.camera.position);
+            fly_move_and_draft_refresh(
+                &mut self.fly,
+                altitude,
+                &mut planet.draft,
+                &mut self.camera,
+                &planet.session.connection,
+                dt,
+            );
             // Round 1/item 1: the fly branch drains too — a crank stop queued
             // by the walk->fly toggle (or focus loss) reaches the server now,
             // not when walking resumes.
@@ -389,6 +393,27 @@ impl Running {
 /// Sends everything the mech queue holds, in order, through `send` (round
 /// 1/item 1: the ONE drain both the walking and fly branches call, so a
 /// crank stop queued by a toggle reaches the server in the first fly frame).
+/// One fly frame's camera move and drafting refresh (m14): flying speed
+/// follows the height above the ground (the wheel sets how many heights per
+/// second; 10 m/s base speed is one height per second at 10 m), and the stake
+/// preview and measuring tape refresh exactly once, aimed with the camera
+/// after the move — pinning never uses a preview frozen before the toggle,
+/// nor one aimed with the pre-move camera.
+pub(super) fn fly_move_and_draft_refresh(
+    fly: &mut crate::fly_camera::FlyCamera,
+    altitude: f64,
+    draft: &mut crate::draft_site::Drafting,
+    camera: &mut Camera,
+    connection: &creeer_server::client::Connection,
+    dt: f64,
+) {
+    let base = fly.speed;
+    fly.speed = base * altitude.max(2.0) / 10.0;
+    fly.update(camera, dt);
+    fly.speed = base;
+    draft.update(camera, connection);
+}
+
 pub(super) fn drain_mech_queue(
     queue: &mut Vec<creeer_net::message::Command>,
     mut send: impl FnMut(creeer_net::message::Command),
@@ -397,3 +422,7 @@ pub(super) fn drain_mech_queue(
         send(cmd);
     }
 }
+
+#[cfg(test)]
+#[path = "planet_frame_tests.rs"]
+mod tests;

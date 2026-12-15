@@ -105,6 +105,9 @@ impl MechWorld {
         self.next_belt = next_belt.max(top_belt.saturating_add(1)).max(1);
         self.revision = revision;
         self.islands.clear();
+        // Measured-gear links are runtime discovery, not saved state: the
+        // provider re-links each mounted gear from its persisted solid.
+        self.measured.clear();
         // Non-finite kept state resets that element (a crafted save); finite
         // state is clamped to what its element can physically carry, so a
         // twist of ~1e300 cannot poison the next step (REVIEW-2 #3).

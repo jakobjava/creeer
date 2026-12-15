@@ -1,4 +1,4 @@
-//! Sleek 8-sector Radial Action Wheel (`Tab`) replacing scattered letter hotkeys with one
+//! Sleek radial Action Wheel (`Tab`) replacing scattered letter hotkeys with one
 //! intuitive muscle-memory hub for Paper Drafting, Carving Jig, Mechanical Parts, Build Kit,
 //! Measuring Tape, Site Staking, Inventory, and Stress View.
 
@@ -18,7 +18,6 @@ const TEXT_DIM: Color32 = Color32::from_rgb(164, 172, 186);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WheelChoice {
     DraftPaper,
-    TurnBlade,
     Mechanical,
     BuildKit,
     MeasureTape,
@@ -27,13 +26,12 @@ pub enum WheelChoice {
     StressView,
 }
 
-const SECTORS: [(WheelChoice, &str, &str); 8] = [
+const SECTORS: [(WheelChoice, &str, &str); 7] = [
     (
         WheelChoice::DraftPaper,
         "White Paper",
         "2D Sketch & Radial Pen",
     ),
-    (WheelChoice::TurnBlade, "Turn Blade", "Turn the blade (Y)"),
     (
         WheelChoice::Mechanical,
         "Mechanical",
@@ -57,6 +55,27 @@ const SECTORS: [(WheelChoice, &str, &str); 8] = [
         "Structural Load Overlay",
     ),
 ];
+
+/// The angle step (rad) between adjacent sector boundaries, drawn and
+/// hovered alike: one sector count drives both paths (LAWS 4 — what is
+/// drawn is what is clicked). Pure, so the agreement is testable without
+/// an egui context.
+fn sector_step() -> f32 {
+    #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+    let sectors = SECTORS.len() as f32;
+    TAU / sectors
+}
+
+/// The sector hovered at pointer angle `angle` (rad from +x, egui y-down):
+/// sector 0 at 12 o'clock (-Y), advancing clockwise.
+fn hover_index(angle: f32) -> usize {
+    #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+    let sectors = SECTORS.len() as f32;
+    let a = (angle + FRAC_PI_2 + TAU / (2.0 * sectors)).rem_euclid(TAU);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let idx = ((a / sector_step()).floor() as usize) % SECTORS.len();
+    idx
+}
 
 /// Interactive radial action wheel state.
 #[derive(Debug, Default)]
@@ -96,11 +115,7 @@ impl ActionWheel {
             if r < inner_r * 0.85 || r > outer_r * 1.45 {
                 return None;
             }
-            // Sector 0 sits at 12 o'clock (-Y), advancing clockwise.
-            let angle = (d.y.atan2(d.x) + FRAC_PI_2 + TAU / 16.0).rem_euclid(TAU);
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let idx = ((angle / (TAU / 8.0)).floor() as usize) % 8;
-            Some(idx)
+            Some(hover_index(d.y.atan2(d.x)))
         });
 
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -109,7 +124,7 @@ impl ActionWheel {
         ));
         painter.rect_filled(full, 0.0, BACKDROP);
 
-        let step = TAU / 8.0;
+        let step = sector_step();
         for (i, &(_, title, _)) in SECTORS.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let a0 = -FRAC_PI_2 + (i as f32 - 0.5) * step;
@@ -196,4 +211,36 @@ fn wedge_polygon(center: Pos2, r0: f32, r1: f32, a0: f32, a1: f32, segs: usize) 
         pts.push(center + Vec2::new(a.cos(), a.sin()) * r0);
     }
     pts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawn_wedges_match_the_hover_sectors() {
+        // LAWS 4: what is drawn is what is clicked. The drawn wedges span
+        // the full circle at one step, every drawn midpoint hovers as its
+        // own sector, and drawn boundaries coincide with hover boundaries.
+        #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+        let expect = TAU / SECTORS.len() as f32;
+        assert!(
+            (sector_step() - expect).abs() < 1e-6,
+            "drawn step {} rad vs full-circle {} rad (TAU/7)",
+            sector_step(),
+            expect
+        );
+        for i in 0..SECTORS.len() {
+            #[allow(clippy::cast_precision_loss)]
+            let fi = i as f32;
+            // Drawn wedge i spans [-pi/2 + (i-0.5)*step, -pi/2 + (i+0.5)*step]
+            // (see the draw loop's a0): its midpoint is -pi/2 + i*step.
+            let mid = -FRAC_PI_2 + fi * sector_step();
+            assert_eq!(hover_index(mid), i, "sector {i} drawn midpoint");
+            let lo = mid - 0.5 * sector_step() + 1e-3;
+            let hi = mid + 0.5 * sector_step() - 1e-3;
+            assert_eq!(hover_index(lo), i, "sector {i} low boundary");
+            assert_eq!(hover_index(hi), i, "sector {i} high boundary");
+        }
+    }
 }

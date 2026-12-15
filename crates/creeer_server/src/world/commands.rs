@@ -27,7 +27,6 @@ impl ServerWorld {
                 | Command::Open(_)
                 | Command::Pick { .. }
                 | Command::Strip
-                | Command::TurnBlade(_)
                 | Command::Bind(_)
                 | Command::BindLying(_)
                 | Command::StrikeLoose { .. }
@@ -95,12 +94,6 @@ impl ServerWorld {
                 // round forgets and re-spawns it for everyone). A compound
                 // piece is told through its root entity's kind.
                 self.changed.push(self.compound_root_of(*id));
-            }
-            Command::TurnBlade(turned) => {
-                let player = (by.and_then(|id| self.index(id)))
-                    .and_then(|i| self.players[i].clone())
-                    .ok_or("only a player turns a blade")?;
-                self.set_blade_turned(&player, *turned);
             }
             Command::Bind(target) => {
                 let by = by.ok_or("only a player")?;

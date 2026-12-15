@@ -6,7 +6,9 @@ use crate::structure::Section;
 use crate::structure::section::STEEL_S235;
 use crate::structure::shapes::{Base, space_frame};
 use crate::world::hull::Hull;
+use crate::world::shape::StaticShape;
 use creeer_math::glam::{DQuat, DVec3};
+use std::sync::Arc;
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -115,6 +117,31 @@ fn a_saved_world_loads_as_it_was_and_goes_on_as_it_would_have() {
     }
     let asleep = |w: &World| w.bodies.iter().filter(|b| b.sleep.asleep).count();
     assert_eq!(asleep(&loaded), asleep(&world));
+}
+
+/// Fixed geometry without volume (or a plane with no normal) is refused on load, as
+/// dynamic shapes already are: stepped, it would panic or let bodies fall through.
+#[test]
+fn a_fixed_box_without_volume_is_refused() {
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Box {
+        center: DVec3::new(12.0, 1.0, 1.0),
+        rotation: DQuat::IDENTITY,
+        half: DVec3::new(0.5, 0.5, 0.0),
+    });
+    assert!(
+        World::from_bytes(&world.to_bytes()).is_err(),
+        "a flat fixed box decoded"
+    );
+    let mut world = World::new(DT);
+    world.statics.push(StaticShape::Plane {
+        normal: DVec3::ZERO,
+        offset: 0.0,
+    });
+    assert!(
+        World::from_bytes(&world.to_bytes()).is_err(),
+        "a plane with no normal decoded"
+    );
 }
 
 #[test]

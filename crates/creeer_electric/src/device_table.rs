@@ -1,8 +1,11 @@
-//! The device catalogue: the shipped diode, battery, solar-module and machine rows
-//! from pack data (`data/electric/devices.ron`), loaded once at startup. The device
-//! equations are in [`crate::devices`]; this module only states their numbers.
+//! The device catalogue: the shipped diode, battery, solar-module, machine,
+//! electrolyzer and induction-motor rows from pack data (`data/electric/devices.ron`),
+//! loaded once at startup. The device equations are in [`crate::devices`],
+//! [`crate::cell`] and [`crate::induction`]; this module only states their numbers.
 
+use crate::cell::{Electrolyzer, ElectrolyzerDef};
 use crate::devices::{Battery, DcMachine, Diode, SolarModule};
+use crate::induction::{InductionMotor, InductionMotorDef};
 use creeer_materials::Curve;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -17,6 +20,8 @@ pub struct DeviceTable {
     batteries: Vec<(String, Battery)>,
     solar_modules: Vec<(String, SolarModule)>,
     machines: Vec<(String, DcMachine)>,
+    electrolyzers: Vec<(String, Electrolyzer)>,
+    induction_motors: Vec<(String, InductionMotor)>,
 }
 
 /// The shipped catalogue (`data/electric/devices.ron`), compiled in for tests and benches.
@@ -31,6 +36,8 @@ struct DevicesDef {
     batteries: Vec<BatteryDef>,
     solar_modules: Vec<SolarDef>,
     machines: Vec<MachineDef>,
+    electrolyzers: Vec<ElectrolyzerDef>,
+    induction_motors: Vec<InductionMotorDef>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -55,6 +62,7 @@ struct BatteryDef {
     available: f64,
     rate: f64,
     cutoff: f64,
+    reconnect: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -135,6 +143,7 @@ impl BatteryDef {
                 self.available,
                 self.rate,
                 self.cutoff,
+                self.reconnect,
             ],
         )?;
         if self.capacity <= 0.0
@@ -143,12 +152,14 @@ impl BatteryDef {
             || self.c1 < 0.0
             || self.rate <= 0.0
             || self.cutoff <= 0.0
+            || self.reconnect < 0.0
         {
             // k = 0 divides by the well rate in the stepper (μ/λ): a catalogue row must
             // state a diffusion rate (audit M3). A hand-built `Battery` with k = 0 still
             // steps finite via the no-diffusion limit in `finish::wells`.
             return Err(format!(
-                "devices: battery {:?} needs capacity > 0, k > 0, R/C >= 0, cutoff > 0",
+                "devices: battery {:?} needs capacity > 0, k > 0, R/C >= 0, cutoff > 0, \
+                 reconnect >= 0 V",
                 self.name
             ));
         }
@@ -169,6 +180,7 @@ impl BatteryDef {
             available: self.available,
             rate: self.rate,
             cutoff: self.cutoff,
+            reconnect: self.reconnect,
         })
     }
 }
@@ -257,6 +269,11 @@ impl MachineDef {
     }
 }
 
+/// The names of one kind's rows.
+fn names<T>(rows: &[(String, T)]) -> Vec<String> {
+    rows.iter().map(|(n, _)| n.clone()).collect()
+}
+
 /// No name twice within one kind.
 fn reject_repeat(kind: &str, names: &[String]) -> Result<(), String> {
     let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -288,38 +305,24 @@ impl DeviceTable {
         for def in &defs.machines {
             table.machines.push((def.name.clone(), def.build()?));
         }
-        reject_repeat(
-            "diode",
-            &table
-                .diodes
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect::<Vec<_>>(),
-        )?;
-        reject_repeat(
-            "battery",
-            &table
-                .batteries
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect::<Vec<_>>(),
-        )?;
-        reject_repeat(
-            "solar module",
-            &table
-                .solar_modules
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect::<Vec<_>>(),
-        )?;
-        reject_repeat(
-            "machine",
-            &table
-                .machines
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect::<Vec<_>>(),
-        )?;
+        for def in &defs.electrolyzers {
+            table.electrolyzers.push((def.name.clone(), def.build()?));
+        }
+        for def in &defs.induction_motors {
+            table
+                .induction_motors
+                .push((def.name.clone(), def.build()?));
+        }
+        for (kind, taken) in [
+            ("diode", names(&table.diodes)),
+            ("battery", names(&table.batteries)),
+            ("solar module", names(&table.solar_modules)),
+            ("machine", names(&table.machines)),
+            ("electrolyzer", names(&table.electrolyzers)),
+            ("induction motor", names(&table.induction_motors)),
+        ] {
+            reject_repeat(kind, &taken)?;
+        }
         Ok(table)
     }
 
@@ -355,6 +358,22 @@ impl DeviceTable {
     /// The DC machine named `name`, if the catalogue states one.
     pub fn machine(&self, name: &str) -> Option<DcMachine> {
         self.machines
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, m)| *m)
+    }
+
+    /// The electrolyzer stack named `name`, if the catalogue states one.
+    pub fn electrolyzer(&self, name: &str) -> Option<Electrolyzer> {
+        self.electrolyzers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, c)| *c)
+    }
+
+    /// The induction motor named `name`, if the catalogue states one.
+    pub fn induction_motor(&self, name: &str) -> Option<InductionMotor> {
+        self.induction_motors
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, m)| *m)

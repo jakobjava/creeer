@@ -11,7 +11,10 @@
 
 use super::hull_build::{edges, merge, triangles};
 use super::hull_narrow::rectangle;
+
+mod sound;
 use creeer_math::glam::{DMat3, DVec3};
+use sound::{mass_props, sound};
 
 /// A face of a hull.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,28 +170,12 @@ impl Hull {
         self.faces[f].ring.iter().map(|&i| self.vertices[i])
     }
 
-    /// Works out the volume and the spread about the centroid (fans of tetrahedra from an
-    /// inner point), moves the hull onto its centroid, and returns where that was.
+    /// Works out the volume and the spread about the centroid, moves the hull onto
+    /// its centroid, and returns where that was.
     fn centre(&mut self) -> DVec3 {
-        #[allow(clippy::cast_precision_loss)] // a few corners
-        let inner = self.vertices.iter().sum::<DVec3>() / self.vertices.len() as f64;
-        let (mut volume, mut moment, mut second) = (0.0, DVec3::ZERO, DMat3::ZERO);
-        let outer = |v: DVec3| DMat3::from_cols(v * v.x, v * v.y, v * v.z);
-        for face in &self.faces {
-            let p = |k: usize| self.vertices[face.ring[k]] - inner;
-            for k in 1..face.ring.len() - 1 {
-                let (a, b, c) = (p(0), p(k), p(k + 1));
-                let det = a.dot(b.cross(c));
-                volume += det / 6.0;
-                moment += (a + b + c) * (det / 24.0);
-                // ∫ x·xᵀ over the tetrahedron (0, a, b, c).
-                second += (outer(a) + outer(b) + outer(c) + outer(a + b + c)) * (det / 120.0);
-            }
-        }
-        let offset = moment / volume;
-        let centroid = inner + offset;
+        let (volume, centroid, spread) = mass_props(&self.vertices, &self.faces);
         self.volume = volume;
-        self.spread = (second - outer(offset) * volume) * (1.0 / volume);
+        self.spread = spread;
         for v in &mut self.vertices {
             *v -= centroid;
         }
@@ -258,7 +245,13 @@ impl creeer_math::codec::Decode for Hull {
         let edges_ok = edges
             .iter()
             .all(|e| e.ends.iter().all(|&i| i < n) && e.faces.iter().all(|&f| f < faces.len()));
-        if n < 4 || faces.len() < 4 || !corners_ok || !edges_ok || volume <= 0.0 {
+        if n < 4
+            || faces.len() < 4
+            || !corners_ok
+            || !edges_ok
+            || volume <= 0.0
+            || !sound(&vertices, &faces, &edges, volume, spread, radius)
+        {
             return Err(r.error("not a hull"));
         }
         Ok(Self {

@@ -80,3 +80,15 @@ fn profiles_read_back() {
     }));
     assert!(from_bytes::<ServerMessage>(&bytes).is_err());
 }
+
+#[test]
+fn turn_blade_tag_31_is_refused_at_protocol_59() {
+    // GS-3 (protocol 55 on its branch; 57 after the round-2 g3 merge;
+    // 59 at the merge seam above g3's 58):
+    // tag 31 was the blade-turn toggle; the mode is deleted (the edge
+    // follows the held tool's pose), so its bytes are refused as an
+    // unknown command at the new protocol.
+    assert_eq!(crate::PROTOCOL_VERSION, 59);
+    let mut r = creeer_math::codec::Reader::new(&[31, 1]);
+    assert!(<Command as creeer_math::codec::Decode>::decode(&mut r).is_err());
+}

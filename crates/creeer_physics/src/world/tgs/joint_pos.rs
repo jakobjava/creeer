@@ -117,7 +117,7 @@ pub(super) fn solve_points_block(
     }
 
     let cross_block = |body: &TgsBody, r_row: DVec3, r_col: DVec3| -> DMat3 {
-        let mut m = DMat3::from_diagonal(body.free_t * body.inv_mass);
+        let mut m = body.inv_mass_mat;
         if body.inv_inertia_world != DMat3::ZERO {
             m -= super::skew(r_row) * body.inv_inertia_world * super::skew(r_col);
         }

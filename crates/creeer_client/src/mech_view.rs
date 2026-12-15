@@ -118,7 +118,7 @@ pub(crate) fn draw(
     let dt_since = c
         .mech_at
         .map_or(0.0, |t| t.elapsed().as_secs_f64().min(0.15));
-    let poses = c.poses();
+    let poses = c.poses_shared();
     // Extrapolated place: a spin angle wraps; a slider's `angle` is a
     // translation (m) and must not.
     let extrapolated = |p: &MechPartView| {
@@ -130,6 +130,15 @@ pub(crate) fn draw(
     };
     let paired_slider: std::collections::BTreeSet<u32> =
         c.mech.pitmans.iter().map(|w| w.slider).collect();
+    // Entities whose solid cells this client holds: a measured gear among
+    // them is drawn from its cells by `solid_view` at its driven pose, so
+    // the analytic contour must not be drawn over it (LAWS 4).
+    let solid_ids: std::collections::BTreeSet<u32> = c
+        .kinds
+        .iter()
+        .filter(|(_, k)| matches!(k, creeer_net::entity::Kind::Solid(_)))
+        .map(|(&id, _)| id.0)
+        .collect();
     for p in &c.mech.parts {
         // A paired slider's eye is drawn by its pitman (below, from the pin).
         if paired_slider.contains(&p.id) {
@@ -158,6 +167,7 @@ pub(crate) fn draw(
             extrapolated(p),
             None,
             &poses,
+            &solid_ids,
         );
     }
     for b in &c.mech.belts {
@@ -176,7 +186,15 @@ fn draw_part(
     angle: f64,
     custom: Option<MeshId>,
     poses: &BTreeMap<EntityId, Pose>,
+    solid_ids: &std::collections::BTreeSet<u32>,
 ) {
+    // A measured gear whose cells this client holds is drawn from those
+    // cells (`solid_view`, driven pose); the analytic contour would lie
+    // about its teeth. Without the cells yet, fall back to the contour at
+    // the measured numbers until the solid arrives.
+    if crate::mech_meshes::gear_drawn_from_cells(p, solid_ids) {
+        return;
+    }
     let (u, _, w) = spin_frame(p.axis, angle);
     let q = cyl_rot(u, w);
     match p.spec {
@@ -366,31 +384,6 @@ fn draw_crank(
         IRON,
     );
 }
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rotation_helpers_are_always_right_handed() {
-        for axis in [
-            DVec3::X,
-            DVec3::Y,
-            DVec3::Z,
-            DVec3::new(1.0, 2.0, -3.0).normalize(),
-        ] {
-            for step in 0..8 {
-                let a = TAU * f64::from(step) / 8.0;
-                let (u, v, w) = spin_frame(axis, a);
-                assert!((DMat3::from_cols(u, v, w).determinant() - 1.0).abs() < 1e-9);
-                let q_spar = frame_rot(u, v);
-                assert!((DMat3::from_quat(q_spar).determinant() - 1.0).abs() < 1e-9);
-                assert!((q_spar * DVec3::X - u).length() < 1e-9);
-                assert!((q_spar * DVec3::Y - v).length() < 1e-9);
-                let q_cyl = cyl_rot(u, w);
-                assert!((q_cyl * DVec3::Y - w).length() < 1e-9);
-                assert!((q_cyl * DVec3::X - u).length() < 1e-9);
-            }
-        }
-    }
-}
+#[path = "mech_view_tests.rs"]
+mod tests;

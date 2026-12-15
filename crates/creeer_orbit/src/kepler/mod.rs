@@ -111,7 +111,16 @@ fn solve_universal(sqrt_mu: f64, r0: f64, sigma: f64, alpha: f64, dt: f64) -> f6
         let value =
             sigma * chi2 * c + (1.0 - alpha * r0) * chi2 * chi * s + r0 * chi - sqrt_mu * dt;
         let slope = sigma * chi * (1.0 - z * s) + (1.0 - alpha * r0) * chi2 * c + r0;
-        (value, slope)
+        if value.is_finite() && slope.is_finite() {
+            (value, slope)
+        } else {
+            // Overflow (audit m1): for α < 0 the Stumpff functions grow like
+            // exp(√|z|), so far out the dominant term (1 − α·r0)·χ³·S carries the
+            // sign of χ and the slope (the radius) is positive and huge. Returning
+            // the signed infinities keeps the bracket sign correct; the iteration
+            // below bisects whenever the residual is not usable, never steps on NaN.
+            (chi.signum() * f64::INFINITY, f64::INFINITY)
+        }
     };
     // F(0) = −√μ·t: the root lies on the side of t. Bracket it by doubling.
     let direction = dt.signum();
@@ -119,15 +128,27 @@ fn solve_universal(sqrt_mu: f64, r0: f64, sigma: f64, alpha: f64, dt: f64) -> f6
         sqrt_mu * alpha * dt
     } else {
         // Vallado's start for hyperbolas: χ ≈ sign(t)·√(−a)·ln(−2μαt / (r0·v0 + sign(t)·
-        // √(−μa)·(1 − r0α))).
+        // √(−μa)·(1 − r0α))). When its argument is ≤ 1 (near-parabolic escapes) the
+        // old fallback was the linear scale √μ·dt/r0, huge compared with the root:
+        // at χ = 100,000 the Stumpff sinh overflowed and the iteration returned NaN
+        // (audit m1). The parabolic scale replaces the linear one only where the
+        // linear guess would overflow: near z = 0, S ≈ 1/6, so
+        // F ≈ (1 − α·r0)·χ³/6 − √μ·t and χ ≈ ∛(6√μ·|t|/(1 − α·r0)), and
+        // near-parabolic roots have |z| of order 1 and live on that scale. Every
+        // guess the old code converged from is kept bit-for-bit: the Stumpff sinh
+        // overflows once √|z| = √(−α)·|χ| passes ≈ 710, so the cubic scale is used
+        // only past that threshold (700 here, inside the safe side).
         let a = 1.0 / alpha;
         let denominator =
             sigma * sqrt_mu + direction * (-sqrt_mu * sqrt_mu * a).sqrt() * (1.0 - r0 * alpha);
         let argument = -2.0 * sqrt_mu * sqrt_mu * alpha * dt / denominator;
+        let linear = sqrt_mu * dt / r0;
         if argument > 1.0 && argument.is_finite() {
             direction * (-a).sqrt() * det::ln(argument)
+        } else if (-alpha).sqrt() * linear.abs() > 700.0 {
+            direction * det::cbrt(6.0 * sqrt_mu * dt.abs() / (1.0 - alpha * r0)).abs()
         } else {
-            sqrt_mu * dt / r0
+            linear
         }
     };
     if guess == 0.0 || !guess.is_finite() {
@@ -163,10 +184,13 @@ fn solve_universal(sqrt_mu: f64, r0: f64, sigma: f64, alpha: f64, dt: f64) -> f6
         if value == 0.0 {
             return chi;
         }
-        let leaves = ((chi - hi) * slope - value) * ((chi - lo) * slope - value) > 0.0;
-        let slow = (2.0 * value).abs() > (step_old * slope).abs();
+        // A non-finite residual (the overflow above) cannot take a Newton step:
+        // bisect instead, so the bracket still closes on the root.
+        let usable = value.is_finite() && slope.is_finite() && slope > 0.0;
+        let leaves = usable && ((chi - hi) * slope - value) * ((chi - lo) * slope - value) > 0.0;
+        let slow = usable && (2.0 * value).abs() > (step_old * slope).abs();
         step_old = step;
-        if leaves || slow {
+        if !usable || leaves || slow {
             step = 0.5 * (hi - lo);
             chi = lo + step;
         } else {
@@ -203,9 +227,21 @@ pub fn eccentric_anomaly(mean: f64, e: f64) -> f64 {
     big_e
 }
 
-/// Solves the hyperbolic Kepler equation M = e·sinh H − H for H (e > 1).
+/// Solves the hyperbolic Kepler equation M = e·sinh H − H for H (e > 1). At e = 1
+/// the equation degenerates to sinh H − H = M; its root at M = 0 is H = 0, returned
+/// directly (the Newton step there is 0/0), and small nonzero M starts from the
+/// near-root cube root ∛(6M) instead of asinh(M), whose first Newton step would
+/// explode because the derivative cosh H − 1 ≈ H²/2 is tiny near H = 0.
 pub fn hyperbolic_anomaly(mean: f64, e: f64) -> f64 {
+    #[allow(clippy::float_cmp)] // a zero mean anomaly is the exact root tested for
+    if mean == 0.0 {
+        return 0.0;
+    }
     let mut h = asinh(mean / e);
+    #[allow(clippy::float_cmp)] // the parabolic limit is the exact e tested for
+    if e == 1.0 && mean.abs() <= 1.0 {
+        h = det::cbrt(6.0 * mean);
+    }
     for _ in 0..100 {
         let f = e * det::sinh(h) - h - mean;
         let step = f / (e * det::cosh(h) - 1.0);

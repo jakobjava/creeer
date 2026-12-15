@@ -62,6 +62,7 @@ fn peeled_strip_material_matches_the_stem_species() {
         profile: creeer_sim::items::ContactProfile::Blunt { tip_radius: 0.02 },
         hardness_pa: 6.0e9,
         material: "steel_s235".into(),
+        edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
     let way = DVec3::new(-0.2, 0.0, -0.98).normalize();
@@ -138,6 +139,7 @@ fn a_tiny_removal_from_a_loose_solid_still_lays_its_matter() {
         }),
         hardness_pa: 6.0e9,
         material: "steel_s235".into(),
+        edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
     let removed_vol = w.work_body(

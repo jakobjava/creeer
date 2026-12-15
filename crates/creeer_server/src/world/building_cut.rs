@@ -80,6 +80,8 @@ pub(super) fn split_solid_at(solid: &SolidBody, gap: f64) -> Option<(SolidBody, 
             SolidBody::from_cells(cells, solid.material.clone(), solid.density, solid.grain);
         frag.pith = solid.pith.clone();
         frag.heat = solid.heat;
+        frag.alloy = solid.alloy.clone();
+        frag.cooling_rate_k_s = solid.cooling_rate_k_s;
         frag
     };
     Some((one(left), one(right)))
@@ -279,12 +281,14 @@ fn refresh_hull_halves(
         if half_cells.is_empty() {
             continue;
         }
-        let sub = SolidBody::from_cells(
+        let mut sub = SolidBody::from_cells(
             half_cells,
             solid.material.clone(),
             solid.density,
             solid.grain,
         );
+        sub.alloy = solid.alloy.clone();
+        sub.cooling_rate_k_s = solid.cooling_rate_k_s;
         let about_local = DVec3::new(0.0, 0.0, origin_z + 0.5 * (lo + hi));
         let f_about = if link.s1 > link.s0 {
             ((about_local.z - origin_z - link.s0) / (link.s1 - link.s0)).clamp(0.0, 1.0)

@@ -45,8 +45,24 @@ pub use renet;
 /// entities, a branch solid carries its tree's seed so the client hangs its
 /// foliage in its own material, and a felled crown is one compound body, so a
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
+/// 55, GS-3 (ADR-0071 D2b; save v32 on its branch): `Command::TurnBlade`
+/// (tag 31) is deleted — a blow's edge direction is the held tool's own edge
+/// axis in its pose at the blow, never by a mode.)
 /// 55, marks on solids (save v32): a `SolidSpec` trails its face marks, and
-/// a marking point's item codec gains its mark style (tag 5).
-/// 56, hand-work drag strokes (ADR-00XX, save still v32): `Command::DragAim`
-/// (tag 34) — the per-tick streamed aim while Use is held with a tool engaged.)
-pub const PROTOCOL_VERSION: u32 = 56;
+/// a marking point's item codec gains its mark style (tag 5).)
+/// 56, measured gear mount (save unchanged at v32): `MechCommand` gains
+/// `MountMeasuredGear` (tag 9) and `MechPartView` trails the solid entity a
+/// measured gear is made of, so the client draws its cells, not a contour.)
+/// 57, GS-7 bond fields (save v33; renumbered at merge above g3's 56): a `Bond` trails its anchor points,
+/// carried mass and drag area, so a drawn solid's external bonds carry
+/// them; standalone spec bytes always carry every field.)
+/// 58, G3.2 S6 alloy castings (save v34; entered as 56 on the branch,
+/// renumbered at merge above g3's 57): a `SolidSpec` trails its alloy
+/// composition and recorded cooling rate.)
+/// 59, GS-3 (ADR-0071 D2b; save v35; entered as 55 on the branch,
+/// renumbered at merge above g3's 58): `Command::TurnBlade` (tag 31) is
+/// deleted — a blow's edge direction is the held tool's own edge axis in
+/// its pose at the blow, never by a mode.)
+/// Hand-work drag strokes (branch-local, renumbered at final merge):
+/// `Command::DragAim` (tag 34) + `ItemLook::drag_engages`.
+pub const PROTOCOL_VERSION: u32 = 59;

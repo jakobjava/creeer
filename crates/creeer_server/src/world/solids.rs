@@ -116,8 +116,6 @@ pub(super) struct Solids {
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
-    /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
-    pub(super) blade_turned: BTreeMap<String, bool>,
     /// Staged promotions (C6): (solid, frame alignment) applied at commit.
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
     /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
@@ -163,26 +161,6 @@ impl ServerWorld {
 }
 
 impl ServerWorld {
-    /// Sets player `player`'s wrist/blade orientation (`false`: cross-cut/notch, `true`: cleave/rip).
-    pub(super) fn set_blade_turned(&mut self, player: &str, turned: bool) {
-        self.solids.blade_turned.insert(player.to_owned(), turned);
-    }
-
-    /// Whether avatar `by`'s blade is currently turned 90° along the grain.
-    pub(super) fn blade_turned(&self, by: EntityId) -> bool {
-        let Some(i) = self.index(by) else {
-            return false;
-        };
-        let Some(player) = self.players[i].as_deref() else {
-            return false;
-        };
-        self.solids
-            .blade_turned
-            .get(player)
-            .copied()
-            .unwrap_or(false)
-    }
-
     /// Encoded `SolidSpec`, revision, colour and foliage seed for body `id`, if a solid.
     pub(super) fn solid_drawn(&self, id: EntityId) -> Option<DrawnSolid> {
         let solid = self.solids.bodies.get(&id)?;
@@ -190,7 +168,7 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.colour(&solid.material));
+            .and_then(|d| d.colour_for_solid(solid));
         let foliage_seed = self.solids.foliage.get(&id).copied();
         let pieces = self.compound_drawn_pieces(id);
         Some((

@@ -385,6 +385,7 @@ impl Store {
 }
 
 mod assembly;
+pub mod casting;
 mod codec;
 mod contact;
 pub mod pool;

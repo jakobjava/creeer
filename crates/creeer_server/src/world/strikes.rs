@@ -10,6 +10,7 @@
 //! ground it digs (G1.5, `digging.rs`): bare hands too, in loose ground.
 
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_net::message::Target;
 use creeer_net::predict::MOST_BUFFER;
 use creeer_sim::{reach, strike};
@@ -94,10 +95,24 @@ impl ServerWorld {
     /// material id. None: bare hands (or a bulk, which has no head).
     pub(super) fn lock_head(&self, by: EntityId) -> Option<super::locked_head::LockedHead> {
         let held = self.carried(by)?;
-        let head = self.held_item(by)?.head()?.clone();
+        let item = self.held_item(by)?;
+        let head = item.head()?.clone();
+        let profile = head.contact();
+        // GS-3: the head piece's edge axis in the locked entity's frame,
+        // captured now (a made tool's head-part turn folded in; a single
+        // piece's body frame is its piece frame). The pose it is read
+        // under is the entity's at the blow (`locked_edge_world`).
+        let (axis_form, axis_turn) = match &item {
+            creeer_sim::items::Item::Made(a) => {
+                let part = &a.parts[a.swinging().head];
+                (part.piece.form, part.turn)
+            }
+            creeer_sim::items::Item::Piece(p, _) => (p.form, DQuat::IDENTITY),
+            creeer_sim::items::Item::Bulk(_) => (head.form, DQuat::IDENTITY),
+        };
         Some(super::locked_head::LockedHead {
             entity: Some(held),
-            profile: head.contact(),
+            profile,
             hardness_pa: self
                 .items
                 .densities
@@ -105,8 +120,30 @@ impl ServerWorld {
                 .and_then(|d| d.hardness(&head.material))
                 .unwrap_or(0.0),
             material: head.material.clone(),
+            edge_axis_piece: super::locked_head::edge_axis_of(axis_form, profile, axis_turn),
             mark_style: head.working.as_ref().and_then(|w| w.mark_style()),
         })
+    }
+
+    /// The locked head's edge axis in the world at the blow (GS-3): the
+    /// locked entity's pose now composed with its locked piece axis — the
+    /// same "follow the body" rule `Aim::Body` applies to the aim point, so
+    /// rolling the held tool during the raise turns the edge, while a tool
+    /// swapped in hand changes no head (identity stayed locked). None: no
+    /// wedge edge, or the locked entity's body is gone — callers keep their
+    /// across-grain fallback then, exactly as before GS-3.
+    pub(super) fn locked_edge_world(
+        &self,
+        locked: &super::locked_head::LockedHead,
+    ) -> Option<DVec3> {
+        if locked.edge_axis_piece == DVec3::ZERO {
+            return None;
+        }
+        let entity = locked.entity?;
+        let i = self.index(entity)?;
+        let pose = self.world.bodies[i].structure.orientation[0];
+        let edge = (pose * locked.edge_axis_piece).normalize_or_zero();
+        (edge != DVec3::ZERO).then_some(edge)
     }
 
     /// Whether avatar `by` may begin a swing at its tick `started`, `bare` hands allowed (on the

@@ -4,6 +4,9 @@
 //! reactions back onto the host structures and rigid bodies.
 
 mod edit;
+pub mod gear_link;
+pub mod gear_measure;
+mod gear_mount;
 mod persist;
 mod rotor;
 mod solver;
@@ -24,6 +27,10 @@ mod tests_gate;
 #[cfg(test)]
 mod tests_hosts;
 #[cfg(test)]
+mod tests_measured_gear;
+#[cfg(test)]
+mod tests_measured_gear_mount;
+#[cfg(test)]
 mod tests_more;
 #[cfg(test)]
 mod tests_persist;
@@ -40,6 +47,12 @@ mod work;
 mod work_cam;
 mod work_chamber;
 
+pub use gear_link::{
+    FitBand, GearMeasureCache, GearMeasureError, MeasuredGear, MeasuredLink, bore_phase,
+    fit_band_for,
+};
+pub use gear_measure::measure_gear;
+pub use gear_mount::MeasuredMountError;
 pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
 pub use types::{

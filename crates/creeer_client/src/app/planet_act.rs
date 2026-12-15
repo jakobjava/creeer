@@ -89,11 +89,6 @@ impl PlanetView {
                 self.send(Command::Strip);
                 return true;
             }
-            Action::TurnBlade => {
-                self.solids.blade_turned = !self.solids.blade_turned;
-                self.send(Command::TurnBlade(self.solids.blade_turned));
-                return true;
-            }
             Action::Tool1 => Some(0),
             Action::Tool2 => Some(1),
             Action::Tool3 => Some(2),

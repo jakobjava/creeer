@@ -188,7 +188,14 @@ impl ServerWorld {
                 .cross(aim_local)
                 .normalize_or(hit.normal.any_orthonormal_vector())
         };
-        let edge_local = if self.blade_turned(by) { grain } else { perp };
+        // GS-3: the locked head's edge under the held tool's pose at the
+        // blow, in the part frame (y, z, axis); no wedge edge keeps the
+        // across-grain fallback above, as before. Sizing projects it
+        // square to the drive, unchanged.
+        let edge_local = self
+            .locked_edge_world(locked)
+            .map(|w| DVec3::new(w.dot(y_frame), w.dot(z_frame), w.dot(axis_cur)))
+            .unwrap_or(perp);
         let Some(law) = self.workpiece_law(&material) else {
             self.note(by, format!("no material data for {material}"));
             return Some(0.0);
