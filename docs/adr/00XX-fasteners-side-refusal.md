@@ -198,16 +198,45 @@ they now read their stated law values.
 | oak_green | 3,400,000 → 3,400,000 | 300,000,000 → 900,000,000 |
 | charcoal_wood | 300,000 (3 MPa/10) → 1,000,000 | 33,333,333 → 300,000,000 |
 
-Test expectations moved: **none**. `cargo test -p creeer_building --release`
-55/55, server `building` 25/25 and `tree_joints` 7/7 pass unedited. The
-asserted joint numbers downstream (EN 1995 slip modulus 708.7 kN/m, the
-long-nail yield/withdrawal) are density-driven in `law.rs`; `across` feeds
-the bearing strength (`law.rs:102`) and `across_stiffness` the embedment
-harmonic stiffness (`law.rs:104`), neither pinned to a moved expectation by
-the existing tests. The four reworked scenarios are green:
+Test expectations moved in the building crate: **none**.
+`cargo test -p creeer_building --release` 55/55, server `building` 25/25 and
+`tree_joints` 7/7 pass unedited. The asserted joint numbers downstream
+(EN 1995 slip modulus 708.7 kN/m, the long-nail yield/withdrawal) are
+density-driven in `law.rs`; `across` feeds the bearing strength
+(`law.rs:102`) and `across_stiffness` the embedment harmonic stiffness
+(`law.rs:104`), neither pinned to a moved expectation by those tests. The
+four reworked scenarios are green:
 `side_refuses_a_wood_with_no_across_grain_data` (now `across = None` *and*
 `f_c_perp = 0`),
 `side_uses_the_laws_stated_across_values_exactly` (2.5 MPa from the law, not
 2.1 MPa from compressive/10; sentinel `e_perp` exact),
 `side_refuses_a_wood_with_no_across_grain_modulus`,
 `shipped_woods_all_carry_across_grain_data` (all 10 woods).
+
+### STOP list (outside whitelist — server bench tests moved)
+
+Full `cargo xtask fast` (once): every step passes until release tests;
+`creeer_server` reports 281 passed, **4 failed**, 41 ignored — all four in
+the bench scene tests, which are outside this branch's whitelist. Proven
+moved by this change, not pre-existing: with base `5713d4e1`'s `side()`
+temporarily restored, `cargo test -p creeer_server --release bench_` passes
+14/14; with the stated-data `side()` it fails the same 4/14 in isolation.
+The bench is spruce C24 throughout (`bench_contract_tests.rs:200`),
+so the inputs that moved are C24's: across 2.1 → 2.5 MPa (stated
+`f_c_perp`), stiffness 366.7 → 370 MPa (stated `e_perp`). Per the round-1
+brief these are STOP+reported, not edited or weakened here:
+
+- `world::bench_contract_tests::the_built_bench_top_meets_the_contract` —
+  built top measures width 0.280 m against the contract.
+- `world::bench_holding_tests::the_blank_is_held_east_and_south_by_hook_and_holdfast`
+  — east push: held 0 N within 2 mm (moved 0.010 m).
+- `world::bench_holding_tests::the_blank_is_held_south_by_the_hook_batten`
+  — south push: held 65 N within 2 mm (moved 0.011 m).
+- `world::bench_holding_tests::a_hammer_tap_on_the_holdfast_frees_the_blank`
+  — after 3 taps the blank lifted 0.000 m.
+
+A server-side follow-up (bench scene / its expectations, both outside this
+whitelist) must decide whether the bench build's fastener selection or the
+contract numbers were tuned to the invented C24 values; the stated pack
+values themselves are not in question (EN 338 C24: f_c,90 2.5 MPa,
+E₉₀,mean 0.37 GPa).
