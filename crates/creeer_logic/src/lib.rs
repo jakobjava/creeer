@@ -11,6 +11,7 @@ mod run;
 mod sandbox;
 mod save;
 mod script;
+mod script_state;
 mod signal;
 
 pub use block::{Compare, Kind, Pid};
@@ -29,3 +30,9 @@ mod audit_tests;
 
 #[cfg(test)]
 mod audit2_tests;
+
+#[cfg(test)]
+mod minors_tests;
+
+#[cfg(test)]
+mod minors_b_tests;

@@ -48,24 +48,29 @@ impl Default for Limits {
     }
 }
 
-/// A running (or stopped) microcontroller.
+/// A running (or stopped) microcontroller. Its fields are crate-visible so its save/restart
+/// and tick-skip halves can live in `script_state.rs` (`script.rs` is capped at 400 lines).
 pub struct Script {
-    lua: Lua,
-    source: String,
-    inputs: usize,
-    outputs: usize,
-    limits: Limits,
+    pub(crate) lua: Lua,
+    pub(crate) source: String,
+    pub(crate) inputs: usize,
+    pub(crate) outputs: usize,
+    pub(crate) limits: Limits,
     /// Instructions run this tick, and its budget.
-    used: Arc<AtomicU64>,
-    budget: Arc<AtomicU64>,
-    stopped: Arc<AtomicBool>,
-    rng: Arc<Mutex<[u64; 4]>>,
-    log: Arc<Mutex<Vec<String>>>,
-    tick: Option<Function>,
-    input: Table,
-    output: Table,
+    pub(crate) used: Arc<AtomicU64>,
+    pub(crate) budget: Arc<AtomicU64>,
+    pub(crate) stopped: Arc<AtomicBool>,
+    pub(crate) rng: Arc<Mutex<[u64; 4]>>,
+    pub(crate) log: Arc<Mutex<Vec<String>>>,
+    pub(crate) tick: Option<Function>,
+    pub(crate) input: Table,
+    pub(crate) output: Table,
+    /// The `memory` table handed to the script (its identity is checked, m6b).
+    pub(crate) memory: Table,
+    /// Whether the network's tick ceiling skipped this script last tick (m7).
+    pub(crate) skipped: bool,
     /// Why it stopped, if it did.
-    halted: Option<String>,
+    pub(crate) halted: Option<String>,
 }
 
 impl std::fmt::Debug for Script {
@@ -103,16 +108,30 @@ impl Script {
         rng: [u64; 4],
         memory: &[u8],
     ) -> Self {
+        Self::build(source, (inputs, outputs), limits, rng, memory, true)
+    }
+
+    /// Builds the Lua state and its tables; with `execute`, runs the top level, without it
+    /// (a halted script from a save, m6c) only restores `memory` and the sandbox, so the
+    /// script's top level cannot run a second time.
+    pub(crate) fn build(
+        source: &str,
+        (inputs, outputs): (usize, usize),
+        limits: Limits,
+        rng: [u64; 4],
+        memory: &[u8],
+        execute: bool,
+    ) -> Self {
         let libs = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
         let lua = Lua::new_with(libs, LuaOptions::default()).expect("Lua starts");
         let (used, budget) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         let stopped = Arc::new(AtomicBool::new(false));
         let (rng, log) = (Arc::new(Mutex::new(rng)), Arc::new(Mutex::new(Vec::new())));
-        let (input, output) = (
-            lua.create_table().expect("a table"),
-            lua.create_table().expect("a table"),
-        );
+        let table = |lua: &Lua| lua.create_table().expect("a table");
         let mut script = Self {
+            input: table(&lua),
+            output: table(&lua),
+            memory: table(&lua),
             lua,
             source: source.to_owned(),
             inputs,
@@ -124,18 +143,21 @@ impl Script {
             rng,
             log,
             tick: None,
-            input,
-            output,
+            skipped: false,
             halted: None,
         };
-        if let Err(e) = script.start(memory) {
+        if execute {
+            if let Err(e) = script.start(memory) {
+                script.halted = Some(e.to_string());
+            }
+        } else if let Err(e) = script.prepare(memory) {
             script.halted = Some(e.to_string());
         }
         script
     }
 
     /// A script as a save held it (`save.rs`): started again from its source with its `memory`,
-    /// or stopped as it was.
+    /// or stopped as it was — a stopped one without re-executing its top level (m6c).
     pub(crate) fn loaded(
         source: &str,
         pins: (usize, usize),
@@ -144,14 +166,18 @@ impl Script {
         memory: &[u8],
         halted: Option<String>,
     ) -> Self {
-        let mut script = Self::with_memory(source, pins, limits, rng, memory);
-        if halted.is_some() {
-            script.halted = halted;
+        match halted {
+            Some(reason) => {
+                let mut script = Self::build(source, pins, limits, rng, memory, false);
+                script.halted = Some(reason);
+                script
+            }
+            None => Self::with_memory(source, pins, limits, rng, memory),
         }
-        script
     }
 
-    fn start(&mut self, memory: &[u8]) -> mlua::Result<()> {
+    /// Installs the sandbox and the game's three tables (with `memory` restored), ready to run.
+    fn prepare(&mut self, memory: &[u8]) -> mlua::Result<()> {
         sandbox::install(
             &self.lua,
             Arc::clone(&self.stopped),
@@ -166,7 +192,32 @@ impl Script {
         let globals = self.lua.globals();
         globals.set("input", &self.input)?;
         globals.set("output", &self.output)?;
-        globals.set("memory", persist::read(&self.lua, memory)?)?;
+        let memory = persist::read(&self.lua, memory)?;
+        globals.set("memory", &memory)?;
+        self.memory = memory;
+        self.lua.set_memory_limit(self.limits.memory)?;
+        Ok(())
+    }
+
+    /// The first of the game's globals the script replaced with its own table, if any (m6b).
+    fn reassigned_global(&self) -> Option<&'static str> {
+        let globals = self.lua.globals();
+        for (name, held) in [
+            ("input", &self.input),
+            ("output", &self.output),
+            ("memory", &self.memory),
+        ] {
+            match globals.get::<Value>(name) {
+                Ok(Value::Table(t)) if t.to_pointer() == held.to_pointer() => {}
+                _ => return Some(name),
+            }
+        }
+        None
+    }
+
+    fn start(&mut self, memory: &[u8]) -> mlua::Result<()> {
+        self.prepare(memory)?;
+        let globals = self.lua.globals();
         let (used, budget, stopped) = (
             Arc::clone(&self.used),
             Arc::clone(&self.budget),
@@ -183,7 +234,11 @@ impl Script {
                 Ok(VmState::Continue)
             },
         )?;
-        self.lua.set_memory_limit(self.limits.memory)?;
+        // A budget below one hook stride cannot be enforced at that granularity (m6d): it
+        // does no work at all, at start or in a tick. Zero means zero.
+        if self.limits.instructions < u64::from(STRIDE) {
+            return Err(mlua::Error::runtime("out of its instruction budget"));
+        }
         // The start budget is capped as well as the tick budget: an uncapped saturating
         // multiply would turn a huge limit into "runs forever at load".
         self.charge(
@@ -205,13 +260,20 @@ impl Script {
                 ));
             }
         }
+        if let Some(name) = self.reassigned_global() {
+            return Err(mlua::Error::runtime(format!(
+                "script reassigned global `{name}`; input, output and memory are the game's tables"
+            )));
+        }
         Ok(())
     }
 
-    /// A new budget of `instructions`.
-    fn charge(&self, instructions: u64) {
+    /// A new budget of `instructions`, with the stopped flag cleared (m6c): a fresh charge
+    /// is a fresh start, never still paying for the last run's overrun.
+    pub(crate) fn charge(&self, instructions: u64) {
         self.used.store(0, Ordering::Relaxed);
         self.budget.store(instructions, Ordering::Relaxed);
+        self.stopped.store(false, Ordering::Relaxed);
     }
 
     /// Runs one tick of `dt` seconds on `inputs`: each output as the script left it (`None`
@@ -221,21 +283,44 @@ impl Script {
         let Some(tick) = self.tick.clone().filter(|_| self.halted.is_none()) else {
             return none;
         };
+        if self.limits.instructions < u64::from(STRIDE) {
+            self.halted = Some("out of its instruction budget".to_owned());
+            return none;
+        }
+        self.skipped = false;
         self.charge(self.limits.instructions);
         let result = self.pass_inputs(inputs).and_then(|()| tick.call::<()>(dt));
         if let Err(e) = result {
             self.halted = Some(stop_reason(&e));
             return none;
         }
-        (1..=self.outputs)
-            .map(|k| match self.output.raw_get::<Value>(k) {
-                Ok(Value::Boolean(b)) => Some(Signal::Bool(b)),
-                #[allow(clippy::cast_precision_loss)] // Lua's integers as the game's numbers
-                Ok(Value::Integer(i)) => Some(Signal::Number(i as f64)),
-                Ok(Value::Number(x)) => Some(Signal::Number(x)),
-                _ => None,
-            })
-            .collect()
+        if let Some(name) = self.reassigned_global() {
+            self.halted = Some(format!(
+                "script reassigned global `{name}`; input, output and memory are the game's tables"
+            ));
+            return none;
+        }
+        let mut set = Vec::with_capacity(self.outputs);
+        for k in 1..=self.outputs {
+            match self.output.raw_get::<Value>(k) {
+                Ok(Value::Boolean(b)) => set.push(Some(Signal::Bool(b))),
+                Ok(Value::Integer(i)) => {
+                    #[allow(clippy::cast_precision_loss)] // Lua's integers as the game's numbers
+                    set.push(Some(Signal::Number(i as f64)));
+                }
+                Ok(Value::Number(x)) => set.push(Some(Signal::Number(x))),
+                Ok(Value::Nil) => set.push(None),
+                Ok(other) => {
+                    self.halted = Some(format!(
+                        "output[{k}] is a {}, not a number or boolean",
+                        persist::type_name(&other)
+                    ));
+                    return none;
+                }
+                Err(_) => set.push(None),
+            }
+        }
+        set
     }
 
     fn pass_inputs(&self, inputs: &[Signal]) -> mlua::Result<()> {
@@ -280,31 +365,6 @@ impl Script {
     /// The bytes of memory it uses.
     pub fn memory_used(&self) -> usize {
         self.lua.used_memory()
-    }
-
-    /// Its `memory` table as a save keeps it, and its random generator's state.
-    pub(crate) fn saved(&self) -> (Vec<u8>, [u64; 4]) {
-        let memory = self
-            .lua
-            .globals()
-            .get::<Value>("memory")
-            .map(|m| persist::write(&m))
-            .unwrap_or_default();
-        let rng = *self.rng.lock().unwrap_or_else(PoisonError::into_inner);
-        (memory, rng)
-    }
-
-    /// Starts it again from its source, its `memory` kept (after an edit, or a stop).
-    #[must_use]
-    pub fn restarted(&self, source: &str) -> Self {
-        let (memory, rng) = self.saved();
-        Self::with_memory(
-            source,
-            (self.inputs, self.outputs),
-            self.limits,
-            rng,
-            &memory,
-        )
     }
 }
 

@@ -1,50 +1,95 @@
 //! A script's `memory` table as a save keeps it: its data (booleans, numbers, strings and
 //! tables of them, keyed by numbers, strings or booleans), in the order `pairs` visits it.
-//! Functions, coroutines and the like are not data: they are left out, as are tables nested
-//! deeper than [`DEPTH`] (a table that holds itself would never end).
+//! The format is a tree, so a graph it cannot keep is refused at write instead of being
+//! silently unfolded or dropped (m2, ADR-00XX-logic-minors): the same table reached twice
+//! (aliased, or a cycle through an ancestor), a function/coroutine/userdata value or key, a
+//! table with a metatable (its defaults and metamethods would vanish), a table nested past
+//! [`DEPTH`], and a `memory` that is not a table at all. The flat subset above — acyclic,
+//! unaliased, metatable-free tables within the depth cap — writes byte-identical bytes to
+//! the writer this replaced.
 
 use creeer_math::codec::{Reader, Writer};
-use mlua::{Lua, Table, Value};
+use mlua::{Function, Lua, Table, Value};
+use std::ffi::c_void;
 
 /// How deep tables nest in a save.
 const DEPTH: usize = 32;
 
-/// `memory` as bytes.
-pub(crate) fn write(memory: &Value) -> Vec<u8> {
+/// `memory` as bytes, or why it cannot be kept: the error names the refused feature.
+/// `lua` is for Lua's own `getmetatable` (mlua has no table-metatable getter): a table
+/// with a metatable answers non-nil there, a plain table nil.
+pub(crate) fn write(lua: &Lua, memory: &Value) -> Result<Vec<u8>, String> {
+    let Value::Table(t) = memory else {
+        return Err(format!(
+            "memory: memory is a {}, not a table; only a table can be kept in a save",
+            type_name(memory)
+        ));
+    };
+    let getmetatable: Function = lua
+        .globals()
+        .get("getmetatable")
+        .map_err(|e| format!("memory: cannot look up getmetatable ({e})"))?;
     let mut w = Writer::new();
-    if let Value::Table(t) = memory {
-        table(t, &mut w, 0);
-    } else {
-        w.varint(0);
-    }
-    w.finish()
+    let mut seen = vec![t.to_pointer()];
+    let mut ancestors = vec![t.to_pointer()];
+    table(&getmetatable, t, &mut w, 0, &mut seen, &mut ancestors)?;
+    Ok(w.finish())
 }
 
-fn table(t: &Table, w: &mut Writer, depth: usize) {
+pub(crate) fn type_name(v: &Value) -> &'static str {
+    match v {
+        Value::Nil => "nil",
+        Value::Boolean(_) => "boolean",
+        Value::Integer(_) | Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Table(_) => "table",
+        Value::Function(_) => "function",
+        Value::Thread(_) => "thread",
+        _ => "userdata",
+    }
+}
+
+fn table(
+    getmetatable: &Function,
+    t: &Table,
+    w: &mut Writer,
+    depth: usize,
+    seen: &mut Vec<*const c_void>,
+    ancestors: &mut Vec<*const c_void>,
+) -> Result<(), String> {
+    let metatable = getmetatable
+        .call::<Value>(Value::Table(t.clone()))
+        .map_err(|e| format!("memory: cannot check a table's metatable ({e})"))?;
+    if !matches!(metatable, Value::Nil) {
+        return Err(
+            "memory: a table has a metatable, which a save cannot keep (metatables are not data)"
+                .to_owned(),
+        );
+    }
+    // `pairs` here is the sandbox's: it refuses table/function keys with an error naming
+    // the key's type, which propagates as this table's refusal (never a silently dropped
+    // entry). A metatable's `__pairs` cannot hijack the walk: it was refused just above.
     let entries: Vec<(Value, Value)> = t
         .pairs::<Value, Value>()
-        .filter_map(Result::ok)
-        .filter(|(k, v)| is_key(k) && is_data(v, depth))
-        .collect();
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("memory: cannot read a table's entries ({e})"))?;
     w.varint(entries.len() as u64);
     for (k, v) in &entries {
-        value(k, w, depth);
-        value(v, w, depth);
+        value(getmetatable, k, w, depth, seen, ancestors, true)?;
+        value(getmetatable, v, w, depth, seen, ancestors, false)?;
     }
+    Ok(())
 }
 
-fn is_key(v: &Value) -> bool {
-    matches!(
-        v,
-        Value::Boolean(_) | Value::Integer(_) | Value::Number(_) | Value::String(_)
-    )
-}
-
-fn is_data(v: &Value, depth: usize) -> bool {
-    is_key(v) || (matches!(v, Value::Table(_)) && depth + 1 < DEPTH)
-}
-
-fn value(v: &Value, w: &mut Writer, depth: usize) {
+fn value(
+    getmetatable: &Function,
+    v: &Value,
+    w: &mut Writer,
+    depth: usize,
+    seen: &mut Vec<*const c_void>,
+    ancestors: &mut Vec<*const c_void>,
+    is_key: bool,
+) -> Result<(), String> {
     match v {
         Value::Boolean(b) => w.u8(u8::from(*b)),
         Value::Integer(i) => {
@@ -60,11 +105,44 @@ fn value(v: &Value, w: &mut Writer, depth: usize) {
             w.bytes_with_length(&s.as_bytes());
         }
         Value::Table(t) => {
+            if is_key {
+                return Err(
+                    "memory: a table is keyed by a table, which a save cannot keep".to_owned(),
+                );
+            }
+            if depth + 1 >= DEPTH {
+                return Err(
+                    "memory: a table is nested too deep for a save (past the depth cap)".to_owned(),
+                );
+            }
+            let ptr = t.to_pointer();
+            if ancestors.contains(&ptr) {
+                return Err(
+                    "memory: a table holds itself (a cycle), which a save cannot keep".to_owned(),
+                );
+            }
+            if seen.contains(&ptr) {
+                return Err(
+                    "memory: the same table is aliased (reached twice), which a save cannot keep"
+                        .to_owned(),
+                );
+            }
+            seen.push(ptr);
+            ancestors.push(ptr);
             w.u8(5);
-            table(t, w, depth + 1);
+            let written = table(getmetatable, t, w, depth + 1, seen, ancestors);
+            ancestors.pop();
+            written?;
         }
-        _ => unreachable!("only data is written"),
+        other => {
+            return Err(format!(
+                "memory: a {} cannot be kept in a save ({} are not data)",
+                type_name(other),
+                type_name(other)
+            ));
+        }
     }
+    Ok(())
 }
 
 /// The `memory` table from bytes written by [`write`] (an empty one from none). Tables nested

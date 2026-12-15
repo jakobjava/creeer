@@ -138,8 +138,24 @@ impl Pure {
             Self::Sub => Signal::Number(at(0).number() - at(1).number()),
             Self::Mul => Signal::Number(numbers().product()),
             Self::Div => Signal::Number(at(0).number() / at(1).number()),
-            Self::Min => Signal::Number(numbers().fold(f64::INFINITY, f64::min)),
-            Self::Max => Signal::Number(numbers().fold(f64::NEG_INFINITY, f64::max)),
+            // NaN propagates (m4): `f64::min`/`max` silently discard a NaN operand, which
+            // would mask a broken sensor by behaving as if that input were absent. Any NaN
+            // input makes the result NaN. The empty-input identities (+∞ / −∞, the fold
+            // seeds) are unchanged in this slice.
+            Self::Min => Signal::Number(numbers().fold(f64::INFINITY, |acc, x| {
+                if acc.is_nan() || x.is_nan() {
+                    f64::NAN
+                } else {
+                    acc.min(x)
+                }
+            })),
+            Self::Max => Signal::Number(numbers().fold(f64::NEG_INFINITY, |acc, x| {
+                if acc.is_nan() || x.is_nan() {
+                    f64::NAN
+                } else {
+                    acc.max(x)
+                }
+            })),
             Self::Select => {
                 if at(0).truth() {
                     at(1)

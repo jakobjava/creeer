@@ -21,6 +21,13 @@ use std::sync::{Arc, Mutex};
 
 /// Lines kept of what a script prints.
 const LOG_LINES: usize = 64;
+/// Bytes kept of what a script prints, in total across those lines (m6e): the log lives on
+/// the Rust side, outside the script's Lua memory limit, so it needs its own bound — 64 KiB
+/// holds scores of ordinary diagnostic lines (and the panel only ever shows the last one),
+/// while one 200 KB line retained 64 times would be ~12 MB of unaccounted host memory. A
+/// line longer than the cap is truncated to it (on a character boundary); older lines are
+/// evicted whole until the total fits.
+pub(crate) const LOG_BYTES: usize = 64 * 1024;
 
 /// Run once, with `__stopped` and `__print` given, before the script.
 const PRELUDE: &str = r##"
@@ -109,10 +116,21 @@ pub(crate) fn install(
         let mut log = log
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut line = line;
+        while line.len() > LOG_BYTES {
+            let mut cut = LOG_BYTES;
+            while !line.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            line.truncate(cut);
+        }
         if log.len() == LOG_LINES {
             log.remove(0);
         }
         log.push(line);
+        while log.len() > 1 && log.iter().map(String::len).sum::<usize>() > LOG_BYTES {
+            log.remove(0);
+        }
         Ok(())
     })?;
     lua.load(PRELUDE)
