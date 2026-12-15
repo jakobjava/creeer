@@ -349,16 +349,21 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     // The bench structure keeps the root's id (the last part fastened in).
     let bench_id = root;
 
-    // The holdfast: forged bars as one made item, tapped into the dog slot past
-    // the blank's east edge, its tip down the blank's east face to the bench top,
-    // shank angled in the slot. A made item's body is one convex hull about its
-    // bars, so its diagonal face (shank foot to tip) is real geometry the jam must
-    // reckon with: the bend is placed (at the chosen lean) so the tip's end
-    // reaches the bench top (west face flush the blank's east face, the east
-    // stop) and the shank passes through the slot's middle at the bench top —
-    // diagonal on the slot's west corner, shank wedged across the slot: the jam
-    // (measured, ADR-00XX). Through solid top slab instead, the hull explodes.
-    let hf = jam_holdfast(&mut w, &sc);
+    // Bench and blank settle first, unaided: the jam's wedge is tapped
+    // home afterwards on the settled bench (round 3), because jamming
+    // before the settle loses its bite as the blank creeps east during
+    // it (measured: east held 0 N). The holdfast itself — forged bars as
+    // one made item, tapped into the dog slot past the blank's east
+    // edge, its tip down the blank's east face to the bench top, shank
+    // angled in the slot — is `jam_home` (`cog_jam.rs`): the bend is
+    // placed so the tip's end reaches the bench top (west face flush
+    // the blank's east face, the east stop) and the shank passes
+    // through the slot's middle at the bench top, diagonal on the
+    // slot's corners, then hammer taps drive the wedge tight.
+    for _ in 0..150 {
+        w.step();
+    }
+    let hf = jam::jam_home(&mut w, &sc);
 
     let site = CogSite {
         bench: bench_id,
@@ -368,8 +373,8 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         east,
         north,
     };
-    // Settled: the jam takes its bite and everything rests.
-    for _ in 0..150 {
+    // Settled: the jam's bite taken, everything rests.
+    for _ in 0..30 {
         w.step();
     }
     (w, site)
