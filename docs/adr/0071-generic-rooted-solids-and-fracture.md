@@ -1759,7 +1759,12 @@ state, LAWS 7; no `crowned` check exists to re-point).
   The branch-blow test's *staging* now re-stands per refused blow (the
   plan's staging lesson; on GS-8's birth order its once-staging failed —
   `160 blows did not part it` — while the base passed; assertions
-  untouched). The piece-by-piece test passes as staged.
+  untouched). The piece-by-piece test passes as staged. Likewise
+  `a_branch_bond_holds_under_load_and_severs_above_its_strength` now stages
+  the bonded branch reaching 2× break stress under the gentlest total load
+  (measured: base first bond 85 kN ≈ 15 g severs; GS-8 record-order first
+  bond 170 kN ≈ 31 g lets crown drag cancel the sustained count) —
+  staging only, its 0.3×/2×/ledger assertions unchanged.
 - Powered saw on a crowned stem: still refused by GS-13's
   `has_kept_branches` guard (existing tests pin it); the GS-5 handler
   half is proved above. Saw leg flagged for the GS-13 merge seam.

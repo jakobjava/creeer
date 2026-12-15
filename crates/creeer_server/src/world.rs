@@ -34,9 +34,7 @@ pub struct ServerWorld {
     pub data: Arc<Data>,
     /// The terrain (its edits are the world's).
     pub terrain: Arc<Terrain>,
-    /// The physics world.
     pub world: World,
-    /// The planet's data file.
     pub planet: String,
     /// Ticks stepped.
     pub tick: u64,

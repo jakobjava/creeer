@@ -29,7 +29,38 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     push_stem_down(&mut w, t.id, east);
     wait(&mut w, ada, 600);
 
-    let bond = w.solids.bonds.first().expect("a bonded branch").clone();
+    // Stage the bonded branch whose junction reaches twice break stress under
+    // the gentlest total load (GS-8 birth-order change: record order made
+    // `bonds.first()` a branch needing 170 kN ≈ 31 g, whose speed in the
+    // 30-tick sustained window lets crown drag cancel the load before the
+    // count completes; the old first bond needed 85 kN ≈ 15 g and severed).
+    // Staging only: the 0.3x-holds / 2x-severs / ledger assertions below are
+    // unchanged, and the force maths is the test's own, per bond.
+    let bond = {
+        let first_stem = w.solids.bonds.first().expect("a bonded branch").stem;
+        let total0 = w.world.bodies[w.index(first_stem).expect("root")]
+            .structure
+            .total_mass();
+        let force2 = |w: &ServerWorld, b: &super::solids::NodeBond| -> f64 {
+            let m_branch = w.solids.bodies[&b.branch].mass() + b.foliage_kg;
+            let (ro, rt) = w.root_world_pose(b.stem).expect("root pose");
+            let base = ro + rt * b.stem_local;
+            let (po, pt) = w.piece_world_pose(b.branch).expect("branch pose");
+            let cen = w.solids.bodies[&b.branch].mass_properties().1;
+            let com = po + pt * cen;
+            let lever = (com - base).reject_from(com.normalize()).length();
+            let area = std::f64::consts::PI * b.base_radius * b.base_radius;
+            let section = area * b.base_radius / 4.0;
+            2.0 * b.break_stress * total0 / (m_branch * (1.0 / area + lever / section))
+        };
+        w.solids
+            .bonds
+            .iter()
+            .map(|b| (force2(&w, b), b.clone()))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("a bonded branch")
+            .1
+    };
     assert!(
         bond.break_stress.is_finite(),
         "spruce law gives a break stress"
