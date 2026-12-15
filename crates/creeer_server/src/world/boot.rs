@@ -65,6 +65,7 @@ impl ServerWorld {
             mech: mech::MechState::new(),
             watch: site::Watch::default(),
             creative: false,
+            hot: hot_site_discover::HotSites::default(),
         }
     }
 }

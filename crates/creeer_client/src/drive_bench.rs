@@ -3,7 +3,7 @@
 //! flywheel with a brake on it; a belt drive with a load that can pull past what the belt
 //! grips (it slips).
 
-use creeer_electric::{Battery, Circuit, ComponentId, DcMachine, GROUND, Kind};
+use creeer_electric::{Circuit, ComponentId, DeviceTable, GROUND, Kind};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, Grip, HOUSING, Node, belt_capacity};
 use creeer_sim::drive::{self, MachineLink};
@@ -67,14 +67,20 @@ impl DriveBench {
         // drivetrain's first part (its inertia and friction the drivetrain's).
         let mut c = Circuit::new();
         let (mid, top, fed) = (c.node(), c.node(), c.node());
-        c.battery(mid, GROUND, Battery::lead_acid_12v_100ah());
-        c.battery(top, mid, Battery::lead_acid_12v_100ah());
+        let devices = DeviceTable::reference();
+        let lead = devices
+            .battery("lead_acid_12v_100ah")
+            .expect("the shipped lead_acid_12v_100ah row");
+        c.battery(mid, GROUND, lead.clone());
+        c.battery(top, mid, lead);
         let switch = c.add(Kind::Switch, top, fed);
-        let scooter = DcMachine::SCOOTER_24V;
+        let scooter = devices
+            .machine("SCOOTER_24V")
+            .expect("the shipped SCOOTER_24V row");
         let machine = c.machine(
             fed,
             GROUND,
-            DcMachine {
+            creeer_electric::DcMachine {
                 inertia: 0.0,
                 friction: 0.0,
                 ..scooter

@@ -37,22 +37,41 @@ impl Network {
     }
 
     /// Carries `tracer`'s content by the flows its last step found, for `dt` seconds; the parts
-    /// it took.
+    /// it took. A step cut where a tank ran dry recorded its pieces (`dry.rs`): they are
+    /// replayed in order across the whole `dt`, each with its own flows and actually-drawn
+    /// demands, so content moves by the water that left in every piece — not by the last
+    /// piece's (dry, near-nought) flows for the whole step.
     pub fn carry(&self, tracer: &mut Tracer, dt: f64) -> usize {
         let rho = self.liquid.density;
         let (mut flows, mut draws) = std::mem::take(&mut tracer.given);
-        flows.clear();
-        flows.extend(
-            self.links
-                .iter()
-                .map(|l| if l.open { rho * l.flow } else { 0.0 }),
-        );
-        draws.clear();
-        draws.extend(self.nodes.iter().map(|n| match n.kind {
-            NodeKind::Junction { demand } => rho * demand,
-            _ => 0.0,
-        }));
-        let parts = tracer.step(&flows, &draws, dt);
+        let mut parts = 0;
+        if !self.segments.is_empty() {
+            for (piece, piece_flows, piece_demands) in &self.segments {
+                flows.clear();
+                flows.extend(piece_flows.iter().map(|q| rho * q));
+                draws.clear();
+                draws.extend(piece_demands.iter().map(|d| rho * d));
+                parts += tracer.step(&flows, &draws, *piece);
+            }
+        } else {
+            flows.clear();
+            flows.extend(
+                self.links
+                    .iter()
+                    .map(|l| if l.open { rho * l.flow } else { 0.0 }),
+            );
+            draws.clear();
+            // What was actually drawn (a dry junction's demand is unmet: nought).
+            if self.last_demands.len() == self.nodes.len() {
+                draws.extend(self.last_demands.iter().map(|d| rho * d));
+            } else {
+                draws.extend(self.nodes.iter().map(|n| match n.kind {
+                    NodeKind::Junction { demand } => rho * demand,
+                    _ => 0.0,
+                }));
+            }
+            parts = tracer.step(&flows, &draws, dt);
+        }
         tracer.given = (flows, draws);
         parts
     }
@@ -78,13 +97,14 @@ impl GasNetwork {
         tracer
     }
 
-    /// Carries `tracer`'s content by the flows its last step found, for `dt` seconds.
+    /// Carries `tracer`'s content by the flows its last step found, for `dt` seconds:
+    /// each store drawn by what its last step actually drew, not its full demand.
     pub fn carry(&self, tracer: &mut Tracer, dt: f64) -> usize {
         let flows: Vec<f64> = self.pipes.iter().map(|p| p.flow).collect();
-        let draws: Vec<f64> = (self.nodes.iter())
-            .map(|n| {
-                if let GasKind::Store { demand, .. } = n.kind {
-                    demand
+        let draws: Vec<f64> = (self.nodes.iter().enumerate())
+            .map(|(i, n)| {
+                if let GasKind::Store { .. } = n.kind {
+                    self.drawn.get(i).copied().unwrap_or(0.0)
                 } else {
                     0.0
                 }

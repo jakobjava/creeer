@@ -13,21 +13,12 @@ use creeer_sim::strike;
 fn a_blow_on_a_standing_tree_is_told_with_its_wood() {
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    #[allow(clippy::cast_precision_loss)]
-    let now = w.tick as f64;
-    w.apply(
-        &Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        },
-        Some(ada),
-    )
-    .unwrap();
+    let strike = super::strike_aim_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
+    w.apply(&strike, Some(ada)).unwrap();
     wait(&mut w, ada, ticks(strike::CYCLE));
     let reports = w.take_reports();
     let report = reports.iter().find(|r| r.by == ada).expect("her blow told");

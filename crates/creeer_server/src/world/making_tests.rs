@@ -7,7 +7,7 @@ use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Form, Item, Piece};
 
-fn wait(w: &mut ServerWorld, ada: EntityId, n: u32) {
+pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u32) {
     for _ in 0..n {
         w.steer(ada, &AvatarInput::default());
         w.step();
@@ -19,7 +19,7 @@ fn centre(w: &ServerWorld, id: EntityId) -> DVec3 {
 }
 
 /// Ada standing, and a point on the ground `metres` before her (east).
-fn ada() -> (ServerWorld, EntityId, DVec3) {
+pub(super) fn ada() -> (ServerWorld, EntityId, DVec3) {
     let mut w = world();
     w.creative = false;
     let ada = w.avatar_of("ada");
@@ -30,7 +30,7 @@ fn ada() -> (ServerWorld, EntityId, DVec3) {
     (w, ada, east)
 }
 
-fn lump(material: &str, density: f64, size: DVec3) -> Item {
+pub(super) fn lump(material: &str, density: f64, size: DVec3) -> Item {
     Item::Piece(
         Piece::solid(material, density, Form::Lump { size }),
         Vec::new(),
@@ -38,7 +38,7 @@ fn lump(material: &str, density: f64, size: DVec3) -> Item {
 }
 
 /// Puts `item` on the ground 0.9 m east of ada, settled; its id.
-fn put_down(w: &mut ServerWorld, ada: EntityId, east: DVec3, item: Item) -> EntityId {
+pub(super) fn put_down(w: &mut ServerWorld, ada: EntityId, east: DVec3, item: Item) -> EntityId {
     put_at(w, ada, east * 0.9, item)
 }
 
@@ -52,7 +52,7 @@ fn put_at(w: &mut ServerWorld, ada: EntityId, off: DVec3, item: Item) -> EntityI
 }
 
 /// The top of item body `id` as seen now.
-fn aim(w: &ServerWorld, id: EntityId) -> Target {
+pub(super) fn aim(w: &ServerWorld, id: EntityId) -> Target {
     let body = &w.world.bodies[w.index(id).unwrap()];
     let c = centre(w, id);
     let up = character::plumb(&w.world, c);
@@ -66,14 +66,43 @@ fn aim(w: &ServerWorld, id: EntityId) -> Target {
     }
 }
 
-/// The mass of every item there is: bodies and pockets.
-fn items_mass(w: &ServerWorld, ada: EntityId) -> f64 {
+/// The mass of every item there is: bodies, solids, laid and pockets.
+pub(super) fn items_mass(w: &ServerWorld, ada: EntityId) -> f64 {
     let laid: f64 = w.items.laid.values().map(|(i, ..)| i.mass()).sum();
-    w.items.bodies.values().map(Item::mass).sum::<f64>() + laid + w.load(ada)
+    let solids: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
+    w.items.bodies.values().map(Item::mass).sum::<f64>() + laid + solids + w.load(ada)
+}
+
+/// The thin `material` solid a blow took off, if any: its id and its
+/// extents, longest first (a flake is a third as thick as long).
+pub(super) fn thin_solid(
+    w: &ServerWorld,
+    material: &str,
+    excluding: EntityId,
+) -> Option<(EntityId, [f64; 3])> {
+    w.solids
+        .bodies
+        .iter()
+        .filter(|(id, s)| **id != excluding && s.material == material)
+        .filter_map(|(id, s)| {
+            let (lo, hi) = s.bounds()?;
+            let mut e = [hi.x - lo.x, hi.y - lo.y, hi.z - lo.z];
+            e.sort_by(|a, b| b.total_cmp(a));
+            (e[2] < 0.35 * e[0]).then_some((*id, e))
+        })
+        .next()
+}
+
+/// The edge of solid `id` as a piece (its shape's edge, if any).
+pub(super) fn solid_edge(w: &ServerWorld, id: EntityId) -> Option<creeer_sim::items::Edge> {
+    match w.solid_piece(id)? {
+        Item::Piece(p, _) => p.edge,
+        _ => None,
+    }
 }
 
 /// Ada strikes `id` with what her hands hold, and the blow falls.
-fn strike(w: &mut ServerWorld, ada: EntityId, id: EntityId) {
+pub(super) fn strike(w: &mut ServerWorld, ada: EntityId, id: EntityId) {
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
     let target = aim(w, id);
@@ -89,7 +118,7 @@ fn strike(w: &mut ServerWorld, ada: EntityId, id: EntityId) {
 }
 
 #[test]
-fn a_hammerstones_blow_knaps_a_chert_core_and_loses_no_mass() {
+fn a_hammerstones_blow_takes_a_flake_off_a_chert_core_and_loses_no_mass() {
     let (mut w, ada, east) = ada();
     let core = put_down(
         &mut w,
@@ -100,15 +129,39 @@ fn a_hammerstones_blow_knaps_a_chert_core_and_loses_no_mass() {
     let hammer = lump("basalt", 2900.0, DVec3::new(0.10, 0.08, 0.06));
     w.put_in_hands(ada, hammer).unwrap();
     wait(&mut w, ada, 60);
-    let total = items_mass(&w, ada);
+    // Conservation is against the struck stone itself (LAWS 3): the piece
+    // laying there before the blow, mass as a piece. Promotion to a solid
+    // is the same matter re-shown, not new matter.
+    let struck = w.items.bodies[&core].mass();
     strike(&mut w, ada, core);
-    assert!(w.index(core).is_none(), "the core was broken and made anew");
-    assert_eq!(w.items.laid.len(), 2, "the core and a flake lie there");
-    assert!((items_mass(&w, ada) - total).abs() < 1e-9 * total);
-    let edged = (w.items.laid.values().map(|(i, ..)| i))
-        .filter(|i| matches!(i, Item::Piece(p, _) if p.edge.is_some()))
-        .count();
-    assert_eq!(edged, 2, "the flake and the core both have edges");
+    assert!(w.index(core).is_some(), "the core survives the blow");
+    assert!(w.solids.bodies.contains_key(&core), "as a solid now");
+    let (flake_id, ext) = thin_solid(&w, "chert", core).expect("a flake solid");
+    assert!((0.02..=0.07).contains(&ext[0]), "a flake {} m long", ext[0]);
+    let flake_mass = w.solids.bodies[&flake_id].mass();
+    assert!(
+        (0.001..=0.100).contains(&flake_mass),
+        "a flake of {flake_mass} kg"
+    );
+    let kept = w.solids.bodies[&core].mass() + flake_mass;
+    assert!(
+        (kept - struck).abs() < 1e-9,
+        "flake + core kept: {kept} against struck {struck} (diff {:.3} kg)",
+        kept - struck
+    );
+    // Both keep an edge as pieces: the flake keen, the core steep.
+    let keen = solid_edge(&w, flake_id).expect("the flake's edge");
+    assert!(
+        (keen.angle - creeer_sim::making::FLAKE_ANGLE).abs() < 1e-12,
+        "a flake edge of {} rad",
+        keen.angle
+    );
+    let steep = solid_edge(&w, core).expect("the core's edge");
+    assert!(
+        (steep.angle - creeer_sim::making::CORE_ANGLE).abs() < 1e-12,
+        "a core edge of {} rad",
+        steep.angle
+    );
 }
 
 #[test]
@@ -183,6 +236,8 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
     let parts = made.parts.len() + made.bindings.len();
     w.put_in_hands(ada, Item::Made(Box::new(made))).unwrap();
     wait(&mut w, ada, 60);
+    // Against the crate as struck (a lump piece): promoting it to a solid
+    // on the blow must not re-measure it.
     let total = items_mass(&w, ada);
     strike(&mut w, ada, crate_);
     assert!(w.carried(ada).is_none(), "it fell apart in the hands");
@@ -193,7 +248,7 @@ fn a_made_axe_whose_binding_gives_comes_apart() {
 }
 
 #[test]
-fn a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head() {
+fn a_flake_left_by_a_blow_binds_onto_a_stick_and_a_strip_is_no_head() {
     let (mut w, ada, east) = ada();
     // A flake knapped off a chert core: it lies on the ground (laid, not a body).
     let core = put_down(
@@ -206,12 +261,7 @@ fn a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head() {
     w.put_in_hands(ada, hammer).unwrap();
     wait(&mut w, ada, 60);
     strike(&mut w, ada, core);
-    let flake = (w.items.laid.iter())
-        .find(
-            |(_, (i, ..))| matches!(i, Item::Piece(p, _) if p.edge.is_some_and(|e| e.angle < 0.6)),
-        )
-        .map(|(id, _)| *id)
-        .expect("a flake lies there");
+    let (flake, _) = thin_solid(&w, "chert", core).expect("a flake solid lies there");
     // A stick in the hands, a strip lying beside.
     w.apply(&Command::Drop, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
@@ -242,10 +292,14 @@ fn a_flake_lying_where_it_fell_binds_onto_a_stick_and_a_strip_is_no_head() {
     let why = w.apply(&Command::BindLying(strip), Some(ada)).unwrap_err();
     assert!(why.contains("a head is a stone"), "{why}");
     let total = items_mass(&w, ada);
-    w.apply(&Command::BindLying(flake), Some(ada)).unwrap();
+    w.apply(&Command::Bind(aim(&w, flake)), Some(ada)).unwrap();
     let held = w.carried(ada).expect("the tool in hand");
     assert!(matches!(w.items.bodies[&held], Item::Made(_)));
-    assert!(!w.items.laid.contains_key(&flake) && !w.items.laid.contains_key(&strip));
+    assert!(!w.solids.bodies.contains_key(&flake), "the flake is bound");
+    assert!(
+        !w.items.laid.contains_key(&strip),
+        "the strip is the binding"
+    );
     assert!((items_mass(&w, ada) - total).abs() < 1e-9 * total);
     let notes = w.take_notes();
     assert!(

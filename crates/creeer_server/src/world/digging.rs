@@ -214,6 +214,7 @@ impl ServerWorld {
             specific_heat: SPECIFIC_HEAT,
             grain: 0.5 * creeer_math::det::cbrt(volume),
             bulk_density: r.density / swell,
+            phase_fraction_solid: 1.0,
         };
         let key = self.spot_of(at);
         let pit = (self.digging.pits.entry(key)).or_insert_with(|| Pit::new(at, 0.0));

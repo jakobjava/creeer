@@ -11,7 +11,7 @@ use creeer_chem::electrolysis::Electrochemical;
 use creeer_chem::kinetics::Reaction;
 use creeer_chem::reactor::{Holding, Reactor};
 use creeer_electric::{Circuit, DcMachine, Diode, Electrolyzer, GROUND};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_logic::{Kind, Limits, Network, Script};
 use creeer_materials::MaterialTable;
 use creeer_materials::species::SpeciesTable;
@@ -50,8 +50,15 @@ const BLOCKING: Diode = Diode {
 const TANK: (f64, f64, f64) = (30.0, 25.0, 5.0);
 const BASIN: (f64, f64, f64) = (30.0, 0.0, 1.0);
 
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
+
 fn pipes(upper_tank: (f64, f64, f64)) -> (Pipes, [usize; 4]) {
-    let mut p = Pipes::new(Liquid::WATER_20C, G);
+    let mut p = Pipes::new(water(), G);
     let tank = |(area, floor, depth): (f64, f64, f64)| {
         (floor, NodeKind::Tank { area, floor }, floor + depth)
     };

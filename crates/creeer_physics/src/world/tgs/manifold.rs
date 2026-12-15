@@ -96,6 +96,7 @@ pub(super) fn build(
                     drill,
                     Some((hertz.k, hertz.radius)),
                     0.0,
+                    false,
                     (c.friction, c.restitution),
                     Report::Single(ci),
                 ));
@@ -149,11 +150,13 @@ pub(super) fn build(
                     let long_edge = (la_corners[1] - la_corners[0]).length();
                     let short_edge = (la_corners[3] - la_corners[0]).length();
                     let aspect = long_edge.max(short_edge) / long_edge.min(short_edge).max(1e-12);
+                    let roll_bed = ba.roll_lever > 0.0;
                     let roll_patch = if aspect > 20.0 {
                         (p.area / std::f64::consts::PI).sqrt().min(0.015)
                     } else {
                         0.0
-                    };
+                    }
+                    .max(ba.roll_lever);
                     let mut picked: Vec<(DVec3, DVec3, DVec3)> = Vec::new();
                     for uv in GRID {
                         let Some((foot, n)) = sampled_at(sampled, uv) else {
@@ -210,6 +213,7 @@ pub(super) fn build(
                             None,
                             None,
                             roll_patch,
+                            roll_bed,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));
@@ -250,6 +254,7 @@ pub(super) fn build(
                             None,
                             None,
                             roll_patch,
+                            false,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
                         ));

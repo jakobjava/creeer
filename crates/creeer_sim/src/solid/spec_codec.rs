@@ -1,14 +1,74 @@
 //! Binary codec for `Bond`/`BondEnd` and `SolidSpec` (split from
 //! `codec.rs` for the 400-line limit). `SolidSpec` carries stored external
-//! bonds trailing since save v20 and the stem pith axis since v21; readers
-//! below those (`Reader::versioned` from the SOLI section) decode the missing
-//! fields empty — the one migration site. Standalone spec bytes (network,
-//! protocol 44+) always carry both.
+//! bonds trailing since save v20, the stem pith axis since v21 and the heat
+//! state since v26; readers below those (`Reader::versioned` from the SOLI
+//! section) decode the missing fields empty/cold — the one migration site.
+//! Standalone spec bytes (network, protocol 44+) always carry all of them.
 
 use super::bonds::{BodyId, Bond, BondEnd, NodeId};
-use super::codec::SolidSpec;
+use super::{Shape, SolidBase, SolidBody};
+use crate::heat_state::SolidHeat;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
+
+/// Network/save payload for a [`SolidBody`]: its *current* shape (recipe
+/// if untouched, else tagged cells), material, density, grain, revision,
+/// stored external bonds, pith axis and heat state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SolidSpec {
+    pub shape: Shape,
+    pub material: String,
+    pub density: f64,
+    pub grain: Option<DVec3>,
+    pub revision: u32,
+    /// The stem's pith axis (body-local points, index-aligned with a recipe's rings;
+    /// empty for non-stems and for shapes decoded from pre-pith saves, whose axis
+    /// `from_spec` derives from the recipe rings when there is one).
+    pub pith: Vec<DVec3>,
+    pub external: Vec<Bond>,
+    /// Temperature, moisture and char state (save v25+; older payloads decode cold).
+    pub heat: SolidHeat,
+}
+
+impl SolidBody {
+    /// Extracts this solid's current-shape specification.
+    pub fn spec(&self) -> SolidSpec {
+        SolidSpec {
+            shape: self.shape.clone(),
+            material: self.material.clone(),
+            density: self.density,
+            grain: self.grain,
+            revision: self.revision,
+            external: self.external.clone(),
+            pith: self.pith.clone(),
+            heat: self.heat,
+        }
+    }
+
+    /// Reconstructs a solid from its current-shape specification.
+    pub fn from_spec(spec: SolidSpec) -> Self {
+        let mut solid = Self {
+            shape: spec.shape,
+            material: spec.material,
+            density: spec.density,
+            grain: spec.grain,
+            revision: spec.revision,
+            external: spec.external,
+            heat: spec.heat,
+            severed: std::collections::BTreeSet::new(),
+            cache: std::cell::RefCell::new(None),
+            pith: spec.pith,
+        };
+        // A pre-pith payload (a v18/v20 save) carries no axis: derive a recipe stem's
+        // from its rings (the grown eccentricity is lost on those saves only).
+        if solid.pith.is_empty()
+            && let Shape::Recipe(SolidBase::CurvedStem { rings, .. }) = &solid.shape
+        {
+            solid.pith = rings.iter().map(|r| r.center).collect();
+        }
+        solid
+    }
+}
 
 impl Encode for BodyId {
     fn encode(&self, w: &mut Writer) {
@@ -114,6 +174,7 @@ impl Encode for SolidSpec {
             w.put(bond);
         }
         w.put(&self.pith);
+        w.put(&self.heat);
     }
 }
 
@@ -144,6 +205,13 @@ impl Decode for SolidSpec {
         } else {
             Vec::new()
         };
+        // Save v26+: trailing heat state. Older SOLI bytes stored none and
+        // their solids were never hot (no player-loop heat source existed).
+        let heat = if r.version() >= 26 {
+            r.get()?
+        } else {
+            SolidHeat::cold()
+        };
         Ok(Self {
             shape,
             material,
@@ -152,6 +220,7 @@ impl Decode for SolidSpec {
             revision,
             external,
             pith,
+            heat,
         })
     }
 }

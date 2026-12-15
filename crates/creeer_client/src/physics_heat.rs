@@ -215,7 +215,7 @@ pub fn blocks(world: &mut World) -> SceneHeat {
             let (sides, top) = (4.0 * side * side, side * side);
             network.link(Link::Convection {
                 nodes: (node, air),
-                medium: Medium::Air,
+                medium: Medium::air(),
                 area: sides,
                 shape: Surface::VerticalPlate(side),
                 speed: 0.0,
@@ -223,7 +223,7 @@ pub fn blocks(world: &mut World) -> SceneHeat {
             });
             network.link(Link::Convection {
                 nodes: (node, air),
-                medium: Medium::Air,
+                medium: Medium::air(),
                 area: top,
                 shape: Surface::PlateUp(0.25 * side),
                 speed: 0.0,

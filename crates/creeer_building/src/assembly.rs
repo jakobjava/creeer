@@ -121,11 +121,88 @@ pub struct Assembled {
     pub nodes: Vec<Vec<(f64, NodeId)>>,
 }
 
+/// One part's reasonableness (audit M2): finite ends, a length from [`SAME_NODE`]
+/// to the draft's longest member, positive profile dimensions and finite material
+/// scalars with a positive density. Two material scalars may be `+inf` by design:
+/// `hardening_start` (a perfectly plastic material never hardens) and the rate
+/// sensitivity's `d` (rate-insensitive, `RateSensitivity::NONE`); NaN and `-inf`
+/// are refused everywhere. Named by part index and offending value.
+fn validate_part(part: usize, p: &Part) -> Result<(), String> {
+    if !p.start.is_finite() {
+        return Err(format!("part {part} start {} is not finite", p.start));
+    }
+    if !p.end.is_finite() {
+        return Err(format!("part {part} end {} is not finite", p.end));
+    }
+    let length = p.length();
+    if !length.is_finite() || length < SAME_NODE || length > crate::draft::MAX_MEMBER_LENGTH {
+        return Err(format!(
+            "part {part} length {length} m is not between {SAME_NODE} m and {} m",
+            crate::draft::MAX_MEMBER_LENGTH
+        ));
+    }
+    let positive = |what: &str, v: f64| -> Result<(), String> {
+        if v.is_finite() && v > 0.0 {
+            Ok(())
+        } else {
+            Err(format!("part {part} {what} {v} m is not positive"))
+        }
+    };
+    match p.profile {
+        Profile::Round { start, end } => {
+            positive("round start diameter", start)?;
+            positive("round end diameter", end)?;
+        }
+        Profile::Board { width, depth } => {
+            positive("board width", width)?;
+            positive("board depth", depth)?;
+        }
+    }
+    let m = &p.material;
+    let finite = |what: &str, v: f64| -> Result<(), String> {
+        if v.is_finite() {
+            Ok(())
+        } else {
+            Err(format!("part {part} material {what} {v} is not finite"))
+        }
+    };
+    // `+inf` alone (never NaN or `-inf`) in the two sentinel slots above.
+    let sentinel = |what: &str, v: f64| -> Result<(), String> {
+        if v.is_finite() || v == f64::INFINITY {
+            Ok(())
+        } else {
+            Err(format!("part {part} material {what} {v} is not finite"))
+        }
+    };
+    finite("youngs_modulus", m.youngs_modulus)?;
+    finite("shear_modulus", m.shear_modulus)?;
+    if !(m.density.is_finite() && m.density > 0.0) {
+        return Err(format!(
+            "part {part} material density {} kg/m^3 is not positive",
+            m.density
+        ));
+    }
+    finite("yield_strength", m.yield_strength)?;
+    finite("ultimate_strength", m.ultimate_strength)?;
+    finite("damping", m.damping)?;
+    finite("elongation", m.elongation)?;
+    sentinel("hardening_start", m.hardening_start)?;
+    finite("uniform_elongation", m.uniform_elongation)?;
+    sentinel("rate.d", m.rate.d)?;
+    finite("rate.q", m.rate.q)?;
+    finite("rate.reference", m.rate.reference)?;
+    Ok(())
+}
+
 /// `parts` fastened by `fastenings`, as one structure.
 ///
 /// # Errors
-/// If a fastening names no part, lies off its part, or joins two points on one axis.
+/// If a part is out of reason (see `validate_part`), a fastening names no part,
+/// lies off its part, joins two points on one axis, or joins coincident points.
 pub fn assemble(parts: &[Part], fastenings: &[Fastening]) -> Result<Assembled, String> {
+    for (part, p) in parts.iter().enumerate() {
+        validate_part(part, p)?;
+    }
     // Where each part needs a node: its ends, its joints, and every LONGEST between.
     let mut stations: Vec<Vec<f64>> = parts.iter().map(|p| vec![0.0, p.length()]).collect();
     for f in fastenings {
@@ -178,14 +255,24 @@ pub fn assemble(parts: &[Part], fastenings: &[Fastening]) -> Result<Assembled, S
         nodes[part]
             .iter()
             .min_by(|x, y| (x.0 - s).abs().total_cmp(&(y.0 - s).abs()))
-            .map(|n| n.1)
+            .copied()
     };
     for f in fastenings {
-        let (Some(na), Some(nb)) = (nearest(f.a, f.on_a), nearest(f.b, f.on_b)) else {
+        let (Some((sa, na)), Some((sb, nb))) = (nearest(f.a, f.on_a), nearest(f.b, f.on_b)) else {
             return Err("a part with no nodes".into());
         };
         if na == nb {
             return Err("a joint from a part to itself".into());
+        }
+        // Distinct nodes at one point (two parts crossing there) would give the
+        // joint a zero-length equivalent member, which the builder refuses by
+        // panicking; refuse it here instead, naming the fastening.
+        let (pa, pb) = (parts[f.a].at(sa), parts[f.b].at(sb));
+        if (pa - pb).length() < SAME_NODE {
+            return Err(format!(
+                "fastening between part {} and part {} joins coincident points {pa} and {pb}",
+                f.a, f.b
+            ));
         }
         b.fasten(na, nb, &f.law);
     }

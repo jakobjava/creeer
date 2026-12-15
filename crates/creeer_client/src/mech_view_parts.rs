@@ -3,14 +3,14 @@
 use crate::demo::DemoMeshes;
 use crate::mech_meshes::MechMeshes;
 use crate::mech_view::{
-    BELT_SLIP_MAT, BRAKE_RED, DARK_WOOD, IRON, LEATHER, ROPE, ROPE_LINE, ROPE_TAUT, SAIL, TIMBER,
-    bx, cyl, cyl_rot, frame_rot, solid, spin_frame,
+    BELT_SLIP_MAT, BRAKE_RED, DARK_WOOD, IRON, LEATHER, ROPE, ROPE_LINE, ROPE_TAUT, SAIL, STEEL,
+    TIMBER, bx, cyl, cyl_rot, frame_rot, solid, spin_frame,
 };
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
-use creeer_net::message::{MechBeltView, MechPartView};
+use creeer_net::message::{MechBeltView, MechPartView, MechSpec};
 use creeer_render::{DebugLines, MeshArena, Scene};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -244,5 +244,146 @@ pub(crate) fn draw_belt(scene: &mut Scene, meshes: &DemoMeshes, b: &MechBeltView
             DVec3::new(0.5 * len, 0.024, 0.006),
             mat,
         );
+    }
+}
+
+/// The two pin points a pitman joins (m, world): the crank pin at shaft
+/// angle `pin_angle` (θ from the guide axis at top dead centre, the solver's
+/// convention: pin = centre + r·(cosθ·s + sinθ·(a×s)) with `a` the shaft axis
+/// and `s` the guide axis in the pin plane) and the slider pin at datum +
+/// guide·`slider_u`. Pure geometry, shared by the draw and its test: at any
+/// solved state the distance between the points is the pitman datum length.
+pub(crate) fn pitman_points(
+    pin: &MechPartView,
+    pin_angle: f64,
+    slider: &MechPartView,
+    slider_u: f64,
+) -> (DVec3, DVec3) {
+    let offset = match pin.spec {
+        MechSpec::CrankPin { offset } => offset,
+        _ => 0.0,
+    };
+    let a = pin.axis.normalize_or(DVec3::Z);
+    let s_raw = slider.axis.normalize_or(DVec3::Y);
+    // The guide direction in the pin plane (the solver's axis is this line).
+    let s = (s_raw - a * s_raw.dot(a)).try_normalize().unwrap_or(s_raw);
+    let t = a
+        .cross(s)
+        .try_normalize()
+        .unwrap_or_else(|| a.any_orthonormal_vector());
+    let (sin, cos) = det::sin_cos(pin_angle);
+    let p = pin.pos + (s * cos + t * sin) * offset;
+    let q = slider.pos + s_raw * slider_u;
+    (p, q)
+}
+
+/// Draws a pitman timber pin-to-pin between a crank pin and its slider eye,
+/// with the crank web and both pin eyes (what is drawn is what the
+/// crank-slider constraint solves, LAWS 4).
+pub(crate) fn draw_pitman(
+    scene: &mut Scene,
+    meshes: &DemoMeshes,
+    pin: &MechPartView,
+    pin_angle: f64,
+    slider: &MechPartView,
+    slider_u: f64,
+) {
+    let (p, q) = pitman_points(pin, pin_angle, slider, slider_u);
+    let a = pin.axis.normalize_or(DVec3::Z);
+    let s = slider.axis.normalize_or(DVec3::Y);
+    // Crank web: shaft centre to pin point.
+    let web = p - pin.pos;
+    if web.length_squared() > 1e-9 {
+        let dir = web.normalize();
+        cyl(
+            scene,
+            meshes,
+            pin.pos + web * 0.5,
+            cyl_rot(a, dir),
+            0.028,
+            web.length(),
+            IRON,
+        );
+    }
+    // The pin itself, along the shaft at the pin point.
+    cyl(
+        scene,
+        meshes,
+        p + a * 0.05,
+        cyl_rot(s, a),
+        0.024,
+        0.22,
+        STEEL,
+    );
+    // The slider eye the pitman's far end rides on.
+    cyl(scene, meshes, q, cyl_rot(s, a), 0.05, 0.12, DARK_WOOD);
+    // The pitman bar, pin to pin.
+    let bar = q - p;
+    if bar.length_squared() > 1e-9 {
+        cyl(
+            scene,
+            meshes,
+            p + bar * 0.5,
+            cyl_rot(a, bar.normalize()),
+            0.034,
+            bar.length(),
+            TIMBER,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(id: u32, spec: MechSpec, pos: DVec3, axis: DVec3) -> MechPartView {
+        MechPartView {
+            id,
+            spec,
+            axle: Some(1),
+            pos,
+            axis,
+            angle: 0.0,
+            speed: 0.0,
+            torque: 0.0,
+            brake: false,
+            rope_out: 0.0,
+            hooked: None,
+            tension: 0.0,
+            cam_lift: 0.0,
+        }
+    }
+
+    /// The drawn pitman is the solved pitman (LAWS 4): at any crank angle,
+    /// pin point to slider eye (slider at its derived translation
+    /// u = x(θ) − L) measures exactly the pitman datum length.
+    #[test]
+    fn pitman_points_join_at_the_datum_length() {
+        let (r, l) = (0.22, 1.2);
+        let pin = view(
+            2,
+            MechSpec::CrankPin { offset: r },
+            DVec3::new(0.0, 0.0, 0.2),
+            DVec3::Z,
+        );
+        let slider = view(
+            3,
+            MechSpec::Slider {
+                mass: 45.0,
+                pitman_len: l,
+            },
+            DVec3::new(0.0, l, 0.2),
+            DVec3::Y,
+        );
+        for theta in [0.0, 0.9, std::f64::consts::PI / 2.0, 2.4, TAU - 0.3] {
+            let (s, c) = det::sin_cos(theta);
+            let u = r * c + (l * l - r * r * s * s).sqrt() - l;
+            let (p, q) = pitman_points(&pin, theta, &slider, u);
+            let len = (q - p).length();
+            assert!(
+                (len - l).abs() < 1e-9,
+                "theta {theta}: pin-to-pin {len} against datum {l}"
+            );
+        }
     }
 }

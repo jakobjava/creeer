@@ -20,10 +20,8 @@ mod segment;
 #[cfg(test)]
 mod tests;
 
-use coeffs::{H, binomial, coefficients};
 use creeer_math::glam::DVec3;
 pub use segment::Segment;
-use segment::{position_increment, velocity_increment};
 
 /// Accelerations of all particles of a system.
 pub trait Forces {
@@ -55,26 +53,20 @@ const MAX_STRETCH: f64 = 1.0 / SAFETY;
 /// Polynomial coefficients of one particle's acceleration over a step: a(h) = a₀ + Σ bₘ·h^{m+1}.
 pub type Poly = [DVec3; 7];
 
-/// 1/((m+2)(m+3)): position weights of bₘ.
-const X_WEIGHT: [f64; 7] = [
-    1.0 / 6.0,
-    1.0 / 12.0,
-    1.0 / 20.0,
-    1.0 / 30.0,
-    1.0 / 42.0,
-    1.0 / 56.0,
-    1.0 / 72.0,
-];
-/// 1/(m+2): velocity weights of bₘ.
-const V_WEIGHT: [f64; 7] = [
-    1.0 / 2.0,
-    1.0 / 3.0,
-    1.0 / 4.0,
-    1.0 / 5.0,
-    1.0 / 6.0,
-    1.0 / 7.0,
-    1.0 / 8.0,
-];
+/// Why an integrator was refused, at construction or mid-step: a step that is not positive
+/// and finite, a non-finite state or acceleration, or a step that cannot advance time.
+/// Naming the refusal is the contract (audit B2): where `dt = 0` was silently accepted,
+/// integration spun forever recording nothing, so callers could not tell a hang from work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RadauError(pub String);
+
+impl std::fmt::Display for RadauError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RadauError {}
 
 /// The integrator's state: particles, the current step size and the fit carried between
 /// steps.
@@ -115,10 +107,36 @@ pub struct Radau {
 
 impl Radau {
     /// Particles at time `t` with a first step to try of `dt` seconds.
+    ///
+    /// # Panics
+    /// If `dt` is not positive and finite, the state is not finite, or there is not one
+    /// velocity per position: see [`try_new`](Self::try_new) for the named refusal. A zero
+    /// step can never advance time, so accepting it would hang the caller (audit B2).
     pub fn new(t: f64, x: Vec<DVec3>, v: Vec<DVec3>, dt: f64) -> Self {
-        assert_eq!(x.len(), v.len(), "one velocity per position");
+        Self::try_new(t, x, v, dt).expect("Radau::new")
+    }
+
+    /// [`new`](Self::new) as a refusal: `Err` naming the offending input instead of a panic.
+    pub fn try_new(t: f64, x: Vec<DVec3>, v: Vec<DVec3>, dt: f64) -> Result<Self, RadauError> {
+        if x.len() != v.len() {
+            return Err(RadauError(
+                "one velocity per position: the counts of positions and velocities differ".into(),
+            ));
+        }
+        if !t.is_finite() {
+            return Err(RadauError(format!("time {t} s is not finite")));
+        }
+        #[allow(clippy::float_cmp)] // zero is the refused value, tested exactly
+        if !dt.is_finite() || dt <= 0.0 {
+            return Err(RadauError(format!(
+                "step dt must be positive and finite, got {dt} s: a zero step can never advance time"
+            )));
+        }
+        if x.iter().chain(&v).any(|s| !s.is_finite()) {
+            return Err(RadauError("positions and velocities must be finite".into()));
+        }
         let n = x.len();
-        Self {
+        Ok(Self {
             t,
             x,
             v,
@@ -138,7 +156,7 @@ impl Radau {
             scratch_x: vec![DVec3::ZERO; n],
             scratch_v: vec![DVec3::ZERO; n],
             scratch_a: vec![DVec3::ZERO; n],
-        }
+        })
     }
 
     /// Number of particles.
@@ -212,20 +230,73 @@ impl Radau {
 
     /// Advances by one step, ending exactly at time `until` if the error control would go
     /// further (pass `f64::INFINITY` for a free step). Returns the step taken (s).
+    ///
+    /// # Panics
+    /// If the step is refused: see [`try_step`](Self::try_step).
     pub fn step(&mut self, forces: &mut impl Forces, until: f64) -> f64 {
+        self.try_step(forces, until).expect("Radau::step")
+    }
+
+    /// [`step`](Self::step) as a refusal. `Err` when the step cannot advance time (a zero
+    /// or non-finite step, or a step size that underflows to zero), when the
+    /// end time is before now, or when an acceleration or fitted coefficient is not finite
+    /// (singular gravity at zero separation manufactures those; they must never be
+    /// committed into the state). On `Err` the integrator may have advanced part-way:
+    /// discard it rather than continuing.
+    pub fn try_step(&mut self, forces: &mut impl Forces, until: f64) -> Result<f64, RadauError> {
+        if until.is_nan() || until < self.t {
+            return Err(RadauError(format!(
+                "step end {until} s is not at or after the current time {} s",
+                self.t
+            )));
+        }
+        #[allow(clippy::float_cmp)] // exactly now: nothing to advance
+        if until == self.t {
+            return Ok(0.0);
+        }
         self.ensure_a0(forces);
+        if self.a0.iter().any(|a| !a.is_finite()) {
+            return Err(RadauError(
+                "non-finite acceleration at the current state: refusing to advance \
+                 (singular gravity, for instance from coincident bodies, manufactures these)"
+                    .into(),
+            ));
+        }
         let natural = self.dt;
         let mut rejections = 0;
         loop {
             let clipped = self.dt >= until - self.t;
             let dt = if clipped { until - self.t } else { self.dt };
+            if !dt.is_finite() || dt <= 0.0 {
+                return Err(RadauError(format!(
+                    "step dt must be positive and finite, got {dt} s: a zero step can never advance time"
+                )));
+            }
             #[allow(clippy::float_cmp)] // any other length needs the rescale
             if dt != self.fitted_dt {
                 self.rescale_fit(dt / self.fitted_dt);
                 self.fitted_dt = dt;
             }
             self.converge(forces, dt);
+            if self.b.iter().any(|p| p.iter().any(|c| !c.is_finite())) {
+                return Err(RadauError(
+                    "non-finite fitted acceleration over the step: refusing to commit it \
+                     (singular gravity, for instance from coincident bodies, manufactures these)"
+                        .into(),
+                ));
+            }
             let dt_new = self.next_step(dt);
+            if dt_new.is_nan() || dt_new <= 0.0 {
+                if self.min_dt > 0.0 && dt > self.min_dt && rejections < MAX_REJECTIONS {
+                    self.dt = self.min_dt;
+                    rejections += 1;
+                    continue;
+                }
+                return Err(RadauError(format!(
+                    "the step-size control asked for {dt_new} s: the step underflowed, \
+                     which only a singular encounter (coincident bodies) produces"
+                )));
+            }
             if dt_new < SAFETY * dt && dt > self.min_dt && rejections < MAX_REJECTIONS {
                 // Too coarse: redo with the shorter step.
                 self.dt = dt_new.max(self.min_dt);
@@ -238,134 +309,59 @@ impl Radau {
             if clipped {
                 self.t = until; // exactly, whatever t + dt rounded to
             }
+            // A positive step below the spacing of `t` leaves `t` unchanged in f64 but is
+            // still a real step: the compensated state moves, and the next step size either
+            // grows back out of the rounding zone or shrinks to an exact zero, which the
+            // checks above refuse. So exact zero, not `t` unchanged, is the failure here.
             forces.accelerations(self.t, &self.x, &self.v, &mut self.a0);
             self.evaluations += 1;
             self.fresh = true;
-            return dt;
+            if self.a0.iter().any(|a| !a.is_finite()) {
+                return Err(RadauError(
+                    "non-finite acceleration at the new state: refusing to report the step \
+                     (singular gravity, for instance from coincident bodies, manufactures these)"
+                        .into(),
+                ));
+            }
+            return Ok(dt);
         }
-    }
-
-    /// Iterates predictor and corrector over the eight substeps of a step `dt` until the fit
-    /// of the accelerations stops changing.
-    #[allow(clippy::needless_range_loop)] // s and j index several tables at once
-    fn converge(&mut self, forces: &mut impl Forces, dt: f64) {
-        let co = coefficients();
-        self.g_from_b();
-        let mut error_last = f64::INFINITY;
-        for iteration in 0..MAX_ITERATIONS {
-            let mut max_change = 0.0f64;
-            let mut max_accel = 0.0f64;
-            for s in 1..8 {
-                self.predict(H[s], dt, forces.needs_velocities());
-                forces.accelerations(
-                    self.t + H[s] * dt,
-                    &self.scratch_x,
-                    &self.scratch_v,
-                    &mut self.scratch_a,
-                );
-                self.evaluations += 1;
-                let r = &co.r[s];
-                for i in 0..self.len() {
-                    // Divided differences give the Newton coefficient gₛ.
-                    let mut gs = (self.scratch_a[i] - self.a0[i]) * r[0];
-                    for j in 1..s {
-                        gs = (gs - self.g[i][j - 1]) * r[j];
-                    }
-                    let change = gs - self.g[i][s - 1];
-                    self.g[i][s - 1] = gs;
-                    for m in 0..s {
-                        self.b[i][m] += change * co.c[s][m + 1];
-                    }
-                    if s == 7 {
-                        max_change = max_change.max(change.abs().max_element());
-                        max_accel = max_accel.max(self.scratch_a[i].abs().max_element());
-                    }
-                }
-            }
-            let error = if max_accel > 0.0 {
-                max_change / max_accel
-            } else {
-                0.0
-            };
-            // Converged to rounding, or the corrector stopped improving.
-            if error < 1e-16 || (iteration > 1 && error >= error_last) {
-                break;
-            }
-            error_last = error;
-        }
-    }
-
-    /// Positions (and velocities) at substep `h` of a step `dt` into the scratch arrays.
-    fn predict(&mut self, h: f64, dt: f64, velocities: bool) {
-        let hd = h * dt;
-        for i in 0..self.len() {
-            let b = &self.b[i];
-            let increment = position_increment(b, self.v[i], self.a0[i], h, hd);
-            self.scratch_x[i] = self.x[i] + (increment - self.comp_x[i]);
-            if velocities {
-                let increment = velocity_increment(b, self.a0[i], h, hd);
-                self.scratch_v[i] = self.v[i] + (increment - self.comp_v[i]);
-            } else {
-                self.scratch_v[i] = self.v[i];
-            }
-        }
-    }
-
-    /// Commits the step: new positions and velocities (compensated), the prediction of the
-    /// next step's fit, and its size. A step cut short (`clipped`) is likely followed by one
-    /// as short (game ticks), so its fit is carried over unstretched.
-    fn finish(&mut self, dt: f64, dt_new: f64, clipped: bool) {
-        for i in 0..self.len() {
-            let b = &self.b[i];
-            let (mut px, mut pv) = (DVec3::ZERO, DVec3::ZERO);
-            for (m, bm) in b.iter().enumerate() {
-                px += *bm * X_WEIGHT[m];
-                pv += *bm * V_WEIGHT[m];
-            }
-            let dx = self.v[i] * dt + (self.a0[i] * 0.5 + px) * (dt * dt);
-            let dv = (self.a0[i] + pv) * dt;
-            kahan(&mut self.x[i], &mut self.comp_x[i], dx);
-            kahan(&mut self.v[i], &mut self.comp_v[i], dv);
-        }
-        self.t += dt;
-        self.last.clone_from(&self.b);
-        // The next fit starts from this one, expanded about the new start:
-        // a(1 + q·h') = a(1) + Σₘ h'^{m+1}·q^{m+1}·Σ_{j≥m} C(j+1, m+1)·bⱼ.
-        let fitted = if clipped { dt } else { dt_new };
-        let q = fitted / dt;
-        for i in 0..self.len() {
-            let b = self.b[i];
-            let mut predicted = [DVec3::ZERO; 7];
-            let mut qk = q;
-            for (m, p) in predicted.iter_mut().enumerate() {
-                for (j, bj) in b.iter().enumerate().skip(m) {
-                    *p += *bj * binomial(j + 1, m + 1);
-                }
-                *p *= qk;
-                qk *= q;
-            }
-            for m in 0..7 {
-                // Keep the last correction to the prediction (Rein & Spiegel 2015, §2.6).
-                let correction = b[m] - self.e[i][m];
-                self.e[i][m] = predicted[m];
-                self.b[i][m] = predicted[m] + correction;
-            }
-        }
-        self.dt = dt_new;
-        self.fitted_dt = fitted;
     }
 
     /// Integrates until `t_end`, calling `each` after every step.
-    pub fn integrate_to(
+    ///
+    /// # Panics
+    /// If any step is refused: see [`try_integrate_to`](Self::try_integrate_to).
+    pub fn integrate_to(&mut self, forces: &mut impl Forces, t_end: f64, each: impl FnMut(&Self)) {
+        self.try_integrate_to(forces, t_end, each)
+            .expect("Radau::integrate_to");
+    }
+
+    /// [`integrate_to`](Self::integrate_to) as a refusal. A step that takes no time
+    /// towards `t_end` (for instance a first step of `dt = 0`) is an `Err` on the first
+    /// iteration instead of a loop that never ends (audit B2).
+    pub fn try_integrate_to(
         &mut self,
         forces: &mut impl Forces,
         t_end: f64,
         mut each: impl FnMut(&Self),
-    ) {
+    ) -> Result<(), RadauError> {
+        if !t_end.is_finite() {
+            return Err(RadauError(format!(
+                "integration end {t_end} s is not finite"
+            )));
+        }
         while self.t < t_end {
-            self.step(forces, t_end);
+            let taken = self.try_step(forces, t_end)?;
+            #[allow(clippy::float_cmp)] // a step that took no time cannot be progress
+            if taken == 0.0 {
+                return Err(RadauError(format!(
+                    "step dt must be positive and finite, got 0 s at {} s toward {t_end} s",
+                    self.t
+                )));
+            }
             each(self);
         }
+        Ok(())
     }
 }
 

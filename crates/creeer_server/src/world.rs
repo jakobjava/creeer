@@ -103,6 +103,10 @@ pub struct ServerWorld {
     /// A creative (or test) server: its players may drop crates, frames and machines and dig
     /// and fill anywhere within 500 m ([`REACH`]); on others, only what they reach (G1.4d).
     pub creative: bool,
+    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in
+    /// built hearths, derived from the matter and stepped at 10 Hz beside
+    /// the tick. Derived state only — a save holds the matter it reads.
+    hot: hot_site_discover::HotSites,
 }
 
 impl ServerWorld {
@@ -115,45 +119,6 @@ impl ServerWorld {
             .collect();
     }
 
-    /// The body of entity `id`, by index.
-    pub fn index(&self, id: EntityId) -> Option<usize> {
-        self.index.get(&id).copied()
-    }
-
-    /// The entities, in the order of the world's bodies.
-    pub fn ids(&self) -> &[EntityId] {
-        &self.ids
-    }
-
-    /// The player whose avatar body `index` is.
-    pub fn player(&self, index: usize) -> Option<&str> {
-        self.players[index].as_deref()
-    }
-
-    /// The point of the ground under (or over) `p`, along the vertical.
-    pub fn ground_under(&self, p: DVec3) -> DVec3 {
-        ground_under(&self.terrain, p)
-    }
-
-    /// Every avatar.
-    pub fn avatars(&self) -> Vec<EntityId> {
-        self.ids
-            .iter()
-            .zip(&self.players)
-            .filter(|(_, p)| p.is_some())
-            .map(|(id, _)| *id)
-            .collect()
-    }
-    /// Where avatars first appear.
-    pub fn spawn(&self) -> DVec3 {
-        self.spawn
-    }
-
-    /// Adds `body` (lifted clear of the ground), the avatar of `player` if any; returns its id.
-    pub fn add_body(&mut self, body: Body, player: Option<String>) -> EntityId {
-        self.add(body, player)
-    }
-
     fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
         let id = self.add_unlifted_as(body, player);
         let index = self.index(id).expect("just added");
@@ -164,6 +129,26 @@ impl ServerWorld {
     /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
+    }
+
+    /// Hands out the next id without adding a body: compound pieces that are not
+    /// entities of their own (a crown's branch solids) still need ids from the
+    /// same counter, so every id in the world stays unique.
+    pub(super) fn alloc_id(&mut self) -> EntityId {
+        let id = EntityId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// Adds `body` where it is under the pre-allocated `id` (a compound piece
+    /// becoming the root of its own body keeps its solid id as its entity id).
+    pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
+        let idx = self.ids.len();
+        self.world.add(body);
+        self.index.insert(id, idx);
+        self.ids.push(id);
+        self.players.push(None);
+        id
     }
 
     fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
@@ -210,6 +195,11 @@ impl ServerWorld {
 
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
+        // Any movement key leaves the bench stance (and is then processed
+        // normally below): the stance is where the player chose to stand.
+        if input.walk.length_squared() > 0.0 || input.jump {
+            self.clear_stance(id);
+        }
         // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
             return;
@@ -241,15 +231,35 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+#[cfg(test)]
+mod bench_contract_tests;
+#[cfg(test)]
+mod bench_holding_tests;
+mod bench_stance;
+#[cfg(test)]
+#[path = "world/bench_tests.rs"]
+mod bench_tests;
 mod boot;
 mod building;
+mod building_cut;
+mod building_cut_gap;
+#[cfg(test)]
+mod building_cut_review_tests;
+#[cfg(test)]
+mod building_cut_tests;
+mod building_part_solid;
 mod building_parts;
+mod building_section;
 #[cfg(test)]
 mod building_tests;
 mod carry;
 mod commands;
 mod contact_standing;
 mod contact_work;
+#[cfg(test)]
+mod contact_work_flake_tests;
+#[cfg(test)]
+mod contact_work_peel_tests;
 #[cfg(test)]
 mod contact_work_tests;
 mod courses;
@@ -260,7 +270,11 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod holes;
-mod item_bodies;
+mod hot_site;
+mod hot_site_build;
+mod hot_site_discover;
+mod hot_site_seat;
+pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
@@ -280,13 +294,26 @@ mod made_tools_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
+#[cfg(test)]
+#[path = "world/making_tests2.rs"]
+mod making_tests2;
 mod mech;
+#[cfg(test)]
+mod mech_cam_tests;
+#[cfg(test)]
+mod mech_powered_tests;
+mod mech_samples;
 mod mech_saw;
 #[cfg(test)]
 mod mech_saw_tests;
+#[cfg(test)]
+mod mech_saw_tests2;
 mod mech_showcase;
+mod mech_step;
 #[cfg(test)]
 mod mech_tests;
+#[cfg(test)]
+mod mech_tests2;
 mod nailing;
 pub mod people;
 mod persist;
@@ -297,6 +324,7 @@ pub mod reach;
 mod regions;
 #[cfg(test)]
 mod rim_tests;
+mod server_world;
 pub mod site;
 #[cfg(test)]
 mod solid_wire_tests;
@@ -306,6 +334,10 @@ mod solids_sever;
 mod solids_sever_tests;
 mod spawn;
 mod step;
+#[cfg(test)]
+mod strike_aim_tests;
+#[cfg(test)]
+mod strike_height_tests;
 pub mod strikes;
 mod survival;
 #[cfg(test)]
@@ -319,14 +351,30 @@ mod tools_items_tests;
 mod tools_items_tests2;
 #[cfg(test)]
 mod tools_items_tests3;
+#[cfg(test)]
+mod tools_items_tests4;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_save;
+mod trees_sever;
 #[cfg(test)]
 mod trees_tests;
+#[cfg(test)]
+mod trees_tests_b;
+#[cfg(test)]
+mod trees_tests_bench;
+#[cfg(test)]
+mod trees_tests_c;
+#[cfg(test)]
+mod trees_tests_d;
+#[cfg(test)]
+mod trees_tests_e;
+#[cfg(test)]
+mod trees_tests_f;
 mod twist;
 mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};

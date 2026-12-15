@@ -107,6 +107,22 @@ impl GameSettings {
         })
     }
 
+    /// Writes the file at `path` if `dirty` (and a path is named): whether it
+    /// wrote. The one save-on-close entry point (m6): closing the window with
+    /// unsaved menu changes writes them exactly as closing the menu does.
+    pub fn save_when_dirty(settings: &GameSettings, dirty: bool, path: Option<&Path>) -> bool {
+        let Some(path) = path.filter(|_| dirty) else {
+            return false;
+        };
+        match settings.save(path) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("settings: {e}");
+                false
+            }
+        }
+    }
+
     /// Writes the file at `path` (its folder made if need be).
     ///
     /// # Errors
@@ -204,6 +220,33 @@ mod tests {
         };
         s.save(&path).expect("saved");
         assert_eq!(GameSettings::load(&path).volume, 0.5);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// m6 (audit-client): closing the window saves settings changed in the
+    /// still-open menu; a clean state writes nothing.
+    #[test]
+    fn closing_the_window_saves_dirty_settings() {
+        let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/agent-tmp/audit-settings")
+            .join(format!("close-{}", std::process::id()));
+        let path = folder.join("settings.ron");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let mut s = GameSettings {
+            field_of_view: 90.0,
+            ..GameSettings::default()
+        };
+        assert!(
+            !GameSettings::save_when_dirty(&s, false, Some(&path)),
+            "clean: nothing written"
+        );
+        assert!(!path.exists());
+        assert!(GameSettings::save_when_dirty(&s, true, Some(&path)));
+        assert_eq!(GameSettings::load(&path).field_of_view, 90.0);
+        s.field_of_view = 55.0;
+        assert!(GameSettings::save_when_dirty(&s, true, Some(&path)));
+        assert_eq!(GameSettings::load(&path).field_of_view, 55.0);
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

@@ -137,7 +137,12 @@ const WORK: [(&str, u64, u64); 11] = [
     // builders' nails are made at tick 360, inside CI's 600 ticks (at 600 before, its last).
     // Making them took 129 (the joints made with the stringer less settled); 106 at tick 1
     // with the old times. A tenth above.
-    ("log_bridge", 142, 142),
+    // T05a (2026-12-13), the pack ground surface stamped at world build: the
+    // bridge's collapse debris now meets soil (20 MPa) instead of concrete
+    // (30 GPa) and the worst tick measured 424 iterations at tick 391
+    // (heading 0), against 129 before (142 with the tenth). A tenth above
+    // the measurement, as every gate above.
+    ("log_bridge", 470, 470),
     // G2.11, the bridge site (ADR-0039), measured 2026-11-14: 618 at tick 0, the site and its
     // nailed footbridge (125 elements) settling, before anyone walks onto it (CI's 150 ticks).
     // Not the scene's worst, and not hidden: a person on the deck took 228,742 in one tick (by

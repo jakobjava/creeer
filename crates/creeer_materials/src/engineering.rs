@@ -11,6 +11,7 @@
 
 use crate::curve::{Curve, CurveDef};
 use crate::law::{LawBase, LawDef, MatterLaw, ROOM};
+use crate::reaction::{Reaction, ReactionDef, Refractory, RefractoryDef};
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 
@@ -104,13 +105,24 @@ pub struct Material {
     pub absorptivity: f64,
     /// How it melts, if it does.
     pub melting: Option<Melting>,
-    /// Where it decomposes, burns or softens instead (K), if it does.
+    /// Where it decomposes, burns or softens instead (K), if it does. A row
+    /// carrying a `reaction` states its decomposition temperature there as
+    /// the pyrolysis onset instead — one truth per row, never both (the
+    /// validator in `check` refuses a row carrying the two).
     pub decomposes: Option<f64>,
+    /// How it decomposes and oxidises as a fuel (G3.2 step 0), if it ever burns.
+    pub reaction: Option<Reaction>,
+    /// How hot it may get as an enclosure wall (G3.2 step 0), if it is one.
+    pub refractory: Option<Refractory>,
     /// Where its values come from.
     pub sources: String,
     /// Its one material law (ARCHITECTURE §1.2): the row's `law` block with its
     /// density and room-temperature curves folded in.
     pub law: MatterLaw,
+    /// A bark-bearing wood's inner-bark (bast) material id, as its peeled
+    /// bark is laid; `None` where the law states no bark (sawn timber,
+    /// non-woods). Identity lives on the row, the bark numbers in the law.
+    pub bark_material: Option<String>,
 }
 
 /// A material's strength properties at one temperature, as the structure solver takes them.
@@ -199,6 +211,13 @@ pub(crate) struct MaterialDef {
     melting: Option<(String, String, String)>,
     #[serde(default)]
     decomposes: Option<String>,
+    #[serde(default)]
+    reaction: Option<ReactionDef>,
+    #[serde(default)]
+    refractory: Option<RefractoryDef>,
+    /// A bark-bearing wood's bast material id (see `Material::bark_material`).
+    #[serde(default)]
+    bark_material: Option<String>,
     sources: String,
     /// The row's damage/cutting/contact law (required: every material has one).
     law: LawDef,
@@ -292,11 +311,14 @@ impl MaterialDef {
                 .decomposes
                 .map(|s| quantity(&s, Dimension::TEMPERATURE))
                 .transpose()?,
+            reaction: self.reaction.map(ReactionDef::build).transpose()?,
+            refractory: self.refractory.map(RefractoryDef::build).transpose()?,
             id: self.id,
             name: self.name,
             kind: self.kind,
             sources: self.sources,
             law,
+            bark_material: self.bark_material,
         };
         check(&m)?;
         Ok(m)
@@ -336,8 +358,42 @@ fn check(m: &Material) -> Result<(), String> {
     {
         return Err("melting: solidus above liquidus, or negative latent heat".into());
     }
+    // One decomposition truth per row: a reaction row's onset is it, a
+    // reaction-less row's `decomposes` is it, and a row carrying both would
+    // drift (the shipped woods once carried 300 degC beside a 280 degC
+    // onset, with no consumer deciding between them).
+    if m.reaction.is_some() && m.decomposes.is_some() {
+        return Err(format!(
+            "material {}: decomposes and a reaction pyrolysis onset both present; \
+             keep only the reaction onset",
+            m.id
+        ));
+    }
+    if m.decomposes.is_some_and(|d| !d.is_finite()) {
+        return Err(format!("material {}: decomposes must be finite", m.id));
+    }
     m.law
         .check()
         .map_err(|e| format!("material {}: {e}", m.id))?;
+    // Bark joins up: the law's bark pair and this row's bast id are stated
+    // together or not at all, and a stated id is not empty.
+    let bark_joined = m.law.bark_thickness.is_some() == m.bark_material.is_some()
+        && m.bark_material.as_deref().is_none_or(|id| !id.is_empty());
+    if !bark_joined {
+        return Err(format!(
+            "material {}: bark thickness/separation in the law and a bast material id on the row, together or not at all",
+            m.id
+        ));
+    }
+    if let Some(reaction) = &m.reaction {
+        reaction
+            .check(m.refractory.map(|r| r.service_limit))
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
+    if let Some(refractory) = &m.refractory {
+        refractory
+            .check()
+            .map_err(|e| format!("material {}: {e}", m.id))?;
+    }
     Ok(())
 }

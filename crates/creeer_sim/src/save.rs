@@ -1,5 +1,57 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 31** (W3-7 compounds, entered as 24/25 on the branch, renumbered
+//! at merge above g3's 30): as 30, plus trailing node-bond, foliage-seed,
+//! compound piece pose, hinge pivot/stem-tag and hinge-strength records in
+//! `TREE`. Read by trailing bytes: a g3 save (`TREE` ends at `edits`) reads
+//! with none; branch v24/25 saves (never shipped on g3 — g3's 24 is W3-10
+//! part solids, 25 is fix-mech) hold pieces as separate bodies, whose poses
+//! the server derives at load and merges into compounds then.
+//! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
+//! winch's hooked structure node and its cam's peak lift since the last drop.
+//! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak
+//! by turning (which can only understate a first strike, never invent one).
+//! The wire hook command is unchanged (entity only; the server resolves the
+//! node), so the protocol stays 53.
+//! **Version 29** (g3-gate-mount): as 28, plus `MECH` gains the crank-slider
+//! mounting datum — `CrankPin` (kind tag 8) and `Slider` (tag 9) part kinds
+//! and the trailing crank-slider element state (tag 5). Older `MECH`
+//! sections carry neither (their kinds never reach those tags). (The
+//! branch first took 27 above g3's 26; the metal pool took 27 and rotor
+//! flow 28 meanwhile, so renumbered 29 at merge: the datum reads by its
+//! tags, the pool gate stays `>= 27` and the rotor gate `>= 28`.)
+//! **Version 28** (g3-rotor-flow): as 27, plus each `MECH` `Blades` kind trails
+//! its rotor geometry (sail / float / pocket count, pocket volume and spill
+//! angle; `save/mech_rotor.rs`). Older rotors were all sails and read as such.
+//! (The branch first took 27 above g3's 26; g3's metal pool took 27 meanwhile,
+//! so this change is renumbered 28 at merge and the rotor gate is `>= 28`;
+//! the pool gate stays `>= 27`.)
+//! **Version 27** (G3.2 metal S1, `agent/g3-metal-pool`): as 26, plus each
+//! `Bulk` in the item codec trails its solid fraction
+//! (`phase_fraction_solid`, 0 liquid to 1 solid; protocol 52). Older bulks
+//! read all solid: nothing before the pool was ever molten. (Merged as
+//! 27 above g3's 26, protocol 52; the codec gates on the literal
+//! `>= 27`, not the current `VERSION`, so the next bump keeps reading
+//! v27 saves.)
+//! **Version 26** (G3.2 steps 0-1, `agent/g3-heat`): as 25, plus each `SOLI`
+//! spec trails its heat state (surface/core temperature K, moisture kg/kg dry,
+//! charred fraction; spec codec, protocol 51). Older specs decode cold/dry —
+//! no pre-G3.2 solid was ever hot. (The branch first took 25 above g3's 24;
+//! fix-mech took g3's 25 meanwhile, so this change is renumbered 26 at merge
+//! and the heat gate is `>= 26`; the mech gates stay `>= 25`.)
+//! **Version 25** (fix-mech): as 24, plus each `MECH` element's drivetrain state
+//! trailing the section (twist/grip/carried/flow by element key; older `MECH`
+//! sections end at the revision), each belt's loop length in its record (older
+//! belts size from the restored span), and each entity host's mount node index
+//! (older mounts bolt to node 0). This branch first took 22, then 24 above g3's
+//! 23 at the 8aff694 merge; g3's W3-10 then took 24 for part solids, so the
+//! mech gates are `>= 25` and g3 v22–v24 saves read with the old `MECH` record.
+//! **Version 24** (W3-10 `beam-cut`): as 23, plus `SOLI` trails each built
+//! structure's part solids (their current shapes, element lists and virgin
+//! profiles, ADR-0046 addendum), so a notched built member comes back with
+//! its notch. Older saves carry no part solids: their built members
+//! rebuild virgin part solids at load from their saved elements (their
+//! partial cuts were never saved under the old counter either).
 //! **Version 23** (failing-tests on W3-4): as 22, plus cylinder statics in `WRLD`
 //! (tag 3, a trunk's round segments; older statics read as they are) and friction
 //! anchors written unified (stick offset always, tag 1; older tag-0 material-point
@@ -68,9 +120,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes. (22 on g3: W3-4's `WorkingEnd::Point` item tag;
-/// 23 here: cylinder statics and unified anchors on top of it — see the header.)
-pub const VERSION: u32 = 23;
+/// The version this game writes (31: W3-7 compound bonds/poses on 30; see header).
+pub const VERSION: u32 = 31;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -273,11 +324,17 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(bytes) => ages::ages_from(bytes)?,
         None => Vec::new(),
     };
-    let items = item.map_or_else(|| Ok(SavedItems::default()), items::items_from)?;
+    let items = item.map_or_else(
+        || Ok(SavedItems::default()),
+        |bytes| items::items_from(bytes, version),
+    )?;
     let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
     let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
-    let mech = mech_sec.map_or_else(|| Ok(SavedMech::default()), mech::mech_from)?;
+    let mech = mech_sec.map_or_else(
+        || Ok(SavedMech::default()),
+        |bytes| mech::mech_from(bytes, version),
+    )?;
     let solids = match soli {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),
@@ -329,3 +386,13 @@ mod tests;
 mod v19_tests;
 #[cfg(test)]
 mod v23_tests;
+#[cfg(test)]
+mod v24_tests;
+#[cfg(test)]
+mod v25_tests;
+#[cfg(test)]
+mod v26_tests;
+#[cfg(test)]
+mod v29_tests;
+#[cfg(test)]
+mod v30_tests;

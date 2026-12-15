@@ -36,10 +36,11 @@ const HAND_OVER_HAND: f64 = 0.5;
 /// Pushing a slender load forward this hard (N) and it does not go: hand over hand along it.
 const PUSHING: f64 = 40.0;
 
-/// The most torque two hands hold a load's turn with (N·m): each half the strength,
-/// `carry::HANDS_APART` apart (unsteered G1 carry and twist damping).
-pub(super) fn grip() -> f64 {
-    0.5 * carry::STRENGTH * 0.5 * carry::HANDS_APART
+/// The most torque two hands hold a load's turn with (N·m): each half the strength at half
+/// the drawn span for a load `length` m long (`carry::two_hand_torque`: the same span the
+/// steered hold and the client's drawn hands use, not a fixed shoulder width).
+pub(super) fn grip(length: f64) -> f64 {
+    carry::two_hand_torque(length)
 }
 
 /// Minimum horizontal clearance from the avatar's body axis while steered (m).
@@ -127,7 +128,7 @@ impl ServerWorld {
         } else if steered {
             carry::two_hand_torque(2.0 * radius)
         } else {
-            grip()
+            grip(2.0 * radius)
         };
         let turning = (torque, largest);
         let held_turn = l.orientation[c.node];

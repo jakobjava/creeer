@@ -21,6 +21,18 @@ fn mech_commands_and_state_round_trip() {
         },
         MechCommand::Crank { crank: 3, dir: -1 },
         MechCommand::SetWind(DVec3::new(6.0, 0.0, 0.0)),
+        MechCommand::Attach {
+            axle: 1,
+            spec: MechSpec::CrankPin { offset: 0.22 },
+            along: 0.2,
+        },
+        MechCommand::MountSlider {
+            host: Some(EntityId(9)),
+            at: DVec3::new(0.0, 1.2, 0.2),
+            axis: DVec3::Y,
+            mass: 45.0,
+            pitman_len: 1.2,
+        },
     ];
     for c in cmds {
         let back: MechCommand = from_bytes(&to_bytes(&c)).expect("decode");
@@ -57,6 +69,7 @@ fn mech_commands_and_state_round_trip() {
             slipping: true,
         }],
         wind: DVec3::new(6.0, 0.0, 0.0),
+        pitmans: vec![MechPitmanView { pin: 4, slider: 5 }],
     };
     let back: MechNetState = from_bytes(&to_bytes(&state)).expect("decode");
     assert_eq!(back, state);

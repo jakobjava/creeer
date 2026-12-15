@@ -4,13 +4,14 @@
 //! between them where they touch, at nodes put into their members there.
 
 use super::building::Built;
+use super::building_part_solid::{log_form, piece_profile};
 use super::*;
 use creeer_building::assembly::{Motion, Part, Profile, assemble};
 use creeer_building::fasteners::{Fastener, side};
 use creeer_building::law::Placement;
 use creeer_physics::structure::{ImplicitSolver, Scheme, statics};
 use creeer_physics::world::surface::Surface;
-use creeer_sim::items::{Form, Item, Piece};
+use creeer_sim::items::{Item, Piece};
 
 /// Room temperature (K): the woods' strengths a member is made with.
 const ROOM: f64 = 293.15;
@@ -58,29 +59,39 @@ impl ServerWorld {
                 p.material.to_string(),
                 item.clone(),
             )
-        } else if let Some(part) = self.trees.parts.get(&id) {
-            let forest = self.trees.forest.as_ref().ok_or("no trees")?;
-            let tree = forest.grow_part(part).ok_or("no such tree")?;
-            if !tree.kept(part).is_empty() || self.trees.hinged.contains(&id) {
-                return Err("limb it first: its branches are still on".into());
+        } else if let Some(solid) = self.solids.bodies.get(&id).cloned() {
+            // A born stem/branch solid as a member (pith ends, end sections); still
+            // hinged or bonded it is not yet one — a physical state, not a strike path.
+            if solid.grain.is_none() {
+                return Err("only a piece of wood is a part".into());
             }
-            let (_, mass_centre, _) = tree.part_mass(part);
-            let top = part.to.min(tree.height);
-            let world = |z: f64| centre + turn * (DVec3::new(0.0, 0.0, z) - mass_centre);
-            let (d0, d1) = (2.0 * tree.radius(part.from), 2.0 * tree.radius(top));
-            let wood = forest.species[usize::from(part.species)].wood.clone();
+            let joined = self
+                .solids
+                .bonds
+                .iter()
+                .any(|b| b.stem == id || b.branch == id);
+            if self.trees.hinged.contains(&id) || joined {
+                return Err("it is still joined to the tree".into());
+            }
+            let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
+            let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
+            let diam = |at: DVec3| -> f64 {
+                solid
+                    .slice_section(at, DVec3::Z)
+                    .map_or(0.05, |sec| 2.0 * (sec.area / std::f64::consts::PI).sqrt())
+            };
+            let (d0, d1) = (diam(first), diam(last));
+            let wood = solid.material.clone();
+            let length = (last - first).length();
+            let form = log_form(0.25 * (d0 + d1), length);
             let log = Item::Piece(
-                Piece::solid(
-                    &wood,
-                    self.wood_density(&wood)?,
-                    log_form(0.25 * (d0 + d1), top - part.from),
-                ),
+                Piece::solid(&wood, self.wood_density(&wood)?, form),
                 Vec::new(),
             );
             let profile = Profile::Round { start: d0, end: d1 };
             (
-                world(part.from),
-                world(top),
+                centre + turn * first,
+                centre + turn * last,
                 turn * DVec3::X,
                 profile,
                 wood,
@@ -124,7 +135,7 @@ impl ServerWorld {
             .ok_or_else(|| format!("no material {id}"))
     }
 
-    fn wood_density(&self, id: &str) -> Result<f64, String> {
+    pub(super) fn wood_density(&self, id: &str) -> Result<f64, String> {
         self.wood(id).map(|w| w.density)
     }
 
@@ -163,10 +174,11 @@ impl ServerWorld {
         self.world.bodies[i].solver =
             ImplicitSolver::new(&self.world.bodies[i].structure, Scheme::Newmark, DT, 1);
         self.items.bodies.remove(&id);
-        self.trees.parts.remove(&id);
-        self.trees.bucks.remove(&id);
-        self.trees.limbing.remove(&id);
-        let woods = vec![Some(g.wood); self.world.bodies[i].structure.element_count()];
+        self.solids.bodies.remove(&id);
+        self.solids.stems.remove(&id);
+        self.solids.foliage.remove(&id);
+        self.solids.pending.remove(&id);
+        let woods = vec![Some(g.wood.clone()); self.world.bodies[i].structure.element_count()];
         // A rigid part made a structure is something else to the clients: told anew, whoever
         // has it (G2.11, A2 and A5, ADR-0041 and ADR-0043). Not told, clients went on drawing
         // it as the item's hull at its first node, the part merged into it gone, and predicting
@@ -179,6 +191,9 @@ impl ServerWorld {
                 woods,
             },
         );
+        // Its truth beside its assembly (W3-10): one part solid, mapped to
+        // every element this single part was just assembled into.
+        self.born_part_solid(id, &g.part, &g.wood)?;
         Ok(())
     }
 
@@ -215,6 +230,7 @@ impl ServerWorld {
             let mine = self.building.built.entry(x).or_default();
             mine.items.extend(record.items);
             mine.woods.extend(record.woods);
+            self.absorb_part_solids(x, y, first);
         }
         let xi = self.index(x).ok_or("it is gone")?;
         let end = self.world.bodies[xi].structure.element_count();
@@ -306,43 +322,11 @@ impl ServerWorld {
                 let wood = r.woods.get(e).cloned().flatten();
                 r.woods.push(wood);
             }
+            self.note_split_element(id, e);
             n
         };
         Ok((node, e, thick))
     }
-}
-
-/// A piece as a member: half its length along its axis (in its frame), its up, its profile.
-fn piece_profile(p: &Piece) -> Result<(DVec3, DVec3, Profile), String> {
-    match p.form {
-        Form::Rod { radius, length } => Ok((
-            DVec3::X * (0.5 * length),
-            DVec3::Y,
-            Profile::Round {
-                start: 2.0 * radius,
-                end: 2.0 * radius,
-            },
-        )),
-        Form::Block { size } => {
-            // Along its longest side; its width the next.
-            let mut axes = [(size.x, DVec3::X), (size.y, DVec3::Y), (size.z, DVec3::Z)];
-            axes.sort_by(|a, b| b.0.total_cmp(&a.0));
-            Ok((
-                axes[0].1 * (0.5 * axes[0].0),
-                axes[1].1,
-                Profile::Board {
-                    width: axes[1].0,
-                    depth: axes[2].0,
-                },
-            ))
-        }
-        _ => Err("only a rod or a block is a part".into()),
-    }
-}
-
-/// A log's form as an item: a rod of its mean radius.
-fn log_form(radius: f64, length: f64) -> Form {
-    Form::Rod { radius, length }
 }
 
 impl ServerWorld {

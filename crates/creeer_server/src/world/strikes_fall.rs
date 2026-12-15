@@ -6,7 +6,7 @@ use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_net::message::StruckMember;
 
-/// A blow that fell: by whom, on what (none: the ground), where, the impulse it
+/// A blow that down: by whom, on what (none: the ground), where, the impulse it
 /// gave (N·s; none on the ground) and its energy (J). `member`: the member struck when that
 /// is no entity (a standing tree's stem, its wood and radius).
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +19,7 @@ pub struct Blow {
     pub member: Option<StruckMember>,
 }
 
-/// A swing whose blow fell on nothing (its point gone out of reach, its body gone, the
+/// A swing whose blow down on nothing (its point gone out of reach, its body gone, the
 /// striker down): by whom, and where it swung at (the aim as it stands when
 /// the blow falls), for the striker to hear and see the miss.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,9 +52,9 @@ impl ServerWorld {
                 let b = &self.world.bodies[i].structure;
                 b.position[node] + b.orientation[node] * local
             }),
-            Aim::Tree(tree, z) => self.standing(tree).map_or(s.at_start, |(standing, _)| {
-                standing.base + standing.turn * DVec3::new(0.0, 0.0, z)
-            }),
+            // The aimed point itself, locked with the swing: where the crosshair pointed,
+            // on the bowed surface — never the straight axis point.
+            Aim::Tree(_, at, _) => at,
             Aim::Lying(id) => match self.lying_in_reach(s.by, id) {
                 Ok((item, centre, turn, _)) => {
                     let up = centre.normalize();
@@ -113,12 +113,12 @@ impl ServerWorld {
             .retain(|s| self.tick < s.started + ticks(s.swing.span()));
     }
 
-    /// The blows that fell this tick (G1.5 digs with them).
+    /// The blows that down this tick (G1.5 digs with them).
     pub fn take_blows(&mut self) -> Vec<Blow> {
         std::mem::take(&mut self.blows)
     }
 
-    /// The swings that fell and missed this tick (where they swung at).
+    /// The swings that down and missed this tick (where they swung at).
     pub fn take_misses(&mut self) -> Vec<Miss> {
         std::mem::take(&mut self.misses)
     }

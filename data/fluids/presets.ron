@@ -1,0 +1,23 @@
+// Fluid presets for pipe networks (creeer_fluids::pipes::presets, LAWS law 2): the
+// liquids and gases a network can carry, each row stating the fluid's properties at
+// its temperature. A liquid states its density (kg/m3) and dynamic viscosity (Pa s);
+// a gas states its molar mass (kg/mol), dynamic viscosity (Pa s) and temperature (K)
+// — its density at any pressure follows the ideal-gas law, which is how the gas
+// solver uses it. The temperature (K) on a liquid row is the state its density and
+// viscosity were measured at; the solvers take those two numbers as the liquid's
+// constants, as they always have.
+//
+// A new fluid is a new row below with its own id — no code change — and flows with
+// its stated numbers. The two rows here carry the values the code constants held
+// before (audit row 57), verbatim.
+(
+    liquids: [
+        // Water at 20 °C (IAPWS: 998.21 kg/m3, 1.0016 mPa s); 293.15 K is 20 °C.
+        (id: "water_20c", density: 998.21, viscosity: 1.0016e-3, temperature: 293.15),
+    ],
+    gases: [
+        // Pipeline natural gas as methane at 15 °C (viscosity 11.0 uPa s);
+        // 288.15 K is 15 °C, molar mass 16.043 g/mol.
+        (id: "methane_15c", molar_mass: 0.016043, viscosity: 1.10e-5, temperature: 288.15),
+    ],
+)

@@ -1,0 +1,214 @@
+// Real-gas and transport data per species (audit row 26, LAWS law 2): the numbers that
+// used to be closed code tables in creeer_chem (`real::SUBSTANCES`, `transport::LENNARD_JONES`),
+// now a sidecar merged onto the NASA species of the same `name` at load
+// (`creeer_materials::species`, table `real`). A species stating no row here — most of
+// the NASA table — is ideal-gas with no liquid and no transport parameters, as before.
+//
+// Fields (units exactly as the formulas consume them):
+// - `critical_t` (K, unit string), `critical_p` (Pa, unit string): critical point.
+// - `acentric`: acentric factor ω (dimensionless).
+// - `polar_a`, `polar_b`: Tsonopoulos polar terms (0 for normal fluids).
+// - `virial`: whether the Tsonopoulos second-virial correlation holds for it at all
+//   (false for the alcohols, whose hydrogen bonds need polar terms of their own).
+// - `rackett_z`: Rackett Z_RA; `density_298`: liquid density at 298.15 K in kg/m³
+//   (`0.0` where it has no liquid then, as the shipped rows state).
+// - `lj_sigma_angstrom`: Lennard-Jones σ in **ÅNGSTROM**, exactly as tabulated.
+//   WARNING: the Chapman–Enskog viscosity formula consumes σ in Å (26.69·√(M·T)/(σ²·Ω)
+//   µP ×1e-7); writing σ in metres here would rescale every viscosity by 1e20.
+// - `lj_epsilon_k`: Lennard-Jones ε/k (K).
+// - `steam_dilute`: (H coefficients, L coefficients) of the IAPWS dilute-gas fits for
+//   η₀ and λ₀, at reduced temperature T/`critical_t`. A species stating them is
+//   transported by the dilute fits instead of Lennard-Jones (water's row keeps its
+//   Lennard-Jones values too, for the record; the dilute path takes precedence).
+// - `liquid_density_points`: (T (K), saturated liquid density (kg/m³)) points, linear
+//   in T and held at the ends, taking precedence over Rackett where stated. Water's
+//   points are IAPWS's auxiliary saturated-density equation (Wagner & Pruß 1993)
+//   sampled every 5 K from 273.15 K to Tc (interpolation error ≤0.005 % below 550 K;
+//   the curve's slope is singular at Tc, so the last interval is coarse by nature).
+//
+// Sources: critical constants, acentric factors and Rackett parameters — Poling,
+// Prausnitz & O'Connell, The Properties of Gases and Liquids, 5th ed. (2001), appendix A
+// (water's critical point from IAPWS-95); densities at 298.15 K — CRC Handbook;
+// Lennard-Jones parameters — GRI-Mech 3.0 transport data (gri30_tran.dat); dilute fits —
+// IAPWS 2008 (viscosity) and 2011 (conductivity). Ammonia is carried as a normal fluid:
+// its polar term is not here, so its |B| is low.
+[
+    (
+        name: "H2O",
+        critical_t: Some("647.096 K"),
+        critical_p: Some("22.064 MPa"),
+        acentric: Some(0.3443),
+        polar_a: Some(-0.0109),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2338),
+        density_298: Some(997.05),
+        lj_sigma_angstrom: Some(2.605),
+        lj_epsilon_k: Some(572.4),
+        steam_dilute: Some((
+            [1.67752, 2.20462, 0.6366564, -0.241605],
+            [2.443221e-3, 1.323095e-2, 6.770357e-3, -3.454586e-3, 4.096266e-4],
+        )),
+        liquid_density_points: Some([
+            (273.15, 999.7884519486), (278.15, 999.9143589732), (283.15, 999.6515734780), (288.15, 999.0526809467),
+            (293.15, 998.1580522928), (298.15, 996.9993679302), (303.15, 995.6020019515), (308.15, 993.9866498034),
+            (313.15, 992.1704535317), (318.15, 990.1677923696), (323.15, 987.9908491497), (328.15, 985.6500251682),
+            (333.15, 983.1542512387), (338.15, 980.5112263817), (343.15, 977.7276049594), (348.15, 974.8091461534),
+            (353.15, 971.7608351811), (358.15, 968.5869827243), (363.15, 965.2913071255), (368.15, 961.8770026516),
+            (373.15, 958.3467962774), (378.15, 954.7029948697), (383.15, 950.9475242481), (388.15, 947.0819613101),
+            (393.15, 943.1075601874), (398.15, 939.0252732349), (403.15, 934.8357675110), (408.15, 930.5394373018),
+            (413.15, 926.1364131378), (418.15, 921.6265676710), (423.15, 917.0095187042), (428.15, 912.2846295938),
+            (433.15, 907.4510071858), (438.15, 902.5074973846), (443.15, 897.4526783947), (448.15, 892.2848516222),
+            (453.15, 887.0020301613), (458.15, 881.6019247338), (463.15, 876.0819268843), (468.15, 870.4390891644),
+            (473.15, 864.6701019564), (478.15, 858.7712665005), (483.15, 852.7384635761), (488.15, 846.5671171609),
+            (493.15, 840.2521522363), (498.15, 833.7879457097), (503.15, 827.1682691879), (508.15, 820.3862220307),
+            (513.15, 813.4341527300), (518.15, 806.3035661646), (523.15, 798.9850136415), (528.15, 791.4679617964),
+            (533.15, 783.7406353128), (538.15, 775.7898269388), (543.15, 767.6006662623), (548.15, 759.1563359467),
+            (553.15, 750.4377202844), (558.15, 741.4229654939), (563.15, 732.0869233810), (568.15, 722.4004385637),
+            (573.15, 712.3294223930), (578.15, 701.8336306252), (583.15, 690.8650210112), (588.15, 679.3655009802),
+            (593.15, 667.2637655214), (598.15, 654.4707346534), (603.15, 640.8727544419), (608.15, 626.3210662049),
+            (613.15, 610.6147081415), (618.15, 593.4710687395), (623.15, 574.4711743325), (628.15, 552.9471145830),
+            (633.15, 527.7140776100), (638.15, 496.2674528187), (643.15, 451.0145263437), (647.096, 322.0),
+        ]),
+    ),
+    (
+        name: "C6H6",
+        critical_t: Some("562.05 K"),
+        critical_p: Some("4.895 MPa"),
+        acentric: Some(0.2103),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2698),
+        density_298: Some(873.6),
+    ),
+    (
+        name: "C7H8",
+        critical_t: Some("591.75 K"),
+        critical_p: Some("4.108 MPa"),
+        acentric: Some(0.2640),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2644),
+        density_298: Some(862.2),
+    ),
+    (
+        name: "C2H5OH",
+        critical_t: Some("513.92 K"),
+        critical_p: Some("6.148 MPa"),
+        acentric: Some(0.6490),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(false),
+        rackett_z: Some(0.2502),
+        density_298: Some(785.1),
+    ),
+    (
+        name: "CH3OH",
+        critical_t: Some("512.64 K"),
+        critical_p: Some("8.097 MPa"),
+        acentric: Some(0.5658),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(false),
+        rackett_z: Some(0.2334),
+        density_298: Some(786.6),
+    ),
+    (
+        name: "C8H18,n-octane",
+        critical_t: Some("568.70 K"),
+        critical_p: Some("2.490 MPa"),
+        acentric: Some(0.3996),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2571),
+        density_298: Some(698.6),
+    ),
+    (
+        name: "CO2",
+        critical_t: Some("304.13 K"),
+        critical_p: Some("7.3773 MPa"),
+        acentric: Some(0.2236),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2722),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(3.763),
+        lj_epsilon_k: Some(244.0),
+    ),
+    (
+        name: "NH3",
+        critical_t: Some("405.40 K"),
+        critical_p: Some("11.333 MPa"),
+        acentric: Some(0.2526),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2465),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(2.920),
+        lj_epsilon_k: Some(481.0),
+    ),
+    (
+        name: "N2",
+        critical_t: Some("126.19 K"),
+        critical_p: Some("3.3958 MPa"),
+        acentric: Some(0.0372),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2900),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(3.621),
+        lj_epsilon_k: Some(97.53),
+    ),
+    (
+        name: "O2",
+        critical_t: Some("154.58 K"),
+        critical_p: Some("5.043 MPa"),
+        acentric: Some(0.0222),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2900),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(3.458),
+        lj_epsilon_k: Some(107.4),
+    ),
+    (
+        name: "CH4",
+        critical_t: Some("190.56 K"),
+        critical_p: Some("4.599 MPa"),
+        acentric: Some(0.0115),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2892),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(3.746),
+        lj_epsilon_k: Some(141.4),
+    ),
+    (
+        name: "Ar",
+        critical_t: Some("150.69 K"),
+        critical_p: Some("4.863 MPa"),
+        acentric: Some(-0.0022),
+        polar_a: Some(0.0),
+        polar_b: Some(0.0),
+        virial: Some(true),
+        rackett_z: Some(0.2924),
+        density_298: Some(0.0),
+        lj_sigma_angstrom: Some(3.330),
+        lj_epsilon_k: Some(136.5),
+    ),
+    (name: "H2", lj_sigma_angstrom: Some(2.920), lj_epsilon_k: Some(38.0)),
+    (name: "CO", lj_sigma_angstrom: Some(3.650), lj_epsilon_k: Some(98.1)),
+    (name: "He", lj_sigma_angstrom: Some(2.576), lj_epsilon_k: Some(10.2)),
+    (name: "NO", lj_sigma_angstrom: Some(3.621), lj_epsilon_k: Some(97.53)),
+    (name: "OH", lj_sigma_angstrom: Some(2.750), lj_epsilon_k: Some(80.0)),
+    (name: "H", lj_sigma_angstrom: Some(2.050), lj_epsilon_k: Some(145.0)),
+    (name: "O", lj_sigma_angstrom: Some(2.750), lj_epsilon_k: Some(80.0)),
+]

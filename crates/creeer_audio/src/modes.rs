@@ -39,7 +39,14 @@ impl Modes {
     /// Adds `m` if it is audible: when full, it replaces the quietest if louder.
     #[allow(clippy::cast_possible_truncation)] // Hz, 1/s and Pa as f32
     pub fn push(&mut self, freq: f64, decay: f64, amp: f64) {
-        if !(LOWEST..=HIGHEST).contains(&freq) || amp.is_nan() || amp <= 0.0 {
+        // Every field finite, decay a loss rate (≥ 0): an infinite amp (a zero-mass body's
+        // velocity) or NaN decay admitted here would scream or hang in the bank.
+        if !(LOWEST..=HIGHEST).contains(&freq)
+            || !decay.is_finite()
+            || decay < 0.0
+            || !amp.is_finite()
+            || amp <= 0.0
+        {
             return;
         }
         let mode = Mode {
@@ -67,6 +74,9 @@ impl Modes {
 
     /// Every amplitude times `k`.
     pub fn scale(&mut self, k: f64) {
+        if !k.is_finite() {
+            return;
+        }
         #[allow(clippy::cast_possible_truncation)] // a gain
         let k = k as f32;
         for m in &mut self.list[..self.len] {
@@ -232,6 +242,10 @@ pub fn bar(material: &Acoustic, shape: &Shape, mass: f64, blow: &Blow, extra: f6
     else {
         return ball(material, shape.size(), mass, blow, extra);
     };
+    // A zero/non-finite mass divides the blow by nothing (amp = ∞): no modes, no sound.
+    if !mass.is_finite() || mass <= 0.0 {
+        return modes;
+    }
     let c = material.bar_speed();
     let gyration = |h: f64| if round { h / 4.0 } else { h / 12f64.sqrt() };
     // Bending across the width (the faces of L × depth move) and across the depth.
@@ -268,6 +282,9 @@ pub fn bar(material: &Acoustic, shape: &Shape, mass: f64, blow: &Blow, extra: f6
 /// whole impulse taken to reach them).
 pub fn ball(material: &Acoustic, radius: f64, mass: f64, blow: &Blow, extra: f64) -> Modes {
     let mut modes = Modes::default();
+    if !mass.is_finite() || mass <= 0.0 {
+        return modes;
+    }
     let j = blow.impulse.iter().map(|x| x * x).sum::<f64>().sqrt();
     for x in SPHERE_TORSION {
         let f = x * material.shear_speed() / (2.0 * PI * radius);
@@ -294,6 +311,9 @@ pub fn cantilever(
 ) -> Modes {
     let mut modes = Modes::default();
     let mass = material.density * PI / 4.0 * diameter * diameter * length;
+    if !mass.is_finite() || mass <= 0.0 {
+        return modes;
+    }
     let kappa = diameter / 4.0;
     for n in 0..8 {
         let bl = clamped_free(n);
@@ -326,6 +346,9 @@ pub fn released(material: &Acoustic, shape: &Shape, mass: f64, energy: f64) -> M
     else {
         return modes;
     };
+    if !mass.is_finite() || mass <= 0.0 {
+        return modes;
+    }
     let (h, d) = (w.min(d), w.max(d));
     let kappa = if round { h / 4.0 } else { h / 12f64.sqrt() };
     let weights: Vec<f64> = (0..10).map(|n| free_free(n).powi(-4)).collect();

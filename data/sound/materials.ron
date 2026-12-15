@@ -35,6 +35,16 @@
     (material: "birch_green", loss: Some(0.02),
      crack: Some((seconds: 0.12, grains: 200.0, exponent: 1.3, vibration: 0.05)),
      creak: Some((onset: 0.4, rate: 4.0, energy: 3e-5))),
+    // Green oak and the fresh basts: the solver's `damping` in engineering.ron is a
+    // stiffness-proportional c (s = η/ω at 20 Hz), not a loss factor, so it must never
+    // be read as η (oak rang 125x too long that way). Green wood's η is about 0.02
+    // (engineering.ron's green-woods comment, Wegst 2006); bast's c of 2.0e-4 at 20 Hz
+    // is η = c·ω ≈ 0.025 (spruce_bast's comment there, the other basts the same shape).
+    (material: "oak_green", loss: Some(0.02)),
+    (material: "spruce_bast", loss: Some(0.025)),
+    (material: "pine_bast", loss: Some(0.025)),
+    (material: "birch_bast", loss: Some(0.025)),
+    (material: "oak_bast", loss: Some(0.025)),
     (material: "steel_s235", loss: Some(3e-4),
      crack: Some((seconds: 0.01, grains: 15.0, exponent: 1.5, vibration: 0.1))),
     (material: "glass_soda_lime", loss: Some(1e-3),

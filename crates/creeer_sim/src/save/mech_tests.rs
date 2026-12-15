@@ -2,7 +2,7 @@
 
 use super::tests::parked_scene;
 use super::*;
-use crate::mech_world::{MechKind, MechPart, MountHost};
+use crate::mech_world::{MechKind, MechPart, MountHost, RotorGeom};
 use creeer_math::glam::DVec3;
 
 const V16: &[u8] = include_bytes!("fixtures/v16_g3_world.bin");
@@ -10,7 +10,7 @@ const V17: &[u8] = include_bytes!("fixtures/v17_g3_world.bin");
 const V19G3: &[u8] = include_bytes!("fixtures/v19_g3_world.bin");
 const V20: &[u8] = include_bytes!("fixtures/v20_g3_world.bin");
 
-fn part(id: u32, kind: MechKind) -> MechPart {
+pub(super) fn part(id: u32, kind: MechKind) -> MechPart {
     MechPart {
         id,
         kind,
@@ -29,6 +29,7 @@ fn part(id: u32, kind: MechKind) -> MechPart {
         hooked: None,
         tension: 0.0,
         cam_lift: 0.0,
+        cam_peak: 0.0,
     }
 }
 
@@ -44,11 +45,11 @@ fn mech_scene() -> Save {
             max_rope: 6.0,
         },
     );
-    winch.host = MountHost::Entity(5);
+    winch.host = MountHost::Entity(5, 0);
     winch.axle = Some(6);
     winch.along = 0.2;
     winch.rope_out = 2.75;
-    winch.hooked = Some(1);
+    winch.hooked = Some((1, 0));
     winch.tension = 340.0;
     let mut saw = part(
         10,
@@ -87,6 +88,7 @@ fn mech_scene() -> Save {
             length: 1.55,
             chord: 0.32,
             pitch: 0.42,
+            rotor: RotorGeom::Sail,
         },
     );
     blades.axle = Some(1);
@@ -134,10 +136,14 @@ fn mech_scene() -> Save {
             pretension: 420.0,
             mu: 0.45,
             slipping: true,
+            // The fixture belts predate the length field: it sizes from the span
+            // between pulleys 4 (x=4, r=0.24) and 11 (x=11, r=0.16) at decode.
+            length: 2.0 * 7.0 + std::f64::consts::PI * (0.24 + 0.16),
         }],
         next_id: 13,
         next_belt: 4,
         revision: 41,
+        elem_state: Vec::new(),
     };
     save
 }
@@ -256,4 +262,40 @@ fn the_version_20_fixture_keeps_its_external_bonds() {
     for cut in [V20.len() - 1, V20.len() - 60] {
         assert!(Save::from_bytes(&V20[..cut]).is_err(), "cut at {cut}");
     }
+}
+
+/// Version 28 (g3-rotor-flow, renumbered from the branch's 27 at merge): a
+/// pocket wheel's rotor geometry survives the
+/// MECH section byte for byte, and a version 26 section (no rotor field)
+/// reads its rotors as sails, as every rotor then was.
+#[test]
+fn pocket_rotor_geometry_round_trips_from_version_28() {
+    let pocket = part(
+        2,
+        MechKind::Blades {
+            count: 4,
+            length: 2.0,
+            chord: 0.6,
+            pitch: 0.0,
+            rotor: RotorGeom::Pocket {
+                pockets: 24,
+                pocket_volume: 0.12,
+                spill_angle: 0.45,
+            },
+        },
+    );
+    let saved = SavedMech {
+        parts: vec![pocket.clone()],
+        ..SavedMech::default()
+    };
+    let bytes = super::mech::mech_bytes(&saved);
+    // Written at today's version (30 since audit-mech; the pocket geometry
+    // itself entered at 28): reads back exactly, and a v26 reader refuses
+    // the longer record rather than misreading it.
+    let read = super::mech::mech_from(&bytes, super::VERSION).expect("the section loads");
+    assert_eq!(read, saved, "pocket geometry kept exactly");
+    assert!(
+        super::mech::mech_from(&bytes, 26).is_err(),
+        "a v26 reader refuses the longer record rather than misreading it"
+    );
 }

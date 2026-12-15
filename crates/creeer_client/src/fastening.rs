@@ -90,7 +90,7 @@ impl PlanetView {
     /// What the crosshair is on within reach as a target: a body, or a point on a standing
     /// tree's trunk (on no body: the server finds the tree there).
     fn reached_or_trunk(&self, camera: &Camera) -> Option<Target> {
-        let t = crate::planet_aim::target(self, camera).filter(|t| t.in_reach)?;
+        let t = self.aimed_now(camera).filter(|t| t.in_reach)?;
         (t.aimed.body.is_some() || t.tree.is_some()).then_some(Target {
             body: t.aimed.body,
             at: t.aimed.point,

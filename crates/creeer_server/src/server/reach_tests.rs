@@ -11,6 +11,9 @@ use creeer_net::message::Command;
 use creeer_sim::{character, reach};
 use std::time::Duration;
 
+#[path = "held_swing_tests.rs"]
+mod held_swing;
+
 /// Ada over a slow and lossy link and Bob, both joined and standing, Ada's avatar's centre and
 /// up, and the ground's way east.
 fn joined() -> (Game, DVec3, DVec3, DVec3) {

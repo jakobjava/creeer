@@ -3,10 +3,7 @@
 //! client_work -- --ignored --nocapture`; `--features creeer_physics/profile` for the phases).
 
 use crate::play::Play;
-use crate::play::record::Act;
 use crate::play::scenes::{scene, terrain};
-use creeer_math::glam::DVec3;
-use creeer_net::message::Command;
 use std::time::Duration;
 
 /// A scene's slow ticks of the clients' own work (`SCENE`, *toolmaking* if unset; `TICKS`): the
@@ -65,79 +62,5 @@ fn client_work() {
                 );
             }
         }
-    }
-}
-
-/// One player knapping at *toolmaking*'s first station in lockstep, then putting the hammerstone
-/// down (tick 850): each tick, the item bodies on the server (their speed and spin, asleep or
-/// not, their Newton iterations so far), and the client's prediction (its time setting back and
-/// replaying, the bodies in it).
-#[test]
-#[ignore = "slow: prints the struck core's body and the client's prediction, tick by tick"]
-fn knapping_one_player() {
-    let s = scene("toolmaking").unwrap();
-    let mut play = Play::new((s.build)(terrain()), s.name, &["ada"], &terrain());
-    let start = play.avatar(0);
-    let mut replayed = Duration::ZERO;
-    let mut target = None;
-    for t in 0..1100u32 {
-        let c = play.client(0);
-        let me = play.avatar(0);
-        let mut stones: Vec<_> = (c.laid.values())
-            .filter(|l| l.word.contains("stone"))
-            .map(|l| (l.id, l.centre, l.mass))
-            .collect();
-        stones.sort_by(|a, b| (a.1 - start).length().total_cmp(&(b.1 - start).length()));
-        let centre = *target.get_or_insert(stones[0].1);
-        let near: Vec<_> = (stones.iter())
-            .filter(|s| (s.1 - centre).length() < 0.8)
-            .copied()
-            .collect();
-        let up: DVec3 = centre.normalize();
-        let stand = centre - (centre - start).reject_from(up).normalize() * 0.7;
-        let mut act = Act::walk(super::work::towards(me, stand, 0.1));
-        if t == 200 {
-            let h = near.iter().min_by(|a, b| a.2.total_cmp(&b.2)).unwrap();
-            act.commands.push(Command::Pick {
-                loose: h.0,
-                pocket: false,
-            });
-        }
-        if t == 850 {
-            act.commands.push(Command::Drop);
-        }
-        if [300, 450, 600, 750].contains(&t) {
-            let core = near.iter().max_by(|a, b| a.2.total_cmp(&b.2)).unwrap();
-            act.commands.push(c.strike_loose_command(core.0));
-        }
-        let cost = play.tick(&[act]);
-        let c = play.client(0);
-        let r = c.corrections().replaying;
-        let p = c.predicted.as_ref().expect("predicted");
-        let w = &play.server.world;
-        let bodies: Vec<String> = (w.ids().iter().zip(&w.world.bodies))
-            .filter(|(id, _)| w.item_look(**id).is_some() && !w.in_hands(**id))
-            .map(|(id, b)| {
-                let s = &b.structure;
-                format!(
-                    "{id:?} v {:.4} w {:.4} asleep {} iterations {}",
-                    s.velocity[0].length(),
-                    s.angular_velocity[0].length(),
-                    b.sleep.asleep,
-                    b.solver.iterations_total
-                )
-            })
-            .collect();
-        if t >= 300 && (!bodies.is_empty() || cost.client_ms > 1.0) {
-            println!(
-                "tick {t}: server {:.2} ms, client {:.2} ms (reconciliation {:.2}; {} bodies, {} inputs pending); {bodies:?}",
-                cost.ms,
-                cost.client_ms,
-                (r - replayed).as_secs_f64() * 1e3,
-                p.nearby_count(),
-                p.pending()
-            );
-        }
-        replayed = r;
     }
 }

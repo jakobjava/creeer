@@ -1,17 +1,20 @@
 //! Site staking, Litematica-style 3D chalk guides, and sheet cycling (G3.0, ADR-0044).
 
+mod draw;
+
 use crate::bindings::{Action, Bindings};
-use crate::draft_snap::slot_filled_in;
+use crate::draft_snap_geom::slot_filled_in;
 use crate::draft_ui::DraftPad;
 use crate::measure::MeasureTape;
 use creeer_building::draft::WorldSlot;
 use creeer_math::Frame64;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::DVec3;
 use creeer_render::{Camera, DebugLines};
 use creeer_server::client::Connection;
 use creeer_ui::egui;
 use creeer_ui::paint::{self, Row};
 use creeer_ui::theme::{BODY, TEXT};
+use draw::{draw_origin_axes, draw_slot_wireframe};
 use std::f64::consts::PI;
 
 const STAKE_REACH: f64 = 14.0;
@@ -34,7 +37,14 @@ pub struct Drafting {
     pub pad: DraftPad,
     pub staked: Option<StakedFolio>,
     pub staking: bool,
+    /// Yaw (rad) dialled in with the wheel, turned about the local up from the
+    /// direction captured at the stake's first aim (`stake_dir`); never re-derived
+    /// from the live camera, so panning translates the folio without rotating it.
     stake_yaw: f64,
+    /// The folio's `+X` direction (m: a unit vector) when staking began: the view
+    /// direction at the first aim, or the pinned folio's own `+X` when re-staking to
+    /// move it. `None` until the first aim of a stake.
+    stake_dir: Option<DVec3>,
     stake_lift: f64,
     stake_preview: Option<Frame64>,
     pub measure: MeasureTape,
@@ -44,7 +54,24 @@ pub struct Drafting {
     /// steered/turned away past the release, so converging into the slot never drops the
     /// guide (`draft_snap::snap_hold`).
     pub engaged: Option<(usize, usize)>,
+    /// Which end the engaged part was brought from for its overhang flush (+1 = flush at
+    /// the slot start, -1 = at its end, 0 = no overhang chosen): remembered at capture, as
+    /// a jig seat does not change its mind mid-travel — rederiving it from the guided
+    /// centre each frame flipped the target by the full overhang (`draft_snap`).
+    pub engaged_flush_sign: f64,
+    /// The pad revision the engagement was captured at: a Folio edit that renumbers
+    /// members renames this slot, so the engagement is released when it no longer matches.
+    pub engaged_revision: u64,
+    /// World slots built for one `(revision, origin, sheet filter)`, shared between
+    /// the per-frame draw and the jig (`draft_slots`): rebuilding them (and cloning
+    /// every part name) several times a frame was pure waste on a large folio.
+    pub(crate) slots_cache: SlotsCache,
 }
+
+/// The world-slot cache's key and value: `(folio revision, stake origin, sheet
+/// filter)` and the slots built for it, shared between draw and jig.
+type SlotsCache =
+    std::cell::RefCell<Option<(u64, Frame64, Option<usize>, std::sync::Arc<Vec<WorldSlot>>)>>;
 
 impl Drafting {
     /// Handles G3.0 drafting/staking/measuring actions (`bindings.rs`). Returns whether handled.
@@ -63,8 +90,9 @@ impl Drafting {
     /// Toggles the 2D white-paper drafting pad (`N`).
     pub fn toggle_pad(&mut self) {
         self.pad.open = !self.pad.open;
-        if self.pad.open {
+        if self.pad.open && self.staking {
             self.staking = false;
+            self.reset_stake_controls();
         }
     }
 
@@ -72,19 +100,39 @@ impl Drafting {
     pub fn toggle_stake(&mut self) {
         if self.staking {
             self.staking = false;
-            self.stake_preview = None;
+            self.reset_stake_controls();
         } else {
-            self.staking = true;
-            self.pad.open = false;
+            self.enter_staking();
         }
+    }
+
+    /// Begins staking with fresh controls: no dialled yaw or lift leaks in from the
+    /// last stake. A folio already staked lends its pinned `+X` as the reference
+    /// direction, so re-staking to move it keeps the yaw it was pinned at; with none
+    /// staked the first aim captures the reference from the view.
+    fn enter_staking(&mut self) {
+        self.staking = true;
+        self.pad.open = false;
+        self.reset_stake_controls();
+        if let Some(staked) = &self.staked {
+            self.stake_dir = Some(staked.origin.rotation * DVec3::X);
+        }
+    }
+
+    /// Forgets the dialled yaw, lift and preview: they belong to one stake only.
+    fn reset_stake_controls(&mut self) {
+        self.stake_yaw = 0.0;
+        self.stake_dir = None;
+        self.stake_lift = 0.0;
+        self.stake_preview = None;
     }
 
     /// Clears any staked Folio from the site.
     pub fn clear_stake(&mut self) {
         self.staked = None;
         self.staking = false;
-        self.stake_preview = None;
-        self.engaged = None;
+        self.reset_stake_controls();
+        self.clear_engaged();
         self.highlighted = None;
     }
 
@@ -130,10 +178,12 @@ impl Drafting {
         true
     }
 
-    /// Left click in world: confirms stake or measuring point if active.
+    /// Left click in world: confirms stake or measuring point if active. The stake
+    /// pins the frame recomputed from this click's camera (as the measuring tape
+    /// re-aims), never a cached preview: what pins is where the crosshair is now.
     pub fn click(&mut self, camera: &Camera, connection: &Connection) -> bool {
         if self.staking {
-            if let Some(origin) = self.stake_preview {
+            if let Some(origin) = self.stake_frame_now(camera, connection) {
                 let sheet = self.staked.as_ref().and_then(|s| s.active_sheet);
                 self.staked = Some(StakedFolio {
                     origin,
@@ -141,7 +191,7 @@ impl Drafting {
                     snapping: true,
                 });
                 self.staking = false;
-                self.stake_preview = None;
+                self.reset_stake_controls();
             }
             return true;
         }
@@ -152,7 +202,7 @@ impl Drafting {
     pub fn cancel(&mut self) -> bool {
         if self.staking {
             self.staking = false;
-            self.stake_preview = None;
+            self.reset_stake_controls();
             return true;
         }
         self.measure.cancel()
@@ -161,56 +211,86 @@ impl Drafting {
     /// Updates staking preview and measuring tape each frame.
     pub fn update(&mut self, camera: &Camera, connection: &Connection) {
         self.highlighted = None;
+        // A Folio edit since capture renumbers the raw member indices the engagement
+        // holds: release it rather than guiding into the neighbouring member.
+        if self.engaged.is_some() && self.engaged_revision != self.pad.revision() {
+            self.clear_engaged();
+        }
         if self.pad.request_stake {
             self.pad.request_stake = false;
-            self.staking = true;
+            if !self.staking {
+                self.enter_staking();
+            }
         }
         if self.pad.request_clear_stake {
             self.pad.request_clear_stake = false;
             self.clear_stake();
         }
         if self.staking {
-            self.stake_preview = connection
-                .aim(camera.position, camera.forward(), STAKE_REACH)
-                .map(|hit| {
-                    horizon_frame(hit.point, camera.forward(), self.stake_yaw, self.stake_lift)
-                });
+            self.stake_preview = self.stake_frame_now(camera, connection);
         }
         self.measure.update(camera, connection);
     }
 
-    /// Currently visible 3D [`WorldSlot`]s from the staked Folio.
-    pub fn visible_slots(&self) -> Vec<WorldSlot> {
-        let Some(staked) = &self.staked else {
-            return Vec::new();
+    /// The stake frame for the crosshair now: where the camera ray meets the ground
+    /// (a body under the crosshair stakes the folio on the ground beneath it), at the
+    /// captured yaw the player dialled in, settled onto the highest ground under its
+    /// footprint plus the wheel lift. The first aim of a stake captures the yaw
+    /// reference from the view direction there.
+    fn stake_frame_now(&mut self, camera: &Camera, connection: &Connection) -> Option<Frame64> {
+        let hit = connection.aim(camera.position, camera.forward(), STAKE_REACH)?;
+        let anchor = match (hit.body, connection.terrain()) {
+            (Some(_), Some(terrain)) => {
+                crate::draft_stake::ground_below(hit.point, terrain).unwrap_or(hit.point)
+            }
+            _ => hit.point,
         };
-        let sheet = staked
-            .active_sheet
-            .filter(|&i| i < self.pad.folio.sheets.len());
-        self.pad.folio.world_slots(staked.origin, sheet)
+        let up = anchor.normalize_or(DVec3::Y);
+        if self.stake_dir.is_none() {
+            let forward = camera.forward();
+            self.stake_dir = Some(
+                (forward - up * forward.dot(up))
+                    .try_normalize()
+                    .unwrap_or_else(|| up.any_orthonormal_vector()),
+            );
+        }
+        let dir = self.stake_dir.unwrap_or(DVec3::X);
+        let base = crate::draft_stake::stake_frame(anchor, dir, self.stake_yaw);
+        let settle = connection.terrain().map_or(0.0, |terrain| {
+            let slots = self.pad.folio.world_slots(base, None);
+            crate::draft_stake::settle_lift(base, &slots, terrain)
+        });
+        Some(Frame64::new(
+            base.position + up * (settle + self.stake_lift),
+            base.rotation,
+        ))
     }
 
     /// Draws staked (or previewed) chalk-white / charcoal-ink site guides and measuring tape.
     pub fn draw_world(&self, lines: &mut DebugLines, connection: &Connection) {
         if let Some(origin) = self.stake_preview.filter(|_| self.staking) {
-            let slots = self.pad.folio.world_slots(origin, None);
+            let slots = self.cached_slots(origin, None);
             draw_origin_axes(lines, origin);
-            for slot in &slots {
+            for slot in slots.iter() {
                 draw_slot_wireframe(lines, slot, [0.95, 0.92, 0.72, 0.85]);
             }
         } else if let Some(staked) = &self.staked {
             draw_origin_axes(lines, staked.origin);
             let poses = connection.poses();
-            for slot in self.visible_slots() {
+            let sheet = staked
+                .active_sheet
+                .filter(|&i| i < self.pad.folio.sheets.len());
+            let slots = self.cached_slots(staked.origin, sheet);
+            for slot in slots.iter() {
                 let id = (slot.sheet, slot.member);
                 let color = if self.highlighted == Some(id) || self.engaged == Some(id) {
                     [0.98, 0.88, 0.42, 1.0]
-                } else if slot_filled_in(&slot, &connection.kinds, &poses, None) {
+                } else if slot_filled_in(slot, &connection.kinds, &poses, None) {
                     [0.42, 0.78, 0.48, 0.45]
                 } else {
                     [0.93, 0.92, 0.88, 0.78]
                 };
-                draw_slot_wireframe(lines, &slot, color);
+                draw_slot_wireframe(lines, slot, color);
             }
         }
         self.measure.draw(lines);
@@ -284,54 +364,6 @@ impl Drafting {
     }
 }
 
-/// Builds a planet-horizon `Frame64` at `point + up * lift` oriented along `camera_forward` + `yaw`.
-fn horizon_frame(point: DVec3, forward: DVec3, yaw: f64, lift: f64) -> Frame64 {
-    let up = point.normalize_or(DVec3::Y);
-    let base_x = (forward - up * forward.dot(up))
-        .try_normalize()
-        .unwrap_or_else(|| up.any_orthonormal_vector());
-    let x = (DQuat::from_axis_angle(up, yaw) * base_x).normalize();
-    let z = x.cross(up).normalize();
-    let rot = DQuat::from_mat3(&DMat3::from_cols(x, up, z)).normalize();
-    Frame64::new(point + up * lift, rot)
-}
-
-fn draw_origin_axes(lines: &mut DebugLines, origin: Frame64) {
-    let p = origin.position;
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::X * 0.35,
-        [0.85, 0.32, 0.28, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Y * 0.35,
-        [0.32, 0.78, 0.38, 0.9],
-    );
-    lines.line(
-        p,
-        p + origin.rotation * DVec3::Z * 0.35,
-        [0.30, 0.55, 0.90, 0.9],
-    );
-}
-
-fn draw_slot_wireframe(lines: &mut DebugLines, slot: &WorldSlot, color: [f32; 4]) {
-    let c = slot.corners();
-    const EDGES: [(usize, usize); 12] = [
-        (0, 1),
-        (1, 2),
-        (2, 3),
-        (3, 0),
-        (4, 5),
-        (5, 6),
-        (6, 7),
-        (7, 4),
-        (0, 4),
-        (1, 5),
-        (2, 6),
-        (3, 7),
-    ];
-    for (a, b) in EDGES {
-        lines.line(c[a], c[b], color);
-    }
-}
+#[cfg(test)]
+#[path = "draft_site_tests.rs"]
+mod tests;

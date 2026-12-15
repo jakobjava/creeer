@@ -3,13 +3,20 @@
 
 use crate::controls::{Controls, Plant, Probe, Setting, pi_script as pi};
 use crate::drive::{self, MachineLink};
-use creeer_electric::{Circuit, DcMachine, GROUND};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_electric::{Circuit, DeviceTable, GROUND};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_logic::{Kind, Limits, Network, Script, Signal};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element};
 
 const DT: f64 = 1.0 / 60.0;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// A network of a microcontroller running `source` on a measurement and a setpoint, and an
 /// actuator on its output: (network, measurement's sensor, actuator).
@@ -34,7 +41,7 @@ fn controller(
 /// centimetre.
 #[test]
 fn a_script_holds_a_tanks_level() {
-    let mut pipes = Pipes::new(Liquid::WATER_20C, 9.806_65);
+    let mut pipes = Pipes::new(water(), 9.806_65);
     let well = pipes.node(-5.0, NodeKind::Reservoir, -5.0);
     let riser = pipes.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0);
     let tank = pipes.node(
@@ -118,9 +125,12 @@ fn a_script_holds_a_motors_speed() {
     let mut c = Circuit::new();
     let plus = c.node();
     let supply = c.voltage_source(plus, GROUND, 0.0);
-    let machine = c.machine(plus, GROUND, DcMachine::SCOOTER_24V);
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
+    let machine = c.machine(plus, GROUND, scooter);
     let mut d = Drivetrain::new();
-    let rotor = d.part(DcMachine::SCOOTER_24V.inertia, DVec3::Z);
+    let rotor = d.part(scooter.inertia, DVec3::Z);
     let wheel = d.part(0.5, DVec3::Z);
     d.add(Element::Gear {
         a: rotor,

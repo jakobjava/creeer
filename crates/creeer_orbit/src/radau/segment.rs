@@ -1,7 +1,8 @@
 //! Dense output: a particle's motion anywhere inside a finished step, from the step's own
 //! fitted acceleration polynomial (exact to the integrator's precision).
 
-use super::{Poly, V_WEIGHT, X_WEIGHT};
+use super::Poly;
+use super::fit::{V_WEIGHT, X_WEIGHT};
 use creeer_math::glam::DVec3;
 
 /// x(h) − x₀ over a fraction `h` of a step, `hd` = h·dt seconds into it:

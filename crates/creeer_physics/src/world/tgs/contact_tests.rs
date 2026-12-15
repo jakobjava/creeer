@@ -28,6 +28,7 @@ fn contact_at(vy: f64) -> (TgsContact, Vec<TgsBody>) {
         None,
         None,
         0.0,
+        false,
         (0.0, 0.8),
         Report::Single(0),
     );

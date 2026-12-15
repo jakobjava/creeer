@@ -1,6 +1,6 @@
 //! TGS velocity constraints for `Joint` (ball and hinge with limits, damping, friction, drives).
 
-use super::joint_pos::{pivot_ang_axis, pivot_ang_mat};
+use super::joint_pos::{perp_inv_mass, pivot_ang_axis, pivot_ang_mat};
 use super::{TgsBody, point_inv_mass_mat};
 use crate::world::joint::{Applied, Joint, Kind};
 use creeer_math::det;
@@ -16,6 +16,14 @@ pub(super) struct TgsJoint {
     pub damp_imp: DVec3,
     pub fric_imp: DVec3,
     pub drive_imp: DVec3,
+}
+
+/// Whether a group may take the RATTLE fast path (`mod.rs`): only ball and hinge joints
+/// (full point, axes turning free); prismatic and fixed joints take the general TGS path
+/// for now (recorded in `docs/future-improvements.md`).
+pub(super) fn rattle_eligible(jts: &[TgsJoint]) -> bool {
+    jts.iter()
+        .all(|tj| matches!(tj.joint.kind, Kind::Ball { .. } | Kind::Hinge { .. }))
 }
 
 pub(super) fn build_joints(list: &[(usize, Joint)], _h: f64) -> Vec<TgsJoint> {
@@ -112,22 +120,26 @@ impl TgsJoint {
         if let Some(bi) = b {
             k_mat += point_inv_mass_mat(&tb[bi], arm_b);
         }
-        let k_pp_inv = if k_mat.determinant().abs() > 1e-24 {
-            let inv = k_mat.inverse();
-            let imp = -(inv * err);
+        let (qa, qb) = self.frames(tb);
+        let (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
+        let (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
+        // A prismatic joint's point holds across A's axis only: its block (and pivot
+        // coupling below) is the point inverse mass restricted to that plane.
+        let prismatic = matches!(self.joint.kind, Kind::Prismatic { .. });
+        let mut k_pp_inv = DMat3::ZERO;
+        if prismatic {
+            k_pp_inv = perp_inv_mass(k_mat, ax_a);
+        } else if k_mat.determinant().abs() > 1e-24 {
+            k_pp_inv = k_mat.inverse();
+        }
+        if k_pp_inv != DMat3::ZERO {
+            let imp = -(k_pp_inv * err);
             self.point_imp += imp;
             tb[a].apply_impulse(imp, arm_a);
             if let Some(bi) = b {
                 tb[bi].apply_impulse(-imp, arm_b);
             }
-            inv
-        } else {
-            DMat3::ZERO
-        };
-
-        let (qa, qb) = self.frames(tb);
-        let (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
-        let (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
+        }
 
         if let Kind::Hinge { range } = self.joint.kind {
             let (u1, u2) = ax_a.any_orthonormal_pair();
@@ -218,6 +230,59 @@ impl TgsJoint {
                     h,
                 );
             }
+        } else if matches!(self.joint.kind, Kind::Fixed | Kind::Prismatic { .. }) {
+            // The frames may not turn relative to each other: the relative angular
+            // velocity to zero, at the pivot (the point impulse that keeps the pivot
+            // point's velocity — across the axis, for a prismatic joint — unchanged).
+            let (k_piv, c_piv) = pivot_ang_mat(tb, a, b, arm_a, arm_b, k_pp_inv);
+            if k_piv.determinant().abs() > 1e-24 {
+                let dj = k_piv.inverse() * (-(tb[a].ang - b.map_or(DVec3::ZERO, |bi| tb[bi].ang)));
+                self.apply_pivot(tb, c_piv * dj, dj);
+            }
+            let travel = match self.joint.kind {
+                Kind::Prismatic { range: Some(r) } => Some(r),
+                _ => None,
+            };
+            if let Some((lo, hi)) = travel {
+                // Travel stops (slots 0 and 1, as a hinge's range stops): s is centre_b
+                // less centre_a along the axis (m); within 1 mm of a stop outward motion
+                // is taken out with no Baumgarte kick, so energy is only ever taken.
+                let pa = tb[a].pos + arm_a;
+                let pb = b.map_or(self.joint.at_b, |bi| tb[bi].pos + arm_b);
+                let s = ax_a.dot(pb - pa);
+                // ds/dt: points along the axis, plus the axis turning with A, less their
+                // moved target rate (all from the points' velocities and `moving`).
+                let rel = ax_a.dot(
+                    b.map_or(DVec3::ZERO, |bi| tb[bi].point_vel(arm_b)) - tb[a].point_vel(arm_a),
+                ) + tb[a].ang.cross(ax_a).dot(pb - pa)
+                    - ax_a.dot(
+                        b.map_or(self.joint.moving[1], |bi| tb[bi].rot * self.joint.moving[1])
+                            - tb[a].rot * self.joint.moving[0],
+                    );
+                let k_eff = tb[a].inv_mass_along(arm_a, ax_a)
+                    + b.map_or(0.0, |bi| tb[bi].inv_mass_along(arm_b, ax_a));
+                if k_eff > 1e-18 {
+                    let stops = [(1, s - (hi - 1e-3), rel), (0, (lo + 1e-3) - s, -rel)];
+                    for (slot, margin, rate) in stops {
+                        if margin > 0.0 && rate > 0.0 {
+                            // An impulse σ·axis on A changes ds/dt by −σ·k_eff.
+                            let sign = if slot == 1 { 1.0 } else { -1.0 };
+                            let step = sign * rate / k_eff;
+                            let old = self.limit_imp[slot];
+                            let next = ((old + step) * sign).max(0.0) * sign;
+                            let imp = ax_a * (next - old);
+                            self.limit_imp[slot] = next;
+                            if imp != DVec3::ZERO {
+                                self.point_total += imp;
+                                tb[a].apply_impulse(imp, arm_a);
+                                if let Some(bi) = b {
+                                    tb[bi].apply_impulse(-imp, arm_b);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if self.joint.damping > 0.0 || self.joint.friction > 0.0 || self.joint.drive.is_some() {
@@ -231,14 +296,7 @@ impl TgsJoint {
                     let rhs = -(wa - wb) - self.damp_imp * gamma;
                     let dj = k_ang.inverse() * rhs;
                     self.damp_imp += dj;
-                    let pt = c_piv * dj;
-                    self.point_total += pt;
-                    tb[a].apply_impulse(pt, arm_a);
-                    tb[a].apply_ang_impulse(dj);
-                    if let Some(bi) = b {
-                        tb[bi].apply_impulse(-pt, arm_b);
-                        tb[bi].apply_ang_impulse(-dj);
-                    }
+                    self.apply_pivot(tb, c_piv * dj, dj);
                 }
             }
             if self.joint.friction > 0.0 && k_piv.determinant().abs() > 1e-24 {
@@ -250,14 +308,7 @@ impl TgsJoint {
                 let next = (old + dj).clamp_length_max(max_j);
                 let applied = next - old;
                 self.fric_imp = next;
-                let pt = c_piv * applied;
-                self.point_total += pt;
-                tb[a].apply_impulse(pt, arm_a);
-                tb[a].apply_ang_impulse(applied);
-                if let Some(bi) = b {
-                    tb[bi].apply_impulse(-pt, arm_b);
-                    tb[bi].apply_ang_impulse(-applied);
-                }
+                self.apply_pivot(tb, c_piv * applied, applied);
             }
             if let Some(drive) = self.joint.drive
                 && drive.stiffness > 0.0
@@ -277,16 +328,25 @@ impl TgsJoint {
                     let next = (old + dj).clamp_length_max(max_j);
                     let applied = next - old;
                     self.drive_imp = next;
-                    let pt = c_piv * (-applied);
-                    self.point_total += pt;
-                    tb[a].apply_impulse(pt, arm_a);
-                    tb[a].apply_ang_impulse(-applied);
-                    if let Some(bi) = b {
-                        tb[bi].apply_impulse(-pt, arm_b);
-                        tb[bi].apply_ang_impulse(applied);
-                    }
+                    self.apply_pivot(tb, c_piv * (-applied), -applied);
                 }
             }
+        }
+    }
+
+    /// A pivot angular impulse `dj` on A (against it on B) with its pivot point impulse
+    /// `pt`: booked in the point total and applied at both joint points and frames.
+    fn apply_pivot(&mut self, tb: &mut [TgsBody], pt: DVec3, dj: DVec3) {
+        let a = self.joint.a.0;
+        let b = self.joint.b.map(|(bi, _)| bi);
+        let arm_a = tb[a].rot * self.joint.at_a;
+        let arm_b = b.map_or(DVec3::ZERO, |bi| tb[bi].rot * self.joint.at_b);
+        self.point_total += pt;
+        tb[a].apply_impulse(pt, arm_a);
+        tb[a].apply_ang_impulse(dj);
+        if let Some(bi) = b {
+            tb[bi].apply_impulse(-pt, arm_b);
+            tb[bi].apply_ang_impulse(-dj);
         }
     }
 

@@ -1,0 +1,117 @@
+//! Building a hot site from discovered matter (G3.2 S2): bed lumps from
+//! the bed bulk (the step-3 construction — born state from the row at the
+//! bulk's temperature, equal lumps at the grain's sphere mass), the
+//! hearth config measured from the solid (top area less the crucible
+//! footprint radiates; wall conductance k·A/L through the solid at its
+//! measured surface and smallest thickness), the charge pool from its
+//! bulk. Split from `hot_site_discover.rs` for the 400-line limit.
+//! `None` when the matter cannot form a site (a row, a curve or a
+//! positive area missing) — data gaps refuse, never default.
+
+use super::hot_site::HotSite;
+use super::hot_site_discover::Discovered;
+use creeer_sim::fuel::{FuelLump, equiv_radius};
+use creeer_sim::hearth::{Hearth, HearthConfig, HearthLump};
+use creeer_sim::heat_state::SolidHeat;
+use creeer_sim::items::Form;
+use creeer_sim::items::kit::Densities;
+use creeer_sim::items::pool::LiquidPool;
+
+/// Modelling resolution cap: the most fuel lumps one bed is discretised
+/// into (a numerical choice like heat_state's two-node split, not material
+/// data). A larger bed burns as fewer, larger lumps — the parcel law is
+/// unchanged, the lump granularity coarsens.
+const MAX_LUMPS: usize = 512;
+/// Lump discretisation (kg) for a bed bulk carrying no grain size: the
+/// fire step-3 rig's stated lump mass (50 g born-char lumps).
+const GRADED_LUMP_KG: f64 = 0.05;
+/// Universal air (step-3 rig values, research 5.3): ambient temperature
+/// (the thermal reference), pressure, oxygen mole fraction (argon in N2).
+const AMBIENT_K: f64 = 293.15;
+const AMBIENT_PA: f64 = 101_325.0;
+const OXYGEN_FRACTION: f64 = 0.21;
+
+/// Builds a site from discovered matter `d` (see the module docs).
+pub(super) fn build_hot_site(
+    d: &Discovered,
+    densities: &Densities,
+    table: &creeer_materials::MaterialTable,
+) -> Option<HotSite> {
+    let bed_row = densities.material(&d.bed_row)?;
+    let reaction = bed_row.reaction.clone()?;
+    let crucible_row = densities.material(&d.piece.material)?;
+    if !(crucible_row.emissivity > 0.0 && d.bed_bulk.temperature.is_finite()) {
+        return None;
+    }
+    let Form::Block { size } = d.piece.form else {
+        return None;
+    };
+    let footprint = size.x * size.y;
+    let exposed = d.top_area_m2 - footprint;
+    if exposed <= 0.0 || exposed.is_nan() {
+        return None;
+    }
+    let exchange_area = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x) - footprint;
+    if exchange_area <= 0.0 || exchange_area.is_nan() {
+        return None;
+    }
+    let charge = LiquidPool::from_bulk(d.charge.clone());
+    charge.alloy_enthalpy(table)?;
+    // Bed lumps: equal masses summing exactly to the bulk's mass.
+    let lump_kg = if d.bed_bulk.grain > 0.001 {
+        let r = 0.5 * d.bed_bulk.grain;
+        bed_row.density * 4.0 / 3.0 * std::f64::consts::PI * r * r * r
+    } else {
+        GRADED_LUMP_KG
+    };
+    let lump_kg = lump_kg.clamp(1e-9, f64::INFINITY);
+    // Exact multiples in every real case; the cast saturates, then clamps.
+    #[allow(clippy::cast_possible_truncation)]
+    let count = ((d.bed_bulk.mass / lump_kg).ceil() as usize).clamp(1, MAX_LUMPS);
+    #[allow(clippy::cast_precision_loss)]
+    let per_lump = d.bed_bulk.mass / count as f64;
+    // Step 4 moved the exposed area onto each lump: the bed's total
+    // exposed area split equally (the pre-step-4 per-lump share).
+    #[allow(clippy::cast_precision_loss)]
+    let radiation_area_m2 = exposed / count as f64;
+    let radius = equiv_radius(per_lump, bed_row.density);
+    let mut heat = SolidHeat::born(Some(bed_row));
+    heat.surface_k = d.bed_bulk.temperature;
+    heat.core_k = d.bed_bulk.temperature;
+    if !heat.valid() {
+        return None;
+    }
+    let lumps: Vec<HearthLump> = (0..count)
+        .map(|_| HearthLump {
+            lump: FuelLump::new(per_lump, &heat, bed_row, radius),
+            radius_m: radius,
+            radiation_area_m2,
+            velocity_scale: 1.0,
+        })
+        .collect();
+    // Wall link: conduction through the hearth solid, k·A/L with the
+    // solid row's conductivity at the bed temperature, its measured
+    // surface and its smallest thickness as the path length.
+    let solid_row = densities.material(&d.solid_row)?;
+    let wall =
+        solid_row.conductivity.at(d.bed_bulk.temperature) * d.surface_area_m2 / d.thickness_m;
+    if !wall.is_finite() || wall < 0.0 {
+        return None;
+    }
+    let cfg = HearthConfig {
+        volume_m3: d.solid_volume_m3,
+        ambient_k: AMBIENT_K,
+        pressure_pa: AMBIENT_PA,
+        oxygen_mole_fraction: OXYGEN_FRACTION,
+        bed_cross_section_m2: d.top_area_m2,
+        wall_conductance_w_per_k: wall,
+    };
+    let hearth = Hearth::new(cfg, lumps, reaction, bed_row.emissivity);
+    Some(HotSite::new(
+        hearth,
+        charge,
+        exchange_area,
+        crucible_row.emissivity,
+        0.0,
+    ))
+}

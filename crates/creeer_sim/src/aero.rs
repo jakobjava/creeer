@@ -9,7 +9,7 @@
 //! counted.
 
 use crate::sea::{Sea, effective_gravity};
-use creeer_fluids::aero::Surface;
+use creeer_fluids::aero::{Shape, Surface};
 use creeer_fluids::atmosphere::{Air, Atmosphere};
 use creeer_math::glam::{DMat3, DVec3};
 use creeer_physics::structure::{Dashpot, NodeId, Scheme};
@@ -144,16 +144,25 @@ fn surface(sky: &Sky, sea: Option<&Sea>, world: &World, f: &mut Airframe) {
     let (rotation, arm, point) = f.point(world);
     let s = &world.bodies[f.body].structure;
     let (v, w) = (s.velocity[f.node], s.angular_velocity[f.node]);
-    // Under the sea, the water (still: currents are a later phase's) is the medium.
+    // Under the sea, the water (still: currents are a later phase's) is the medium
+    // — for a panel (a fin, a rudder: a surface the sea's hull drag does not model).
+    // A sphere or bluff frame is a whole hull's drag, which the sea's floaters
+    // already carry on the same shapes: submerged, it books nothing here, by either
+    // air or water density.
     let under = sea.filter(|sea| sea.depth(point) > 0.0);
-    let (moving, medium) = match under {
-        Some(sea) => {
-            let g = effective_gravity(world, f.body, point).length();
-            (v + w.cross(arm), sea.medium(point, g))
-        }
-        None => (v + w.cross(arm) - sky.wind, sky.air(point)),
+    let hull_under = under.is_some() && !matches!(f.surface.shape, Shape::Panel { .. });
+    let (force, d) = if hull_under {
+        (DVec3::ZERO, DMat3::ZERO)
+    } else {
+        let (moving, medium) = match under {
+            Some(sea) => {
+                let g = effective_gravity(world, f.body, point).length();
+                (v + w.cross(arm), sea.medium(point, g))
+            }
+            None => (v + w.cross(arm) - sky.wind, sky.air(point)),
+        };
+        f.surface.linearised(rotation, moving, &medium)
     };
-    let (force, d) = f.surface.linearised(rotation, moving, &medium);
     f.force = force;
     f.torque = arm.cross(force);
     f.point = point;

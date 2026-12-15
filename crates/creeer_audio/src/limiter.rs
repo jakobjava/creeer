@@ -25,6 +25,11 @@ pub struct Limiter {
 impl Limiter {
     /// A limiter for `rate` samples a second: recovering over a fifth of a second.
     pub fn new(rate: f32) -> Self {
+        let rate = if rate.is_finite() && rate > 0.0 {
+            rate
+        } else {
+            48_000.0
+        };
         Self {
             delay: [[0.0; 2]; AHEAD],
             at: 0,
@@ -40,6 +45,9 @@ impl Limiter {
     /// One stereo sample in, the one `AHEAD` samples before it out, limited.
     #[inline]
     pub fn run(&mut self, x: [f32; 2]) -> [f32; 2] {
+        // Non-finite samples are silence and never enter the delay/state: garbage in
+        // must not become a permanent full-scale DC out.
+        let x = x.map(|s| if s.is_finite() { s } else { 0.0 });
         let peak = x[0].abs().max(x[1].abs());
         let target = if peak > KNEE { KNEE / peak } else { 1.0 };
         self.want = (self.want + (1.0 - self.want) * self.recover).min(target);
@@ -58,8 +66,13 @@ impl Limiter {
 }
 
 /// Unchanged below the knee, bent smoothly towards full scale above it, never reaching it.
+/// A non-finite sample clips to silence (0), never to the cap: `f32::min` ignores NaN, so
+/// without this guard NaN emerged as ±0.99999 DC forever.
 #[inline]
 pub fn soft_clip(x: f32) -> f32 {
+    if !x.is_finite() {
+        return 0.0;
+    }
     let a = x.abs();
     if a <= KNEE {
         x
@@ -72,6 +85,15 @@ pub fn soft_clip(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// M6 companion: `f32::min` ignores NaN, so a NaN sample used to emerge from the clip
+    /// as a permanent ±0.99999 DC. Non-finite samples clip to silence.
+    #[test]
+    fn non_finite_samples_clip_to_silence() {
+        assert_eq!(soft_clip(f32::NAN), 0.0);
+        assert_eq!(soft_clip(f32::INFINITY), 0.0);
+        assert_eq!(soft_clip(f32::NEG_INFINITY), 0.0);
+    }
 
     #[test]
     fn nothing_comes_out_at_full_scale_whatever_goes_in() {

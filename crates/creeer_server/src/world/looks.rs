@@ -33,13 +33,15 @@ pub enum Drawn {
     Segment { person: EntityId, index: u8 },
     /// An item (G1.6c), in its material's colour.
     Item { colour: [u8; 3] },
-    /// A felled tree's part (G1.7), grown again by the client.
-    Tree(creeer_net::entity::TreePart),
     /// An editable compound-convex solid (`creeer_sim::solid`, ADR-0046).
     Solid {
         spec: Vec<u8>,
         revision: u32,
         colour: Option<[u8; 3]>,
+        /// Its tree's seed if a felled branch (foliage hangs on it, in its own material).
+        foliage_seed: Option<u64>,
+        /// Its compound's other pieces (a bonded crown's branches), if any.
+        pieces: Vec<creeer_net::entity::SolidPiece>,
     },
 }
 
@@ -115,15 +117,14 @@ impl ServerWorld {
                 };
             }
         }
-        if let Some((spec, revision, colour)) = self.solid_drawn(id) {
+        if let Some((spec, revision, colour, foliage_seed, pieces)) = self.solid_drawn(id) {
             return Drawn::Solid {
                 spec,
                 revision,
                 colour,
+                foliage_seed,
+                pieces,
             };
-        }
-        if let Some(part) = self.tree_part(index) {
-            return Drawn::Tree(part);
         }
         self.item_colour(id)
             .map_or(Drawn::Thing, |colour| Drawn::Item { colour })

@@ -33,6 +33,7 @@ pub(super) struct TgsContact {
     /// Rolling resistance: Hertz `(k, R)` or patch lever, this substep's lever, warm seed, impulses/inertias about `t1`/`t2`.
     roll_hertz: Option<(f64, f64)>,
     roll_patch: f64,
+    roll_bed: bool,
     roll_e: f64,
     pub(super) jn_seed: f64,
     j_roll: [f64; 2],
@@ -70,6 +71,7 @@ impl TgsContact {
         drill_hertz: Option<(f64, f64)>,
         roll_hertz: Option<(f64, f64)>,
         roll_patch: f64,
+        roll_bed: bool,
         (friction, restitution): (f64, f64),
         report: Report,
     ) -> Self {
@@ -88,6 +90,7 @@ impl TgsContact {
             drill_hertz,
             roll_hertz,
             roll_patch,
+            roll_bed,
             roll_e: 0.0,
             jn_seed: 0.0,
             j_roll: [0.0, 0.0],
@@ -216,8 +219,6 @@ impl TgsContact {
         };
 
         // Zero warm-start on separated or newly bouncing contacts.
-        let _ = (vrel, vn);
-
         if gap > 1e-3 || bounce > 0.0 {
             self.jn = 0.0;
             self.jt1 = 0.0;

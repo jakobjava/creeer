@@ -68,7 +68,15 @@ impl ServerWorld {
             .filter(|(id, item)| {
                 let small = item.extents().is_some_and(|e| e[0] <= LAID_LARGEST);
                 let still = (self.index(**id)).is_some_and(|i| self.world.bodies[i].sleep.asleep);
-                small && still && !self.in_hands(**id) && !self.aimed_at(**id)
+                // Hot-site matter stays a body while its site lives (the
+                // held/aimed precedent): a laid crucible would leave the
+                // matter the site steps, and laying clamps to the terrain
+                // in any case. Membership is derived (hot_site_discover).
+                small
+                    && still
+                    && !self.in_hands(**id)
+                    && !self.aimed_at(**id)
+                    && !self.hot_site_member(**id)
             })
             .map(|(id, _)| *id)
             .collect();

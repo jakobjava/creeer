@@ -250,18 +250,20 @@ fn planet_physics_is_bit_identical_across_platforms() {
     // (MuJoCo condim rolling dimensions, lever a²/R), fixed material points for sampled
     // ground patches in the TGS manifold, and round cylinder trunk statics: the same
     // settling bodies by a straighter path, after 0xd58d_fcd9_2406_08f4. Then for the
-    // sampled-patch manifold points (fixed grid plus deepest per quadrant, 2026-12-10),
-    // after 0x2284_9f89_1b91_516f.
-    // Then for the physics-core bug-hunt fixes (2026-12-10, docs/audits/bug-hunt/physics-core.md):
+    // sampled-patch manifold points (fixed grid plus deepest per quadrant,
+    // 2026-12-10), after 0x2284_9f89_1b91_516f. Then for TGS convergence early-outs in
+    // velocity/position sweeps and AABB midphase culling in `detect` (W3-7, 2026-12-13),
+    // after 0x155d_45cd_cba0_4aca. Then for the physics-core bug-hunt fixes
+    // (2026-12-15 re-merged onto the W3-7 tree, docs/audits/bug-hunt/physics-core.md):
     // added mass carried into TGS collisions instead of dropped for every body in a group
     // (the two-ball case of the fix's test goes from the dry-mass 1 m/s to the shared
     // (m·v)/(m+M) momentum), pending speculative bounces firing only while still closing,
     // friction clamped to the final normal cap and joint point velocities projected after
     // pose integration, warm-start forces shared per bucket instead of seeded in full into
     // each point, and closest points between millimetre edges meeting between them; after
-    // 0xc754_f804_8968_a52f (the same hash on every run: deterministic, changed physics).
+    // 0x6f78_8efd_8c4a_a37f (the same hash on every run: deterministic, changed physics).
     assert_eq!(
-        hash, 0xc754_f804_8968_a52f,
+        hash, 0x6f78_8efd_8c4a_a37f,
         "planet physics hash {hash:#018x}"
     );
 }

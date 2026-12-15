@@ -8,6 +8,9 @@ mod bonds_tests;
 #[cfg(test)]
 mod bonds_tests2;
 mod bonds_tick;
+mod cavity;
+#[cfg(test)]
+mod cavity_tests;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
@@ -33,8 +36,9 @@ mod tests;
 mod tests_contact;
 pub mod work;
 
-pub use bonds::{BodyId, Bond, BondEnd, NodeId};
+pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
 pub use bonds_tick::Severance;
+pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use ops::CutResult;
 pub use section::CrossSection;
@@ -74,7 +78,8 @@ pub enum SolidBase {
         /// identifier as `gen` is reserved in edition 2024).
         r#gen: u32,
     },
-    /// Faceted 14-face rock/stone lump inscribed in `half`.
+    /// Faceted rock/stone lump: the ellipsoid of half-extents `half`, at
+    /// that ellipsoid's exact volume (`shapes::cell_lump`).
     Lump { half: DVec3, surface: FaceSurface },
 }
 
@@ -180,6 +185,10 @@ pub struct SolidBody {
     pub revision: u32,
     /// Stored external bonds (§1.3), carried in the spec/save; empty until W3-7/9/14.
     pub external: Vec<Bond>,
+    /// Temperature, moisture and char state (G3.2 step 1): part of the spec,
+    /// so it survives saves and replicates; fractions are intensive, so cuts
+    /// and severs keep them on what remains (see `heat_state`).
+    pub heat: crate::heat_state::SolidHeat,
     /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
     pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
@@ -196,6 +205,7 @@ impl PartialEq for SolidBody {
             && self.pith == other.pith
             && self.revision == other.revision
             && self.external == other.external
+            && self.heat == other.heat
     }
 }
 
@@ -222,6 +232,7 @@ impl SolidBody {
             pith,
             revision: 1,
             external: Vec::new(),
+            heat: crate::heat_state::SolidHeat::cold(),
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }
@@ -243,6 +254,7 @@ impl SolidBody {
             pith: Vec::new(),
             revision: 1,
             external: Vec::new(),
+            heat: crate::heat_state::SolidHeat::cold(),
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
         }

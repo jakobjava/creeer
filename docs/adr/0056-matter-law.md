@@ -153,3 +153,537 @@ data-carrying types every later wave row (W3-2 bonds, W3-4 tools) reads.
 - Catalogue tool heads resolve friction as `steel_s235` (tools carry no head
   material in data; `Tool::to_item` assumes steel likewise) — W3-4's
   tools-as-items row removes the assumption.
+
+## Addendum (2026-12-12): G3.2 S0 — species, materials and ores for metal
+
+- **Status:** Accepted as data (branch `agent/g3-metal-data`, step S0 of
+  `docs/research/g3-metal-casting.md` §4). No simulation code changed; no
+  save/protocol change (new rocks append at the end of `rocks.ron` so
+  existing terrain ids stand; new materials append by name).
+- **Prior work:** the research document's §2 survey (Vintage Story/TFC chain
+  shape taken, GUI/timers/nuggets rejected; Chvorinov, Flemings, Campbell,
+  Gaskell, Levenspiel shrinking-core as already implemented) and §1's
+  measured bands. User decisions of 2026-12-12 (`docs/milestones/g3-plan.md`)
+  bind the later steps named below; they change no number here.
+- **Decision:** add exactly the S0 rows, each citing its source in the data
+  file and pinned by a named test (`the_g32_metal_rows`, `the_g32_species`,
+  `the_g32_metal_fractions`, `the_g32_ore_rocks_carry_workable_grades`)
+  written before the data:
+  - *Species* (`data/chemistry/species.ron`, hand-added estimate tail):
+    `Cu2CO3(OH)2(cr)` fitted to ΔHf° = −1186.6 kJ/mol, S° = 176 J/(mol·K),
+    c_p(298) ≈ 198 J/(mol·K); `Fe2SiO4(cr)` fitted to ΔHf° = −1500 kJ/mol,
+    S° = 142 J/(mol·K), c_p(298) ≈ 175 J/(mol·K); `Fe2SiO4(L)` joined at
+    1478.15 K (fayalite's 1205 °C melting point) with ΔH_fus = 85 kJ/mol
+    and c_p/R = 29. Simple-form NASA-9 polynomials (b1/b2 solved from the
+    fitted targets); calcination ΔG > 0 at 298 K and < 0 at 1200 K, and
+    fayalite formation from wüstite + quartz ΔG < 0 at 1473 K, are tested.
+  - *Materials* (`data/materials/engineering.ron`): `tin_white` (7310 kg/m³,
+    E 50 GPa, 15/30 MPa, 0.1 GPa, melts 231.93 °C — CRC pure tin, ASM-band
+    strengths), `bronze_sn10_cast` (8750 kg/m³ by inverse mixing, E 110 GPa,
+    140/300 MPa, 1.0 GPa, solidus 830 °C/liquidus 1000 °C/latent 170 kJ/kg —
+    ASM C90700-class cast bands via research §1.3/§1.10), `iron_bloom`
+    (7850 kg/m³, E 200 GPa, 210/310 MPa, 0.95 GPa — mid-band of the measured
+    wrought-iron ranges, research §1.4.4; melting range an Fe–C estimate),
+    `charcoal` (350 kg/m³ lump, 2 MPa tensile/5 MPa compressive, ignites
+    ~350 °C — flagged class estimates; `agent/g3-heat` had no charcoal row
+    at its tip when checked, so S0 owns it for now), `fired_clay` (1900 kg/m³,
+    E 20 GPa, 10 MPa tensile/40 MPa compressive, softens ~1150 °C under flux
+    attack — flagged earthenware bands), `slag_fayalite` (3600 kg/m³ solid
+    slag band, melts 1150–1205 °C, latent 400 kJ/kg from the species row).
+    Isotropic metal laws follow this file's convention (von Mises shear,
+    u = 6·tau, ductile fracture energies flagged).
+  - *Geology*: `cuprite` mineral (Cu₂O, 6100 kg/m³, 88.8 % Cu);
+    `oxide copper ore` graded malachite/cuprite averaging 2.3 % Cu;
+    `tin vein ore` graded cassiterite averaging 0.80 % Sn. Sulphide ores
+    stay deferred (research §1.2.3); deposit placement is the lead's
+    worldgen decision (future-improvements, Terrain).
+  - *Friction*: self pairs for all eight new ids in `data/friction.ron`
+    (band estimates, flagged); the validator's completeness check covers
+    them like every other row.
+
+### Measured and rejected
+
+| What | Measured | Why not |
+|---|---|---|
+| Malachite ΔHf° = −1517 kJ/mol (quoted in research §3.1) | With NASA's CuO/CO₂/H₂O heats (products −946.6 kJ/mol) that gives a calcination enthalpy of 571 kJ/mol; at 600 K in flowing air (pCO₂·pH₂O ~ 10⁻⁵ bar) ΔG stays ≈ +300 kJ/mol for any physical S° — malachite could never decompose near its observed ~300 °C loss of CO₂/H₂O. The fitted −1186.6 kJ/mol (calcination 240 kJ/mol ≈ 1.1 kJ/g, TG-DSC order) puts the flowing-air crossover at ~600 K, as observed | Internally inconsistent with the observed decomposition; replaced by the fitted estimate above, flagged in the data |
+| Temperature tables on the new metal rows | No band in research §1 gives yield-vs-T points for bronze/tin/bloom iron; inventing a curve shape would be a code constant in data's clothing | Room-temperature scalars (the `steel_hardened` precedent); hot-strength tables belong to the hot-working step and are recorded in future-improvements |
+| Placer tin rock instead of vein rock | Research §3.3 allows either; a vein at 0.80 % Sn is workable by digging today, a placer at ~1 kg/m³ SnO₂ needs a panning/concentration step that does not exist yet | Vein now; placer variant deferred (future-improvements) |
+
+### Validation
+
+- Tests fail-first (commit 1), then per-row data commits. Focused suites:
+  `creeer_materials` (incl. the generic Wiedemann–Franz and Poisson gates
+  over every metal row) and the `creeer_sim` ore-grade test pass; the pack
+  validator (`content_tests`, counts 1801 species / 22 materials) passes.
+  `creeer_tools validate`: 0 errors, the 2 known NASA enthalpy-step warnings
+  (SnS(cr), ALN(L)); counts 22 materials, 1801 species, 40 minerals, 29 rocks,
+  61 friction pairs. `cargo xtask fast`: all steps passed on the final run
+  (one earlier run flaked on the server profiler-span test under parallel
+  load — passes alone and on rerun; no server code in this branch).
+
+### Limits
+
+- The three species are flagged ESTIMATE polynomials (simple form, fitted
+  targets), not measured NASA/JANAF fits; a measured malachite/fayalite fit
+  retires the flags (future-improvements, Chemistry).
+- Charcoal and fired-clay strengths/thermal constants, and every fracture
+  energy on the new rows, are class-band estimates flagged where they stand;
+  the linear `u_saw = 6·tau` metal convention is nominal (no grain: the chip
+  branch, not the saw branch, meets these laws — same note as `steel_s235`).
+- Alloy synthesis (composition → law), hot-strength tables, the liquid pool
+  and every furnace behaviour are later S-steps of the research plan; S0
+  ships data and the reference bronze row they must reproduce, nothing else.
+- `charcoal` is owned here only until the heat work states its own grade:
+  `agent/g3-heat` carried no charcoal row at the checked tip (2026-12-12).
+
+## Addendum (2026-12-12): G3.2 metal S1 — the liquid pool as a `Bulk`
+
+- **Status:** Accepted as encoding + facade (branch `agent/g3-metal-pool`,
+  step S1 of `docs/research/g3-metal-casting.md` §4). Save 27, protocol 52
+  (next free on the g3 base at this branch's tip; the lead renumbers at
+  merge). No hot site is wired: nothing melts or pours in play yet.
+- **Prior work:** research §2/§3.1 (the enthalpy method already conserves
+  energy through phase change; Vintage Story's temperature gating taken,
+  its GUI/nugget/timer forms rejected) and §3.2 (element-mole pool over a
+  solution model). User decisions: no prebuilt metal parts — a pool is
+  ordinary matter recognised from what it is; real-time physics only.
+- **Decision:** a pool is a `Bulk`, never a new item kind.
+  - `Bulk.phase_fraction_solid: f64` (1 = all solid) trails the item codec
+    at save 27 / protocol 52. Decoders of older saves (and the versioned
+    `ITEM` reader) take 1.0: nothing before the pool was molten. The field
+    is version-gated, not end-of-stream detected: a bulk nested inside a
+    piece has no stream end of its own, so only the save version tells a
+    reader whether the trailing eight bytes are there.
+  - `Bulk::merge` mass-weights the phase like mass, species and heat;
+    `Bulk::split` carries it unchanged (same matter, same share).
+    `Bulk::of` (already present from the fire steps) now sets the phase
+    from the material's own melting curve at the given temperature.
+  - `LiquidPool` (`crates/creeer_sim/src/items/pool.rs`) is a facade over
+    a bulk wherever the bulk already lives (a container piece's contents):
+    element kilograms from the composition, and enthalpy ↔ temperature
+    through an alloy `creeer_thermal::Enthalpy` built from the
+    composition-weighted rows — specific heats mass-weighted over the union
+    of breakpoints; solidus/liquidus mass-weighted over the rows that
+    melt, latent mass-weighted over *all* rows (never renormalised: a
+    never-melting fraction carries no latent share). One named material
+    therefore carries exactly its row's
+    interval (copper sharp over the thermal model's 1 K pure spread, the
+    reference bronze wide over 830–1000 °C); a mixture of pure rows gets
+    the weighted interval. `Enthalpy::fraction_solid(specific enthalpy)`
+    is the readback: 1 below the interval, 0 above, linear in enthalpy
+    through it (the latent heat is spread evenly, as `at` spreads it).
+  - Pool merge is enthalpy-exact: elements and phase merge as bulks do,
+    then the temperature lands on the merged alloy curve at the summed
+    joules. A pool with an unresolvable constituent still merges
+    (heat-capacity weighted, the ordinary bulk rule) and reports no curve.
+- **Measured and rejected**
+
+| What | Measured | Why not |
+|---|---|---|
+| A new `Item` variant / `MechKind` for the pool; a container reference type | Research S1 struck both: LAWS 1 — a pool *is* a bulk, and its host is wherever the bulk already lives | A second representation of the same matter |
+| End-of-stream detection of the trailing field (`remaining() == 0`) | Bulks nest inside pieces inside stores; the next bytes after a bulk are the next item's tag, indistinguishable from a phase float | Version-gated trailing field, the codec's existing mechanism |
+| Weighted solidus/liquidus as *the* alloy interval for mixed pure rows (e.g. 90 % copper row + 10 % tin row → a sharp melt near 999 °C, where real bronze freezes 830–1000 °C) | The weighted interval loses the mushy range entirely; it is booked as the v1 simplification it is | Kept only as the mixed-rows fallback; a bronze pool starts from the bronze row, and composition→interval curves are S6 data. The wide-range physics S6 needs is not claimed here |
+| Cu–Zn as the made-up alloy | Zinc exists as species (`Zn(cr)`/`Zn(L)`, melting 692.73 K) but has no engineering row: no specific-heat curve or `Melting` in the materials table to weight | Made-up alloy tested as 90/10 copper-row/tin-row (no shipped row is that mixture); an invented-material pool tested on the law-2 pack's `invented_stone` row (melting 1250–1300 °C). A zinc row is a data addition for whoever wants brass |
+
+- **Validation:** pool merge conserves elements and enthalpy (residuals
+  printed in `AGENT_REPORT.md`); a pure copper pool cooled by enthalpy
+  through its 1 K spread reads fraction-solid monotonically 0→1, half
+  solid at the melting point, and reheated by the same joules returns to
+  its temperature within 1e-3 K (the curve solver's own tolerance is far
+  tighter; the test states the looser bound); codec: phase < 1 round-trips
+  exactly bare and nested in a piece, pre-27 bytes read 1.0 and are refused
+  at version 27. `cargo xtask fast` result in `AGENT_REPORT.md`.
+- **What S2/S3/S6 inherit:** S2 hot sites read/write this bulk state
+  (temperature, phase, composition) and nothing else — a site is derived,
+  never saved. S3 reduction products accumulate as element-mass pools
+  (`from_element_masses`, names being material rows; mapping reaction
+  species to those names is S3's, with its data). S6 refines
+  `fraction_solid`'s linear shape and the mixed-rows interval with alloy
+  curve data, and turns a fully solid pool into a born solid; the
+  slag-retention rule, solution thermodynamics and zonal composition stay
+  deferred as the research records. Pool operations are O(#constituents);
+  this slice adds no tick-path work.
+
+### Fix round 1 (2026-12-13, review blockers)
+
+Review FIX FIRST (gate PASS, semantics wrong). Each item below was written
+as a test first and confirmed red on the S1 tip before its fix, except
+item 1 (see its note):
+
+1. **Literal version gate.** The codec gated the trailing phase on
+   `r.version() >= crate::save::VERSION`: at a future VERSION = 28, v27
+   saves would skip 8 bytes per bulk and desync. Now the literal `>= 27`
+   (the `spec_codec >= 26` precedent). *Honesty note:* at VERSION = 27 the
+   const equals the literal, so no red state was observable for this
+   item — the new test pins explicit reader versions 27 (field kept) and
+   26 (field unread, phase 1.0) independent of the const; the pin bites at
+   the next bump.
+2. **Merge merges before giving up.** `LiquidPool::merge` early-returned
+   `None` on an unbuildable curve *before* `bulk.merge`, contradicting its
+   own doc. Red measured: merging a pool with a species-named constituent
+   (`Cu2O(cr)`, no row) left mass at 1.0 kg. Now both enthalpies are
+   captured as an Option pair, the bulks always merge, and `None` is
+   returned after merging when either curve is unbuildable (cp-weighted
+   landing, the ordinary bulk rule). Resolvable merges keep the
+   element/enthalpy conservation below.
+3. **Latent heat does not renormalise.** The alloy latent heat was divided
+   by the melting rows' share: red measured 205,000 J/kg for a 50 % copper
+   + 50 % never-melting alloy (exactly 2× the true 102,500 — invented
+   fusion energy, LAWS 3). Now latent mass-weights over *all* rows
+   (never-melting contributes 0); solidus/liquidus temperatures keep
+   renormalising over melting rows only. Pure-copper pool unchanged at
+   205 kJ/kg (tested).
+4. **`Bulk.specific_heat` is sensible-only, everywhere.** `set_on` stored
+   `alloy.capacity(T)` (sensible + latent slope): red measured 205,460
+   J/(kg·K) on mushy copper where `Bulk::of` stores 460 — ordinary
+   `Bulk::merge` heat-weighting then pinned merged temperatures to the
+   mushy pool's T. Added `Enthalpy::sensible_specific_heat(T)` (the
+   private sensible-cp search, exposed next to `capacity`); `set_on`
+   stores it, so the field has the one meaning `Bulk::of` gives it. A
+   mushy pool merged with an equal-mass sensible bulk now lands on the
+   sensible-capacity-weighted temperature (tested).
+5. **Bronze Sn% curve: deferral to S6 accepted by the lead.** No curve
+   implemented this round. The sharp share-weighted mixed-row melt
+   (1272 K test, assertions unchanged) is annotated in `pool.rs`, its
+   test and here as a deliberate S6 inheritance, with a
+   future-improvements row.
+6. **Corrupt-input edges.** An out-of-range phase fraction (< 0 or > 1)
+   is now a decode *error* (`r.error`), not the previous silent clamp;
+   `from_element_masses` rejects any negative (or non-finite) constituent
+   kg with `None` even at positive total. Both red-first.
+7. **Measured residuals (actuals, from the test runs).** Pool merge
+   (Cu 1 kg @1500 K + Sn 0.5 kg @600 K): enthalpy relative residual
+   2.9e-16, elements exact to the same order. Freeze/thaw (pure Cu,
+   40 enthalpy steps 1500→1200 K and back): ΔT achieved 8.0e-10 K. These
+   replace the earlier bounds-only wording; the tests still assert the
+   looser 1e-9 / 1e-3 K bounds so a platform's rounding drift fails
+   visibly rather than silently.
+8. **future-improvements:** rows added for the mixed-row alloy interval /
+   bronze Sn% curve (S6), `Enthalpy::temperature`'s Newton overshoot
+   across the melting interval (pool-side bisection workaround), and the
+   species→row mapping for unresolvable constituents.
+
+Save-fixture shape is unchanged (v27 phase bytes identical; only the
+reader's gate literal moved), so no fixture renewed this round.
+
+
+## Addendum (2026-12-13): G3.2 metal S5 — mould cavities and the lumped drain
+
+- **Status:** Accepted as sim-level machinery (branch
+  `agent/g3-metal-moulds`, step S5 of `docs/research/g3-metal-casting.md`
+  §4). No save change (save 27 and protocol 52 stand), no new entity,
+  item kind or `MechKind`, and nothing pours in play yet: tests drive
+  the whole pot→mould path. Solidification to a born casting is S6 and
+  hot-site tick wiring is S2; neither is touched here.
+- **Prior work:** research §1.7 (mould families — the piece/clay mould
+  is pattern subtraction, the Boolean the engine already makes),
+  §1.8 (pouring: Torricelli exit velocity with `C_d` ≈ 0.6–0.9 by lip
+  shape, mass flow `ṁ = ρ·v·A_lip`, the stream itself not simulated),
+  §2 (lumped mass/enthalpy transfer in place of a free-surface stream;
+  Vintage Story's GUI/nugget/timer forms rejected as before), §3.4
+  (generality checklist: no branch on a material id; the invented
+  alloy pours and fills with zero code change) and §4 S5 verbatim.
+  The equal-area polygon convention is this engine's own
+  (`solid/shapes.rs` `cell_frustum`, H8).
+- **Decision:**
+  - **Prism pattern geometry is a builder, not a persisted variant.**
+    `shapes::cell_prism(center, radius, length, sides, surface)` builds a
+    regular n-gon prism along local Z on `cell_frustum`'s equal-area
+    scale (circumradius scaled so the polygon area is exactly
+    `π·radius²`): the cell volume is `π·radius²·length` at every side
+    count (measured relative error ≤ 4e-16 at n = 6, 36, 3). A solid
+    born from it (`SolidBody::from_cells`) persists as tagged cells in
+    the existing spec codec (SOLI current shapes since save v18; the
+    round-trip is tested), and cavity subtraction reads cells whatever
+    their origin — so no `SolidBase::Prism` recipe tag, no save 28 and
+    no fixture renewal are spent. If a later step needs a *born*
+    disc/rod recipe identity (a pattern recognised untouched), that is
+    the moment to add the variant (save 28, literal-gated decode).
+  - **Cavity operation.** `SolidBody::subtract_cells(pattern_cells,
+    cut_surface) -> (host, removed_mass_kg)`: each pattern cell is the
+    intersection of its face half-spaces, subtracted from every host
+    cell by the existing `subtract_k` (dust-culled pieces booked as
+    removed, slivers settled into the same volume delta — the one
+    accounting `apply` uses). Removed mass is the host density ×
+    `(volume_before − volume_after)`, so `host_before == host_after +
+    removed` closes to rounding (asserted < 1e-12 relative) and the
+    caller books the removed clay as loose bulk of that mass. Measured
+    against the pattern volumes: an enclosed hex prism's removed volume
+    matches the prism volume to 5.8e-15 relative; a prism centred on
+    the host face removes half its volume to 1.7e-14. A pattern missing
+    the host returns the host bit-identical at zero removed. Cost is
+    O(host × pattern cells) once per cavity, never per tick.
+    `cavity_is_open(host, pattern)` states the vented geometry: any
+    pattern vertex not strictly inside the host solid (outside every
+    host cell, or on a cell face within 1e-9 m of its plane,
+    pre-subtraction) means the cavity reaches the surface
+    (sprue/vent hole cut by hand, flush caps included — fix round 1);
+    wholly inside is sealed. Vertex-based proxy, limits below.
+  - **Lumped drain.** `items::pour::drain(source, receptacle, table,
+    params) -> kg moved` (`items/pour.rs`): per step
+    `ṁ = ρ·C_d·A_lip·√(2·g·h)` with `ρ` the source pool's bulk density
+    (a one-material pool's row density), capped by source mass and by
+    the receptacle's free capacity (cavity volume at the source
+    density). `C_d`, `A_lip`, `g`, `h`, `dt`, capacity and both v1 rule
+    parameters are caller data (LAWS 2; S2/S3 read them from container
+    and site geometry). Zero head/tilt and any invalid parameter move
+    nothing, pools bit-unchanged. Measured: a fixed-head step equals
+    the Torricelli value at ρ = 8750 kg/m³ (bronze row) to 0 relative
+    error; 0.5 kg of bronze standing 0.3 m over an 8 mm lip
+    (`C_d` 0.8, constant-section pot) empties in 1.164 s measured
+    against 1.172 s from integrating the shrinking head
+    (`t = 2√h₀ / ((C_d·A_lip/A_pot)·√(2g))`), 0.65 % apart — the
+    derived band, not a fitted number (see Measured and rejected).
+    Enthalpy travels with mass by skewed `Bulk` split +
+    `LiquidPool::merge`: partial-drain mass and enthalpy residuals
+    measured 0 relative; full retained-tail drain 3.0e-15; asserted
+    bounds stay 1e-9.
+  - **Retained tail (slag, v1 accepted).** Constituents whose row has
+    no `Melting` entry transfer only once the source pool's *melting
+    content* is at or below the retained fraction (caller parameter;
+    tests 0.10) of the pool mass: above the tail the step draws
+    pro-rata from melting constituents alone, at/below it the whole
+    pool drains pro-rata, slag last as dregs (a pool with no melting
+    constituent is always at its tail). Tested on a 50/50
+    melting/never-melting pool: the never-melting half is bit-held
+    while the metal is above a tenth of the pool, first moves in the
+    step whose pre-step melting content is at the tail, and mass +
+    enthalpy close over the full drain (above). **Resolved by the
+    track lead (fix round 1, 2026-12-13):** this stateless reading is
+    accepted as implemented — the open question raised in the S5
+    report is closed with no behaviour change, the initial-mass
+    reading deadlocking and needing the stored bookkeeping the brief
+    forbade.
+  - **Gas lock (v1).** Vented-ness is the caller's geometry
+    (`cavity_is_open`), not a saved flag: a vented cavity fills to its
+    full volume; a sealed one fills only to `sealed_fill_fraction` of
+    it (caller parameter, tests 0.9 → 0.7875 kg into a 100 cm³ bronze
+    cavity, rel. residual 4.2e-16), then refuses with zero transfer.
+    No gas-pressure simulation exists yet; the fraction is a parameter
+    until one does (Limits).
+
+### Measured and rejected
+
+| What | Measured | Why not |
+|---|---|---|
+| Persisted `SolidBase::Prism` (recipe tag 3, save 28, literal-gated decode, fixture renewal) | A builder-born prism solid already persists exactly as cells (round-trip tested) and subtraction reads cells regardless of origin; the variant would buy bytes and a recipe identity nothing consumes yet, at a save-number collision risk with parallel branches | Builder-only (`cell_prism`); revisit only if a born-pattern recipe identity is actually needed |
+| Research §1.8's "~2–5 s" fill band read as the Torricelli prediction for the brief's numbers (0.5 kg, 0.3 m head, 8 mm lip, `C_d` 0.8) | Integrating the shrinking head at those numbers gives 1.17 s (measured 1.164 s); even at a constant 0.5 m head Torricelli gives ≈0.45 s/kg-half. The 2–5 s practice figure is a hand-held, intermittently-tipped pour | Test asserts the integrated 1.17 s (±3 %); the practice band is recorded as pour-handling, not exit physics |
+| Slag tail measured on the pot's initial mass ("last 10 %") | Stateless steps cannot know the pour's starting mass, and the reading deadlocks its own brief test: a 50/50 pool's metal drains to 0.5 kg of pure retained matter at 50 % of the start mass, which could then never move | Tail measured on the pool's melting content (the stateless reading); slag pours with the dregs once the metal is into its last tenth — stated plainly here and in `pour.rs`; **accepted as implemented by the track lead, fix round 1 (2026-12-13)** |
+| A new mould-pool entity/item kind, or slag/gas state on the cavity solid | The mould pool is a `LiquidPool` value the caller holds (S6's home, S2's wiring); vented-ness derives from cells | One representation per kind of matter (LAWS 1); no new persisted state |
+
+### Validation
+
+- New suites `solid/cavity_tests.rs` and `items/pour_tests.rs` (prism
+  volumes, enclosed/surface/missing subtraction with mass closure,
+  vented geometry, below-spill bit-for-bit, fixed-head Torricelli,
+  integrated shrinking-head drain, mass/enthalpy closure, retained
+  tail, sealed/vented gas lock, and the invented law-2 stone filling a
+  subtracted cavity at its row density to 9.4e-16 relative — zero code
+  change, no constituent named in `pour.rs`).
+- Measured residuals worth keeping: prism ≤ 4e-16 rel.; cavity volumes
+  5.8e-15 / 1.7e-14 rel.; drain mass/enthalpy 0 (partial) and 3.0e-15
+  (skewed full drain); shrinking-head time 0.65 % off the integral.
+- `cargo xtask fast` result in `AGENT_REPORT.md`.
+
+### Limits
+
+- **Pattern placement, not hand-pressing (v1):** the pattern solid is
+  placed intersecting the clay host and its cells subtracted; pressing
+  wet clay around a pattern by carry contacts — and withdrawing the
+  pattern, sprue/vent cutting by hand — is S2's wiring over this same
+  subtraction (future-improvements, Heat).
+- **Mould-pool home and tick wiring deferred:** the mould pool is a
+  caller-held `LiquidPool`; no hot site calls `drain` in play (S2),
+  and freezing it into a born casting is S6. The pour step is
+  O(#constituents) and subtraction one-off, so the 5 ms worst-tick
+  budget is untouched (no tick work in this slice).
+- **Sealed-fill fraction is a parameter until a gas law exists:** no
+  gas pressure/compression is simulated; `cavity_is_open` is a
+  vertex-containment proxy (an edge exiting and re-entering between
+  vertices is unseen; a vertex on an internal shared face reads open —
+  the false-open errs vented; on-surface vertices count open since fix
+  round 1, flush caps included), and `cell_prism`'s axis is local Z —
+  arbitrary pattern poses arrive with S2's placement.
+- **Fix round 1 (2026-12-13, REVIEW.md):** a source that is not partly
+  molten (stored phase 1) refuses to drain, and the skewed-split
+  remainder re-reads its sensible heat/phase from its new alloy curve
+  like the moved part (red-measured staleness before the fix: cp 1030
+  vs curve 1600 J/(kg·K), phase 0 vs 1, on a pure-spruce remainder);
+  an end-to-end geometry→gas-lock test (enclosed pattern stops at the
+  sealed fraction, flush pattern fills full, invented stone) joins the
+  suite. No behaviour change to the retained tail (above).
+- **Enthalpy inside a melting interval:** the skewed split conserves
+  enthalpy exactly above every constituent's liquidus (the tested
+  regime — you pour liquid); inside the weighted interval the alloy
+  interval itself moves with composition, which is the S1 v1
+  simplification inherited, not new bookkeeping.
+- **Density for capacity/Torricelli** is the source pool's bulk
+  density; a skewed tail changes the transferred density (recomputed
+  per part for the pools' own books), but the capacity cap converts
+  volume at the source density — centimetre-scale moulds will not
+  notice; a stratified pool model would.
+
+## Addendum (2026-12-13): G3.2 metal S2 — hot sites in the player loop
+
+- **Status:** Accepted as built (branch `agent/g3-metal-sites`, step S2 of
+  `docs/research/g3-metal-casting.md` §4, adapted per the binding brief).
+  Save 27 / protocol 52 unchanged: a site is derived (like bonds) — saves
+  hold the pieces, bulks and solids with their temperatures, and sites
+  rebuild on load. No new save section, no protocol change.
+- **Parcel adaptation (binding):** research S2 specified a
+  `creeer_chem::Reactor` island. The fire step-3 spike (ADR-0065) measured
+  parcel equilibrium against Reactor on the identical rig: curves within
+  15 K at every flow, parcel ~15 vs ~25 µs/step — parcel shipped, Reactor
+  deleted. S2 therefore builds on the sim `Hearth` parcel API
+  (`Hearth`/`HearthConfig`/`HearthOutput` consumed, not forked); wherever
+  S2 said "Reactor", read "sim hearth step". The `airflow_m3_s` interface
+  stands as the one field a future air mover will drive.
+- **Prior work:** research §4/S2 + §4 perf budget (10 Hz islands,
+  ≤0.3 ms/site, ≤1.2 ms for four, sleep below 200 °C); ADR-0016 multi-rate
+  schedule (slow domain steps beside the tick, fixed ticks, deterministic);
+  ADR-0065 step-3 rig and ledgers; S1's pool facade. Radiation exchange
+  uses Incropera's small-object-in-a-large-enclosure rule
+  (q = εσA(T_sur⁴ − T_obj⁴)) — the textbook form, no fitted view factor.
+- **Decision:**
+  - **Site composition** (`world/hot_site.rs`): one `Hearth` parcel (bed
+    lumps + gas) heating one charge `LiquidPool` through a stated exchange
+    area (crucible outer surface from the piece geometry: all but one
+    horizontal face) at the crucible material row's emissivity. Airflow is
+    one stated `f64` per site (rig-stated in tests; discovered sites start
+    at 0 — no air mover is discovered in v1, and no bellows-shaped hole
+    exists beyond the field).
+  - **Discovery rule** (`hot_site_discover.rs` + `hot_site_seat.rs`,
+    precise form in their module docs): containment (a hollow piece —
+    `Piece::inside`, a geometric property — holding a positive-mass bulk),
+    support (body centre over the solid's tangent-frame footprint, bottom
+    within a stated 0.03 m resting-contact band of its top; shapes are
+    v1 AABBs — the piece's box, the heap's repose cone), and bed (a seated
+    bulk whose dominant constituent names a row with reaction data). One
+    crucible and one bed per solid (first in entity order). No kind flag
+    is read anywhere (LAWS 7).
+  - **Hearth config from geometry** (`hot_site_build.rs`): gas volume =
+    the solid's projected bounding volume; bed cross-section and exposed
+    radiation = its tangent-plane top area (exposed less the crucible
+    footprint); wall conductance k·A/L with the solid row's conductivity
+    at the bed temperature over its measured surface and smallest
+    thickness; bed lumps = equal masses from the bulk at its grain sphere
+    mass (512-lump modelling cap; 50 g step-3 discretisation when the
+    bulk carries no grain). Universal air (293.15 K, 101325 Pa, 0.21 O₂)
+    is the step-3 rig's stated constants.
+  - **Charge↔bed book:** per 0.1 s step and operator-split (hearth first,
+    exchange at post-step bed / step-start charge), net radiation over the
+    exchange area. Positive exchange is intercepted booked radiation —
+    that share of `HearthOutput.radiation_j` heats the charge instead of
+    escaping, capped at the booked joules, bed lumps not charged twice.
+    Negative exchange (hot charge into a cooler bed) is refunded into the
+    lumps' sensible enthalpy (`FuelLump::add_sensible_j`, the one new sim
+    accessor; `Densities::materials()` is the other, for pool curves).
+    Ledger identity (tested to 1e-6; measured rel. residual 1.2e-11 over
+    10 min): ΔH_solid + ΔH_gas + ΔH_charge = air − exhaust − radiation −
+    wall + correction + Σexchange⁺, all HearthOutput terms summed.
+  - **Sleep:** both bed mean and charge below 200 °C (473.15 K) — the site
+    steps nothing, state bit-identical (tested over 100 steps).
+  - **Tick hook:** one call in `ServerWorld::step` — every sixth 60 Hz
+    tick, `hot_sites_step(0.1)` under its own profile scope (ADR-0016's
+    schedule pattern; the tick is otherwise untouched). Write-back per
+    awake step: charge temperature/phase/sensible cp into its bulk, bed
+    mass/temperature into its bulk — so saves hold heated matter and a
+    reload rebuilds hot. Matter moving under a cached site (a pour, a
+    feeding: mass/temperature exact-compare) rebuilds it; the parcel
+    history reset on rebuild is the stated v1 loss.
+  - **Laying:** hot-site member bodies are excepted from `lay_resting`
+    (the held/aimed precedent): a laid crucible would leave the bodies
+    the site steps, and laying clamps to the terrain in any case.
+- **Measured** (release, this branch; rig = step-3 bed + stated 6 cm
+  fired-clay cube crucible, ε = 0.9 row, A = 0.018 m², 0.3 kg bronze):
+
+  | Arm | Peak bed | Final charge | Note |
+  |---|---|---|---|
+  | 300 L/min blown | 1135 °C (band 1050–1350) | 1005 °C | 1000 K crossing lag 54 s (τ ≈ 18 s analytic at 1200 K); max charge-over-bed excess 5.4 K on the cooling limb |
+  | 0 / 10 L/min char | 677 / 691 °C (< 700) | — | smoulder band |
+  | Virgin wood 10 vs 300 L/min | — | exhaust CO frac 0.145 vs 0.042; gas CO 0.126 vs ~0 | CO clause below |
+  | Ledger 10 min | rel. residual 1.2e-11 (bound 1e-6) | ΔH_charge +164.8 kJ | |
+  | 4 sites × 0.1 s step | 0.080 ms total (budget 1.2 ms) | | parcel ~15 µs/site as ADR-0065 |
+  | World integration | charge 323 K → 390 K in 6 s from a 950 K bed at zero discovered airflow | | seated-by-dropping matter |
+
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Deducting the full radiation exchange from bed lumps on top of the hearth's radiation book | At a 0.018 m² exchange area the cold-charge sink is ~3.6 kW against ~8.8 kW chemical at 300 L/min; the bed peak sags ~100 K+ and the step-3 band is missed early in the climb | The intercepted-radiation book (shipped): the crucible intercepts a share of radiation the bed already booked leaving — same first law, no double count, bed path identical to the measured rig. The immersed-contact channel beyond the booked top radiation is deferred (future-improvements), not capped away silently: the cap is stated in code and here |
+  | Asserting "starved ⇒ CO rises" on the born-char bed (the brief's literal single-arm test) | Exhaust CO fraction ~1e-16 at 10 L/min rising to ~5e-10 at 300 L/min — CO rises with temperature (Boudouard), not starvation; at smoulder the parcel is cold, at blast it is oxidising. A well-mixed parcel cannot be hot and reducing at once when oxidation is its only heat source (ADR-0065's one-parcel limit) | Physically false in this model at this scale. Shipped split (both asserted): char bed carries the <700 °C smoulder bound; virgin wood — whose pyrolysis volatiles are the real smoulder CO source — carries the CO clause (0.145 vs 0.042, gas CO 0.126 vs ~0). A stratified parcel/Boudouard kinetics for char-bed CO is future work, recorded below |
+  | Exactly-zero-flow exhaust CO fraction | Exhaust parcel is identically zero at zero inflow (open-volume displacement, ADR-0065) — the fraction is 0/0 | CO comparisons run at 10 L/min vs 300; zero flow asserts the bed bound only. Stated in the test |
+  | Discovering laid items as site matter | Small resting bodies are laid out of `bodies` (and bulk bodies never lay — `extents` is None), and `lay()` clamps the centre to the terrain surface, so a crucible laid on a 0.1 m slab would sit 0.1 m into it — outside any honest contact band | v1 keeps hot matter a body while its site lives (held/aimed precedent in `lay_resting`); laid-matter discovery waits for laying to respect support solids (future-improvements) |
+
+- **Validation:** 8 new tests (`hot_site_tests.rs`,
+  `hot_site_discover_tests.rs`), fail-first discipline per repo rules
+  (bands pinned from the analytic estimates in the test header, then
+  measured: peak bed 1135 °C in band, lag 54 s, ledger 1.2e-11, sleep
+  bit-identical over 100 steps, 4-site step 0.080 ms). `cargo xtask fast`
+  result and any base-commit failures are in `AGENT_REPORT.md` (not
+  committed). Two sim accessors added, smallest possible:
+  `FuelLump::add_sensible_j` (fuel/step.rs) and `Densities::materials()`
+  (kit_law.rs). Sim hearth/fuel internals otherwise untouched; no
+  `creeer_chem` Reactor code.
+- **What S3 inherits / needs:** the site steps charge pools through
+  enthalpy only — S3's reduction needs (a) species-named charge bulks
+  (ore) to form/heat as sites: today discovery requires a buildable pool
+  curve (material-row constituents), so ore charges form no site until
+  S3 maps reaction species to rows or extends the curve (S1's deferred
+  species→row mapping); (b) a charge-side reaction heat/element book
+  beside `SiteOutput.exchange_j` (the ledger identity gains S3's terms
+  the same way); (c) bed feed during a burn (mass changes rebuild the
+  site and reset the parcel — acceptable for S3's batch crucible, named
+  here so S4's continuous feed designs against it); (d) the canonical
+  charcoal grade: only `charcoal_wood` carries a reaction row today, so
+  plain `charcoal`-row bulks form no bed (lead's grade call, ADR-0065).
+- **Limits (also in docs/future-improvements.md, Heat):** radiation-only
+  exchange (gas convection to the crucible and contact conduction through
+  the bed deferred; the positive cap at booked top radiation is the
+  lump model's budget, stated above); one crucible + one bed per solid;
+  bodies only (laid matter not discovered); hearth solid's own heat state
+  untouched (wall nodes are fire step 7); discovered airflow 0 until the
+  bellows branch; exchange area excludes immersion depth (all-but-one-face
+  rule); bed write-back carries mass/temperature only — moisture/char
+  fractions rebuild born from the row.
+
+### Fix round 1 (2026-12-13, REVIEW items 1-3; item 4 lead decision, no code)
+
+Review verdict FIX FIRST (gate PASS, semantics wrong on three items).
+Each item was written as a test first and confirmed red on `7282a809`
+before its fix; the S2 numbers above are unchanged by this round.
+
+1. **Membership is cache-only.** `hot_site_member` re-ran full discovery
+   per resting candidate per tick (60×/s for an unbuildable site — e.g. a
+   species-named ore charge with no alloy curve never enters `entries`).
+   Now `HotSites.members` (crucible/bed ids of the last 10 Hz discovery
+   pass, buildable and unbuildable alike) is the only membership source;
+   the exemption begins at the first pass after seating (≤0.1 s — a
+   stated bound; no body sleeps that fast in practice). Measured with a
+   test-only discovery counter (`#[cfg(test)]` Cell in `HotSites`, no
+   production reader): in 12 ticks over a resting unbuildable crucible,
+   discoveries fell from 6 (2 passes + 4 per-tick rescans) to exactly 2
+   (the 10 Hz passes alone) — zero outside the pass. Live-site exemption
+   identical (integration test unchanged).
+2. **One charge pick.** Discovery took the first positive-mass bulk;
+   write-back took the first bulk of any mass — a zero-mass bulk ahead
+   of the charge stole the heat and `stale()` rebuilt the site every
+   step (red measured: charge stuck at 293.1 K, zero bulk at 293.7 K).
+   Both sides now use `charge_bulk`/`charge_bulk_mut` — the same
+   positive-mass predicate in one place. Post-fix: charge 389.5 K
+   (identical to the no-zero-bulk integration path), zero bulk untouched
+   at 293.15 K, no rebuild loop.
+3. **Bed solver mass follows the burn.** Bed write-back set the bulk
+   mass only; the physics body kept colliding at its unburnt mass.
+   Write-back now applies the `change_container` invariant's own lines
+   (`body.solver.set_mass` with the item's mass — the bulk-body instance
+   of that one path, no second mechanism). Measured over a 600 s
+   rig-scale burn through the production build path: bulk 1.0000 →
+   0.7428 kg (25.7% burnt), solver mass 0.7428 kg (rel. diff 0, bound
+   1e-9), asserted immediately after write-back.
+
+Item 4 (charcoal-rig CO) is untouched this round by lead decision: the
+split test and measured numbers above stand; accept-the-split vs
+stratified-parcel is escalated, not decided here. Perf re-run after the
+fixes: 4-site 0.1 s step 0.054 ms (budget 1.2 ms; pre-fix run 0.072–
+0.080 ms — same order, machine load). No save/protocol change.

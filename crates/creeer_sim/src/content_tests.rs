@@ -29,10 +29,14 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert!(report.warnings.iter().any(|w| w.contains("SnS(cr)")));
     assert!(report.warnings.iter().any(|w| w.contains("ALN(L)")));
     let count = |kind| report.counts.iter().find(|(k, _)| *k == kind).map(|c| c.1);
-    assert_eq!(count("species"), Some(1798));
-    // 16: oak_green (oak's own row), hand (bare-hand surface as data) and
-    // steel_hardened (W3-4: the catalogue tools' head steel).
-    assert_eq!(count("materials"), Some(16));
+    // 1798 NASA rows + the 3 G3.2 S0 estimate species (malachite, fayalite
+    // solid/liquid).
+    assert_eq!(count("species"), Some(1801));
+    // 30: 26 (16 (oak_green, hand, steel_hardened) + the six G3.2 S0 rows +
+    // the four G3.2 steps 0-1 rows (charcoal_wood, clay_unfired, clay_fired,
+    // fireclay)) + the four G3 hand-work rows (the three species bast,
+    // tallow).
+    assert_eq!(count("materials"), Some(30));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -40,10 +44,10 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // style warnings beyond its approved exceptions.
     assert_eq!(count("palette tokens"), Some(49));
     // The models (G1.3b): the crate, the engineer (G1.3f), its skeleton the ragdoll's and its
-    // wearables its pieces (no errors above), and the four tools (G1.4c), each in the tools'
-    // table.
+    // wearables its pieces (no errors above), and the tools (G1.4c and the G3
+    // hand-work rows), each in the tools' table.
     assert_eq!(count("models"), Some(6));
-    assert_eq!(count("tool recipes"), Some(4));
+    assert_eq!(count("tool recipes"), Some(21));
 }
 
 #[test]
@@ -66,15 +70,18 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 16 base rows + the example's basalt (its granite and oak replace in place;
-    // steel_hardened, W3-4, sits at 2, after steel_s235).
-    assert_eq!(materials.all().len(), 17);
+    // 30 base rows + the example's basalt (its granite and oak replace in place;
+    // steel_hardened, W3-4, sits at 2, after steel_s235; the G3.2 rows (S0 at
+    // 16..22, steps 0-1 after) and the G3 hand-work rows (species bast and
+    // tallow after spruce_bast, pushing oak_green from 14 to 18) sit before
+    // the example's addition).
+    assert_eq!(materials.all().len(), 31);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[9].id, "granite");
-    assert_eq!(materials.all()[14].id, "oak_green");
-    assert_eq!(materials.all()[16].id, "basalt");
+    assert_eq!(materials.all()[18].id, "oak_green");
+    assert_eq!(materials.all()[30].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();
@@ -139,7 +146,7 @@ fn the_validator_catches_each_kind_of_broken_data() {
         errors[1]
     );
     // A rock of a mineral no pack has.
-    let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, minerals: [("unobtainium", 1.0)])]"##;
+    let rock = r##"[(name: "fakeite", color: "#000000", porosity: 0.0, surface_modulus: "10 GPa", surface_poisson: 0.3, minerals: [("unobtainium", 1.0)])]"##;
     one_error(
         &broken("mineral", &[("geology/rocks.ron", rock)]),
         &["fakeite", "unobtainium"],

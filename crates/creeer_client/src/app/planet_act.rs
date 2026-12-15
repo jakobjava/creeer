@@ -10,11 +10,28 @@ impl PlanetView {
         use creeer_net::message::Command;
         let tool = match action {
             Action::WalkOrFly => {
+                let was_walking = self.walking;
                 self.walking = !self.walking;
+                if was_walking {
+                    // Leaving walk mode leaves the bench at once (m9) and
+                    // ends any hand crank before the first fly frame (m11).
+                    if self.bench.is_active() {
+                        let cam = *camera;
+                        self.leave_bench_now(&cam);
+                    }
+                    self.mech.stop_crank();
+                }
                 return true;
             }
             Action::Take => {
-                self.grab_or_drop(camera);
+                // At a qualifying bench top, Take raises the dedicated bench
+                // view instead of grabbing the top (grabbing a nailed bench
+                // top is no player outcome; ADR 00XX). Again, it leaves.
+                if self.bench.is_active() {
+                    self.leave_bench(camera);
+                } else if !self.try_enter_bench(camera) {
+                    self.grab_or_drop(camera);
+                }
                 return true;
             }
             Action::Pocket => {
@@ -27,6 +44,11 @@ impl PlanetView {
             }
             Action::Inventory => {
                 self.inventory = !self.inventory;
+                if self.inventory {
+                    // M4/m13: like the other overlays, opening it lets the
+                    // turn keys go so the free mouse cannot turn the held part.
+                    self.holding.release_turn_keys();
+                }
                 return true;
             }
             Action::Throw => {

@@ -37,6 +37,7 @@ impl ServerWorld {
                 | Command::SetPost(_)
                 | Command::Mech(_)
                 | Command::WantSolid(_)
+                | Command::Stance { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -64,6 +65,9 @@ impl ServerWorld {
                 self.strike(by.ok_or("only a player strikes")?, target, *started)?;
             }
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
+            Command::Stance { target, on } => {
+                self.stance(by.ok_or("only a player works at a bench")?, target, *on)?
+            }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),
             Command::Throw(direction) => {
@@ -84,8 +88,9 @@ impl ServerWorld {
             Command::Strip => self.strip(by.ok_or("only a player")?)?,
             Command::WantSolid(id) => {
                 // Rule-e resync: tell this solid whole again (the send
-                // round forgets and re-spawns it for everyone).
-                self.changed.push(*id);
+                // round forgets and re-spawns it for everyone). A compound
+                // piece is told through its root entity's kind.
+                self.changed.push(self.compound_root_of(*id));
             }
             Command::TurnBlade(turned) => {
                 let player = (by.and_then(|id| self.index(id)))
@@ -145,10 +150,11 @@ impl ServerWorld {
             }
             Command::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => {
-                self.strike_tree(by.ok_or("only a player")?, *tree, *height, *started)?;
+                self.strike_tree(by.ok_or("only a player")?, *tree, target, *look, *started)?;
             }
             Command::Kit { item, at } => {
                 within(*at)?;

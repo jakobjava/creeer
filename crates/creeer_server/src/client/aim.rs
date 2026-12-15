@@ -5,7 +5,7 @@
 
 use super::Connection;
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
+use creeer_net::entity::{EntityId, Kind, Shape as NetShape, SolidEntity};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::ray::ground_ray;
 use creeer_physics::world::shape::Shape;
@@ -39,13 +39,46 @@ pub struct CapturedSwing {
 /// lies within, from its kind's corners alone), and its shape, built the first time a ray
 /// passes within that reach and kept while the entity is what it is (2026-10-28: a felled
 /// part's hull of a few hundred corners took 0.7 ms to build, and every part's was built
-/// anew at every aim, twice a frame: 6 ms a frame beside four felled trees). With the number
-/// built so far.
+/// anew at every aim, twice a frame: 6 ms a frame beside four felled trees). An editable
+/// solid is likewise decoded once: its body kept under its spec's key (revision and byte
+/// length — a cut bumps the revision, a spawn forgets the entry), rebuilt once per change
+/// and culled by its own bounds radius on every aim after its decode. Before that first
+/// decode it is not culled at all: a fixed blind reach missed long trunk solids on their
+/// first aim across them, making strikes depend on aim history (review finding 1).
+/// With the number built so far.
 #[derive(Debug, Default)]
-pub(crate) struct AimShapes(Mutex<BTreeMap<EntityId, AimShape>>, AtomicU64);
+pub(crate) struct AimShapes(Mutex<BTreeMap<EntityId, AimCached>>, AtomicU64);
 
-/// An entity's reach, and its shape once built (none: one aimed past).
-type AimShape = (f64, Option<Option<Shape>>);
+/// An entity's reach, and its shape once built (none: one aimed past). `spec_key` is a
+/// solid's (revision, spec byte length) (0, 0 for other kinds, whose change forgets the
+/// entry at spawn); a different key drops the built shape with it.
+#[derive(Debug)]
+struct AimCached {
+    reach: f64,
+    spec_key: (u32, usize),
+    shape: Option<Option<Shape>>,
+    solid: Option<Option<Vec<SolidPieceAim>>>,
+}
+
+/// One decoded piece of an editable solid for aiming: its exact body, the
+/// bounding sphere about its own origin that culls it, and where it sits in
+/// the entity's frame (identity for the root piece).
+#[derive(Debug)]
+struct SolidPieceAim {
+    aim: SolidAim,
+    local_pos: DVec3,
+    local_turn: creeer_math::glam::DQuat,
+}
+
+/// A solid spec's cache key: its revision and spec byte length (O(1) — hashing the whole
+/// spec on every aim kept per-aim cost O(spec bytes), review finding 2). Sound because a
+/// solid's bytes for one entity only change two ways, both covered: a cut arrives as a
+/// `SolidCut` that bumps the revision with the new bytes (`receive::solid_cut`), and a
+/// whole-shape (re)spawn forgets this entry first (`receive.rs` Spawn, `held.rs` Despawn).
+fn solid_key(sol: &SolidEntity) -> (u32, usize) {
+    let total: usize = sol.spec.len() + sol.pieces.iter().map(|p| p.spec.len()).sum::<usize>();
+    (sol.revision, total)
+}
 
 impl Connection {
     /// The shapes aimed at built so far (each once while its entity is what it is).
@@ -84,9 +117,9 @@ fn reach_of(kind: &Kind) -> f64 {
         },
         Kind::Character { .. } => character::torso().length(),
         Kind::Structure(_) => 0.0,
-        // About the centre of mass, its corners as they are.
-        Kind::Tree(t) => t.hull.iter().map(|p| p.length()).fold(0.0, f64::max),
-        Kind::Solid(_) => 4.0,
+        // A solid's reach is its decoded bounds radius (set at decode); before that it is
+        // not culled at all (see the aim loop) — any blind number here missed long solids.
+        Kind::Solid(_) => 0.0,
     }
 }
 
@@ -102,11 +135,7 @@ fn shape(kind: &Kind) -> Option<Shape> {
         // A fallen character's pelvis is among its segments; structures' members are not
         // aimed at yet.
         Kind::Character { .. } | Kind::Structure(_) => return None,
-        // A felled tree's stem (G1.7): its hull about its centre of mass, as the server has it.
-        Kind::Tree(t) => {
-            let (hull, centroid) = Hull::new(&t.hull).ok()?;
-            return Some(Shape::Hull(Arc::new(hull.about(-centroid))));
-        }
+        // A felled stem is a born solid now, aimed cell-exact by `solid_ray` above.
         Kind::Solid(_) => return None,
     };
     Some(match net {
@@ -181,8 +210,78 @@ impl Connection {
             let Some(kind) = (!aside(id)).then(|| self.kinds.get(&id)).flatten() else {
                 continue;
             };
+            // Too far from the line to reach it (its reach first, its shape's own radius
+            // then) — except a solid not yet decoded: its true radius is unknown until
+            // decoded, and any blind reach culls long trunk solids on a first aim across
+            // them (history-dependent strikes, review finding 1). Such a solid decodes on
+            // this aim (once per spec) and is culled by its true radius from then on.
+            let along = (pose.position - origin).dot(direction);
+            let off = (pose.position - origin - direction * along).length();
+            let spec_key = match kind {
+                Kind::Solid(sol) => solid_key(sol),
+                _ => (0, 0),
+            };
+            let entry = shapes.entry(id).or_insert_with(|| AimCached {
+                reach: reach_of(kind),
+                spec_key,
+                shape: None,
+                solid: None,
+            });
+            if entry.spec_key != spec_key {
+                *entry = AimCached {
+                    reach: reach_of(kind),
+                    spec_key,
+                    shape: None,
+                    solid: None,
+                };
+            }
+            let solid_pending = matches!(kind, Kind::Solid(_)) && entry.solid.is_none();
+            if !solid_pending && (off > entry.reach || along > length + entry.reach) {
+                continue;
+            }
             if let Kind::Solid(sol) = kind {
-                if let Some(d) = solid_ray(&sol.spec, pose, origin, direction, length)
+                let build = || {
+                    self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
+                    let root = decode_solid(&sol.spec)?;
+                    let mut pieces = vec![SolidPieceAim {
+                        aim: root,
+                        local_pos: DVec3::ZERO,
+                        local_turn: creeer_math::glam::DQuat::IDENTITY,
+                    }];
+                    for piece in &sol.pieces {
+                        if let Some(aim) = decode_solid(&piece.spec) {
+                            pieces.push(SolidPieceAim {
+                                aim,
+                                local_pos: piece.local_pos,
+                                local_turn: piece.local_turn,
+                            });
+                        }
+                    }
+                    Some(pieces)
+                };
+                let Some(cached) = entry.solid.get_or_insert_with(build).as_ref() else {
+                    continue;
+                };
+                let reach_all = cached
+                    .iter()
+                    .map(|p| p.local_pos.length() + p.aim.radius)
+                    .fold(0.0, f64::max);
+                let hit = (off <= reach_all && along <= length + reach_all).then(|| {
+                    cached
+                        .iter()
+                        .filter_map(|p| {
+                            let piece_pose = creeer_net::interp::Pose {
+                                position: pose.position + pose.orientation * p.local_pos,
+                                orientation: pose.orientation * p.local_turn,
+                            };
+                            solid_ray(&p.aim.body, piece_pose, origin, direction, length)
+                        })
+                        .fold(None, |best: Option<f64>, d| {
+                            Some(best.map_or(d, |b| b.min(d)))
+                        })
+                });
+                entry.reach = reach_all;
+                if let Some(Some(d)) = hit
                     && best.is_none_or(|b| d < b.distance)
                 {
                     best = Some(Aimed {
@@ -194,18 +293,11 @@ impl Connection {
                 }
                 continue;
             }
-            // Too far from the line to reach it (its reach first, its shape's own radius then).
-            let along = (pose.position - origin).dot(direction);
-            let off = (pose.position - origin - direction * along).length();
-            let (reach, built) = shapes.entry(id).or_insert_with(|| (reach_of(kind), None));
-            if off > *reach || along > length + *reach {
-                continue;
-            }
             let build = || {
                 self.aim_shapes.1.fetch_add(1, Ordering::Relaxed);
                 shape(kind)
             };
-            let Some(shape) = built.get_or_insert_with(build).as_ref() else {
+            let Some(shape) = entry.shape.get_or_insert_with(build).as_ref() else {
                 continue;
             };
             if off > shape.bounding_radius() || along > length + shape.bounding_radius() {
@@ -282,6 +374,7 @@ impl Connection {
     /// The fixed shapes the avatar's prediction meets (G1.7: the trunks about it, as the server
     /// lays them).
     pub fn set_statics(&mut self, statics: Vec<creeer_physics::world::shape::StaticShape>) {
+        self.bump_poses();
         if let Some(p) = self.predicted.as_mut() {
             p.set_statics(statics);
         }
@@ -293,7 +386,7 @@ mod strike_cmd;
 
 #[path = "aim_rays.rs"]
 mod rays;
-use rays::{member_ray, solid_ray};
+use rays::{SolidAim, decode_solid, member_ray, solid_ray};
 
 #[cfg(test)]
 #[path = "aim_tests.rs"]

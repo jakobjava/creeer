@@ -7,7 +7,9 @@
 //! - [`Network`]: nodes and links; [`Network::step`] advances it by backward Euler with
 //!   Newton's method, island by island, in parallel, every joule booked in its [`Ledger`].
 //! - [`coefficient`]: convection coefficients from the textbook correlations, with the
-//!   [`Fluid`]'s (air's or water's) properties at the film temperature.
+//!   [`Fluid`]'s properties at the film temperature. The fluids themselves are pack
+//!   data ([`FluidTable`], `data/thermal/fluids.ron`): a [`Medium`] is a row of that
+//!   table by id, and a new fluid is a new row.
 //!
 //! [`Ledger`]: creeer_network::Ledger
 
@@ -16,6 +18,9 @@ mod convection;
 mod enthalpy;
 pub mod environment;
 mod fluid;
+#[cfg(test)]
+mod fluid_data_tests;
+mod fluid_table;
 #[cfg(test)]
 mod fluid_tests;
 mod island;
@@ -29,7 +34,8 @@ mod validation;
 
 pub use convection::{Shape, coefficient};
 pub use enthalpy::{Enthalpy, MELT_SPREAD, REFERENCE};
-pub use fluid::{Fluid, Medium};
+pub use fluid::{Fluid, FluidDef, Medium};
+pub use fluid_table::FluidTable;
 pub use island::{REUSE, TOLERANCE};
 pub use network::{Link, Network, NodeId, NodeKind, STEFAN_BOLTZMANN};
 pub use step::StepReport;

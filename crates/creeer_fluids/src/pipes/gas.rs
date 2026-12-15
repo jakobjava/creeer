@@ -11,21 +11,13 @@ use creeer_materials::species::R;
 use creeer_math::sparse::{Assembly, Lu};
 use creeer_network::Ledger;
 
-/// A gas: molar mass (kg/mol), viscosity (Pa·s), temperature (K).
+/// A gas: molar mass (kg/mol), viscosity (Pa·s), temperature (K). Stated per fluid
+/// in `data/fluids/presets.ron` ([`super::presets::FluidPresets`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gas {
     pub molar_mass: f64,
     pub viscosity: f64,
     pub temperature: f64,
-}
-
-impl Gas {
-    /// Pipeline natural gas as methane at 15 °C (μ 11.0 µPa·s).
-    pub const METHANE_15C: Self = Self {
-        molar_mass: 0.016_043,
-        viscosity: 1.10e-5,
-        temperature: 288.15,
-    };
 }
 
 /// What a gas node is.
@@ -73,6 +65,9 @@ pub struct GasNetwork {
     pub gas: Gas,
     ledger: Ledger,
     structure: Option<Structure>,
+    /// Each node's actually-drawn rate (kg/s) at its last step: a store's demand as
+    /// its solved balance met it (nought for a supply, and before any step).
+    pub(crate) drawn: Vec<f64>,
 }
 
 impl GasPipe {
@@ -119,6 +114,7 @@ impl GasNetwork {
             gas,
             ledger: Ledger::new(0.0),
             structure: None,
+            drawn: Vec::new(),
         }
     }
 
@@ -126,12 +122,17 @@ impl GasNetwork {
     pub fn node(&mut self, kind: GasKind, pressure: f64) -> usize {
         let held = self.stored();
         self.nodes.push(GasNode { kind, pressure });
+        self.drawn.push(0.0);
         self.ledger.joined(self.stored() - held);
         self.structure = None;
         self.nodes.len() - 1
     }
 
     /// Adds a pipe from `a` to `b`.
+    ///
+    /// # Panics
+    /// If `length` or `diameter` is not positive (a zero-length pipe's conductance
+    /// is infinite).
     pub fn pipe(
         &mut self,
         a: usize,
@@ -141,6 +142,10 @@ impl GasNetwork {
         roughness: f64,
         friction: Option<f64>,
     ) -> usize {
+        assert!(
+            length > 0.0 && diameter > 0.0,
+            "a gas pipe needs a positive length and diameter, not {length} m by {diameter} m"
+        );
         self.pipes.push(GasPipe {
             a,
             b,
@@ -267,7 +272,32 @@ impl GasNetwork {
                 break;
             }
         }
-        // The books: what the supplies gave and the demands took.
+        // What was actually drawn: each store's solved draw, demand less its final
+        // balance residual (its pack's change and its pipes' flows at the solved
+        // pressures), clamped to what a demand can take. A step Newton could not
+        // converge (a demand past the line's capacity drives its gate to nought)
+        // therefore books only the mass that moved, and the shortfall is reported
+        // by `converged = false`, never booked.
+        for pipe in &mut self.pipes {
+            let (pa, pb) = (self.nodes[pipe.a].pressure, self.nodes[pipe.b].pressure);
+            pipe.flow = pipe.flow(&self.gas, pa, pb).0;
+        }
+        let mut actual = vec![0.0; self.nodes.len()];
+        for (i, node) in self.nodes.iter().enumerate() {
+            if let GasKind::Store { volume, demand } = node.kind {
+                let mut residual = c * volume * (node.pressure - old[i]) / dt + demand;
+                for pipe in &self.pipes {
+                    if pipe.a == i {
+                        residual += pipe.flow;
+                    } else if pipe.b == i {
+                        residual -= pipe.flow;
+                    }
+                }
+                actual[i] = (demand - residual).clamp(0.0, demand);
+            }
+        }
+        self.drawn = actual;
+        // The books: what the supplies gave and the stores actually took.
         let (mut supplied, mut drawn) = (0.0, 0.0);
         for (i, node) in self.nodes.iter().enumerate() {
             match node.kind {
@@ -291,7 +321,7 @@ impl GasNetwork {
                         drawn -= out * dt
                     }
                 }
-                GasKind::Store { demand, .. } => drawn += demand * dt,
+                GasKind::Store { .. } => drawn += self.drawn[i] * dt,
             }
         }
         self.ledger.import(supplied);

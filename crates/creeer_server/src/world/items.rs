@@ -4,6 +4,8 @@
 //! exactly one place, a body, a pocket or a container, so mass and matter are conserved. What
 //! the pockets hold is carried on the body (`character::set_load`).
 
+mod creative;
+
 use super::item_bodies::body_of;
 use super::*;
 use creeer_net::message::{Inventory, ItemView, StoreView, Target};
@@ -189,24 +191,6 @@ impl ServerWorld {
         let item = densities.make(kit)?;
         self.add_item(item, at, true);
         Ok(())
-    }
-
-    /// Avatar `by` takes catalogue tool `tool` into its hands, made as a real item
-    /// from its recipe (W3-4: tools are items — the same `Item::Made` a player
-    /// bounds, worn, broken, drawn and pocketed like any made tool; putting it
-    /// away is `Drop`, so it lies in the world and never vanishes). Creative
-    /// servers only, as the catalogue always was; in survival a player holds
-    /// only what they made.
-    pub(super) fn hand_tool(&mut self, by: EntityId, tool: u8) -> Result<(), String> {
-        if !self.creative {
-            return Err("no such tool to hand: make one".into());
-        }
-        let recipe = (self.tools.get(usize::from(tool)))
-            .ok_or_else(|| format!("no tool {tool} ({} known)", self.tools.len()))?;
-        let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        let item = recipe.item(densities)?;
-        self.hands_free(by)?;
-        self.put_in_hands(by, item)
     }
 
     /// The creative kit's item named `name`, made (the bridge site lays them, `site.rs`).

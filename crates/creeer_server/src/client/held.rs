@@ -88,6 +88,11 @@ impl Connection {
         match message {
             ServerMessage::Despawn(id) => {
                 self.aim_shapes.forget(id);
+                if let Some(creeer_net::entity::Kind::Solid(old)) = self.kinds.get(&id) {
+                    for piece in &old.pieces {
+                        self.solids.remove(&creeer_net::entity::EntityId(piece.id));
+                    }
+                }
                 self.solids.remove(&id);
                 self.kinds.remove(&id);
                 self.broken.remove(&id);

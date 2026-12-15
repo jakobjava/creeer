@@ -98,7 +98,8 @@ impl Joints {
     pub(crate) fn limited(&self) -> bool {
         self.list.iter().any(|(_, j)| match j.kind {
             super::Kind::Ball { cone, twist } => cone.is_some() || twist.is_some(),
-            super::Kind::Hinge { range } => range.is_some(),
+            super::Kind::Hinge { range } | super::Kind::Prismatic { range } => range.is_some(),
+            super::Kind::Fixed => false,
         })
     }
 
@@ -188,11 +189,18 @@ impl Joints {
             total += lambda * g + 0.5 * kr * g * g;
             each(j, s, lambda + kr * g, kr);
         }
+        // A prismatic travel stop's scalar is a length (m), so its penalty is the point
+        // stiffness (N/m); the angular stops' scalars are angles (rad, N·m/rad).
+        let k_lim = if matches!(joint.kind, super::Kind::Prismatic { .. }) {
+            kt
+        } else {
+            kr
+        };
         for (k, s) in at.limits.iter().enumerate() {
             let Some(s) = s else { continue };
-            let (e, f) = one_sided(s.value, m.limits[k], kr);
+            let (e, f) = one_sided(s.value, m.limits[k], k_lim);
             total += e;
-            each(j, s, f, if f > 0.0 { kr } else { 0.0 });
+            each(j, s, f, if f > 0.0 { k_lim } else { 0.0 });
         }
         // Damping of the arms' gaps from x̂: c·(d − d̂)/β, c from the turn's damping (three
         // arms turned by θ part by √2·ARM·θ in all).
@@ -305,9 +313,14 @@ impl Joints {
                 m.axis[k] += kr * s.value;
                 moved |= open(s.value, kr * s.value, axis);
             }
+            let k_lim = if matches!(joint.kind, super::Kind::Prismatic { .. }) {
+                kt
+            } else {
+                kr
+            };
             for (k, s) in at.limits.iter().enumerate() {
-                let new = s.map_or(0.0, |s| (m.limits[k] + kr * s.value).max(0.0));
-                moved |= open((new - m.limits[k]) / kr, new - m.limits[k], m.limits[k]);
+                let new = s.map_or(0.0, |s| (m.limits[k] + k_lim * s.value).max(0.0));
+                moved |= open((new - m.limits[k]) / k_lim, new - m.limits[k], m.limits[k]);
                 m.limits[k] = new;
             }
         }

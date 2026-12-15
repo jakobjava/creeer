@@ -20,7 +20,7 @@ fn axe_and_crate() -> (ServerWorld, EntityId, EntityId) {
     let ground = w.ground_under(centre + east * 1.3);
     w.apply(&Command::Crate(ground + up * 0.55), None).unwrap();
     let id = *w.ids().last().unwrap();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     wait(&mut w, ada, 60);
     (w, ada, id)
 }
@@ -308,23 +308,14 @@ fn no_note_totals_work_or_weighs_an_outcome() {
     }
     let mut w = world();
     let ada = w.avatar_of("ada");
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = super::trees_tests::a_tree(&w);
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
     super::trees_tests::stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     let mut notes = Vec::new();
     for _ in 0..3 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::StrikeTree {
-                tree: t.id,
-                height: 0.7,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        let strike = super::strike_aim_tests::strike_tree_command(&w, ada, &t, &tree, 0.7);
+        w.apply(&strike, Some(ada)).unwrap();
         let cycle = ticks(strike::CYCLE);
         wait(&mut w, ada, cycle);
         notes.extend(w.take_notes().into_iter().map(|(_, n)| n));

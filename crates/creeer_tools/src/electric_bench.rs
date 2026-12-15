@@ -2,9 +2,7 @@
 //! 60 Hz) and a town's AC grid (2,000 buses, constant-power loads and motors).
 
 use crate::spikes::{Better, MIN_SPEC_CORE_FACTOR, Report, p, time_ticks};
-use creeer_electric::{
-    Battery, Branch, Circuit, DcMachine, Diode, GROUND, Grid, InductionMotor, Kind,
-};
+use creeer_electric::{Branch, Circuit, DeviceTable, GROUND, Grid, InductionMotor, Kind};
 use creeer_math::sparse::Complex;
 
 /// Budgets on the minimum-spec CPU (docs/milestones/done/f6-plan.md): a 10,000-node DC/transient network
@@ -16,10 +14,18 @@ const AC_BUDGET_MS: f64 = 1.0;
 /// along a cable (a wire segment between stations), every station a breaker, a motor with a
 /// capacitor across it, and an indicator LED behind its resistor.
 pub(crate) fn factory(feeders: usize, machines: usize) -> (Circuit, usize) {
+    let devices = DeviceTable::reference();
+    let lead = devices
+        .battery("lead_acid_12v_100ah")
+        .expect("the shipped lead_acid_12v_100ah row");
+    let scooter = devices
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
+    let red = devices.diode("RED_LED").expect("the shipped RED_LED row");
     let mut c = Circuit::new();
     let bus = c.node();
     for _ in 0..4 {
-        c.battery(bus, GROUND, Battery::lead_acid_12v_100ah());
+        c.battery(bus, GROUND, lead.clone());
     }
     // Four 12 V batteries in parallel stand for a 48 V bank: the source behind them.
     let plus = c.node();
@@ -40,12 +46,12 @@ pub(crate) fn factory(feeders: usize, machines: usize) -> (Circuit, usize) {
                 next,
                 fed,
             );
-            let motor = c.machine(fed, GROUND, DcMachine::SCOOTER_24V);
+            let motor = c.machine(fed, GROUND, scooter);
             c.set_load(motor, 0.2 + 0.05 * ((f + m) % 7) as f64);
             c.capacitor(fed, GROUND, 2.2e-3);
             let lamp = c.node();
             c.resistor(fed, lamp, 2200.0);
-            c.diode(lamp, GROUND, Diode::RED_LED);
+            c.diode(lamp, GROUND, red);
             along = next;
             nodes += 3;
         }

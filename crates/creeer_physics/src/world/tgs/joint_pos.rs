@@ -60,6 +60,18 @@ pub(super) fn pivot_ang_mat(
     )
 }
 
+/// The point inverse mass restricted across unit `axis`: (PKP + aa)⁻¹ − aa with P the
+/// across projection and aa = axis⊗axis. Zero where the plane block is singular.
+pub(super) fn perp_inv_mass(k_mat: DMat3, axis: DVec3) -> DMat3 {
+    let aa = DMat3::from_cols(axis * axis.x, axis * axis.y, axis * axis.z);
+    let p = DMat3::IDENTITY - aa;
+    let a_mat = p * k_mat * p + aa;
+    if a_mat.determinant().abs() <= 1e-24 {
+        return DMat3::ZERO;
+    }
+    a_mat.inverse() - aa
+}
+
 /// Exact coupled 3k x 3k Cholesky solve for all `k` joint point constraints simultaneously
 /// (eliminates slow Gauss-Seidel convergence on high mass-to-inertia pendulums & ragdolls).
 pub(super) fn solve_points_block(
@@ -70,6 +82,13 @@ pub(super) fn solve_points_block(
 ) {
     let k = jts.len();
     if !(2..=24).contains(&k) {
+        return;
+    }
+    // The block would hold a prismatic joint along its axis too; `solve_vel` handles it.
+    if jts
+        .iter()
+        .any(|tj| matches!(tj.joint.kind, Kind::Prismatic { .. }))
+    {
         return;
     }
     let n = 3 * k;
@@ -200,8 +219,15 @@ impl TgsJoint {
         if let Some(bi) = b {
             k_mat += point_inv_mass_mat(&tb[bi], arm_b);
         }
-        if k_mat.determinant().abs() > 1e-24 {
-            let imp = -(k_mat.inverse() * err);
+        let imp = if matches!(self.joint.kind, Kind::Prismatic { .. }) {
+            // Across the axis only: the restricted inverse already ignores the along part.
+            -(perp_inv_mass(k_mat, self.frames(tb).0 * DVec3::X) * err)
+        } else if k_mat.determinant().abs() > 1e-24 {
+            -(k_mat.inverse() * err)
+        } else {
+            DVec3::ZERO
+        };
+        if imp != DVec3::ZERO {
             self.point_total += imp;
             tb[a].apply_impulse(imp, arm_a);
             if let Some(bi) = b {
@@ -212,29 +238,45 @@ impl TgsJoint {
     pub fn solve_pos(&self, tb: &mut [TgsBody]) {
         let a = self.joint.a.0;
         let b = self.joint.b.map(|(bi, _)| bi);
-        let arm_a = tb[a].rot * self.joint.at_a;
-        let pa = tb[a].pos + arm_a;
-        let (pb, arm_b) = match b {
-            Some(bi) => {
-                let ab = tb[bi].rot * self.joint.at_b;
-                (tb[bi].pos + ab, ab)
-            }
-            None => (self.joint.at_b, DVec3::ZERO),
+        // The joint points and frames as the bodies stand now; recomputed after the
+        // point impulse below, which itself rotates the bodies.
+        let locate = |tb: &[TgsBody]| {
+            let arm_a = tb[a].rot * self.joint.at_a;
+            let arm_b = b.map_or(DVec3::ZERO, |bi| tb[bi].rot * self.joint.at_b);
+            let pb = b.map_or(self.joint.at_b, |bi| tb[bi].pos + arm_b);
+            (arm_a, arm_b, tb[a].pos + arm_a, pb)
         };
+        let (mut arm_a, mut arm_b, mut pa, mut pb) = locate(tb);
+        let (qa, _) = self.frames(tb);
+        let (ax_a, _) = (qa * DVec3::X, qa * DVec3::Y);
+        let prismatic = matches!(self.joint.kind, Kind::Prismatic { .. });
+        // A prismatic joint's points are held across its axis only (along is free).
         let diff = pa - pb;
+        let diff = if prismatic {
+            diff - ax_a * diff.dot(ax_a)
+        } else {
+            diff
+        };
         if diff.length_squared() > 1e-16 {
             let mut k_mat = point_inv_mass_mat(&tb[a], arm_a);
             if let Some(bi) = b {
                 k_mat += point_inv_mass_mat(&tb[bi], arm_b);
             }
             if k_mat.determinant().abs() > 1e-24 {
-                let imp = -(k_mat.inverse() * diff);
+                let imp = if prismatic {
+                    -(perp_inv_mass(k_mat, ax_a) * diff)
+                } else {
+                    -(k_mat.inverse() * diff)
+                };
                 tb[a].apply_pos_impulse(imp, arm_a);
                 if let Some(bi) = b {
                     tb[bi].apply_pos_impulse(-imp, arm_b);
                 }
             }
         }
+        // The point impulse rotated the bodies: every correction below acts on the
+        // frames and points as they now stand, not as they stood before it.
+        (arm_a, arm_b, pa, pb) = locate(tb);
         let (qa, qb) = self.frames(tb);
         let (ax_a, ref_a) = (qa * DVec3::X, qa * DVec3::Y);
         let (ax_b, ref_b) = (qb * DVec3::X, qb * DVec3::Y);
@@ -306,6 +348,48 @@ impl TgsJoint {
                         tb[a].apply_ang_pos_impulse(-imp);
                         if let Some(bi) = b {
                             tb[bi].apply_ang_pos_impulse(imp);
+                        }
+                    }
+                }
+            }
+        } else if matches!(self.joint.kind, Kind::Fixed | Kind::Prismatic { .. }) {
+            // The frames coincide: turn A and B together about the relative rotation's
+            // axis (world), split by inverse inertias as the hinge correction splits its.
+            let err = crate::so3::log(qb * qa.conjugate());
+            let ang = err.length();
+            if ang > 1e-9 {
+                let axis = err / ang;
+                let k = ang_inv_mass(tb, a, b, axis);
+                if k > 1e-18 {
+                    let imp = axis * (0.9 * ang / k);
+                    tb[a].apply_ang_pos_impulse(imp);
+                    if let Some(bi) = b {
+                        tb[bi].apply_ang_pos_impulse(-imp);
+                    }
+                }
+            }
+            if let Kind::Prismatic {
+                range: Some((lo, hi)),
+            } = self.joint.kind
+            {
+                // Travel stops: s (centre_b less centre_a along A's axis, m) back in range.
+                let s = ax_a.dot(pb - pa);
+                let corr = if s < lo {
+                    lo - s
+                } else if s > hi {
+                    hi - s
+                } else {
+                    0.0
+                };
+                if corr.abs() > 1e-9 {
+                    let k_eff = tb[a].inv_mass_along(arm_a, ax_a)
+                        + b.map_or(0.0, |bi| tb[bi].inv_mass_along(arm_b, ax_a));
+                    if k_eff > 1e-18 {
+                        // An impulse σ·axis on A moves s by −σ·k_eff, hence the sign.
+                        let imp = ax_a * (-0.9 * corr / k_eff);
+                        tb[a].apply_pos_impulse(imp, arm_a);
+                        if let Some(bi) = b {
+                            tb[bi].apply_pos_impulse(-imp, arm_b);
                         }
                     }
                 }

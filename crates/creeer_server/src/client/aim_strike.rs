@@ -54,21 +54,33 @@ impl Connection {
         creeer_net::message::Command::StrikeLoose { loose, started }
     }
 
-    /// Strikes standing tree `tree` at `height` up its stem (G1.7), as `strike` a body:
-    /// its aim locked at the click when the strike named a point (`aimed`).
-    pub fn strike_tree(&mut self, tree: u64, height: f64, aimed: Option<Aimed>) {
-        let command = self.strike_tree_command(tree, height);
-        self.command_swing(command, aimed);
+    /// Strikes standing tree `tree` at the point `aimed` names, along the player's look
+    /// `look` (G1.7), as `strike` a body: its aim locked at the click, its point carried in
+    /// the command so the blow lands where the crosshair pointed.
+    pub fn strike_tree(&mut self, tree: u64, aimed: Aimed, look: creeer_math::glam::DVec3) {
+        let command = self.strike_tree_command(tree, aimed.point, look, aimed.seen);
+        self.command_swing(command, Some(aimed));
     }
 
-    /// The command striking standing tree `tree` at `height` asks the server (the swing begun at
-    /// the player's own tick).
-    pub fn strike_tree_command(&self, tree: u64, height: f64) -> creeer_net::message::Command {
+    /// The command striking standing tree `tree` at `at`, along `look`, seen at `seen`,
+    /// asks the server (the swing begun at the player's own tick).
+    pub fn strike_tree_command(
+        &self,
+        tree: u64,
+        at: creeer_math::glam::DVec3,
+        look: creeer_math::glam::DVec3,
+        seen: f64,
+    ) -> creeer_net::message::Command {
         let own = self.predicted.as_ref().and_then(|p| p.tick());
         let started = own.map_or(self.drawn_at, f64::from);
         creeer_net::message::Command::StrikeTree {
             tree,
-            height,
+            target: creeer_net::message::Target {
+                body: None,
+                at,
+                seen,
+            },
+            look,
             started,
         }
     }
@@ -138,6 +150,23 @@ impl Connection {
             seen: aimed.seen,
         };
         creeer_net::message::Command::Strike { target, started }
+    }
+
+    /// Whether this player's next swing would begin now: the previous one's span and the
+    /// send buffer past (as `command_swing` gates it), so a held button swings again as soon
+    /// as the server takes it, and never sends a swing it refuses.
+    pub fn ready_to_swing(&self) -> bool {
+        let own = self.predicted.as_ref().and_then(|p| p.tick());
+        let (Some(tick), Some(avatar)) = (own, self.welcome.as_ref().map(|w| w.avatar)) else {
+            return false;
+        };
+        let span = (self.captured_swings.get(&avatar))
+            .map_or(creeer_sim::strike::CYCLE, |c| c.swing.span());
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // ticks in a span
+        let span = (span * f64::from(creeer_net::channel::TICK_RATE)) as u32;
+        #[allow(clippy::cast_possible_truncation)] // the buffer is a few ticks
+        let buffer = creeer_net::predict::MOST_BUFFER as u32;
+        !(self.swings.get(&avatar)).is_some_and(|old| tick.saturating_sub(*old) < span + buffer)
     }
 
     /// How long ago character `id` began the swing it is in (s), as it is drawn: the player's

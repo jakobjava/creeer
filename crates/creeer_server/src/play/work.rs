@@ -77,7 +77,7 @@ pub(super) fn towards(from: DVec3, to: DVec3, near: f64) -> DVec3 {
 }
 
 /// What player `k` aims at on `id`: its top's middle, from above, as it draws it.
-fn aim(play: &Play, k: usize, id: EntityId) -> Option<Aimed> {
+pub(super) fn aim(play: &Play, k: usize, id: EntityId) -> Option<Aimed> {
     let client = play.client(k);
     let drawn = client.poses().get(&id)?.position;
     let up = drawn.normalize();

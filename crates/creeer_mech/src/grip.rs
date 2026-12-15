@@ -11,6 +11,74 @@ fn sign(v: f64) -> i8 {
     if v >= 0.0 { 1 } else { -1 }
 }
 
+fn unit(s: i8) -> i8 {
+    if s < 0 { -1 } else { 1 }
+}
+
+/// A friction element's legal grips are `Stuck` and `Slipping(±1)`: it sticks within its
+/// capacity and slips against the slip beyond it.
+fn friction(grip: Grip) -> Grip {
+    match grip {
+        Grip::Stuck => Grip::Stuck,
+        Grip::Slipping(s) => Grip::Slipping(unit(s)),
+        _ => Grip::Stuck,
+    }
+}
+
+/// The grip an element of this kind may legitimately be in, given one restored from kept
+/// state. A grip is legal when [`update`] can leave the element in it and
+/// `Drivetrain::add` starts a fresh element there:
+///
+/// - shaft, planetary set, crank-slider, a gear without backlash and a bearing without
+///   Coulomb friction: always `Stuck` (their grips never switch);
+/// - a gear with backlash: `Free` or `Meshed(±1)` (it crosses its play between flanks);
+/// - a belt, an engaged clutch and a bearing with Coulomb friction: `Stuck` or
+///   `Slipping(±1)`;
+/// - a released clutch (capacity 0): `Slipping(±1)` only — `add` starts it slipping and
+///   `set_capacity` lets a stuck one go the moment it is released.
+///
+/// A legal grip passes unchanged, its sign normalised to ±1 (0 counts positive, as the
+/// slip direction `sign` above reads it). Anything else resets to the fresh-element grip
+/// (`Free` for a gear with backlash, `Slipping(1)` for a released clutch, `Stuck`
+/// otherwise): a state the kind can never reach would otherwise persist for ever —
+/// `update` has no path out of it and `is_rigid`/`sliding` treat it as carrying nothing.
+pub(crate) fn legal_grip(e: &Element, grip: Grip) -> Grip {
+    match *e {
+        Element::Shaft { .. } | Element::Planetary { .. } | Element::CrankSlider { .. } => {
+            Grip::Stuck
+        }
+        Element::Gear { backlash, .. } => {
+            if backlash > 0.0 {
+                match grip {
+                    Grip::Free => Grip::Free,
+                    Grip::Meshed(s) => Grip::Meshed(unit(s)),
+                    _ => Grip::Free,
+                }
+            } else {
+                Grip::Stuck
+            }
+        }
+        Element::Belt { .. } => friction(grip),
+        Element::Clutch { capacity, .. } => {
+            if capacity <= 0.0 {
+                match grip {
+                    Grip::Slipping(s) => Grip::Slipping(unit(s)),
+                    _ => Grip::Slipping(1),
+                }
+            } else {
+                friction(grip)
+            }
+        }
+        Element::Bearing { coulomb, .. } => {
+            if coulomb > 0.0 {
+                friction(grip)
+            } else {
+                Grip::Stuck
+            }
+        }
+    }
+}
+
 /// The drivetrain's torque scale (N·m): the largest of the torques on its parts and of
 /// `carried`, what its elements carry.
 pub(crate) fn scale(d: &Drivetrain, carried: &[f64]) -> f64 {
@@ -72,7 +140,9 @@ pub(crate) fn update(
     for (k, e) in d.elements.iter().enumerate() {
         let lambda = column[k].map(|c| x[c]);
         let next = match *e {
-            Element::Shaft { .. } | Element::Planetary { .. } => grip[k],
+            Element::Shaft { .. } | Element::Planetary { .. } | Element::CrankSlider { .. } => {
+                grip[k]
+            }
             Element::Gear {
                 a,
                 b,

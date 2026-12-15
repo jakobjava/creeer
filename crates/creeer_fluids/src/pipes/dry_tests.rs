@@ -5,12 +5,17 @@ use super::*;
 use creeer_math::det;
 
 const G: f64 = 9.806_65;
-const WATER: Liquid = Liquid::WATER_20C;
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// A tank of 1 m² (floor at 0, 2 m of water) emptying through a 50 mm orifice into a
 /// reservoir 3 m below its floor: the drop beyond the floor would draw water out for ever.
 fn tank_over_a_drop() -> (Network, usize, usize, usize) {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let tank = net.node(
         0.0,
         NodeKind::Tank {
@@ -64,6 +69,35 @@ fn a_tank_runs_dry_at_its_floor_when_torricelli_says_and_stays_dry() {
     );
     assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
     assert!(net.stored() < start);
+}
+
+/// m1: two tanks (1 m² and 3 m², 1 m each) over a −3 m reservoir in one 300 s step
+/// cross their floors at different moments: both stop at their floors, none below.
+#[test]
+fn two_tanks_running_dry_in_one_step_stop_at_their_floors() {
+    let mut net = Network::new(water(), G);
+    let low = net.node(-3.0, NodeKind::Reservoir, -3.0);
+    let mut tanks = Vec::new();
+    for area in [1.0, 3.0] {
+        let tank = net.node(0.0, NodeKind::Tank { area, floor: 0.0 }, 1.0);
+        net.link(
+            tank,
+            low,
+            LinkKind::Valve {
+                diameter: 0.05,
+                open: 1.0,
+                opening: 1.0,
+            },
+        );
+        tanks.push(tank);
+    }
+    net.step(300.0);
+    for &tank in &tanks {
+        let head = net.nodes[tank].head;
+        assert!(head >= -1e-9, "tank head {head} m below its floor");
+        assert!(head <= 1e-6, "tank head {head} m still holds water");
+    }
+    assert!(net.ledger().relative_imbalance(net.stored()) < 1e-9);
 }
 
 #[test]

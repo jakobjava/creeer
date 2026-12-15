@@ -101,6 +101,41 @@ pub struct Hearing {
     pub default_crack: Crack,
 }
 
+impl Hearing {
+    /// Every field the mixer settings are worked out of, finite and in its sane range
+    /// (dB SPL / dB). NaN comparisons pass the plain `<= 0.0` shape of check, and a NaN
+    /// release or an underflowing floor poisons the mixer's window forever, so finiteness
+    /// is required explicitly beside each range. The ranges also keep the derived
+    /// settings (`pressure`, `10^(dB/20)`) finite.
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if !(1..=128).contains(&self.voices) {
+            return Err("sound/hearing.ron: voices must be 1-128".into());
+        }
+        let db = |name: &str, v: f64, lo: f64, hi: f64| {
+            if v.is_finite() && (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "sound/hearing.ron: {name} must be finite, {lo}..={hi} dB"
+                ))
+            }
+        };
+        db("floor", self.floor, 0.0, 200.0)?;
+        db("headroom", self.headroom, 0.0, 120.0)?;
+        db("window", self.window, 0.0, 240.0)?;
+        db("threshold", self.threshold, 0.0, 200.0)?;
+        if !self.release.is_finite() || self.release <= 0.0 || self.release > 3600.0 {
+            return Err(
+                "sound/hearing.ron: release must be finite, above 0 and at most 3600 s".into(),
+            );
+        }
+        if !self.range.is_finite() || self.range <= 0.0 {
+            return Err("sound/hearing.ron: range must be finite and above 0".into());
+        }
+        Ok(())
+    }
+}
+
 /// A material as it sounds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matter {
@@ -191,9 +226,7 @@ impl Library {
             self.matter(name)
                 .ok_or(format!("sound/hearing.ron: no material {name}"))?;
         }
-        if h.voices == 0 || h.voices > 128 || h.release <= 0.0 || h.range <= 0.0 {
-            return Err("sound/hearing.ron: voices 1–128, release and range above 0".into());
-        }
+        h.validate()?;
         if !self.grounds.iter().any(|g| g.rock == "default") {
             return Err("sound/grounds.ron: no default ground".into());
         }

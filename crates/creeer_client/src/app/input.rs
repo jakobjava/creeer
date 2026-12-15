@@ -4,6 +4,25 @@
 use super::*;
 use crate::bindings::{Action, Context, Input, entry};
 
+/// B1: while the Tab wheel is open, Use/Look clicks only choose from it.
+pub(crate) fn wheel_blocks(action: Action, wheel_open: bool) -> bool {
+    wheel_open && matches!(action, Action::Use | Action::Look)
+}
+
+/// m2: the wheel does nothing for the game while the menu is open.
+pub(crate) fn wheel_allowed(menu_open: bool) -> bool {
+    !menu_open
+}
+
+/// m2 round 1: the wheel's fly fallback itself — menu open, nothing; else the
+/// flying speed scrolls (`Running::wheel` calls this last, its early menu
+/// return above covers the planet branches).
+pub(crate) fn wheel_scroll(fly: &mut crate::fly_camera::FlyCamera, menu_open: bool, notches: f64) {
+    if wheel_allowed(menu_open) {
+        fly.scroll(notches);
+    }
+}
+
 impl Running {
     /// A key or button went down (`pressed`) or up: done by the first action bound to it that
     /// applies now (those of every context first, then holding a part's, then the rest).
@@ -35,6 +54,18 @@ impl Running {
         {
             planet.shift = pressed;
         }
+        // B1: an open wheel swallows Use/Look in walk and fly alike (the
+        // fly-mode sandbox dig included); the button never even goes held.
+        if wheel_blocks(
+            action,
+            self.planet.as_ref().is_some_and(|p| p.mech.wheel.open),
+        ) {
+            if !pressed && let Some(planet) = &mut self.planet {
+                planet.mech.left_held = false;
+                planet.swing_held = false;
+            }
+            return true;
+        }
         if e.context == Context::Holding {
             return self.holding().is_some_and(|h| h.key(action, pressed));
         }
@@ -52,6 +83,23 @@ impl Running {
             self.set_looking(pressed);
             return true;
         }
+        // A movement key leaves the bench view (ADR 00XX) — and is then
+        // processed normally below: delivered, never swallowed.
+        if pressed
+            && matches!(
+                action,
+                Action::Forward | Action::Back | Action::Left | Action::Right | Action::Jump
+            )
+            && self
+                .planet
+                .as_ref()
+                .is_some_and(|p| p.bench.is_active() && !p.bench.exiting())
+        {
+            let cam = self.camera;
+            if let Some(planet) = &mut self.planet {
+                planet.leave_bench(&cam);
+            }
+        }
         if e.held {
             // Moving: the free camera's, or the avatar's walk.
             return self.fly.key(action, pressed);
@@ -60,6 +108,9 @@ impl Running {
             && let Some(planet) = &mut self.planet
         {
             planet.mech.left_held = pressed;
+            if !pressed {
+                planet.swing_held = false;
+            }
         }
         if !pressed {
             return false;
@@ -81,6 +132,11 @@ impl Running {
             Action::DraftPad if self.planet.is_some() => {
                 if let Some(p) = &mut self.planet {
                     p.draft.toggle_pad();
+                    // m13: one path to the pad closes the mech palette too,
+                    // as the wheel path does.
+                    if p.draft.pad.open {
+                        p.mech.open = false;
+                    }
                 }
                 self.release_keys();
                 true
@@ -107,6 +163,9 @@ impl Running {
     /// solar system.
     fn use_at_crosshair(&mut self) -> bool {
         if let Some(planet) = &mut self.planet {
+            if planet.mech.wheel.open {
+                return true;
+            }
             if planet.draft.click(&self.camera, &planet.session.connection)
                 || planet.mech.click(&self.camera, &planet.session.connection)
             {
@@ -127,25 +186,57 @@ impl Running {
     /// The wheel turned `notches`: slides what the hands hold, zooms the map, or sets the
     /// flying speed.
     pub(super) fn wheel(&mut self, notches: f64) {
+        // m2: no game wheel behind the open menu (egui scroll still works).
+        if !wheel_allowed(self.screen.menu.is_some()) {
+            return;
+        }
         if let Some(p) = &mut self.planet
             && (p.mech.wheel(notches) || p.draft.wheel(notches, p.holding.fine, p.shift))
         {
             return;
         }
+        // At the bench the wheel slides the camera anchor along the top.
+        if let Some(p) = &mut self.planet
+            && p.bench_wheel(notches)
+        {
+            return;
+        }
         let held = self.holding().is_some_and(|h| h.wheel(notches));
         if !held && !self.system_scroll(notches) {
-            self.fly.scroll(notches);
+            wheel_scroll(&mut self.fly, self.screen.menu.is_some(), notches);
         }
     }
 
     /// The mouse moved by `delta` pixels: turns what the hands hold (Q held), else the view, at
     /// the player's sensitivity (G2.11: the settings).
     pub(super) fn mouse_moved(&mut self, delta: (f64, f64)) {
-        let (turned, gain) = self.holding().map_or((false, 1.0), |h| h.mouse(delta));
-        if !turned && self.looking && !self.system_mouse(delta.0, delta.1) {
-            let gain = gain * self.game.mouse_sensitivity;
-            let y = if self.game.invert_y { -1.0 } else { 1.0 };
-            self.fly.mouse_motion(delta.0 * gain, delta.1 * gain * y);
+        // M4/B1: over the open inventory (or wheel) the mouse is a UI mouse;
+        // it never turns the held part or the view.
+        if self
+            .planet
+            .as_ref()
+            .is_some_and(|p| p.inventory || p.mech.wheel.open)
+        {
+            return;
         }
+        let (turned, gain) = self.holding().map_or((false, 1.0), |h| h.mouse(delta));
+        if turned || !self.looking {
+            return;
+        }
+        if self.system_mouse(delta.0, delta.1) {
+            return;
+        }
+        let gain = gain * self.game.mouse_sensitivity;
+        let y = if self.game.invert_y { -1.0 } else { 1.0 };
+        // At the bench the mouse looks about the anchor, slowly (ADR 00XX),
+        // instead of turning the walking camera the bench pose replaces.
+        if let Some(planet) = &mut self.planet
+            && planet.bench.is_active()
+            && !planet.bench.exiting()
+        {
+            planet.bench.look(delta.0 * gain, delta.1 * gain * y);
+            return;
+        }
+        self.fly.mouse_motion(delta.0 * gain, delta.1 * gain * y);
     }
 }

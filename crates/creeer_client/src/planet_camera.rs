@@ -51,21 +51,31 @@ impl crate::planet_view::PlanetView {
         let up = avatar.position.normalize();
         camera.level_to(up);
         let c = &self.session.connection;
-        if self.first_person {
+        // This frame's live walking pose, computed first: the bench view
+        // (ADR 00XX) blends toward it every frame, so its fade-out lands on
+        // the boom/eyes as they are now, never on a stale entry pose.
+        let live_fwd = camera.forward();
+        let (live_pos, live_hide) = if self.first_person {
             // (Down, the avatar is its pelvis: the eyes are in its head, wherever it lies.)
-            camera.position = (c.fallen.then(|| own_head(c)).flatten())
-                .unwrap_or_else(|| eye(avatar.position, up));
-            return c.fallen;
-        }
-        let trees = self.trees.as_ref();
-        let blocked = |from: DVec3, way: DVec3, most: f64| {
-            let body = c.aim(from, way, most).map(|a| a.distance);
-            let tree = trees.and_then(|t| t.aim(c, from, way, most)).map(|a| a.2);
-            body.into_iter().chain(tree).reduce(f64::min)
+            (
+                (c.fallen.then(|| own_head(c)).flatten())
+                    .unwrap_or_else(|| eye(avatar.position, up)),
+                c.fallen,
+            )
+        } else {
+            let trees = self.trees.as_ref();
+            let blocked = |from: DVec3, way: DVec3, most: f64| {
+                let body = c.aim(from, way, most).map(|a| a.distance);
+                let tree = trees.and_then(|t| t.aim(c, from, way, most)).map(|a| a.2);
+                body.into_iter().chain(tree).reduce(f64::min)
+            };
+            (self.boom).place((avatar.position, up, live_fwd), dt, blocked)
         };
-        let (at, hide) = (self.boom).place((avatar.position, up, camera.forward()), dt, blocked);
-        camera.position = at;
-        hide
+        if let Some(hide) = self.follow_bench(camera, dt, (live_pos, live_fwd)) {
+            return hide;
+        }
+        camera.position = live_pos;
+        live_hide
     }
 }
 

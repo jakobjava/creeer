@@ -29,17 +29,15 @@ pub(super) fn member_ray(
         .map(|(t, _)| t)
 }
 
-/// Exact ray hit distance (m) against a replicated `Kind::Solid` body.
+/// Exact ray hit distance (m) against an already-decoded editable solid body (the caller
+/// owns the decode-once cache; decoding here per ray was the 2026-12-11 aim cost).
 pub(super) fn solid_ray(
-    spec_bytes: &[u8],
+    body: &creeer_sim::solid::SolidBody,
     pose: creeer_net::interp::Pose,
     origin: DVec3,
     direction: DVec3,
     length: f64,
 ) -> Option<f64> {
-    let spec: creeer_sim::solid::codec::SolidSpec =
-        creeer_math::codec::Reader::new(spec_bytes).get().ok()?;
-    let body = creeer_sim::solid::SolidBody::from_spec(spec);
     let inv = pose.orientation.conjugate();
     let hit = body.raycast(
         inv * (origin - pose.position),
@@ -47,4 +45,29 @@ pub(super) fn solid_ray(
         length,
     )?;
     Some(hit.distance)
+}
+
+/// A decoded editable solid for aiming: its exact body, and the bounding sphere about its
+/// pose origin (m) that its local bounds lie within — the cull before its raycast.
+#[derive(Debug)]
+pub(super) struct SolidAim {
+    pub(super) body: creeer_sim::solid::SolidBody,
+    pub(super) radius: f64,
+}
+
+/// A decoded solid from its spec bytes, with the bounding sphere about its origin (m).
+pub(super) fn decode_solid(spec: &[u8]) -> Option<SolidAim> {
+    let spec: creeer_sim::solid::codec::SolidSpec =
+        creeer_math::codec::Reader::new(spec).get().ok()?;
+    let body = creeer_sim::solid::SolidBody::from_spec(spec);
+    let (lo, hi) = body.bounds()?;
+    let mut radius = 0.0_f64;
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                radius = radius.max(DVec3::new(x, y, z).length());
+            }
+        }
+    }
+    Some(SolidAim { body, radius })
 }

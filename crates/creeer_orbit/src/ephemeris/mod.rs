@@ -15,13 +15,36 @@
 //! it was off by up to 27 m on the Moon's orbit). At push edges two samples share one time
 //! (the acceleration jumps).
 
+mod store;
 #[cfg(test)]
 mod tests;
 
 use crate::body::Body;
 use crate::majors::{self, MajorForces, Push};
-use crate::radau::{Forces, Radau, Segment};
+use crate::radau::{Radau, RadauError, Segment};
 use creeer_math::glam::DVec3;
+
+/// Why an ephemeris was refused, at construction or while extending it: coincident bodies
+/// (a zero shortest-pair timescale with singular gravity), a non-finite state, or an
+/// integration step that cannot advance time. Naming the refusal is the contract (audit
+/// B2): where a zero first step was silently accepted, `extend_to` spun forever appending
+/// samples at one time until the process ran out of memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EphemerisError(pub String);
+
+impl std::fmt::Display for EphemerisError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for EphemerisError {}
+
+impl From<RadauError> for EphemerisError {
+    fn from(e: RadauError) -> Self {
+        Self(e.0)
+    }
+}
 
 /// Major bodies, their integrator and their stored trajectories.
 #[derive(Clone, Debug)]
@@ -38,31 +61,95 @@ pub struct Ephemeris {
 
 impl Ephemeris {
     /// Bodies with positions `x` and velocities `v` (inertial, m and m/s) at time `t0`.
+    ///
+    /// # Panics
+    /// If the bodies are refused: see [`try_new`](Self::try_new). Two centres at the same
+    /// point give a zero shortest-pair timescale and singular gravity, and are refused
+    /// here rather than hanging the first [`extend_to`](Self::extend_to) (audit B2).
     pub fn new(bodies: Vec<Body>, x: Vec<DVec3>, v: Vec<DVec3>, t0: f64) -> Self {
-        assert!(!bodies.is_empty(), "at least one body");
-        assert_eq!(bodies.len(), x.len(), "one position per body");
+        Self::try_new(bodies, x, v, t0).expect("Ephemeris::new")
+    }
+
+    /// [`new`](Self::new) as a refusal: `Err` naming the degenerate input instead of a panic.
+    pub fn try_new(
+        bodies: Vec<Body>,
+        x: Vec<DVec3>,
+        v: Vec<DVec3>,
+        t0: f64,
+    ) -> Result<Self, EphemerisError> {
+        if bodies.is_empty() {
+            return Err(EphemerisError("at least one body".into()));
+        }
+        if bodies.len() != x.len() || bodies.len() != v.len() {
+            return Err(EphemerisError(
+                "one position and velocity per body: the counts differ".into(),
+            ));
+        }
+        if !t0.is_finite() {
+            return Err(EphemerisError(format!("time {t0} s is not finite")));
+        }
+        for (body, (xi, vi)) in bodies.iter().zip(x.iter().zip(&v)) {
+            if !xi.is_finite() || !vi.is_finite() || !body.mu.is_finite() || body.mu < 0.0 {
+                return Err(EphemerisError(format!(
+                    "body {} has a non-finite state or gravitational parameter",
+                    body.name
+                )));
+            }
+        }
         // First step: a hundredth of the shortest free-fall time between two bodies.
         let mut shortest = f64::INFINITY;
         for i in 0..x.len() {
             for j in i + 1..x.len() {
-                let r = (x[j] - x[i]).length();
-                shortest = shortest.min((r * r * r / (bodies[i].mu + bodies[j].mu)).sqrt());
+                let d = x[j] - x[i];
+                if !d.is_finite() {
+                    return Err(EphemerisError(format!(
+                        "bodies {} and {} have a non-finite separation",
+                        bodies[i].name, bodies[j].name
+                    )));
+                }
+                let r = d.length();
+                #[allow(clippy::float_cmp)] // coincident centres are exactly zero apart
+                if r == 0.0 {
+                    return Err(EphemerisError(format!(
+                        "coincident bodies {} and {} at the same point: the shortest pair \
+                         timescale is zero and gravity is singular there",
+                        bodies[i].name, bodies[j].name
+                    )));
+                }
+                let mu = bodies[i].mu + bodies[j].mu;
+                if mu > 0.0 {
+                    shortest = shortest.min((r * r * r / mu).sqrt());
+                }
             }
+        }
+        #[allow(clippy::float_cmp)] // a zero timescale is the refused value, tested exactly
+        if shortest == 0.0 {
+            return Err(EphemerisError(
+                "zero shortest-pair timescale: a separation underflows the first step to 0 s"
+                    .into(),
+            ));
         }
         let dt = if shortest.is_finite() {
             0.01 * shortest
         } else {
             3600.0
         };
+        #[allow(clippy::float_cmp)] // a zero first step can never advance time
+        if dt == 0.0 {
+            return Err(EphemerisError(
+                "zero shortest-pair timescale: a separation underflows the first step to 0 s"
+                    .into(),
+            ));
+        }
         let mut this = Self {
-            radau: Radau::new(t0, x, v, dt),
+            radau: Radau::try_new(t0, x, v, dt)?,
             bodies,
             pushes: Vec::new(),
             times: Vec::new(),
             samples: Vec::new(),
         };
-        this.record(false);
-        this
+        this.try_record(false)?;
+        Ok(this)
     }
 
     /// The bodies.
@@ -106,16 +193,44 @@ impl Ephemeris {
     }
 
     /// Integrates until the stored span reaches `t`.
+    ///
+    /// # Panics
+    /// If extending is refused: see [`try_extend_to`](Self::try_extend_to).
     pub fn extend_to(&mut self, t: f64) {
+        self.try_extend_to(t).expect("Ephemeris::extend_to")
+    }
+
+    /// [`extend_to`](Self::extend_to) as a refusal. `Err` when the target time is not
+    /// finite, when a step is refused by the integrator, when a step takes no time (the
+    /// old zero-step spin, audit B2), or when a sample's acceleration is not finite. A
+    /// positive step below the spacing of the current time leaves the stored span's last
+    /// time unchanged for one iteration but is still progress (the compensated state
+    /// moves, and the step size either grows back out of the rounding zone or shrinks to
+    /// an exact zero, which is refused): that is the loop's backstop, so no iteration
+    /// bound that a long legitimate integration could hit is needed. On `Err` the span
+    /// may have grown part-way; discard or keep the covered part, but do not retry.
+    pub fn try_extend_to(&mut self, t: f64) -> Result<(), EphemerisError> {
+        if !t.is_finite() {
+            return Err(EphemerisError(format!(
+                "cannot extend the ephemeris to {t} s: the target time must be finite"
+            )));
+        }
         let n = self.len();
         while self.end() < t {
+            let previous = self.end();
             let edge = majors::next_edge(&self.pushes, self.radau.t).unwrap_or(f64::INFINITY);
             let mut forces = MajorForces {
                 bodies: &self.bodies,
                 pushes: &self.pushes,
                 left: false,
             };
-            self.radau.step(&mut forces, edge);
+            let taken = self.radau.try_step(&mut forces, edge)?;
+            #[allow(clippy::float_cmp)] // an exact zero step is the refused spin
+            if taken == 0.0 {
+                return Err(EphemerisError(format!(
+                    "integration made no progress at {previous} s toward {t} s (a zero step)"
+                )));
+            }
             // The step started at the last sample: store its fit there.
             let row = self.times.len() - 1;
             for i in 0..n {
@@ -124,79 +239,11 @@ impl Ephemeris {
             #[allow(clippy::float_cmp)] // the step was cut to end exactly there
             if self.radau.t == edge {
                 // The acceleration jumps here: the interval before ends with the old one.
-                self.record(true);
+                self.try_record(true)?;
             }
-            self.record(false);
+            self.try_record(false)?;
         }
-    }
-
-    /// Stores the integrator's current state as a sample (with the acceleration from below
-    /// if `left`).
-    fn record(&mut self, left: bool) {
-        let mut forces = MajorForces {
-            bodies: &self.bodies,
-            pushes: &self.pushes,
-            left,
-        };
-        let mut a = vec![DVec3::ZERO; self.len()];
-        if left {
-            forces.accelerations(self.radau.t, &self.radau.x, &self.radau.v, &mut a);
-        } else {
-            a.copy_from_slice(self.radau.accelerations(&mut forces));
-        }
-        self.times.push(self.radau.t);
-        for (i, a) in a.into_iter().enumerate() {
-            let (cx, cv) = self.radau.compensation(i);
-            self.samples.push(Segment {
-                x: self.radau.x[i],
-                v: self.radau.v[i],
-                comp: [cx, cv],
-                a,
-                b: [DVec3::ZERO; 7],
-            });
-        }
-    }
-
-    /// Adds a push. If it starts inside the stored span, the forecast after its start is
-    /// dropped and recomputed on the next [`extend_to`](Self::extend_to).
-    ///
-    /// # Panics
-    /// If the push starts before the stored span, or ends before it starts.
-    pub fn push(&mut self, push: Push) {
-        assert!(push.start >= self.start(), "the past cannot be pushed");
-        assert!(push.end >= push.start, "a push ends after it starts");
-        assert!(push.body < self.len(), "no such body");
-        self.pushes.push(push);
-        self.truncate(push.start);
-    }
-
-    /// Drops every sample after `t` and puts the integrator back to the last one at or
-    /// before it.
-    fn truncate(&mut self, t: f64) {
-        if t >= self.end() {
-            return; // the next steps stop at the new edge by themselves
-        }
-        let n = self.len();
-        let keep = self.times.partition_point(|&s| s <= t);
-        let at_t = self.times.partition_point(|&s| s < t);
-        // Restart from the last sample before t, or from the first one exactly at t.
-        let k = if at_t < keep { at_t } else { keep - 1 };
-        let states: Vec<[DVec3; 4]> = self.samples[k * n..(k + 1) * n]
-            .iter()
-            .map(|s| [s.x, s.v, s.comp[0], s.comp[1]])
-            .collect();
-        self.radau.restore(self.times[k], states);
-        if at_t < keep {
-            // A sample lies exactly on the new edge: store it again as a pair, the interval
-            // before ending with the acceleration from below.
-            self.times.truncate(k);
-            self.samples.truncate(k * n);
-            self.record(true);
-            self.record(false);
-        } else {
-            self.times.truncate(keep);
-            self.samples.truncate(keep * n);
-        }
+        Ok(())
     }
 
     /// The integrator's velocity of `body` at the last sample, with its Kahan compensation

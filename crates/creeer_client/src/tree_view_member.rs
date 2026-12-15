@@ -17,7 +17,16 @@ impl TreeView {
                 continue;
             }
             let species = &self.forest.species[usize::from(t.species)];
-            let grown = Tree::stem_only(species, t.dbh);
+            // The grown stem she stands at (cached near the camera), else grown now for
+            // this one point: its bowed centreline and surface radius, as struck.
+            let grown_now;
+            let grown: &Tree = match self.grown.get(&t.id) {
+                Some(g) => g,
+                None => {
+                    grown_now = self.forest.grow(t);
+                    &grown_now
+                }
+            };
             let leaned = creeer_sim::trees::spine::leaned_stem_turn(
                 t.turn,
                 t.seed,
@@ -27,15 +36,17 @@ impl TreeView {
             if !(0.0..=grown.height).contains(&local.z) {
                 continue;
             }
-            let radius = grown.radius(local.z);
-            let off = local.truncate().length();
+            let radius = grown.surface_radius(local.z);
+            let off = (local - grown.centreline_at(local.z))
+                .reject_from(DVec3::Z)
+                .length();
             if off > radius + 0.35 {
                 continue;
             }
             let member = StruckMember {
                 material: species.wood.clone(),
-                a: t.base + leaned * DVec3::new(0.0, 0.0, (local.z - 0.8).max(0.0)),
-                b: t.base + leaned * DVec3::new(0.0, 0.0, local.z + 0.8),
+                a: t.base + leaned * grown.centreline_at((local.z - 0.8).max(0.0)),
+                b: t.base + leaned * grown.centreline_at(local.z + 0.8),
                 radius,
             };
             if best.as_ref().is_none_or(|(d, _)| off < *d) {
@@ -43,6 +54,74 @@ impl TreeView {
             }
         }
         best.map(|(_, m)| m)
+    }
+
+    /// Hangs one piece's foliage clusters at its composed pose (entity pose
+    /// with the piece's local pose), in its tree's leaf material.
+    #[allow(clippy::too_many_arguments, clippy::cast_possible_truncation)]
+    pub(super) fn emit_piece_foliage(
+        &self,
+        out: &mut crate::physics_sandbox::PhysicsSnapshot,
+        entity: creeer_net::entity::EntityId,
+        piece_id: u32,
+        spec: &[u8],
+        seed: Option<u64>,
+        pose: creeer_net::interp::Pose,
+        local_pos: DVec3,
+        local_turn: creeer_math::glam::DQuat,
+        eye: DVec3,
+    ) {
+        let Some(seed) = seed else {
+            return;
+        };
+        let Some(solid) = self.branch_solid(entity, piece_id, spec) else {
+            return;
+        };
+        let Some(species_idx) = self
+            .forest
+            .species
+            .iter()
+            .position(|s| s.wood == solid.material)
+        else {
+            return;
+        };
+        let species = &self.forest.species[species_idx];
+        let mass = if species.crown.outline == creeer_sim::trees::species::Outline::Cone {
+            crate::tree_draw::Mass::Tier
+        } else {
+            crate::tree_draw::Mass::Clump
+        };
+        crate::solid_foliage::emit_branch_foliage(
+            out,
+            pose.position + pose.orientation * local_pos,
+            pose.orientation * local_turn,
+            &solid.pith,
+            seed,
+            u16::try_from(species_idx).unwrap_or(u16::MAX),
+            species.form.color_variation.clamp(0.0, 0.35) as f32,
+            mass,
+            eye,
+        );
+    }
+
+    /// The decoded branch solid for `(entity, piece)` at `spec`, decoded once
+    /// per spec bytes (the foliage loop runs every frame).
+    fn branch_solid(
+        &self,
+        entity: creeer_net::entity::EntityId,
+        piece_id: u32,
+        spec: &[u8],
+    ) -> Option<std::sync::Arc<creeer_sim::solid::SolidBody>> {
+        let mut cache = self.branch_solids.borrow_mut();
+        let key = (entity.0, piece_id);
+        if let Some((bytes, body)) = cache.get(&key)
+            && bytes.as_slice() == spec
+        {
+            return body.clone();
+        }
+        let body = crate::solid_view::decode_solid(spec).map(std::sync::Arc::new);
+        cache.insert(key, (spec.to_vec(), body.clone()));
+        body
     }
 }
 

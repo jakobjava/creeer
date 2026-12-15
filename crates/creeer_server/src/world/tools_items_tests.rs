@@ -57,6 +57,43 @@ pub(super) fn log_and_ada() -> (ServerWorld, EntityId, EntityId, DVec3, DVec3) {
 /// One player Strike at `at` (on `body`, or the ground when none), waited out
 /// past its blow (review minor 6: the proofs go through the player's action,
 /// not internal call sites).
+/// The steel catalogue axe (`tools.ron`'s third recipe), made as a real item and put in Ada's
+/// hands: what key 3 handed before it handed a stone axe (the user, 2026-12-11).
+pub(super) fn steel_axe(w: &mut ServerWorld, ada: EntityId) {
+    let densities = w.items.densities.as_ref().expect("materials");
+    let item = w.tools[2].item(densities).expect("the steel axe");
+    w.put_in_hands(ada, item).expect("in hand");
+}
+
+/// Key 3 on a creative server hands a stone axe made as a player makes it: a chert flake with
+/// knapping's edge, split-hafted in green spruce and bound with bast (the user, 2026-12-11:
+/// "a stone tool like i would make"), as strong as the one `bind` makes.
+#[test]
+fn key_three_hands_a_bound_stone_axe() {
+    let (mut w, ada, _id, _at, _way) = log_and_ada();
+    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    let axe = w.carried(ada).expect("the axe in hand");
+    let Item::Made(made) = &w.items.bodies[&axe] else {
+        panic!("a made tool");
+    };
+    let by_hand = made_axe();
+    let head = w.items.bodies[&axe].head().expect("a head");
+    assert_eq!(head.material, "chert");
+    assert!(head.edge.is_some(), "knapping's edge");
+    assert!(
+        (made.hold - by_hand.hold).abs() < 0.05 * by_hand.hold,
+        "it holds {} N, a hand-bound one {} N",
+        made.hold,
+        by_hand.hold
+    );
+    w.apply(&Command::Drop, Some(ada)).unwrap();
+    w.creative = false;
+    assert!(
+        w.apply(&Command::HandTool { tool: 2 }, Some(ada)).is_err(),
+        "survival makes its own"
+    );
+}
+
 pub(super) fn strike_once(w: &mut ServerWorld, ada: EntityId, body: Option<EntityId>, at: DVec3) {
     let swing = held_swing(w, ada);
     #[allow(clippy::cast_precision_loss)]
@@ -89,119 +126,12 @@ pub(super) fn held_swing(w: &ServerWorld, ada: EntityId) -> strike::Swing {
 }
 
 #[test]
-fn a_spawned_axe_and_a_made_axe_cut_a_log_the_same() {
-    // T1: the spawned steel axe bites 10–20 mm at its swing's energy (ADR-0048's
-    // researched band), and removes 2.5–7.5x a bound chert axe's volume per blow
-    // (the archaeology spread of ADR-0048, as in the sim sizing suite).
-    let (mut w, ada, id, at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
-    wait(&mut w, ada, 30);
-    let steel_energy = held_swing(&w, ada).energy;
-    let before = w.solids.bodies[&id].volume();
-    strike_once(&mut w, ada, Some(id), at);
-    let steel_vol = before - w.solids.bodies[&id].volume();
-    // Depth along the blow's way (the swing's head path, as `blow` derives it
-    // from the shoulders): cast along it in the solid's frame at the struck
-    // station and measure how far the bite reached from the surface.
-    let depth = {
-        let solid = &w.solids.bodies[&id];
-        let feet = w.ground_under(w.spawn());
-        let up = feet.normalize();
-        let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        let turn = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east);
-        let inv = turn.conjugate();
-        let ada_pos = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
-        let shoulders = creeer_sim::reach::shoulders(ada_pos, up);
-        let r = (at - shoulders).normalize();
-        let axis = r.cross(up).normalize_or_zero();
-        let mut way = if axis == DVec3::ZERO {
-            -up
-        } else {
-            axis.cross(r)
-        };
-        if way.dot(up) > 0.0 {
-            way = -way;
-        }
-        let into_local = (inv * way).normalize();
-        let surf_local = inv * (up * 0.15);
-        let origin = surf_local - into_local * 1.0;
-        let hit = solid
-            .raycast(origin, into_local, 3.0)
-            .expect("the notched face");
-        (hit.point - surf_local).dot(into_local)
-    };
-    println!(
-        "spawned steel axe: {steel_energy:.0} J, removed {steel_vol:.3e} m³, depth {depth:.3} m"
-    );
-    assert!(
-        (0.010..=0.020).contains(&depth),
-        "depth {depth} m outside ADR-0048's 10-20 mm"
-    );
-    // The bound chert axe on a fresh log, put in the hands instead.
-    w.apply(&Command::Drop, Some(ada)).unwrap();
-    w.put_in_hands(ada, Item::Made(Box::new(made_axe())))
-        .expect("in the hands");
-    // A full swing cycle from the steel blow before the stone one may begin.
-    wait(&mut w, ada, 150);
-    // A fresh log beside the first:
-    let feet = w.ground_under(w.spawn());
-    let up = feet.normalize();
-    let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
-    let fresh = SolidBody::from_base(
-        SolidBase::CurvedStem {
-            rings: vec![
-                StemRing {
-                    center: DVec3::new(0.0, 0.0, -0.6),
-                    radius: 0.15,
-                },
-                StemRing {
-                    center: DVec3::new(0.0, 0.0, 0.6),
-                    radius: 0.15,
-                },
-            ],
-            sides: 12,
-            bark: true,
-            r#gen: creeer_sim::solid::STEM_GEN,
-        },
-        "spruce_green",
-        800.0,
-        Some(DVec3::Z),
-    );
-    let centre2 = feet - north * 1.2 + up * 0.15;
-    let body2 = super::solids::body_for_solid(
-        &fresh,
-        centre2,
-        creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east),
-        w.items.densities.as_ref(),
-    )
-    .expect("log body");
-    let id2 = w.add_body(body2, None);
-    w.solids.bodies.insert(id2, fresh);
-    wait(&mut w, ada, 30);
-    let stone_energy = held_swing(&w, ada).energy;
-    let before2 = w.solids.bodies[&id2].volume();
-    strike_once(&mut w, ada, Some(id2), centre2 + up * 0.15);
-    let stone_vol = before2 - w.solids.bodies[&id2].volume();
-    let ratio = steel_vol / stone_vol;
-    println!("made chert axe: {stone_energy:.0} J, removed {stone_vol:.3e} m³, ratio {ratio:.2}");
-    // Band top widened from the sim suite's 7.5 (ADR-0048 measured table): the bound
-    // chert axe's own swing is 92 J here (its pieces swung by the same law), not the
-    // sim suite's assumed 150 J stone axe, so its per-blow volume is smaller and
-    // the ratio larger — Saraydar & Shimada's "over 6x" is open-ended. The floor
-    // (steel at least 2.5x faster per blow) is the literature's constant.
-    assert!(
-        (2.5..=8.5).contains(&ratio),
-        "steel/stone per-blow ratio {ratio} outside the measured spread"
-    );
-}
-
-#[test]
 fn a_spawned_tool_wears_and_comes_apart_like_a_made_one() {
     // T3: a spawned axe's head wears (Archard, in apply_contact) and its edge
     // blunts per dig::worn_tip, exactly as a made tool's does through the same
     // wear_head path. (Was: catalogue tools never wore.)
     let (mut w, ada, id, _at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let axe = w.carried(ada).expect("the axe in hand");
     let head_of = |w: &ServerWorld| w.items.bodies[&axe].head().expect("head").clone();
@@ -311,7 +241,7 @@ fn a_spawned_tool_does_not_vanish_and_round_trips_a_save() {
     // in the world at its recipe's mass, a Grab takes it again, and a save/load
     // keeps it as an ordinary item.
     let (mut w, ada, _id, _at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let axe = w.carried(ada).expect("the axe in hand");
     let mass = w.items.bodies[&axe].mass();

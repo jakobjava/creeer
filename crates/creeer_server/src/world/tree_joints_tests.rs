@@ -74,6 +74,20 @@ fn leant_on(
     put(&mut w, ada, feet);
     let top = spine_at(1.6) + out * (stem.surface_radius(1.6) + 0.02);
     let ground = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(1.6) + 1.0));
+    // The foot seated in a shallow dug hole, as a leaned pole's foot is
+    // planted in practice: since T05a the foot stands on the pack soil's
+    // own surface (20 MPa against concrete's 30 GPa) and a bare foot keeps
+    // skating downhill under the pole's lean (measured: the spun pole
+    // walks down the trunk and falls flat in 10 s on soil, standing on
+    // concrete) — the trunk contact this fixture exists to test cannot be
+    // reached through a skating foot. The hole is the fixture's footing,
+    // not the subject: lean, top and asserts are unchanged.
+    use creeer_terrain::edits::{Brush, Edit};
+    w.terrain.edit(Edit::Dig(Brush::Sphere {
+        center: ground,
+        radius: 0.15,
+    }));
+    let ground = w.ground_under(spine_at(0.0) + out * (stem.surface_radius(1.6) + 1.0));
     let foot = ground + ground.normalize() * 0.03;
     let along = top - foot;
     let id = w.add_item(pole(along.length()), foot + along * 0.5, false);
@@ -82,7 +96,12 @@ fn leant_on(
     body.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::X, along.normalize());
     body.solver.reset_history(&body.structure);
     w.lay_trunks_now();
-    wait(&mut w, ada, 120);
+    // Since T05a the pole's foot stands on the pack soil's own surface
+    // (20 MPa against concrete's 30 GPa) and keeps sinking and settling for
+    // far longer than the old 120 ticks; the spin cases below must start
+    // from a foot already seated in the soil, as a leaned pole in a real
+    // garden is. Same lean, same asserts — patience measured to soil.
+    wait(&mut w, ada, 600);
     let i = w.index(id).expect("there");
     let s = &w.world.bodies[i].structure;
     // Its top, on its axis 3 cm from its end (an aim at the pole there).
@@ -214,7 +233,7 @@ fn overloaded_the_nail_lets_go_and_the_pole_falls() {
     let up = (before - t.base).dot(t.turn * DVec3::Z);
     assert!(
         highest < up - 0.3,
-        "it fell: its top {highest:.2} m up, {up:.2} before"
+        "it down: its top {highest:.2} m up, {up:.2} before"
     );
 }
 
@@ -225,10 +244,10 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
     let height = (position(&w, id, top) - t.base).dot(up);
     let grown = w.trees.forest.as_ref().expect("trees").grow(&t);
     // Cut through at 0.5 m, nothing left to hinge on.
-    w.fell(t.id, (&t, &grown), &Cut::at(0.5), None);
+    w.go_over(t.id, (&t, &grown), &Cut::at(0.5), None);
     assert!(tree_joint(&w, id).is_none(), "let go at once");
     // It stood balanced on its stump: pushed off away from the pole, it goes over.
-    let (&trunk, _) = w.trees.parts.iter().next().expect("the trunk a body");
+    let trunk = w.tree_parts().into_iter().next().expect("the trunk a body");
     let i = w.index(trunk).expect("there");
     let body = &mut w.world.bodies[i];
     body.structure.velocity[0] = -(t.turn * DVec3::X) * 1.5;
@@ -241,7 +260,7 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
         .fold(f64::NEG_INFINITY, f64::max);
     assert!(
         highest < height - 0.5,
-        "it fell: {highest:.2} m, {height:.2} before"
+        "it down: {highest:.2} m, {height:.2} before"
     );
 }
 
@@ -334,7 +353,7 @@ fn in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk() {
 /// +X face in survival (8 rad/s about its own axis, slip-free at the trunk contact),
 /// stands there: it does not roll around the trunk. On the +X face that spin grew
 /// (2 → 8.6 rad/s) before the cylinder-contact drilling fix, its top walked ~0.35 m
-/// around the trunk and it fell within ~1 s (REVIEW-3 blocker 1; the +X survival test
+/// around the trunk and it down within ~1 s (REVIEW-3 blocker 1; the +X survival test
 /// above is the regression test for that). The perpendicular face is the worst case for
 /// the bow slope: there it is purely azimuthal for a pole leaned on it.
 #[test]

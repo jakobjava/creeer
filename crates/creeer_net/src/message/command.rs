@@ -62,11 +62,14 @@ pub enum Command {
     StrikeLoose { loose: u64, started: f64 },
     /// Bind the thing lying on the ground at `loose` (by its id) to the haft in the hands.
     BindLying(u64),
-    /// Strike standing tree `tree` (G1.7: by its id) at `height` m up its stem with what the
-    /// hands hold, the swing begun at the player's own tick `started`.
+    /// Strike standing tree `tree` (G1.7: by its id) at the aimed `target` point on its
+    /// stem, along the player's look `look` (unit, the world's frame), with what the hands
+    /// hold, the swing begun at the player's own tick `started`: the blow lands where the
+    /// crosshair pointed, on the face it pointed at (2026-12-11).
     StrikeTree {
         tree: u64,
-        height: f64,
+        target: Target,
+        look: DVec3,
         started: f64,
     },
     /// Fastens the two parts touching nearest the target with one of a fastener (G2.3: its
@@ -87,6 +90,52 @@ pub enum Command {
     /// shape-truth, rule e): the client's solid revision did not follow a
     /// `SolidCut` message, so it cannot apply the next one.
     WantSolid(EntityId),
+    /// Take (or leave) a working stance at the surface `target` aims at (the
+    /// dedicated bench view, ADR 00XX): the server measures the aimed solid's
+    /// top as the player saw it and, if it qualifies and the hands hold no
+    /// body, records the stance (transient, no physics change) and tells it
+    /// back; `on: false` leaves it. Explicit, so a lost race between a
+    /// movement-key clear and the client's own exit cannot toggle it back on.
+    Stance { target: Target, on: bool },
+}
+
+/// A work surface as the server measured it for a player's stance (the bench
+/// view's anchor): the solid, the aim projected on its plane and the plane's
+/// normal and principal axis (world frame), and how far the surface runs
+/// along that axis either way from the point (m). Carried by
+/// [`super::ServerMessage::Stance`]; the client aims the bench camera from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StanceView {
+    pub body: EntityId,
+    pub point: DVec3,
+    pub up: DVec3,
+    pub tangent: DVec3,
+    pub span_min: f64,
+    pub span_max: f64,
+}
+
+impl Encode for StanceView {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.body);
+        w.put(&self.point);
+        w.put(&self.up);
+        w.put(&self.tangent);
+        w.f64(self.span_min);
+        w.f64(self.span_max);
+    }
+}
+
+impl Decode for StanceView {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            body: r.get()?,
+            point: r.get()?,
+            up: r.get()?,
+            tangent: r.get()?,
+            span_min: r.f64()?,
+            span_max: r.f64()?,
+        })
+    }
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -226,12 +275,14 @@ impl Encode for Command {
             }
             Self::StrikeTree {
                 tree,
-                height,
+                target,
+                look,
                 started,
             } => {
                 w.u8(24);
                 w.u64(*tree);
-                w.f64(*height);
+                w.put(target);
+                w.put(look);
                 w.f64(*started);
             }
             Self::Fasten { target, fastener } => {
@@ -258,6 +309,11 @@ impl Encode for Command {
             Self::WantSolid(id) => {
                 w.u8(32);
                 w.put(id);
+            }
+            Self::Stance { target, on } => {
+                w.u8(33);
+                w.put(target);
+                w.u8(u8::from(*on));
             }
         }
     }
@@ -313,7 +369,8 @@ impl Decode for Command {
             23 => Command::BindLying(r.u64()?),
             24 => Self::StrikeTree {
                 tree: r.u64()?,
-                height: r.f64()?,
+                target: r.get()?,
+                look: r.get()?,
                 started: r.f64()?,
             },
             25 => Self::Fasten {
@@ -325,6 +382,10 @@ impl Decode for Command {
             30 => Self::Mech(r.get()?),
             31 => Self::TurnBlade(r.u8()? != 0),
             32 => Self::WantSolid(r.get()?),
+            33 => Self::Stance {
+                target: r.get()?,
+                on: r.u8()? != 0,
+            },
             _ => return Err(r.error("unknown command")),
         })
     }

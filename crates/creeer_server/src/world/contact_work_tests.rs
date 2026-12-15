@@ -1,26 +1,16 @@
 //! Integration tests for unified `ContactWork` (`ADR-0046`): grain-cleaving a felled log into
 //! two independent solid bodies with `Command::TurnBlade(true)`, plus bow-saw kerf cutting.
 
-use super::trees_tests::{feller, put, stand, wait};
+use super::strike_aim_tests::strike_tree_command;
+use super::trees_tests::{axehand, put, stand, wait};
 use super::*;
 use creeer_net::message::Target;
 
 #[test]
-fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
-    let (mut w, ada, t, tree, _east) = feller();
+fn a_clean_log_cleaves_along_grain_into_two_solid_halves() {
+    let (mut w, ada, t, tree, _east) = axehand();
     let axe = w.carried(ada).expect("the feller's axe in hand");
-    let piece = creeer_sim::trees::Part {
-        species: t.species,
-        seed: t.seed,
-        dbh: t.dbh,
-        from: 0.5,
-        to: 2.0_f64.min(tree.crown_base - 0.1).max(1.4),
-        cut: tree
-            .nodes
-            .iter()
-            .map(|n| u8::try_from(n.branches.len()).unwrap_or(0))
-            .collect(),
-    };
+    let (piece_from, piece_to) = (0.5, 2.0_f64.min(tree.crown_base - 0.1).max(1.4));
     let spawn = w.spawn();
     let feet = w.ground_under(spawn);
     let up = feet.normalize();
@@ -46,21 +36,22 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
     }
     let horiz_turn =
         creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, east.cross(up).normalize());
-    let hull = tree.part_hull(&piece);
-    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(piece.species)]
+    let wood_id = w.trees.forest.as_ref().expect("forest").species[usize::from(t.species)]
         .wood
         .clone();
-    let body = super::felling::part_body(
-        &tree,
-        &piece,
-        &hull,
-        (spot + up * 0.25, horiz_turn),
-        &wood_id,
+    // The log as a fall now leaves it: a born stem solid (clean of branches here).
+    let mut solid = tree.stem_solid(piece_from, piece_to, &wood_id);
+    let shift = solid.recenter();
+    let body = super::solids::body_for_solid(
+        &solid,
+        spot + up * 0.25 + horiz_turn * shift,
+        horiz_turn,
         w.items.densities.as_ref(),
     )
     .expect("log body");
     let log_id = w.add_body(body, None);
-    w.trees.parts.insert(log_id, piece);
+    w.solids.bodies.insert(log_id, solid);
+    w.solids.stems.insert(log_id, t.id);
     wait(&mut w, ada, 30);
     // Chock the log between two rocks, as a player wedges it before riving:
     // otherwise each swing rolls it during the raise, fanning crack planes.
@@ -100,13 +91,7 @@ fn felled_limbed_log_cleaves_along_grain_into_two_solid_halves() {
         // crack's groove whiffs or grazes bark, and the next station
         // beyond the crack tip bites.
         for _attempt in 0..3 {
-            let Some(&target_id) = w
-                .trees
-                .parts
-                .keys()
-                .next()
-                .or_else(|| w.solids.bodies.keys().next())
-            else {
+            let Some(&target_id) = w.solids.bodies.keys().next() else {
                 break;
             };
             wait(&mut w, ada, 60);
@@ -215,9 +200,14 @@ fn loose_rod(w: &mut ServerWorld, ada: EntityId) -> (EntityId, DVec3, DVec3, DVe
 /// broadside-on where the drawn stick was not.
 #[test]
 fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
-    let (mut w, ada, _t, _tree, _east) = feller();
+    let (mut w, ada, _t, _tree, _east) = axehand();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
-    let out = w.contact_body(ada, id, (top, way), (20.0, 0.0, &super::tests::fist()));
+    let out = w.work_body(
+        Some(ada),
+        id,
+        (top, way),
+        (20.0, 0.0, &super::tests::fist()),
+    );
     assert_eq!(out, Some(0.0), "bare hands only bruise the stick");
     let s = &w.world.bodies[w.index(id).unwrap()].structure;
     let axis1 = s.orientation[0] * DVec3::X;
@@ -241,12 +231,12 @@ fn c6_blunt_tap_on_a_rod_leaves_its_pose_and_kind_alone() {
 /// minus the notch chips, not the inscribed octagon's 90% of it.
 #[test]
 fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
-    let (mut w, ada, _t, _tree, _east) = feller();
+    let (mut w, ada, _t, _tree, _east) = axehand();
     let (id, top, way, axis0) = loose_rod(&mut w, ada);
     // (The feller's spawned axe is already in hand, W3-4.)
     let analytic = std::f64::consts::PI * 0.02 * 0.02 * 1.2 * 800.0;
     let locked = w.lock_head(ada).expect("the axe in hand");
-    let out = w.contact_body(ada, id, (top, way), (95.0, 0.0, &locked));
+    let out = w.work_body(Some(ada), id, (top, way), (95.0, 0.0, &locked));
     assert!(
         out.is_some_and(|v| v > 0.0),
         "the axe must bite the rod, got {out:?}"
@@ -281,21 +271,12 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
     // is measured on the live solid along the notch's azimuth; the
     // replayed depth the same way on the solid rebuilt from the
     // loaded Cut summary, exactly as the next strike would build it.
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
     for _ in 0..4 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        w.apply(
-            &Command::StrikeTree {
-                tree: t.id,
-                height: 0.7,
-                started: now,
-            },
-            Some(ada),
-        )
-        .unwrap();
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
+        w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
     }
     // Measure along the notch's own azimuth in stem-local space (the tree's
@@ -362,7 +343,7 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
 fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     // A grain-carrying solid of a loose ground ("soil" has no law in the packs):
     // the strike must refuse cleanly (review blocker 2), never panic.
-    let (mut w, ada, _t, _tree, east) = feller();
+    let (mut w, ada, _t, _tree, east) = axehand();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
     put(&mut w, ada, feet);
@@ -386,8 +367,8 @@ fn striking_a_solid_with_no_material_law_is_refused_not_panicked() {
     let id = w.add_body(body, None);
     w.solids.bodies.insert(id, solid.clone());
     let before = solid.volume();
-    let removed = w.contact_body(
-        ada,
+    let removed = w.work_body(
+        Some(ada),
         id,
         (at + up * 0.4, -up),
         (100.0, 0.0, &super::tests::fist()),

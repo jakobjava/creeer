@@ -5,10 +5,15 @@ use super::*;
 use creeer_sim::save::Save;
 use creeer_terrain::edits::Brush;
 
-/// The reference planet's terrain, loaded anew (each side of a game has its own, as on two
-/// machines).
+/// The reference planet's terrain: the planet (its immutable generator data) is loaded once
+/// per test process and shared; each call gets a sibling terrain with its own edits, height
+/// cache and id, as on two machines (each side of a game has its own edits).
 pub(crate) fn terrain() -> Arc<Terrain> {
-    load_terrain(&creeer_data::Data::base(), "planets/home.ron").expect("the reference planet")
+    static BASE: std::sync::OnceLock<Arc<Terrain>> = std::sync::OnceLock::new();
+    let base = BASE.get_or_init(|| {
+        load_terrain(&creeer_data::Data::base(), "planets/home.ron").expect("the reference planet")
+    });
+    Arc::new(base.sibling())
 }
 
 /// A new world on the reference planet: a test server, creative (G1.4d).

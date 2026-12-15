@@ -198,12 +198,108 @@ impl Running {
         };
         if !view.map {
             if let Some(offset) = &mut view.follow {
-                *offset *= creeer_math::det::pow(0.85, notches);
+                *offset = zoom_offset(*offset, creeer_math::det::pow(0.85, notches));
                 return true;
             }
             return false;
         }
-        view.map_camera.distance *= creeer_math::det::pow(0.8, notches);
+        view.map_camera.distance = zoom_clamped(
+            view.map_camera.distance,
+            creeer_math::det::pow(0.8, notches),
+            MAP_MIN_DISTANCE,
+            MAP_MAX_DISTANCE,
+        );
         true
+    }
+}
+
+/// m8: map distance bounds (m): from beside the origin to past the system's
+/// far bodies; inside them the wheel always lands finite, in range.
+pub(crate) const MAP_MIN_DISTANCE: f64 = 1.0;
+pub(crate) const MAP_MAX_DISTANCE: f64 = 1.0e12;
+/// m8: the follow offset's length bounds (m), the FlyCamera scroll bounds.
+pub(crate) const FOLLOW_MIN: f64 = 0.1;
+pub(crate) const FOLLOW_MAX: f64 = 1.0e6;
+
+/// `value` zoomed by `factor`, clamped finite into `min..=max` (an extreme
+/// factor lands on the nearer bound, never 0, infinity or NaN).
+pub(crate) fn zoom_clamped(value: f64, factor: f64, min: f64, max: f64) -> f64 {
+    let next = value * factor;
+    if next.is_finite() {
+        next.clamp(min, max)
+    } else if factor > 1.0 {
+        max
+    } else {
+        min
+    }
+}
+
+/// A follow offset zoomed by `factor`: its length clamped to the fly bounds,
+/// its direction kept; a spent (zero/non-finite) offset returns at the
+/// nearest length along +X rather than vanishing.
+pub(crate) fn zoom_offset(
+    offset: creeer_math::glam::DVec3,
+    factor: f64,
+) -> creeer_math::glam::DVec3 {
+    use creeer_math::glam::DVec3;
+    let next = offset * factor;
+    let len = next.length();
+    if len.is_finite() && len > 0.0 {
+        next * (len.clamp(FOLLOW_MIN, FOLLOW_MAX) / len)
+    } else if factor >= 1.0 {
+        DVec3::X * FOLLOW_MAX
+    } else {
+        DVec3::X * FOLLOW_MIN
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::{
+        FOLLOW_MAX, FOLLOW_MIN, MAP_MAX_DISTANCE, MAP_MIN_DISTANCE, zoom_clamped, zoom_offset,
+    };
+    use creeer_math::glam::DVec3;
+
+    /// m8 (audit-client): extreme scroll both ways stays finite and in range.
+    #[test]
+    fn map_zoom_stays_finite_and_in_range() {
+        let mut distance = 3.0e7;
+        for _ in 0..100 {
+            distance = zoom_clamped(
+                distance,
+                creeer_math::det::pow(0.8, -100.0),
+                MAP_MIN_DISTANCE,
+                MAP_MAX_DISTANCE,
+            );
+            assert!(distance.is_finite());
+            assert!((MAP_MIN_DISTANCE..=MAP_MAX_DISTANCE).contains(&distance));
+        }
+        for _ in 0..100 {
+            distance = zoom_clamped(
+                distance,
+                creeer_math::det::pow(0.8, 100.0),
+                MAP_MIN_DISTANCE,
+                MAP_MAX_DISTANCE,
+            );
+            assert!(distance.is_finite());
+            assert!((MAP_MIN_DISTANCE..=MAP_MAX_DISTANCE).contains(&distance));
+        }
+        assert_eq!(distance, MAP_MIN_DISTANCE, "zoomed to the near bound");
+        let mut offset = DVec3::new(3.0, 4.0, 0.0);
+        for _ in 0..100 {
+            offset = zoom_offset(offset, creeer_math::det::pow(0.85, -200.0));
+            assert!(offset.is_finite());
+            assert!((FOLLOW_MIN..=FOLLOW_MAX).contains(&offset.length()));
+        }
+        for _ in 0..100 {
+            offset = zoom_offset(offset, creeer_math::det::pow(0.85, 200.0));
+            assert!(offset.is_finite());
+            assert!((FOLLOW_MIN..=FOLLOW_MAX).contains(&offset.length()));
+        }
+        assert!(
+            (offset.length() - FOLLOW_MIN).abs() < 1e-12,
+            "at the near bound: {}",
+            offset.length()
+        );
     }
 }

@@ -5,7 +5,6 @@
 //! decide, with numbers from the workpiece's `MatterLaw` and the pair friction
 //! the caller resolved into the contact.
 
-use super::BARK_PEEL_DEPTH;
 use super::VecFallback;
 use super::calibration::*;
 use super::patch::*;
@@ -81,31 +80,42 @@ pub(super) fn plan(
     }
 
     // 2. Grainless brittle solid (rock/stone): requires a hard striker
-    // (`c.hardness_pa >= 0.25 * law.hardness`: stone/antler/metal hammerstones
-    // knap chert; soft wooden sticks cannot).
+    // (the one hardness gate, in the sizing only: `CHIP_HARDNESS_RATIO`
+    // against the workpiece law's hardness — stone/antler/metal
+    // hammerstones chip chert; soft wooden sticks cannot).
     if solid.grain.is_none() {
-        if c.hardness_pa < 0.25 * law.hardness {
+        if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
+        // Flake length from the crack area the blow's fracture share can
+        // create at the law's fracture energy: A = CRACK_SHARE·E/G_c over
+        // two faces of about L × 0.8 L, so L = √(A/1.6) and the flake is
+        // a fifth as thick as long — a tougher stone plans the smaller
+        // chip. Capped by the solid itself: 0.6× its longest extent, its
+        // span along the edge (the wedge's engaged logic), and a swept
+        // box (patch × thickness) of at most a third of its volume.
+        let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
+        let vol = solid.volume();
+        let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
+        let edge_span = ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs();
+        flake = flake.min(0.6 * ext.max_element()).min(edge_span.max(0.0));
+        let swept = flake * flake * (0.2 * flake);
+        if swept > vol / 3.0 && swept > 0.0 {
+            flake *= det::cbrt((vol / 3.0) / swept);
+        }
+        let thick = 0.2 * flake;
         let plane_n = (into + across_edge * 0.55).normalize();
-        // Depth: crushing penetration p = CHIP_DEPTH_FACTOR × (E/σ_c)^(1/3), the
-        // pre-0048 behaviour (E ≈ 4.63·σ_c·p³), limited to a fifth of the flake
-        // length the blow's crack area allows at the law's fracture energy — the
-        // knapping law of `making::knap` (one share into cracks, flake two faces
-        // of about L × 0.8 L), so a tougher stone plans the smaller chip.
-        let flake = (crate::making::INTO_CRACKS * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
-        let crush = CHIP_DEPTH_FACTOR * det::cbrt(c.energy_j / law.f_c_par.max(1.0));
-        let depth = crush.min(0.2 * flake).clamp(0.0, 0.08);
-        let p = hit.point + into * (depth * 0.4);
-        let span = (0.5 * flake).clamp(0.0, 0.14);
+        let p = hit.point + into * (thick * 0.4);
+        let span = CHIP_EXTENT_FACTOR * flake * 0.5;
         return Ok((
             super::WorkKind::Chip,
             SolidCut::Plane {
                 point: p,
                 normal: plane_n,
-                kerf: 0.001,
+                kerf: thick,
                 extent: Some(chip_extent(p, edge, plane_n, span)),
-                surface: FaceSurface::Natural,
+                // The scar a chip leaves is a flaked (conchoidal) face.
+                surface: FaceSurface::Flaked,
             },
         ));
     }
@@ -140,7 +150,58 @@ pub(super) fn plan(
         ));
     }
 
-    // 4. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
+    // 4. Tangential work on bark lifts it (spud push, drawknife pull,
+    // grazing edge): the grazing seam `|aim · normal| < 0.42` with a real
+    // travel direction, for a wedge edge and a blunt face alike — what
+    // travels along the surface pays the cambium shear, whatever profile
+    // travels. Depth is the workpiece law's bark thickness (the species'
+    // own layer, pack data) scaled by what the tangential work pays
+    // toward separating that layer over the patch: fraction =
+    // clamp(W_tangential / (bark_separation x pi r^2), 0, 1), W_tangential
+    // the tangential share E(1-(aim.normal)^2) of the stroke (the
+    // complement of the wedge branch's E cos^2 bite below). A law stating
+    // no bark thickness never peels here and the contact falls through to
+    // the ordinary rules (a square blunt blow still only bruises at the
+    // wedge gate); a directionless contact (zero aim) likewise falls
+    // through — with nothing travelling tangentially, nothing shears.
+    if aim != DVec3::ZERO
+        && hit.surface == FaceSurface::Bark
+        && aim.dot(hit.normal).abs() < 0.42
+        && let Some(thickness) = law.bark_thickness
+        && thickness > 0.0
+        && thickness.is_finite()
+    {
+        // Patch radius from the working face's width (an edge's length, a
+        // blunt face's diameter), bounded as the former wedge peel's was.
+        let width = match c.profile {
+            ContactProfile::Wedge(w) => w.length,
+            ContactProfile::Blunt { tip_radius } => 2.0 * tip_radius,
+            ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
+        };
+        let radius = (width * 1.6).clamp(0.10, 0.28);
+        // Fraction of the layer this stroke's tangential work separates
+        // (LAWS 3: energy pays for separation; a pat cannot take the
+        // whole layer). No stated separation: the pass pays its way.
+        let fraction = match law.bark_separation {
+            Some(g) if g > 0.0 && g.is_finite() => {
+                let cos = aim.dot(hit.normal);
+                let w_tangential = c.energy_j * (1.0 - cos * cos).clamp(0.0, 1.0);
+                let area = std::f64::consts::PI * radius * radius;
+                (w_tangential / (g * area)).clamp(0.0, 1.0)
+            }
+            _ => 1.0,
+        };
+        return Ok((
+            super::WorkKind::Peel,
+            SolidCut::Peel {
+                point: hit.point,
+                radius,
+                depth: thickness * fraction,
+            },
+        ));
+    }
+
+    // 5. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
     let ContactProfile::Wedge(wedge) = c.profile else {
         return Err("it only bruised the bark: nothing sharp");
     };
@@ -162,18 +223,6 @@ pub(super) fn plan(
         .is_some_and(|g| aim.dot(g).abs() > 0.75 && hit.normal.dot(g).abs() > 0.75);
     let cleave_orientation = grain_align > 0.72 || end_grain_strike;
 
-    // Grazing on bark peels it, in every orientation (`|aim · normal| < 0.42`).
-    if hit.surface == FaceSurface::Bark && aim.dot(hit.normal).abs() < 0.42 {
-        let radius = (wedge.length * 1.6).clamp(0.10, 0.28);
-        return Ok((
-            super::WorkKind::Peel,
-            SolidCut::Peel {
-                point: hit.point,
-                radius,
-                depth: BARK_PEEL_DEPTH,
-            },
-        ));
-    }
     // Glance-off on fresh surfaces, every orientation: the blade skates
     // when tanθ > μ + bite/m_r. Inside a notch the walls guide the wedge.
     if fresh {

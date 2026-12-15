@@ -18,6 +18,22 @@
     (a: "ice", b: "ice", mu: 0.05),
     (a: "granite", b: "granite", mu: 0.7),
     (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
+    // Species bast against itself (G3 hand-work packs): rough fresh inner
+    // bark, in spruce bast's band.
+    (a: "pine_bast", b: "pine_bast", mu: 0.5),
+    (a: "birch_bast", b: "birch_bast", mu: 0.5),
+    (a: "oak_bast", b: "oak_bast", mu: 0.5),
+    // Rendered tallow against itself (a fat film on fat): the greasy band.
+    (a: "tallow", b: "tallow", mu: 0.15),
+    // Wood on a tallow film (G3 hand-work packs): a journal or mesh cheek
+    // sliding on the rubbed film body between them reads this pair at each
+    // wood/film face. Greased wood/wood runs 0.10-0.18 (research
+    // g3-shafts-and-gears §1.5); 0.12 is the band's middle, an estimate.
+    (a: "spruce_green", b: "tallow", mu: 0.12),
+    (a: "pine_green", b: "tallow", mu: 0.12),
+    (a: "birch_green", b: "tallow", mu: 0.12),
+    (a: "oak_green", b: "tallow", mu: 0.12),
+    (a: "spruce_c24", b: "tallow", mu: 0.12),
     // Skin on skin/wood order (a bare hand's edge friction; estimate).
     (a: "hand", b: "hand", mu: 0.5),
     // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
@@ -29,6 +45,12 @@
     (a: "pine_green", b: "pine_green", mu: 0.5),
     (a: "birch_green", b: "birch_green", mu: 0.5),
     (a: "oak_green", b: "oak_green", mu: 0.5),
+    // G3.2 step-0 materials against themselves (dry bands, estimates):
+    // charcoal lumps (powdery carbon surfaces), earth, and fired clay brickwork.
+    (a: "charcoal_wood", b: "charcoal_wood", mu: 0.45),
+    (a: "clay_unfired", b: "clay_unfired", mu: 0.6),
+    (a: "clay_fired", b: "clay_fired", mu: 0.65),
+    (a: "fireclay", b: "fireclay", mu: 0.65),
     // A polished steel edge on wood: smooth steel on wood slides at 0.1-0.3
     // (Koubek & Dedičová 2014); 0.30 is ADR-0048's calibrated wedge value, kept so
     // the calibrated penetration results stand. Rough steel runs ~0.7 (not modelled).
@@ -79,4 +101,16 @@
     (a: "mud", b: "mud", mu: 0.3),
     (a: "regolith", b: "regolith", mu: 0.65),
     (a: "gold placer gravel", b: "gold placer gravel", mu: 0.78),
+    // G3.2 S0 self pairs (estimates in the same dry bands as the rows above:
+    // soft tin like copper, bronze like copper, bloom iron like steel,
+    // rough charcoal lumps high, earthenware like stone, glassy slag below
+    // polished glass, the two new ore rocks like their host classes).
+    (a: "tin_white", b: "tin_white", mu: 0.45),
+    (a: "bronze_sn10_cast", b: "bronze_sn10_cast", mu: 0.5),
+    (a: "iron_bloom", b: "iron_bloom", mu: 0.58),
+    (a: "charcoal", b: "charcoal", mu: 0.6),
+    (a: "fired_clay", b: "fired_clay", mu: 0.7),
+    (a: "slag_fayalite", b: "slag_fayalite", mu: 0.6),
+    (a: "oxide copper ore", b: "oxide copper ore", mu: 0.65),
+    (a: "tin vein ore", b: "tin vein ore", mu: 0.7),
 ]

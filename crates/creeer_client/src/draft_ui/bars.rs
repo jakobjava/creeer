@@ -4,8 +4,8 @@
 use super::draw::{GRAPHITE, INK, PAPER_BG, PAPER_EDGE, RED_PENCIL};
 use super::tools::{DraftTool, PRESETS};
 use super::{DraftPad, Slip};
-use creeer_building::carve_pattern::CarvePattern;
-use creeer_building::draft::{Folio, Sheet, SheetPlane};
+use creeer_building::draft::{Folio, SheetPlane};
+use creeer_building::radial_pattern::RadialPattern;
 use creeer_ui::egui::{self, Color32, RichText, Stroke, Vec2};
 
 const TAB_INACTIVE: Color32 = Color32::from_rgb(240, 242, 246);
@@ -31,9 +31,7 @@ impl DraftPad {
                         se: 0,
                     });
                 if ui.add(btn).clicked() {
-                    self.active_sheet = i;
-                    self.selected = None;
-                    self.drag_start = None;
+                    self.select_sheet(i);
                 }
             }
             let add_btn = egui::Button::new(RichText::new(" + ").color(GRAPHITE).size(12.5))
@@ -46,12 +44,7 @@ impl DraftPad {
                     se: 0,
                 });
             if ui.add(add_btn).clicked() {
-                self.push_undo();
-                let n = self.folio.sheets.len() + 1;
-                self.folio
-                    .sheets
-                    .push(Sheet::new(format!("Page {n}"), SheetPlane::Side, 0.0));
-                self.active_sheet = self.folio.sheets.len() - 1;
+                self.add_sheet();
             }
         });
     }
@@ -75,38 +68,33 @@ impl DraftPad {
                     RichText::new(name).color(INK)
                 };
                 if ui.add(egui::Button::new(txt).frame(false)).clicked() {
-                    self.tool = tool;
-                    self.drag_start = None;
-                    if tool == DraftTool::Carve {
-                        self.pan = [0.0, 0.0];
-                        self.zoom = 760.0;
-                    }
+                    self.select_tool(tool);
                 }
             }
 
             if self.tool == DraftTool::Carve {
                 ui.label(RichText::new("|").color(PAPER_EDGE));
-                if ink_link(ui, "−", GRAPHITE) && self.carve_pattern.symmetry > 1 {
-                    let next = (self.carve_pattern.symmetry - 1).max(1);
-                    self.carve_pattern.symmetry = next;
+                let sym = self.effective_pattern().symmetry;
+                if ink_link(ui, "−", GRAPHITE) && sym > 1 {
+                    self.with_pattern_edit(|p| p.set_symmetry(sym - 1));
                 }
-                ui.label(RichText::new(format!("{}×", self.carve_pattern.symmetry)).color(INK));
-                if ink_link(ui, "+", GRAPHITE) && self.carve_pattern.symmetry < 36 {
-                    self.carve_pattern.symmetry += 1;
+                ui.label(RichText::new(format!("{sym}×")).color(INK));
+                if ink_link(ui, "+", GRAPHITE) && sym < 36 {
+                    self.with_pattern_edit(|p| p.set_symmetry(sym + 1));
                 }
                 ui.label(RichText::new("|").color(PAPER_EDGE));
                 if ink_link(ui, "Gear", GRAPHITE) {
-                    let n = self.carve_pattern.symmetry.clamp(8, 32);
-                    self.carve_pattern = CarvePattern::gear_guide(n);
+                    let guide = RadialPattern::gear_guide(sym.clamp(8, 32));
+                    self.with_pattern_edit(|p| *p = guide);
                 }
                 if ink_link(ui, "Cam", GRAPHITE) {
-                    self.carve_pattern = CarvePattern::cam_guide(0.09, 0.34);
+                    self.with_pattern_edit(|p| *p = RadialPattern::cam_guide(0.09, 0.34));
                 }
                 if ink_link(ui, "Wheel", GRAPHITE) {
-                    self.carve_pattern = CarvePattern::wheel_guide(0.18);
+                    self.with_pattern_edit(|p| *p = RadialPattern::wheel_guide(0.18));
                 }
                 if ink_link(ui, "Blank", GRAPHITE) {
-                    self.carve_pattern.sector_points.clear();
+                    self.with_pattern_edit(|p| p.sector_points.clear());
                 }
             }
 
@@ -232,24 +220,45 @@ impl DraftPad {
     }
 
     fn slip_page(&mut self, ui: &mut egui::Ui) {
-        let sheet = &mut self.folio.sheets[self.active_sheet];
+        // Widgets edit locals; a change goes through the undoable setters, so a
+        // plane change (which reinterprets every member) is one undo step and
+        // clears redo like every other edit.
+        let idx = self.active_sheet;
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        let (mut name, mut plane, mut offset) = (sheet.name.clone(), sheet.plane, sheet.offset);
         ui.horizontal(|ui| {
             ui.label("Name:");
-            ui.add(egui::TextEdit::singleline(&mut sheet.name).desired_width(130.0));
-        });
-        ui.horizontal(|ui| {
-            for plane in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
-                ui.selectable_value(&mut sheet.plane, plane, plane.label());
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_sheet_name(idx, name.clone());
             }
         });
-        let (_, _, off_label) = sheet.plane.axes_labels();
+        ui.horizontal(|ui| {
+            let mut changed = false;
+            for p in [SheetPlane::Side, SheetPlane::Front, SheetPlane::Top] {
+                changed |= ui.selectable_value(&mut plane, p, p.label()).changed();
+            }
+            if changed {
+                self.set_sheet_plane(idx, plane);
+            }
+        });
+        let (_, _, off_label) = plane.axes_labels();
         ui.horizontal(|ui| {
             ui.label(format!("{off_label}:"));
-            ui.add(
-                egui::DragValue::new(&mut sheet.offset)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            );
+            if ui
+                .add(
+                    egui::DragValue::new(&mut offset)
+                        .speed(0.05)
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                self.set_sheet_offset(idx, offset);
+            }
         });
         ui.horizontal(|ui| {
             if ui.button("Trace Copy").clicked() {
@@ -265,11 +274,7 @@ impl DraftPad {
                 self.folio.sheets[self.active_sheet].mirror_u(0.0);
             }
             if ui.button("Clear Page").clicked() {
-                self.push_undo();
-                let s = &mut self.folio.sheets[self.active_sheet];
-                s.members.clear();
-                s.guides.clear();
-                self.selected = None;
+                self.clear_active_sheet();
             }
             if self.folio.sheets.len() > 1 && ui.button("Tear Page").clicked() {
                 self.push_undo();
@@ -283,29 +288,26 @@ impl DraftPad {
     fn slip_folio(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("Folio:");
-            ui.add(egui::TextEdit::singleline(&mut self.folio.name).desired_width(130.0));
+            let mut name = self.folio.name.clone();
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(130.0))
+                .changed()
+            {
+                self.set_folio_name(name.clone());
+            }
             if ui.button("Save").clicked() {
                 self.save_folio();
             }
         });
         ui.horizontal_wrapped(|ui| {
             if ui.button("Blank").clicked() {
-                self.push_undo();
-                self.folio = Folio::blank("Untitled");
-                self.active_sheet = 0;
-                self.selected = None;
+                self.replace_folio(Folio::blank("Untitled"));
             }
             if ui.button("Footbridge").clicked() {
-                self.push_undo();
-                self.folio = Folio::starter_footbridge();
-                self.active_sheet = 0;
-                self.selected = None;
+                self.replace_folio(Folio::starter_footbridge());
             }
             if ui.button("Windmill Tower").clicked() {
-                self.push_undo();
-                self.folio = Folio::starter_windmill_tower();
-                self.active_sheet = 0;
-                self.selected = None;
+                self.replace_folio(Folio::starter_windmill_tower());
             }
             if ui.button("Clear Stake").clicked() {
                 self.request_clear_stake = true;
@@ -328,4 +330,59 @@ impl DraftPad {
 fn ink_link(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
     ui.add(egui::Button::new(RichText::new(label).color(color)).frame(false))
         .clicked()
+}
+
+impl DraftPad {
+    /// Renames a sheet as one undo step (clearing redo): every Folio mutation takes
+    /// this path, so a Page-slip edit is undoable like a drawn member and never
+    /// leaves a stale redo armed to overwrite it (the slip widgets once wrote the
+    /// sheet fields directly, bypassing the undo stack entirely).
+    pub(super) fn set_sheet_name(&mut self, idx: usize, name: String) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].name = name;
+    }
+
+    /// Changes a sheet's plane as one undo step: its members' `(u, v)` are
+    /// reinterpreted on the new plane, so the change must be reversible whole.
+    pub(super) fn set_sheet_plane(&mut self, idx: usize, plane: SheetPlane) {
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.plane == plane {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].plane = plane;
+    }
+
+    /// Moves a sheet's plane offset (m) as one undo step; a non-finite offset is
+    /// refused (it would stake the sheet at infinity).
+    pub(super) fn set_sheet_offset(&mut self, idx: usize, offset: f64) {
+        if !offset.is_finite() {
+            return;
+        }
+        let Some(sheet) = self.folio.sheets.get(idx) else {
+            return;
+        };
+        if sheet.offset.total_cmp(&offset) == std::cmp::Ordering::Equal {
+            return;
+        }
+        self.push_undo();
+        self.folio.sheets[idx].offset = offset;
+    }
+
+    /// Renames the Folio as one undo step (clearing redo, like every edit).
+    pub(super) fn set_folio_name(&mut self, name: String) {
+        if self.folio.name == name {
+            return;
+        }
+        self.push_undo();
+        self.folio.name = name;
+    }
 }

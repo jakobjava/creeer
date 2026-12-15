@@ -18,8 +18,10 @@
 use creeer_math::det;
 use std::f64::consts::PI;
 
-/// The ratio of specific heats taken for air (diatomic; a CO₂ atmosphere's is 1.29, which
-/// shifts its shock and heating terms a few per cent).
+/// Air's ratio of specific heats (diatomic, γ = 1.4) — a caller's value to pass for
+/// air, not a constant the laws below bake in: each medium carries its own γ
+/// (`crate::atmosphere::Air::gamma`: a CO₂ atmosphere's is 1.29, which shifts its
+/// shock and heating terms by over ten per cent at Mach 2).
 pub const GAMMA: f64 = 1.4;
 
 /// A lifting section: its two-dimensional lift slope (per rad; 2π thin-airfoil theory),
@@ -60,6 +62,11 @@ impl Section {
 /// A finite wing's lift slope (per rad) from its section's `a0` at aspect ratio `aspect`
 /// (Helmbold): a = a₀ / (√(1 + (a₀/πA)²) + a₀/πA).
 pub fn wing_slope(a0: f64, aspect: f64) -> f64 {
+    // A surface of no (or a NaN) aspect ratio has no span to lift with: slope
+    // nought, finite, never ∞/∞.
+    if aspect <= 0.0 || aspect.is_nan() {
+        return 0.0;
+    }
     let k = a0 / (PI * aspect);
     a0 / ((1.0 + k * k).sqrt() + k)
 }
@@ -69,10 +76,15 @@ fn smooth_step(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The stagnation pressure coefficient behind a normal shock at Mach `m` > 1 (Rayleigh):
-/// 1.839 hypersonic for γ = 1.4.
-pub fn stagnation_cp(m: f64) -> f64 {
-    let (g, m2) = (GAMMA, m * m);
+/// The stagnation pressure coefficient behind a normal shock at Mach `m` > 1 in a
+/// medium of ratio of specific heats `gamma` (Rayleigh): 1.657 at Mach 2 and the
+/// 1.839 hypersonic limit for air's γ = 1.4.
+pub fn stagnation_cp(m: f64, gamma: f64) -> f64 {
+    if gamma <= 1.0 || gamma.is_nan() {
+        // No heat-capacity ratio: the Newtonian hypersonic limit.
+        return 1.839;
+    }
+    let (g, m2) = (gamma, m * m);
     let ratio = det::pow(
         (g + 1.0) * (g + 1.0) * m2 / (4.0 * g * m2 - 2.0 * (g - 1.0)),
         g / (g - 1.0),
@@ -82,15 +94,21 @@ pub fn stagnation_cp(m: f64) -> f64 {
 }
 
 /// Lift and drag coefficients (without friction) of a surface of `section` and `aspect` at
-/// angle of attack `alpha` ∈ (−π, π] and Mach `mach`; `efficiency` is its span efficiency
-/// (Oswald's e).
+/// angle of attack `alpha` ∈ (−π, π] and Mach `mach` in a medium of ratio of specific
+/// heats `gamma`; `efficiency` is its span efficiency (Oswald's e). A surface of no
+/// aspect ratio or span efficiency lifts nothing and drags only its section's form
+/// drag — finite coefficients, never 0/0.
 pub fn lift_drag(
     section: &Section,
     aspect: f64,
     efficiency: f64,
     alpha: f64,
     mach: f64,
+    gamma: f64,
 ) -> (f64, f64) {
+    if aspect <= 0.0 || aspect.is_nan() || efficiency <= 0.0 || efficiency.is_nan() {
+        return (0.0, section.form_drag);
+    }
     // A symmetric section flown backwards is the same section turned round: its angle is
     // π − α, its lift reversed (the lift's direction turns with the chord's).
     if section.symmetric && alpha.abs() > 0.5 * PI {
@@ -100,6 +118,7 @@ pub fn lift_drag(
             efficiency,
             alpha.signum() * PI - alpha,
             mach,
+            gamma,
         );
         return (-cl, cd);
     }
@@ -107,7 +126,7 @@ pub fn lift_drag(
     if mach <= 0.7 {
         return subsonic(mach);
     }
-    let supersonic = |m: f64| supersonic(alpha, m, section.form_drag);
+    let supersonic = |m: f64| supersonic(alpha, m, section.form_drag, gamma);
     if mach >= 1.3 {
         return supersonic(mach);
     }
@@ -131,9 +150,9 @@ fn subsonic(section: &Section, aspect: f64, efficiency: f64, alpha: f64, mach: f
     )
 }
 
-fn supersonic(alpha: f64, mach: f64, form_drag: f64) -> (f64, f64) {
+fn supersonic(alpha: f64, mach: f64, form_drag: f64, gamma: f64) -> (f64, f64) {
     let (sin, cos) = det::sin_cos(alpha);
-    let cp = stagnation_cp(mach);
+    let cp = stagnation_cp(mach, gamma);
     let ackeret = (4.0 * sin.abs() / (mach * mach - 1.0).sqrt()).min(cp);
     let normal = ackeret.max(cp * sin * sin) * sin.signum();
     (normal * cos, normal * sin + form_drag)
@@ -154,7 +173,9 @@ pub fn skin_friction(re: f64, mach: f64) -> f64 {
 
 /// A sphere's drag coefficient at Reynolds number `re` (on its diameter) and Mach `mach`.
 pub fn sphere_drag(re: f64, mach: f64) -> f64 {
-    let re = re.max(1e-9);
+    // An infinite Reynolds number (a medium of no viscosity) is the correlation's
+    // high-Re limit, finite at ≈0.25 — never the NaN its powers make of ∞/∞.
+    let re = if re.is_finite() { re.max(1e-9) } else { 1e12 };
     let a = re / 5.0;
     let b = re / 263_000.0;
     let c = re / 1e6;

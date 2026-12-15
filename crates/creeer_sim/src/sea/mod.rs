@@ -86,6 +86,11 @@ impl Sea {
             density: w.density,
             viscosity: w.viscosity,
             sound: w.sound,
+            // Water's own heat capacity (4186 J/kg·K near 20 °C, IAPWS) and γ ≈ 1
+            // (cp ≈ cv for a near-incompressible liquid): heating in the sea uses
+            // these, never air's γ = 1.4-derived cp (≈19,700 J/kg·K here).
+            gamma: 1.0,
+            cp: 4186.0,
         }
     }
 }

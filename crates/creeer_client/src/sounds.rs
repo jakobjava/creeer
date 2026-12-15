@@ -161,8 +161,11 @@ impl Sounds {
         dt: f64,
     ) {
         let feet = |k: u32| people.and_then(|p| p.feet(k));
-        let aimed =
-            || crate::planet_aim::target(view, camera).map(|t| (t.aimed.point, t.aimed.body));
+        // The frame's one aim, asked once here and reused by the gather below.
+        let aimed_at = view
+            .aimed_now(camera)
+            .map(|t| (t.aimed.point, t.aimed.body));
+        let aimed = || aimed_at;
         let member = |point: DVec3| crate::planet_aim::struck_member(view, point);
         let heard = Heard {
             connection: &view.session.connection,

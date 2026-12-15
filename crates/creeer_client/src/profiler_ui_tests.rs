@@ -36,3 +36,24 @@ fn the_profiler_window_draws_this_processs_ticks() {
     draw(&mut window);
     drop(clock);
 }
+
+/// m7 (audit-client): times fed from the planet frame (as the demo and system
+/// frames already fed them) show in the profiler's GPU list and keep updating.
+#[test]
+fn the_profiler_shows_gpu_times_on_the_planet() {
+    use creeer_render::GpuTime;
+    let mut window = ProfilerWindow::default();
+    assert!(window.gpu().is_empty(), "nothing fed yet");
+    window.set_gpu(&[GpuTime {
+        name: "terrain",
+        ms: 2.0,
+    }]);
+    assert_eq!(window.gpu(), [("terrain", 2.0)].as_slice());
+    window.set_gpu(&[GpuTime {
+        name: "terrain",
+        ms: 3.0,
+    }]);
+    let (name, ms) = window.gpu()[0];
+    assert_eq!(name, "terrain");
+    assert!(ms > 2.0 && ms < 3.0, "smoothed toward the new frame: {ms}");
+}

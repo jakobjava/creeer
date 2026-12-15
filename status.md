@@ -1,12 +1,79 @@
-# Status (2026-12-10)
+# Status (2026-12-11)
 
 Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`.
 
+## Resume here (stopped by the user, 2026-12-11 evening)
+
+**Playtest 2026-12-11 fixes, all merged into `g3` and pushed (`0bc5cdbf`):** fix-aim (one look ray finds the
+tree; the blow carries the aimed point and cuts there; protocol 46), fix-looks (felled leaf colour, no
+shared-face rings), fix-stake (stake follows the crosshair, rests on the ground), fix-carry (beams across
+both hands), fix-aim-perf (one decode per solid for aiming). User: "already 10x better".
+
+**W3-7 crowned-solid: stopped mid-way, NOT merged.** Branch `agent/w3-crowned-solid`
+(worktree `C:/Users/jakmo/dev/creeer-agents/w3-crowned-solid`, 20 commits, tip is a WIP commit).
+- Done: a fall severs the played solid into stump + butt born solids (notch survives, tested); a blow
+  partway along a branch severs there; felled crowns keep their leaves; save v24.
+- Root-caused and fixed: rigid ball locks applied no velocity constraint near zero angle, so crown
+  twigs spun forever and never slept (`creeer_physics` `tgs/joints.rs`). Bench `trees_tests_bench.rs`:
+  p50 13.2 → 0.7 ms, crown asleep within 2 s (base g3 never sleeps).
+- Open: (1) `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass` fails: its staging
+  (re-standing loop, reach threshold) ping-pongs; the WIP commit holds the half-done staging. (2) Worst
+  tick 29 ms when the crown lands (budget 5 ms). (3) No Ember review yet.
+- After W3-7: W3-8 legacy-delete, then W3-9 rooted-tree (strict chain; plans in `docs/plans/`).
+
+## Morning report (overnight 2026-12-10 → 11)
+
+**`g3` is fully green:** `cargo xtask fast` exits 0 with no failing test (`8aff694` onwards; tip pushed).
+The 16 known server failures are fixed with real physics (no test weakened). `g3` stays off `main` until
+the G3 gameplay is built (user, 2026-12-11).
+
+Merged overnight (each reviewed, gated, pushed): W3-13 hand-feel (ADR-0055), W3-1 matter-law (ADR-0056),
+W3-0 shape-truth (ADR-0057), structure-FEA fixes (ADR-0058), terrain fixes, W3-2 bond-graph (ADR-0059),
+strike follow-ups, one-tree-look, W3-4 tools-items, failing-tests; plans for W3-8/10/11/12/14
+(`docs/plans/`); verified bug hunts of tonight's merges (`docs/audits/bug-hunt/{bond-graph,tree-look,tools-items}.md`).
+Protocol 45, save version 23. Rust: 300 files, +20.2k / −6.1k lines since yesterday evening (tests included).
+
+**Please playtest** (`--play-bench fell`, the lumberjack scene, survival):
+1. Tree look: cut faces show growth rings around the pith (sapwood, heartwood, bark ring); a struck trunk
+   keeps its bow, flare and taper; felled crowns keep their leaves and leaders.
+2. Strikes on standing trees and on laid things: locked aim, the struck wood's own sound, no double sound;
+   swapping to a heavier tool no longer reads as "still swinging".
+3. Tools are real items: the axe in hand is an item; its head wears; dropping it mid-swing does not cut.
+4. A pole nailed to a tree holds on any face; things settle on rims and in holes.
+
+**Decisions needed:**
+1. W3-4 tools-items widened one test band (steel/stone notch ratio 7.5 → 8.5; measured 7.63) with a written
+   reason: accept, or have it fixed to the researched band?
+2. Line count as a review blocker for wave-3 branches, and a deletion plan for the landed rows (see below)?
+   (The PC restarted at 06:01; `~/.cargo/config.toml` build cap already removed.)
+
+**Machine:** the kernel leak (Windows process objects never freed) grew to ~35 GB of committed memory by
+05:30 (non-paged pool 3.2 GB), so from 05:40 no compiling agent fit; a memory guard killed build processes
+to keep the PC responsive. Razer is ruled out. Next leak tests: NVIDIA overlay/app off for an evening;
+check Windows Defender (admin). opencode also sometimes hangs at start when two runs start together:
+the agent scripts now relaunch a run that prints nothing in 4 minutes.
+
+**Paused, waiting for the restart** (work committed on their branches, worktrees kept):
+- `agent/w3-stone-chip` (W3-5): review blockers: mass must be conserved against the struck stone (promotion
+  to a solid currently makes ~1.8× mass), and production lines must go down.
+- `agent/fix-mech`: save format above v23, `three_gear_loop_jams` must catch the old bug, clamp crafted twists.
+- `agent/fix-physics-core`, `agent/fix-drafting`: bug fixes in progress.
+
+**Wave 3:** done W3-0, W3-1, W3-2, W3-3, W3-4, W3-13 (and most of W3-11 via one-tree-look). Next: W3-5
+(paused), W3-6 powered-contact and W3-10 beam-cut, then the spine W3-7 → W3-8 → W3-9. Free API until
+2026-12-16 08:59 CET.
+
+**Honest line count** (`docs/audits/w3-progress-2026-12-11.md`): wave 3 is meant to shrink the code, but
+tonight's merges added **+5,281 net production lines** (non-test .rs). The new shared systems landed
+(material law, bonds, skeleton, cut sizing); most of the deletions that pay for them are in the rows not
+yet done (W3-7…W3-10, about −1,300 estimated), and W3-1 added a law system rather than migrating to one.
+The audit lists every duplicate path still alive and the next five steps (W3-5, W3-6, W3-7, W3-8, W3-9).
+
 ## Branches
 
-- `main` (`6543bd4`, 2026-12-06): F0–F7, G1, and G2 with G2.11 playability and G2P, merged as "G2: building system, playability & G2P".
-- `g2` (`105a1cc`, 2026-12-02): pre-squash tip. Its content is in `main` (squash-merged, so not an ancestor). Retained for reference; `g2p-p1-ground` is superseded.
-- `g3` (`4f9ca80`, 2026-12-10): current work, a descendant of `main` (includes `LAWS.md`). Agent branches (`agent/*`: arch-audit, axe-calibration, bark-look, failing-tests, felling-physics, jank-audit, docs-cleanup) run in parallel worktrees. Older branches (`f6`, `f7`, `g1`, ...) are historical.
+- `main` (`6543bd4`, 2026-12-06): F0–F7, G1, and G2 with G2.11 playability and G2P.
+- `g3` (current work, pushed): a descendant of `main`; green since `8aff694`. Agent branches `agent/*` run in
+  worktrees under `C:/Users/jakmo/dev/creeer-agents/`. Older branches (`f6`, `f7`, `g1`, `g2`) are historical.
 - Never commit saves (e.g. `planet_world.creeer` if present in a worktree root).
 
 ## Current milestone: G3, in progress on `g3`
@@ -20,15 +87,16 @@ Loop: measure a site, draft on white paper, stake guides in 3D, power it with co
 
 ## Known failing
 
-- `cargo xtask fast`: file length, `fmt` and clippy pass; release tests fail with 16 failures, all in `creeer_server`. Proven pre-existing: the same 16 fail on the clean base commit (`7571bdc`) before any docs-cleanup change. They are being fixed on `agent/failing-tests`. Failing: `play::tests::every_scene_keeps_within_its_work_and_its_bandwidth`; `server::tests::build_deck::the_deck_is_built_by_hand_at_the_site`; `server::tests::build_flow::a_board_nailed_while_held_holds_at_its_last_blow`; `server::tests::build_flow::a_heavy_pole_stood_up_and_set_in_its_hole`; `server::tests::build_flow::a_pole_laid_across_two_logs_and_nailed_to_both`; `server::tests::build_flow::a_stringer_lying_flat_is_rolled_onto_its_edge`; `server::tests::build_flow::two_posts_set_in_their_holes_and_a_beam_nailed_across_their_tops`; `world::building::crossing_tests::a_board_nailed_to_one_stringer_is_nailed_to_the_next_and_a_crossing_takes_two_nails`; `world::lod_tests::a_resting_stack_far_away_is_parked_and_comes_back_bit_for_bit`; `world::rim_tests::a_pole_leaning_on_a_narrow_holes_rim_rests`; `world::tree_joints_tests::a_pole_nailed_to_a_tree_carries_a_load_at_its_top`; `world::tree_joints_tests::a_save_keeps_a_pole_nailed_to_a_tree`; `world::tree_joints_tests::felling_the_tree_lets_the_pole_go_and_it_falls`; `world::tree_joints_tests::in_survival_a_player_lashes_a_pole_to_a_tree_aiming_at_the_trunk`; `world::tree_joints_tests::overloaded_the_nail_lets_go_and_the_pole_falls`; `world::tree_joints_tests::unfastened_at_the_trunk_the_pole_lets_go`.
+- None: `cargo xtask fast` exits 0 on `g3`.
+- Confirmed open bugs from tonight's hunts: `docs/audits/bug-hunt/{bond-graph,tree-look,tools-items}.md` (Verification sections).
 - Awaiting the user's play (not failures): holding at `--bridge` (ADR-0036), sound (ADR-0037), moving and looking (ADR-0042), G3.0/G3.1 playtests (ADR-0044, ADR-0045).
 - Open gates on record: piles (ADR-0024) and P2/P3 targets (ADR-0035, not met). All known limits: `docs/future-improvements.md`.
 
 ## Next
 
-1. User plays G3.1 (`--mech`, drafting/staking, woodworking), then G3.2 is detailed with its own ADR.
-2. G3.3 play scenes and demo; squash-merge `g3` into `main`.
-3. Fix the 16 failing tests above so `cargo xtask fast` is green before the merge; do not loosen tests to pass.
+1. User playtests tonight's work (list above) and answers the decisions.
+2. Restart the PC; resume the paused branches; then W3-6, W3-10 and the spine W3-7 → W3-8 → W3-9 (plans in `docs/plans/`).
+3. G3.2 detailed with its own ADR after the G3.1 playtest; G3.3 play scenes and demo; squash-merge `g3` into `main`.
 
 ## Rules in brief
 

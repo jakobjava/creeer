@@ -17,77 +17,116 @@
 // `cohesion` and `friction` angle (°; Das, Principles of Geotechnical Engineering; lunar
 // regolith from Carrier et al. 1991). Each rock has one or the other. An ore's `graded` minerals
 // are those its deposit's grade scales (the rest make up the remainder).
+//
+// A loose row's soil springs (T08, ADR-00XX): `ultimate_slip_share` (dimensionless share of a
+// post's diameter at which its soil pressure reaches ultimate; p–y curves reach it at 3–10 %
+// of d, Reese & Van Impe — these rows state today's 0.1), `soil_damping` (s,
+// stiffness-proportional) and `soil_interaction` (dimensionless exponent e of EN 1995-1-1
+// §8.3.3's interaction form); required on loose rows, absent on solid ones, refused when
+// missing or not positive. Shipped values are today's code constants (0.1 / 0.02 / 2.0), so
+// shipped behaviour is unchanged; a pack stating its own loose row (the law-2 invented
+// soil) springs differently with no code change.
+//
+// How stiff the surface itself is (T05a, ADR-00XX): every row states `surface_modulus`
+// (Pa, the ground's own Young's modulus where a heel or a body presses: loose ground's
+// contact stiffness, Bowles, Foundation Analysis and Design, table 2-8 bands — soil
+// 5–50 MPa, dense gravel 100–200 MPa) and `surface_poisson` (ν, dimensionless; soils
+// typically 0.3, saturated mud toward 0.4). The loose values are migrated from
+// `data/sound/grounds.ron` (ADR-0037), which now cites this file as their source.
+// Solid rows state typical intact static values (Goodman 1989; Hoek & Brown 1997):
+// granite's pair is its engineering row's (E 50 GPa, G 20 GPa, so ν = E/2G − 1 = 0.25),
+// basalt's likewise (E 70 GPa, G 28 GPa); the rest are mid-band estimates for their
+// class. A missing field is a load error (LAWS law 2), never a code constant.
 [
     // Surface materials
-    (name: "soil", color: "#6b4f35", porosity: 0.45, cohesion: Some("10 kPa"), friction: Some(30.0), minerals: [
+    (name: "soil", color: "#6b4f35", porosity: 0.45, cohesion: Some("10 kPa"), friction: Some(30.0), surface_modulus: "20 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("quartz", 0.50), ("kaolinite", 0.22), ("illite", 0.15), ("orthoclase", 0.08), ("goethite", 0.05)]),
-    (name: "gravel", color: "#8c8174", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), minerals: [
+    (name: "gravel", color: "#8c8174", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("quartz", 0.70), ("orthoclase", 0.18), ("plagioclase", 0.08), ("magnetite", 0.02), ("ilmenite", 0.02)]),
-    (name: "mud", color: "#5d625a", porosity: 0.55, cohesion: Some("8 kPa"), friction: Some(15.0), minerals: [
+    (name: "mud", color: "#5d625a", porosity: 0.55, cohesion: Some("8 kPa"), friction: Some(15.0), surface_modulus: "5 MPa", surface_poisson: 0.40, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("illite", 0.50), ("kaolinite", 0.20), ("calcite", 0.20), ("quartz", 0.10)]),
     // Igneous
-    (name: "granite", color: "#c4a194", porosity: 0.01, strength: Some("200 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), minerals: [
+    (name: "granite", color: "#c4a194", porosity: 0.01, strength: Some("200 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [
         ("quartz", 0.30), ("orthoclase", 0.35), ("plagioclase", 0.24), ("biotite", 0.07), ("hornblende", 0.035), ("zircon", 0.005)]),
-    (name: "andesite", color: "#76706a", porosity: 0.08, strength: Some("140 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("54 J/m^2"), minerals: [
+    (name: "andesite", color: "#76706a", porosity: 0.08, strength: Some("140 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("54 J/m^2"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [
         ("plagioclase", 0.60), ("hornblende", 0.25), ("augite", 0.10), ("magnetite", 0.05)]),
-    (name: "basalt", color: "#3d3e44", porosity: 0.05, strength: Some("180 MPa"), grain: Some("0.2 mm"), fracture_energy: Some("57 J/m^2"), minerals: [
+    (name: "basalt", color: "#3d3e44", porosity: 0.05, strength: Some("180 MPa"), grain: Some("0.2 mm"), fracture_energy: Some("57 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.25, minerals: [
         ("plagioclase", 0.48), ("augite", 0.36), ("olivine", 0.10), ("magnetite", 0.04), ("ilmenite", 0.02)]),
-    (name: "gabbro", color: "#4b5049", porosity: 0.005, strength: Some("200 MPa"), grain: Some("3 mm"), fracture_energy: Some("78 J/m^2"), minerals: [
+    (name: "gabbro", color: "#4b5049", porosity: 0.005, strength: Some("200 MPa"), grain: Some("3 mm"), fracture_energy: Some("78 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.25, minerals: [
         ("plagioclase", 0.55), ("augite", 0.33), ("olivine", 0.10), ("ilmenite", 0.02)]),
-    (name: "peridotite", color: "#56653f", porosity: 0.005, strength: Some("160 MPa"), grain: Some("2 mm"), fracture_energy: Some("17 J/m^2"), minerals: [
+    (name: "peridotite", color: "#56653f", porosity: 0.005, strength: Some("160 MPa"), grain: Some("2 mm"), fracture_energy: Some("17 J/m^2"), surface_modulus: "90 GPa", surface_poisson: 0.25, minerals: [
         ("olivine", 0.72), ("augite", 0.26), ("magnetite", 0.02)]),
     // Sedimentary
-    (name: "sandstone", color: "#d6b47a", porosity: 0.15, strength: Some("60 MPa"), grain: Some("0.3 mm"), fracture_energy: Some("18 J/m^2"), minerals: [
+    (name: "sandstone", color: "#d6b47a", porosity: 0.15, strength: Some("60 MPa"), grain: Some("0.3 mm"), fracture_energy: Some("18 J/m^2"), surface_modulus: "25 GPa", surface_poisson: 0.20, minerals: [
         ("quartz", 0.85), ("orthoclase", 0.10), ("kaolinite", 0.05)]),
-    (name: "shale", color: "#6f6a64", porosity: 0.10, strength: Some("35 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("12 J/m^2"), minerals: [
+    (name: "shale", color: "#6f6a64", porosity: 0.10, strength: Some("35 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("12 J/m^2"), surface_modulus: "15 GPa", surface_poisson: 0.20, minerals: [
         ("illite", 0.58), ("quartz", 0.30), ("calcite", 0.08), ("pyrite", 0.02), ("kaolinite", 0.02)]),
-    (name: "limestone", color: "#c9c3b1", porosity: 0.10, strength: Some("80 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("16 J/m^2"), minerals: [
+    (name: "limestone", color: "#c9c3b1", porosity: 0.10, strength: Some("80 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("16 J/m^2"), surface_modulus: "40 GPa", surface_poisson: 0.25, minerals: [
         ("calcite", 0.95), ("dolomite", 0.03), ("quartz", 0.02)]),
     // Metamorphic
-    (name: "schist", color: "#7f8679", porosity: 0.02, strength: Some("70 MPa"), grain: Some("1 mm"), fracture_energy: Some("25 J/m^2"), minerals: [
+    (name: "schist", color: "#7f8679", porosity: 0.02, strength: Some("70 MPa"), grain: Some("1 mm"), fracture_energy: Some("25 J/m^2"), surface_modulus: "40 GPa", surface_poisson: 0.25, minerals: [
         ("quartz", 0.35), ("muscovite", 0.35), ("biotite", 0.20), ("garnet", 0.10)]),
-    (name: "gneiss", color: "#928b88", porosity: 0.01, strength: Some("150 MPa"), grain: Some("2 mm"), fracture_energy: Some("45 J/m^2"), minerals: [
+    (name: "gneiss", color: "#928b88", porosity: 0.01, strength: Some("150 MPa"), grain: Some("2 mm"), fracture_energy: Some("45 J/m^2"), surface_modulus: "50 GPa", surface_poisson: 0.25, minerals: [
         ("quartz", 0.30), ("orthoclase", 0.25), ("plagioclase", 0.25), ("biotite", 0.15), ("garnet", 0.05)]),
-    (name: "marble", color: "#e6e2d9", porosity: 0.005, strength: Some("100 MPa"), grain: Some("1 mm"), fracture_energy: Some("29 J/m^2"), minerals: [
+    (name: "marble", color: "#e6e2d9", porosity: 0.005, strength: Some("100 MPa"), grain: Some("1 mm"), fracture_energy: Some("29 J/m^2"), surface_modulus: "60 GPa", surface_poisson: 0.25, minerals: [
         ("calcite", 0.95), ("dolomite", 0.05)]),
     // Ores
-    (name: "porphyry copper ore", color: "#c0773f", porosity: 0.02, strength: Some("120 MPa"), grain: Some("2 mm"), fracture_energy: Some("40 J/m^2"), ore: true, graded: ["chalcopyrite", "bornite", "molybdenite"], minerals: [
+    (name: "porphyry copper ore", color: "#c0773f", porosity: 0.02, strength: Some("120 MPa"), grain: Some("2 mm"), fracture_energy: Some("40 J/m^2"), surface_modulus: "50 GPa", surface_poisson: 0.25, ore: true, graded: ["chalcopyrite", "bornite", "molybdenite"], minerals: [
         ("quartz", 0.36), ("orthoclase", 0.30), ("plagioclase", 0.16), ("biotite", 0.1255),
         ("pyrite", 0.04), ("chalcopyrite", 0.012), ("bornite", 0.002), ("molybdenite", 0.0005)]),
-    (name: "banded iron formation", color: "#80352b", porosity: 0.03, strength: Some("200 MPa"), grain: Some("0.05 mm"), fracture_energy: Some("50 J/m^2"), ore: true, graded: ["magnetite", "hematite"], minerals: [
+    (name: "banded iron formation", color: "#80352b", porosity: 0.03, strength: Some("200 MPa"), grain: Some("0.05 mm"), fracture_energy: Some("50 J/m^2"), surface_modulus: "60 GPa", surface_poisson: 0.25, ore: true, graded: ["magnetite", "hematite"], minerals: [
         ("quartz", 0.45), ("magnetite", 0.25), ("hematite", 0.25), ("goethite", 0.05)]),
-    (name: "gold placer gravel", color: "#b49a52", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), ore: true, graded: ["gold"], minerals: [
+    (name: "gold placer gravel", color: "#b49a52", porosity: 0.30, cohesion: Some("0 kPa"), friction: Some(38.0), surface_modulus: "150 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), ore: true, graded: ["gold"], minerals: [
         ("quartz", 0.70), ("orthoclase", 0.18), ("plagioclase", 0.08), ("magnetite", 0.02),
         ("ilmenite", 0.0199998), ("gold", 0.0000002)]),
     // Grain and fracture energy (estimates: a weak pisolitic rock at 15 MPa UCS,
     // G_c in weak sandstone/shale's band; it was the one solid rock without them).
-    (name: "laterite bauxite", color: "#b8552d", porosity: 0.25, strength: Some("15 MPa"), grain: Some("1 mm"), fracture_energy: Some("15 J/m^2"), ore: true, graded: ["gibbsite", "boehmite"], minerals: [
+    (name: "laterite bauxite", color: "#b8552d", porosity: 0.25, strength: Some("15 MPa"), grain: Some("1 mm"), fracture_energy: Some("15 J/m^2"), surface_modulus: "5 GPa", surface_poisson: 0.30, ore: true, graded: ["gibbsite", "boehmite"], minerals: [
         ("gibbsite", 0.62), ("boehmite", 0.12), ("goethite", 0.12), ("hematite", 0.07), ("kaolinite", 0.07)]),
-    (name: "rock salt", color: "#ece4ee", porosity: 0.01, strength: Some("25 MPa"), grain: Some("5 mm"), fracture_energy: Some("4 J/m^2"), ore: true, graded: ["sylvite"], minerals: [
+    (name: "rock salt", color: "#ece4ee", porosity: 0.01, strength: Some("25 MPa"), grain: Some("5 mm"), fracture_energy: Some("4 J/m^2"), surface_modulus: "30 GPa", surface_poisson: 0.25, ore: true, graded: ["sylvite"], minerals: [
         ("halite", 0.90), ("anhydrite", 0.05), ("sylvite", 0.03), ("gypsum", 0.02)]),
-    (name: "coal", color: "#1f1d1b", porosity: 0.05, strength: Some("15 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("30 J/m^2"), ore: true, graded: ["coal matter"], minerals: [
+    (name: "coal", color: "#1f1d1b", porosity: 0.05, strength: Some("15 MPa"), grain: Some("0.1 mm"), fracture_energy: Some("30 J/m^2"), surface_modulus: "3 GPa", surface_poisson: 0.35, ore: true, graded: ["coal matter"], minerals: [
         ("coal matter", 0.85), ("illite", 0.10), ("quartz", 0.04), ("pyrite", 0.01)]),
-    (name: "nickel sulfide ore", color: "#7a7140", porosity: 0.005, strength: Some("150 MPa"), grain: Some("2 mm"), fracture_energy: Some("40 J/m^2"), ore: true, graded: ["pentlandite", "chalcopyrite"], minerals: [
+    (name: "nickel sulfide ore", color: "#7a7140", porosity: 0.005, strength: Some("150 MPa"), grain: Some("2 mm"), fracture_energy: Some("40 J/m^2"), surface_modulus: "80 GPa", surface_poisson: 0.25, ore: true, graded: ["pentlandite", "chalcopyrite"], minerals: [
         ("olivine", 0.55), ("augite", 0.25), ("pyrrhotite", 0.10), ("magnetite", 0.05),
         ("pentlandite", 0.04), ("chalcopyrite", 0.01)]),
-    (name: "uranium sandstone", color: "#b4ad55", porosity: 0.15, strength: Some("50 MPa"), grain: Some("0.3 mm"), fracture_energy: Some("18 J/m^2"), ore: true, graded: ["uraninite"], minerals: [
+    (name: "uranium sandstone", color: "#b4ad55", porosity: 0.15, strength: Some("50 MPa"), grain: Some("0.3 mm"), fracture_energy: Some("18 J/m^2"), surface_modulus: "25 GPa", surface_poisson: 0.20, ore: true, graded: ["uraninite"], minerals: [
         ("quartz", 0.84), ("orthoclase", 0.10), ("kaolinite", 0.055), ("pyrite", 0.0045), ("uraninite", 0.0005)]),
     // Airless worlds (moons, asteroids): impact-gardened regolith over plagioclase-rich
     // highland crust and dark plains basalt, after the lunar samples.
-    (name: "regolith", color: "#8d8a86", porosity: 0.45, cohesion: Some("1 kPa"), friction: Some(42.0), minerals: [
+    (name: "regolith", color: "#8d8a86", porosity: 0.45, cohesion: Some("1 kPa"), friction: Some(42.0), surface_modulus: "30 MPa", surface_poisson: 0.30, ultimate_slip_share: Some(0.1), soil_damping: Some(0.02), soil_interaction: Some(2.0), minerals: [
         ("plagioclase", 0.55), ("augite", 0.25), ("olivine", 0.12), ("ilmenite", 0.08)]),
-    (name: "anorthosite", color: "#bdbab4", porosity: 0.02, strength: Some("180 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), minerals: [
+    (name: "anorthosite", color: "#bdbab4", porosity: 0.02, strength: Some("180 MPa"), grain: Some("3 mm"), fracture_energy: Some("45 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.25, minerals: [
         ("plagioclase", 0.92), ("augite", 0.06), ("olivine", 0.02)]),
     // High-titanium plains basalt: an ore of titanium (TiO₂ about 13 %, as in Apollo 11 and 17
     // samples).
-    (name: "ilmenite basalt", color: "#2f2f35", porosity: 0.05, strength: Some("180 MPa"), grain: Some("0.2 mm"), fracture_energy: Some("57 J/m^2"), ore: true, graded: ["ilmenite"], minerals: [
+    (name: "ilmenite basalt", color: "#2f2f35", porosity: 0.05, strength: Some("180 MPa"), grain: Some("0.2 mm"), fracture_energy: Some("57 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.25, ore: true, graded: ["ilmenite"], minerals: [
         ("plagioclase", 0.35), ("augite", 0.35), ("ilmenite", 0.18), ("olivine", 0.12)]),
     // Tool stone (G1.6c): found loose, as nodules in its host (`loose.ron`), never as ground.
     // Chert (flint where it grows in chalk): microcrystalline quartz, a little calcite and iron
     // staining left from the limestone it formed in; grey-brown.
-    (name: "chert", color: "#5f5a55", porosity: 0.01, strength: Some("300 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("32 J/m^2"), minerals: [
+    (name: "chert", color: "#5f5a55", porosity: 0.01, strength: Some("300 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("32 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.20, minerals: [
         ("quartz", 0.97), ("calcite", 0.02), ("goethite", 0.01)]),
     // Obsidian: rhyolitic volcanic glass with a little magnetite dust, which makes it black.
-    (name: "obsidian", color: "#1e1c22", porosity: 0.0, strength: Some("250 MPa"), grain: Some("0.00001 mm"), fracture_energy: Some("10 J/m^2"), minerals: [
+    (name: "obsidian", color: "#1e1c22", porosity: 0.0, strength: Some("250 MPa"), grain: Some("0.00001 mm"), fracture_energy: Some("10 J/m^2"), surface_modulus: "65 GPa", surface_poisson: 0.25, minerals: [
         ("rhyolitic glass", 0.99), ("magnetite", 0.01)]),
+    // G3.2 S0 ores (appended at the end so existing rocks keep their terrain
+    // ids; placement in deposits is a worldgen decision for the lead, and
+    // the sulphide porphyry above stays deferred - research §1.2.3/§3.3):
+    // oxide (supergene) copper: malachite + cuprite in weathered, carbonate-
+    // bearing host rock, averaging 2.3 % Cu by mass at this modal mix (oxide
+    // surface ores run ~2-10 % Cu; a deposit's grade scales the graded pair
+    // around this average). Weathered and porous: 60 MPa, 0.5 mm grain,
+    // fracture energy 25 J/m² (weak sandstone/shale band, estimates).
+    (name: "oxide copper ore", color: "#71804a", porosity: 0.08, strength: Some("60 MPa"), grain: Some("0.5 mm"), fracture_energy: Some("25 J/m^2"), surface_modulus: "10 GPa", surface_poisson: 0.30, ore: true, graded: ["malachite", "cuprite"], minerals: [
+        ("quartz", 0.557), ("kaolinite", 0.16), ("goethite", 0.12), ("calcite", 0.08),
+        ("illite", 0.065), ("malachite", 0.010), ("cuprite", 0.008)]),
+    // Tin vein ore (greisen/lode host: quartz + muscovite with cassiterite),
+    // averaging 0.80 % Sn by mass at this modal mix (tin lodes run ~0.5-1.5 %
+    // Sn). Hard quartzose vein rock: 120 MPa, 1 mm grain, fracture energy
+    // 35 J/m² (estimates in the granite/sandstone bands). A placer variant
+    // is deferred (future-improvements).
+    (name: "tin vein ore", color: "#6e6257", porosity: 0.03, strength: Some("120 MPa"), grain: Some("1 mm"), fracture_energy: Some("35 J/m^2"), surface_modulus: "40 GPa", surface_poisson: 0.25, ore: true, graded: ["cassiterite"], minerals: [
+        ("quartz", 0.636), ("muscovite", 0.20), ("orthoclase", 0.10), ("biotite", 0.05),
+        ("pyrite", 0.01), ("cassiterite", 0.004)]),
 ]

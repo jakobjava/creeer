@@ -89,8 +89,19 @@ fn two_poles_across(link: Option<creeer_net::link::Conditions>) -> Vec<(f64, f64
         // 0.19-0.21 m over the ground falling away past the trench (measured), failing "on
         // both banks" at its ends. On supports near its ends it rests on them there, as laid.
         let bank_mid = 0.5 * (at(&b, 4.1, n) + at(&b, 6.9, n));
-        b.hold_centre(bank_mid + up * 0.25, DVec3::ZERO, 60);
-        b.hold_centre(bank_mid + up * 0.06, DVec3::ZERO, 120);
+        // Each hold stops once the pole is there and across the gap (the counts are the old
+        // fixed ones, as caps; the angle is far inside the asserted 10°).
+        let aligned = |b: &Builder, at: DVec3, tol: f64| {
+            let w = &b.game.server.world;
+            let q = w.world.bodies[w.index(pole).expect("there")]
+                .structure
+                .orientation[0];
+            b.settled_at(pole, at, tol) && (q * DVec3::X).dot(east).abs() > 0.998
+        };
+        let held = bank_mid + up * 0.25;
+        b.hold_centre_until(held, DVec3::ZERO, 60, |b| aligned(b, held, 0.03));
+        let lowered = bank_mid + up * 0.06;
+        b.hold_centre_until(lowered, DVec3::ZERO, 120, |b| aligned(b, lowered, 0.02));
         b.game.clients[0]
             .0
             .command(creeer_net::message::Command::Drop);
@@ -99,8 +110,17 @@ fn two_poles_across(link: Option<creeer_net::link::Conditions>) -> Vec<(f64, f64
         // second pole comes to rest on the banks slowly, rolling a little on the rim as it
         // settles under the carried-spring friction (ADR-0005), and sleeps at about tick
         // 570 after the drop (measured; the slow link's sleeps within 90). Twelve seconds
-        // lets both links come to the same rest the assertion below has always asked.
-        b.game.run(720, super::still);
+        // lets both links come to the same rest the assertion below asks (on both banks, at
+        // rest): run to that rest — asleep and under the asserted speed — capped at twelve
+        // seconds, so a pole that never settles fails exactly as a fixed wait would leave it.
+        for _ in 0..720 {
+            b.game.run(1, super::still);
+            let w = &b.game.server.world;
+            let body = &w.world.bodies[w.index(pole).expect("there")];
+            if body.sleep.asleep && body.structure.velocity[0].length() < 0.01 {
+                break;
+            }
+        }
         let (e0, e1) = ends(&b, pole);
         let over = |e: DVec3| (e - b.game.server.world.ground_under(e)).dot(up);
         let across = creeer_math::det::acos(((e1 - e0).normalize().dot(east)).abs().min(1.0));

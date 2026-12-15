@@ -1,14 +1,21 @@
 //! The control panel's rigs (`control_panel.rs`): a tank on a pump and the taps, a motor on
 //! its supply and a wheel, and the PI script each starts with.
 
-use creeer_electric::{Circuit, DcMachine, GROUND};
-use creeer_fluids::pipes::{LinkKind, Liquid, Network as Pipes, NodeKind};
+use creeer_electric::{Circuit, DeviceTable, GROUND};
+use creeer_fluids::pipes::{FluidPresets, LinkKind, Liquid, Network as Pipes, NodeKind};
 use creeer_math::glam::DVec3;
 use creeer_mech::{Drivetrain, Element, Node};
 use creeer_sim::drive::MachineLink;
 
 /// The tank's floor (m above the pump).
 pub const FLOOR: f64 = 20.0;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// The script a rig starts with: a PI controller, its integral in `memory`.
 const PI: &str = "-- input[1]: measured, input[2]: setpoint; output[1]: setting
@@ -48,7 +55,7 @@ pub fn pi(kp: f64, ki: f64, (low, high): (f64, f64), start: f64) -> String {
 }
 
 pub fn tank() -> (Machine, usize) {
-    let mut pipes = Pipes::new(Liquid::WATER_20C, 9.806_65);
+    let mut pipes = Pipes::new(water(), 9.806_65);
     let well = pipes.node(-5.0, NodeKind::Reservoir, -5.0);
     let riser = pipes.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0);
     let tank = pipes.node(
@@ -104,9 +111,12 @@ pub fn motor() -> (Machine, creeer_electric::ComponentId) {
     let mut circuit = Circuit::new();
     let plus = circuit.node();
     let supply = circuit.voltage_source(plus, GROUND, 0.0);
-    let machine = circuit.machine(plus, GROUND, DcMachine::SCOOTER_24V);
+    let scooter = DeviceTable::reference()
+        .machine("SCOOTER_24V")
+        .expect("the shipped SCOOTER_24V row");
+    let machine = circuit.machine(plus, GROUND, scooter);
     let mut d = Drivetrain::new();
-    let rotor = d.part(DcMachine::SCOOTER_24V.inertia, DVec3::Z);
+    let rotor = d.part(scooter.inertia, DVec3::Z);
     let wheel = d.part(0.5, DVec3::Z);
     d.add(Element::Gear {
         a: rotor,

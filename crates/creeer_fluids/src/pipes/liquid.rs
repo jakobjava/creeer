@@ -138,7 +138,10 @@ impl Network {
             }
             if held.is_none() {
                 // Kept from the last step while the same links are open (it rarely changes).
-                let same = reach.0.len() == linear.len()
+                // The nodes' groundedness must be there too: a link-free network's
+                // pattern is vacuously "the same" with nothing computed yet.
+                let same = reach.1.len() == self.nodes.len()
+                    && reach.0.len() == linear.len()
                     && reach.0.iter().zip(&linear).all(|(o, l)| *o == (l.0 > 0.0));
                 if !same {
                     reach.0.clear();
@@ -173,7 +176,12 @@ impl Network {
                 let Some(r) = solver.unknown[i] else { continue };
                 let (diag, extra) = match node.kind {
                     NodeKind::Tank { area, .. } => (area / dt, area / dt * old[i]),
-                    NodeKind::Junction { demand } => (0.0, -demand),
+                    // A junction cut off from every reservoir and tank is dry: its
+                    // demand is unmet (nothing bookable flows to it), so it does not
+                    // force a head through the touch below; the touch holds its head
+                    // at its elevation, a dry tap's zero gauge pressure.
+                    NodeKind::Junction { demand } if reached[i] => (0.0, -demand),
+                    NodeKind::Junction { .. } => (0.0, 1e-12 * node.elevation),
                     NodeKind::Reservoir => unreachable!("a reservoir is known"),
                 };
                 // (Junctions cut off from every reservoir and tank have no head: a touch on
@@ -237,7 +245,15 @@ impl Network {
             reach.1 = h;
         }
         solver.reach = reach;
-        self.book(&old, dt);
+        // What was actually drawn: a grounded junction's demand, a dry one's
+        // nothing (`grounded` below: ungrounded junctions are dry and unmet).
+        self.last_demands.clear();
+        self.last_demands
+            .extend(self.nodes.iter().enumerate().map(|(i, n)| match n.kind {
+                NodeKind::Junction { demand } if solver.reach.1[i] => demand,
+                _ => 0.0,
+            }));
+        self.book(&old, dt, &solver.reach.1);
         (solver.old, solver.contributions, solver.rhs, solver.linear) =
             (old, contributions, rhs, linear);
         solver.matrix = Some(matrix);
@@ -248,7 +264,7 @@ impl Network {
     /// The step's energy: pumps' shaft work in, friction and the pumps' losses as heat,
     /// water's ρgHQ into and out of reservoirs and consumers, the tanks' potential energy
     /// (backward Euler's ρgA·ΔH²/2 of it to heat).
-    fn book(&mut self, old: &[f64], dt: f64) {
+    fn book(&mut self, old: &[f64], dt: f64, reached: &[bool]) {
         let rg = self.liquid.density * self.gravity;
         let (mut imported, mut exported, mut dissipated) =
             (Sum::default(), Sum::default(), Sum::default());
@@ -280,7 +296,11 @@ impl Network {
                         exported.add(-out)
                     }
                 }
-                NodeKind::Junction { demand } => exported.add(demand * rg * node.head * dt),
+                // A dry junction's unmet demand exports nothing.
+                NodeKind::Junction { demand } if reached[i] => {
+                    exported.add(demand * rg * node.head * dt)
+                }
+                NodeKind::Junction { .. } => {}
                 NodeKind::Tank { area, .. } => {
                     let change = node.head - old[i];
                     dissipated.add(0.5 * rg * area * change * change);
@@ -305,6 +325,11 @@ impl Network {
 
 /// Whether each node is joined by open links to a reservoir or a tank (one that holds the
 /// heads of what it is joined to).
+///
+/// A junction that is not is **dry**: cut off from every source of head, its demand
+/// is unmet — it draws nothing, books nothing, and its head rests at its elevation
+/// (zero gauge pressure at a dry tap) under the 10⁻¹² touch, instead of the demand
+/// amplified by that touch into a head of −demand/10⁻¹² metres.
 fn grounded(net: &Network, linear: &[(f64, f64)]) -> Vec<bool> {
     let mut root: Vec<usize> = (0..net.nodes.len()).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {

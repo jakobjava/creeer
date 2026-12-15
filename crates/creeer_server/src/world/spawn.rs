@@ -83,13 +83,14 @@ impl super::ServerWorld {
         true
     }
 
-    /// Whether tree `tree` was felled, and the felled trees' parts that are bodies.
-    pub fn felled(&self, tree: u64) -> bool {
-        self.trees.felled.contains_key(&tree)
+    /// Whether tree `tree` was down, and the down trees' parts that are bodies.
+    pub fn down(&self, tree: u64) -> bool {
+        self.trees.down.contains_key(&tree)
     }
 
+    /// The stem entities of down trees (born solids; fragments keep the tag).
     pub fn tree_parts(&self) -> Vec<creeer_net::entity::EntityId> {
-        self.trees.parts.keys().copied().collect()
+        self.solids.stems.keys().copied().collect()
     }
 
     /// `volume` m³ dug at `at` and not yet cut (as a while of digging there leaves it).
@@ -106,7 +107,7 @@ impl super::ServerWorld {
 
 #[cfg(test)]
 impl super::ServerWorld {
-    /// Whether felled part `id` still hangs on its hinge.
+    /// Whether down part `id` still hangs on its hinge.
     pub fn hinged_part(&self, id: creeer_net::entity::EntityId) -> bool {
         self.trees.hinged.contains(&id)
     }
@@ -147,14 +148,19 @@ pub(super) fn standing_stem_solid(
     cut_z: f64,
     existing: Option<&creeer_sim::trees::Cut>,
 ) -> SolidBody {
-    let cut_top = (cut_z + 1.3).min(grown.height).max(2.2).min(grown.height);
+    let cut_top = creeer_sim::trees::chop::struck_stem_top(cut_z, grown.height);
     // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
     // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
     // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
     // (The save migration in `save/solids.rs` keeps its own pinned legacy replay for
     // pre-v18 saves; runtime stems are the grown skeleton's, pith axis included.)
-    let rings = grown.stem_solid_rings(0.0, cut_top, DVec3::ZERO);
-    let pith = grown.stem_pith_points(0.0, cut_top, DVec3::ZERO);
+    // From the skeleton's first ring, below ground, as the drawn trunk starts there
+    // (its nodes are buried): a foot at z = 0 put the end cap on the surface, where
+    // on a slope its downhill half showed at the tree's foot (2026-12-11). The cap
+    // then sits under terrain like the uncut mesh's buried foot.
+    let from = grown.stem_rings.first().map_or(0.0, |r| r.centre.z);
+    let rings = grown.stem_solid_rings(from, cut_top, DVec3::ZERO);
+    let pith = grown.stem_pith_points(from, cut_top, DVec3::ZERO);
     let mut solid = SolidBody::from_base(
         SolidBase::CurvedStem {
             rings,
@@ -191,4 +197,38 @@ pub(super) fn standing_stem_solid(
         }
     }
     solid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The promoted stem starts at the skeleton's first (buried) ring, as the
+    /// drawn trunk does (its nodes begin below ground): starting at z = 0 put
+    /// the foot's end cap on the surface, where on a slope its downhill half
+    /// showed as a cut-wood disc at the tree's foot (2026-12-11).
+    #[test]
+    fn the_standing_stem_solid_starts_below_ground() {
+        let species =
+            creeer_sim::trees::species::load(&creeer_data::Data::base()).expect("species");
+        let sp = &species[0];
+        let tree = creeer_sim::trees::Tree::grow(sp, 7, 0.3);
+        let first = tree.stem_rings.first().expect("stem rings").centre;
+        assert!(first.z < 0.0, "skeleton buries its first ring: {}", first.z);
+        let solid = standing_stem_solid(&tree, &sp.wood, 0.7, None);
+        let min_z = solid
+            .cells()
+            .iter()
+            .flat_map(|c| c.vertices.iter().map(|v| v.z))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            min_z < -0.2,
+            "the solid's foot is buried below ground: min z {min_z}"
+        );
+        assert!(
+            (min_z - first.z).abs() < 1e-9,
+            "foot on the first ring: {min_z} vs {}",
+            first.z
+        );
+    }
 }

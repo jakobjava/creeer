@@ -1,8 +1,8 @@
 //! `MechWorld`: mounted mechanical parts registry and deterministic 60 Hz stepper (G3.1, ADR-0045).
 
-use super::topology::{BRAKE_CAPACITY, Island, rebuild_islands};
+use super::topology::{BRAKE_CAPACITY, Island, poses_stale, rebuild_islands};
 use super::types::{
-    BeltLink, HostPose, MechId, MechKind, MechPart, MechReaction, MountHost, StepContext,
+    BeltLink, ElemState, HostPose, MechId, MechPart, MechReaction, MountHost, StepContext,
     StepOutput,
 };
 use super::work::gather_work;
@@ -20,8 +20,13 @@ pub struct MechWorld {
     pub(super) next_belt: u32,
     pub(super) islands: Vec<Island>,
     pub(super) dirty: bool,
+    /// Element state restored from a save, applied at the next island rebuild.
+    pub(super) pending_elem: Vec<ElemState>,
     /// Monotonic counter incremented on topology/brake/hook edits (for delta network sync).
     pub revision: u64,
+    /// Test instrumentation: islands built by the last rebuilds (cumulative).
+    #[cfg(test)]
+    pub(super) island_builds: usize,
 }
 
 impl MechWorld {
@@ -50,238 +55,31 @@ impl MechWorld {
         self.belts.values()
     }
 
-    /// Mounts a new bearing/axle on `host` at `(local_pos, local_axis)`.
-    pub fn mount_axle(
-        &mut self,
-        host: MountHost,
-        local_pos: DVec3,
-        local_axis: DVec3,
-        radius: f64,
-        length: f64,
-    ) -> MechId {
-        let id = self.next_id;
-        self.next_id += 1;
-        let axis = local_axis.normalize_or(DVec3::X);
-        self.parts.insert(
-            id,
-            MechPart {
-                id,
-                kind: MechKind::Axle {
-                    radius: radius.clamp(0.02, 0.25),
-                    length: length.clamp(0.2, 4.0),
-                },
-                host,
-                axle: None,
-                local_pos,
-                local_axis: axis,
-                along: 0.0,
-                world_pos: local_pos,
-                world_axis: axis,
-                angle: 0.0,
-                speed: 0.0,
-                torque: 0.0,
-                brake: false,
-                rope_out: 0.0,
-                hooked: None,
-                tension: 0.0,
-                cam_lift: 0.0,
-            },
-        );
-        self.dirty = true;
-        self.revision += 1;
-        id
-    }
-
-    /// Attaches a gear, pulley, crank, blades, winch, cam, or saw onto an existing `axle_id` at
-    /// axial offset `along` (m). Returns `None` if `axle_id` is not an axle or `kind` is an axle.
-    pub fn attach_to_axle(
-        &mut self,
-        axle_id: MechId,
-        kind: MechKind,
-        along: f64,
-    ) -> Option<MechId> {
-        if kind.is_axle() {
-            return None;
-        }
-        // A circular blade's kerf is its steel plate plus tooth set: real blades run
-        // 2.2-6 mm across sizes; keep a mounted blade in that physical range.
-        let kind = match kind {
-            MechKind::Saw { radius, kerf } => MechKind::Saw {
-                radius,
-                kerf: kerf.clamp(0.0015, 0.008),
-            },
-            other => other,
-        };
-        let parent = self.parts.get(&axle_id)?.clone();
-        let MechKind::Axle { length, .. } = parent.kind else {
-            return None;
-        };
-        let along = along.clamp(-0.5 * length, 0.5 * length);
-        let id = self.next_id;
-        self.next_id += 1;
-        let local_pos = parent.local_pos + parent.local_axis * along;
-        let world_pos = parent.world_pos + parent.world_axis * along;
-        let rope_out = match kind {
-            MechKind::Winch { max_rope, .. } => (max_rope * 0.25).min(2.0),
-            _ => 0.0,
-        };
-        self.parts.insert(
-            id,
-            MechPart {
-                id,
-                kind,
-                host: parent.host,
-                axle: Some(axle_id),
-                local_pos,
-                local_axis: parent.local_axis,
-                along,
-                world_pos,
-                world_axis: parent.world_axis,
-                angle: parent.angle,
-                speed: parent.speed,
-                torque: 0.0,
-                brake: false,
-                rope_out,
-                hooked: None,
-                tension: 0.0,
-                cam_lift: 0.0,
-            },
-        );
-        self.dirty = true;
-        self.revision += 1;
-        Some(id)
-    }
-
-    /// Links two pulleys with a friction belt (`pretension` N, friction `mu`).
-    pub fn link_belt(&mut self, a: MechId, b: MechId, pretension: f64, mu: f64) -> Option<u32> {
-        if a == b {
-            return None;
-        }
-        let (pa, pb) = (self.parts.get(&a)?, self.parts.get(&b)?);
-        if !matches!(pa.kind, MechKind::Pulley { .. })
-            || !matches!(pb.kind, MechKind::Pulley { .. })
-            || pa.axle == pb.axle
-        {
-            return None;
-        }
-        if self
-            .belts
-            .values()
-            .any(|l| (l.a == a && l.b == b) || (l.a == b && l.b == a))
-        {
-            return None;
-        }
-        let id = self.next_belt;
-        self.next_belt += 1;
-        self.belts.insert(
-            id,
-            BeltLink {
-                id,
-                a,
-                b,
-                pretension: pretension.clamp(20.0, 5_000.0),
-                mu: mu.clamp(0.1, 1.2),
-                slipping: false,
-            },
-        );
-        self.dirty = true;
-        self.revision += 1;
-        Some(id)
-    }
-
-    /// Hooks or unhooks a winch drum's rope onto `entity`.
-    pub fn hook_winch(&mut self, winch_id: MechId, target: Option<(u32, DVec3)>) -> bool {
-        let Some(p) = self.parts.get_mut(&winch_id) else {
-            return false;
-        };
-        let MechKind::Winch { max_rope, .. } = p.kind else {
-            return false;
-        };
-        match target {
-            Some((entity, body_pos)) => {
-                let dist = (body_pos - p.world_pos).length();
-                if dist > max_rope {
-                    return false;
-                }
-                p.hooked = Some(entity);
-                p.rope_out = dist.clamp(0.15, max_rope);
-            }
-            None => {
-                p.hooked = None;
-                p.tension = 0.0;
-            }
-        }
-        self.revision += 1;
-        true
-    }
-
-    /// Toggles the brake/ratchet/feathering lock on a winch, blades, or axle.
-    pub fn toggle_brake(&mut self, id: MechId) -> Option<bool> {
-        let p = self.parts.get_mut(&id)?;
-        p.brake = !p.brake;
-        let state = p.brake;
-        self.revision += 1;
-        Some(state)
-    }
-
-    /// Removes a part (and any attachments on that axle or belts attached to it).
-    pub fn remove_part(&mut self, id: MechId) -> bool {
-        if self.parts.remove(&id).is_none() {
-            return false;
-        }
-        let children: Vec<MechId> = self
-            .parts
-            .values()
-            .filter(|p| p.axle == Some(id))
-            .map(|p| p.id)
-            .collect();
-        for c in &children {
-            self.parts.remove(c);
-        }
-        let mut gone = BTreeSet::new();
-        gone.insert(id);
-        gone.extend(children);
-        self.belts
-            .retain(|_, b| !gone.contains(&b.a) && !gone.contains(&b.b));
-        self.dirty = true;
-        self.revision += 1;
-        true
-    }
-
-    /// Removes a single belt by id.
-    pub fn remove_belt(&mut self, id: u32) -> bool {
-        let removed = self.belts.remove(&id).is_some();
-        if removed {
-            self.dirty = true;
-            self.revision += 1;
-        }
-        removed
-    }
-
-    /// Drops parts whose host entity no longer exists.
-    pub fn retain_hosts(&mut self, mut exists: impl FnMut(u32) -> bool) {
-        let gone: Vec<MechId> = self
-            .parts
-            .values()
-            .filter_map(|p| match p.host {
-                MountHost::Entity(e) if !exists(e) => Some(p.id),
-                _ => None,
-            })
-            .collect();
-        for id in gone {
-            self.remove_part(id);
-        }
-    }
-
     /// Updates world poses, rebuilds dirty drivetrain islands (P4), and steps every island by `dt`.
     pub fn step(
         &mut self,
         ctx: &StepContext,
-        host_pose: impl Fn(u32) -> Option<HostPose>,
+        host_pose: impl Fn(u32, u32) -> Option<HostPose>,
     ) -> StepOutput {
         self.update_world_poses(&host_pose);
+        // Hosts that moved since the rebuild (toppled, carried, slid into mesh) change
+        // the island's geometry: rediscover it this tick, twist/grip carried over.
+        // Rebuilds — motion- or edit-triggered — reuse every island whose
+        // axles, elements, poses and inertia are unchanged (REVIEW-2 #4,
+        // audit M3); only the affected component(s) build fresh.
+        if !self.dirty && self.islands.iter().any(|i| poses_stale(i, &self.parts)) {
+            self.dirty = true;
+        }
         if self.dirty {
-            self.islands = rebuild_islands(&self.parts, &self.belts);
+            let old = std::mem::take(&mut self.islands);
+            let (islands, _built) =
+                rebuild_islands(&self.parts, &self.belts, old, &self.pending_elem);
+            self.islands = islands;
+            #[cfg(test)]
+            {
+                self.island_builds += _built;
+            }
+            self.pending_elem.clear();
             self.dirty = false;
         }
         let mut out = StepOutput::default();
@@ -296,16 +94,46 @@ impl MechWorld {
                 axle_brake_cap.insert(p.axle.unwrap_or(p.id), BRAKE_CAPACITY);
             }
         }
+        // An island with any host absent is frozen whole, not stepped blind:
+        // time does not pass at an absent frame (audit M2, generalising the
+        // all-absent rule of mech #1). Stepping a mixed island would drive
+        // the parked axle at its stale pose and emit its housing reaction
+        // nowhere; freezing the present shafts too is the honest price —
+        // the belt between them cannot turn one side only. The freeze gates
+        // external work too (round-1 item 1): gather runs before the island
+        // loop, and skipping only own-absent-host parts still wound ropes,
+        // cut with saws and struck cams on present hosts at frozen speeds.
+        let mut active_islands: Vec<bool> = Vec::with_capacity(self.islands.len());
+        let mut frozen: BTreeSet<MechId> = BTreeSet::new();
+        for island in &self.islands {
+            let active = island
+                .axle_node
+                .keys()
+                .chain(island.slider_node.keys())
+                .all(|id| match self.parts[id].host {
+                    MountHost::World => true,
+                    MountHost::Entity(e, node) => host_pose(e, node).is_some(),
+                });
+            active_islands.push(active);
+            if !active {
+                frozen.extend(island.axle_node.keys().copied());
+                frozen.extend(island.slider_node.keys().copied());
+            }
+        }
         gather_work(
             &mut self.parts,
             ctx,
             &host_pose,
+            &frozen,
             &mut axle_torque,
             &mut axle_load,
             &mut axle_brake_cap,
             &mut out,
         );
-        for island in &mut self.islands {
+        for (island, &active) in self.islands.iter_mut().zip(&active_islands) {
+            if !active {
+                continue;
+            }
             for (&axle_id, &node) in &island.axle_node {
                 island
                     .drivetrain
@@ -313,13 +141,29 @@ impl MechWorld {
                 island
                     .drivetrain
                     .set_load(node, axle_load.get(&axle_id).copied().unwrap_or(0.0));
-                if let Some(&brake_elem) = island.axle_brake.get(&axle_id) {
+                if let Some(&brake_elem) = island.node_brake.get(&axle_id) {
                     let cap = axle_brake_cap.get(&axle_id).copied().unwrap_or(0.0);
                     island.drivetrain.set_capacity(brake_elem, cap);
                 }
             }
+            // A slider node's only housing inputs are its guide friction
+            // (bearing element) and its brake lock.
+            for &slider_id in island.slider_node.keys() {
+                island
+                    .drivetrain
+                    .set_torque(island.slider_node[&slider_id], 0.0);
+                island
+                    .drivetrain
+                    .set_load(island.slider_node[&slider_id], 0.0);
+                if let Some(&brake_elem) = island.node_brake.get(&slider_id) {
+                    let cap = axle_brake_cap.get(&slider_id).copied().unwrap_or(0.0);
+                    island.drivetrain.set_capacity(brake_elem, cap);
+                }
+            }
             let spin = match island.host {
-                MountHost::Entity(e) => host_pose(e).map_or(DVec3::ZERO, |h| h.angular_velocity),
+                MountHost::Entity(e, node) => {
+                    host_pose(e, node).map_or(DVec3::ZERO, |h| h.angular_velocity)
+                }
                 MountHost::World => DVec3::ZERO,
             };
             island.drivetrain.step(ctx.dt, spin);
@@ -328,24 +172,39 @@ impl MechWorld {
                     belt.slipping = matches!(island.drivetrain.grip(elem_idx), Grip::Slipping(_));
                 }
             }
-            if let MountHost::Entity(entity) = island.host {
-                let reaction = island.drivetrain.reaction();
-                if reaction.length_squared() > 1e-10 {
-                    let at = host_pose(entity).map_or(DVec3::ZERO, |h| h.position);
+            // Per-axle housing reaction into its own host frame: a cross-host island
+            // (belt or mesh between two frames) loads both mounts, each by the torques
+            // on its own shafts. (The gyroscopic share rides the island's first host's
+            // spin, the one housing frame the scalar drivetrain knows — see
+            // docs/future-improvements.md.)
+            for (&axle_id, &node) in &island.axle_node {
+                let MountHost::Entity(entity, _) = self.parts[&axle_id].host else {
+                    continue;
+                };
+                let torque = island.drivetrain.reaction_on(node);
+                if torque.length_squared() > 1e-10 {
                     out.reactions.push(MechReaction {
                         entity,
                         force: DVec3::ZERO,
-                        torque: reaction,
-                        at,
+                        torque,
+                        at: self.parts[&axle_id].world_pos,
                     });
                 }
             }
         }
-        self.write_back_speeds(ctx.dt, &axle_torque, &axle_load);
+        self.write_back_speeds(ctx.dt, &axle_torque, &axle_load, &active_islands);
         out
     }
 
-    fn update_world_poses(&mut self, host_pose: &impl Fn(u32) -> Option<HostPose>) {
+    /// Refreshes every part's world pose from its host now (poses otherwise only move
+    /// at [`MechWorld::step`]). Command-time checks that judge by pose — belt
+    /// parallelism and length, crank reach, winch distance — must call this first,
+    /// or a same-tick mount on a turned host is judged at its mount-time pose.
+    pub fn refresh_poses(&mut self, host_pose: &impl Fn(u32, u32) -> Option<HostPose>) {
+        self.update_world_poses(host_pose);
+    }
+
+    fn update_world_poses(&mut self, host_pose: &impl Fn(u32, u32) -> Option<HostPose>) {
         let ids: Vec<MechId> = self.parts.keys().copied().collect();
         for id in ids {
             let (host, local_pos, local_axis) = {
@@ -354,7 +213,7 @@ impl MechWorld {
             };
             let (wp, wa) = match host {
                 MountHost::World => (local_pos, local_axis.normalize_or(DVec3::X)),
-                MountHost::Entity(e) => match host_pose(e) {
+                MountHost::Entity(e, node) => match host_pose(e, node) {
                     Some(h) => (
                         h.position + h.orientation * local_pos,
                         (h.orientation * local_axis).normalize_or(DVec3::X),
@@ -374,19 +233,66 @@ impl MechWorld {
         dt: f64,
         axle_torque: &BTreeMap<MechId, f64>,
         axle_load: &BTreeMap<MechId, f64>,
+        active_islands: &[bool],
     ) {
         let mut speeds: BTreeMap<MechId, (f64, f64, f64)> = BTreeMap::new();
-        for island in &self.islands {
+        // Slider parts written directly by id: (speed m/s, translation m).
+        let mut slider_state: BTreeMap<MechId, (f64, f64)> = BTreeMap::new();
+        // A parked island's angles and speeds stay where they parked: advancing them by
+        // the frozen speeds would wind its rotors and spin its shafts unseen (mech #1).
+        for (island, &active) in self.islands.iter_mut().zip(active_islands) {
+            if !active {
+                continue;
+            }
+            // A driven crank's place wraps to [0, 2π) in the drivetrain
+            // itself, and its slider's place re-derives from the wrapped
+            // angle: the saved angle is then the exact place a rebuild
+            // seeds, so a restored world steps bit-for-bit (g3-gate-mount).
+            for (slider_id, drive) in &island.drives {
+                let crank_node = island.axle_node[&drive.axle];
+                let wrapped = island.drivetrain.coord(crank_node).rem_euclid(TAU);
+                island.drivetrain.set_coord(crank_node, wrapped);
+                let x = creeer_mech::crank_slider_x(wrapped, drive.crank_radius, drive.pitman_len);
+                island
+                    .drivetrain
+                    .set_coord(island.slider_node[slider_id], x);
+            }
             for (&axle_id, &node) in &island.axle_node {
                 let speed = island.drivetrain.speed(node);
-                let prev_angle = self.parts.get(&axle_id).map_or(0.0, |p| p.angle);
-                let angle = (prev_angle + speed * dt).rem_euclid(TAU);
+                // A crank with sliders takes its angle from its drivetrain
+                // place (just wrapped); other axles advance by speed·dt.
+                let is_crank = island.drives.values().any(|d| d.axle == axle_id);
+                let angle = if is_crank {
+                    island.drivetrain.coord(node)
+                } else {
+                    let prev_angle = self.parts.get(&axle_id).map_or(0.0, |p| p.angle);
+                    (prev_angle + speed * dt).rem_euclid(TAU)
+                };
                 let net_tau = axle_torque.get(&axle_id).copied().unwrap_or(0.0)
                     + axle_load.get(&axle_id).copied().unwrap_or(0.0);
                 speeds.insert(axle_id, (speed, angle, net_tau));
             }
+            for (&slider_id, &node) in &island.slider_node {
+                let pitman_len = match self.parts[&slider_id].kind {
+                    super::types::MechKind::Slider { pitman_len, .. } => pitman_len,
+                    _ => 0.0,
+                };
+                slider_state.insert(
+                    slider_id,
+                    (
+                        island.drivetrain.speed(node),
+                        island.drivetrain.coord(node) - pitman_len,
+                    ),
+                );
+            }
         }
         for p in self.parts.values_mut() {
+            if let Some(&(speed, translation)) = slider_state.get(&p.id) {
+                p.speed = speed;
+                p.angle = translation;
+                p.torque = 0.0;
+                continue;
+            }
             let key = p.axle.unwrap_or(p.id);
             if let Some(&(speed, angle, tau)) = speeds.get(&key) {
                 p.speed = speed;
@@ -394,5 +300,23 @@ impl MechWorld {
                 p.torque = tau;
             }
         }
+    }
+
+    /// The discovered crank-slider drives as `(crank pin part, slider part)`
+    /// pairs, in slider id order: what a pitman may be drawn between, and
+    /// what stops existing the tick a datum leaves tolerance.
+    pub fn crank_drives(&self) -> Vec<(MechId, MechId)> {
+        let mut out: Vec<(MechId, MechId)> = self
+            .islands
+            .iter()
+            .flat_map(|i| {
+                i.drives
+                    .iter()
+                    .map(|(&slider, d)| (d.pin, slider))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        out.sort_by_key(|&(_, slider)| slider);
+        out
     }
 }

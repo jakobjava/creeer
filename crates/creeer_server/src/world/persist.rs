@@ -87,6 +87,9 @@ impl ServerWorld {
             this.items.laid.insert(id, (item, at, turn));
             this.items.laid_log.push(id);
         }
+        // Legacy felled parts (pre-v24 saves) migrate to born solids after the saved
+        // solids are back, below; their records are kept aside here.
+        let (legacy_parts, legacy_hinged) = (save.trees.parts.clone(), save.trees.hinged.clone());
         this.restore_trees(save.trees);
         // Each solid's current shape (SOLI, version 18+): the body a solid
         // entity carries in `WRLD` comes back cuttable, cells and all.
@@ -102,8 +105,33 @@ impl ServerWorld {
             .into_iter()
             .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
             .collect();
+        let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
+        this.migrate_saved_parts(legacy_parts, legacy_hinged);
+        // Bonded crowns come back as one compound body each (version 24's
+        // separate piece bodies merge here; version 25's are verified).
+        this.rebuild_compounds_after_load();
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
+        }
+        // Each built structure's part solids (SOLI, version 24+): a notched
+        // member comes back with its notch. A pre-v24 save kept none:
+        // rebuild virgin part solids from its saved elements.
+        this.building.part_solids = save
+            .solids
+            .parts
+            .into_iter()
+            .map(|(id, parts)| {
+                (
+                    EntityId(id),
+                    parts
+                        .into_iter()
+                        .map(super::building_part_solid::PartSolid::from_saved)
+                        .collect(),
+                )
+            })
+            .collect();
+        for id in built_ids {
+            this.rebuild_part_solids(id);
         }
         for (at, volume) in save.pits {
             this.digging.pits.insert(
@@ -112,16 +140,17 @@ impl ServerWorld {
             );
         }
         {
-            let (parts, belts, next_id, next_belt, revision) = (
+            let (parts, belts, next_id, next_belt, revision, elem_state) = (
                 save.mech.parts,
                 save.mech.belts,
                 save.mech.next_id,
                 save.mech.next_belt,
                 save.mech.revision,
+                save.mech.elem_state,
             );
             this.mech
                 .world
-                .restore(parts, belts, next_id, next_belt, revision);
+                .restore(parts, belts, next_id, next_belt, revision, elem_state);
         }
         this.next_machine = save.machines.iter().map(|m| m.id + 1).max().unwrap_or(1);
         this.machines = (save.machines.iter())
@@ -192,13 +221,15 @@ impl ServerWorld {
                 .filter(|p| p.1 > 0.0)
                 .collect(),
             mech: {
-                let (parts, belts, next_id, next_belt, revision) = self.mech.world.snapshot();
+                let (parts, belts, next_id, next_belt, revision, elem_state) =
+                    self.mech.world.snapshot();
                 creeer_sim::save::SavedMech {
                     parts,
                     belts,
                     next_id,
                     next_belt,
                     revision,
+                    elem_state,
                 }
             },
             solids: creeer_sim::save::SavedSolids {
@@ -207,6 +238,10 @@ impl ServerWorld {
                     .collect(),
                 standing: (self.solids.standing.iter())
                     .map(|(id, s)| (*id, s.spec()))
+                    .collect(),
+                parts: (self.building.part_solids.iter())
+                    .filter(|(id, _)| self.building.built.contains_key(id))
+                    .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))
                     .collect(),
             },
         }

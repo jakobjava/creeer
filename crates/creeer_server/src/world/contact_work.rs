@@ -14,10 +14,8 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, WorkKind, apply_contact};
-
-/// Minimum Vickers hardness ratio (`tool / rock`) required to chip/knap brittle stone
-/// (granite/limestone hammerstones & steel hammers knap chert; soft wood sticks cannot).
-pub(super) const HARDNESS_RATIO: f64 = 0.25;
+use creeer_sim::solid::{SolidBody, SolidHit};
+mod lay;
 
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
@@ -71,54 +69,99 @@ impl ServerWorld {
         self.items.densities.as_ref().and_then(|d| d.law(material))
     }
 
-    /// Unified strike handler on any dynamic body (`SolidBody`, felled log, loose wooden piece,
-    /// built member, or brittle stone). Returns `Some(volume_removed)` if handled as matter work.
-    pub(super) fn contact_body(
+    /// The one strike handler on any dynamic body, grained or grainless
+    /// alike: the struck material's law decides what the contact does
+    /// (wood notch/cleave/saw/peel, stone chip, bore) through the one
+    /// sizing in `apply_contact`. `by` is the striker told of the outcome
+    /// (none for a machine blow, which tells nobody and takes no
+    /// crowned/member pre-emptions). Returns the volume removed.
+    pub(super) fn work_body(
         &mut self,
-        by: EntityId,
+        by: Option<EntityId>,
         id: EntityId,
         (at, way): (DVec3, DVec3),
         (energy, impulse, locked): (f64, f64, &LockedHead),
     ) -> Option<f64> {
-        // 1. Felled tree part with branches still attached: limb near branches, or buck across
-        //    preserving crown biomass on the upper section (clean limbed logs become SolidBody!).
-        if let Some(vol) = self.try_limb_or_buck_crowned(by, id, (at, way), (energy, locked)) {
+        // Hand strikes only: a built FEA member pre-empts the generic path
+        // (re-sliced from its part solid, W3-10). A felled crown needs no
+        // pre-emption: its stem and branches are born solids, struck like
+        // any solid (W3-7).
+        if let Some(by) = by
+            && let Some(vol) =
+                self.strike_built_member(by, id, (at, way), (energy, impulse, locked))
+        {
             return Some(vol);
         }
-        // 2. Built FEA structure member: cut member cleanly.
-        if let Some(vol) = self.cut_member(by, id, at, (energy, locked)) {
-            return Some(vol);
-        }
-        // 3. Workable solid (already a SolidBody, felled limbed log, or loose wooden Item::Piece).
-        let is_wood_workable = self
-            .solids
-            .bodies
-            .get(&id)
-            .is_some_and(|s| s.grain.is_some())
-            || self.trees.parts.contains_key(&id)
-            || self.items.bodies.get(&id).is_some_and(|item| {
-                matches!(item, Item::Piece(p, inside) if inside.is_empty() && p.wall == 0.0
-                    && self.items.densities.as_ref().is_some_and(|d| d.is_wood(&p.material)))
-            });
-        if !is_wood_workable {
+        // Workable matter (already a SolidBody - a felled stem or branch
+        // included - or a loose solid piece): any material. Containers
+        // (hollow pieces) stay unworked.
+        let workable = self.solids.bodies.contains_key(&id)
+            || self.items.bodies.get(&id).is_some_and(
+                |item| matches!(item, Item::Piece(p, inside) if inside.is_empty() && p.wall == 0.0),
+            );
+        if !workable {
             return None;
         }
 
-        // Staged promotion (C6): transform with the effective orientation
-        // (`body * align`); nothing persists unless a changed cut commits.
-        let (mut solid, align) = self.ensure_solid(id)?;
-        let idx = self.index(id)?;
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+        // The piece struck and its world pose. A compound crown is one entity
+        // of several solids: the piece is whichever solid's surface the aimed
+        // point lies on (its own cast, as the single solid's below), scored by
+        // how close its cast lands to the aimed point.
+        let (mut solid, piece_id, pos, turn, hit) = if self.is_compound(id) {
+            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
+            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
+                let (Some(sol), Some((ppos, pturn))) = (
+                    self.solids.bodies.get(&pid).cloned(),
+                    self.piece_world_pose(pid),
+                ) else {
+                    continue;
+                };
+                let pinv = pturn.conjugate();
+                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
+                let p_at = pinv * (at - ppos);
+                let Some(h) = sol
+                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
+                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
+                else {
+                    continue;
+                };
+                let score = (ppos + pturn * h.point - at).length();
+                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
+                    best = Some((score, pid, sol, ppos, pturn, h));
+                }
+            }
+            let (_, pid, sol, ppos, pturn, h) = best?;
+            (sol, pid, ppos, pturn, h)
+        } else {
+            // Staged promotion (C6): transform with the effective orientation
+            // (`body * align`); nothing persists unless a changed cut commits.
+            let (sol, align) = self.ensure_solid(id)?;
+            let idx = self.index(id)?;
+            let s = &self.world.bodies[idx].structure;
+            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+            let inv = turn.conjugate();
+            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
+            let at_local = inv * (at - pos);
+            let hit = sol
+                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+            (sol, id, pos, turn, hit)
+        };
+        // The struck body's velocity at the piece's origin (a flake split
+        // off below inherits its parent's motion there, LAWS 3).
+        let (vel, spin) = match self.index(id) {
+            Some(idx) => {
+                let s = &self.world.bodies[idx].structure;
+                let spin = s.angular_velocity[0];
+                (s.velocity[0] + spin.cross(pos - s.position[0]), spin)
+            }
+            None => (DVec3::ZERO, DVec3::ZERO),
+        };
         let inv = turn.conjugate();
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-        let at_local = inv * (at - pos);
-        let hit = solid
-            .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-            .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
 
         let grain = solid.grain.unwrap_or(DVec3::Z);
-        let turned = self.blade_turned(by);
+        let turned = by.is_some_and(|b| self.blade_turned(b));
         // Compute natural blade orientation in body-local space:
         // turned == false -> across grain; turned == true -> along grain (cleave / rip planks!).
         let perp_grain = grain
@@ -127,7 +170,9 @@ impl ServerWorld {
         let edge_local = if turned { grain } else { perp_grain };
 
         let Some(law) = self.workpiece_law(&solid.material) else {
-            self.note(by, format!("no material data for {}", solid.material));
+            if let Some(by) = by {
+                self.note(by, format!("no material data for {}", solid.material));
+            }
             return Some(0.0);
         };
         let contact = self.locked_contact(
@@ -141,7 +186,9 @@ impl ServerWorld {
         let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
             Ok(o) => o,
             Err(why) => {
-                self.note(by, why.into());
+                if let Some(by) = by {
+                    self.note(by, why.into());
+                }
                 return Some(0.0);
             }
         };
@@ -158,16 +205,117 @@ impl ServerWorld {
             self.wear_head(entity, outcome.wear_m3);
         }
 
-        // Spawn conserved wood chips / sawdust or peeled bark strip.
+        // What came off, conserved whole: peeled bark, a stone flake or
+        // grit, or wood chips/sawdust.
         let hit_world = pos + turn * hit.point;
+        let mut chip_note: Option<String> = None;
         if outcome.kind == WorkKind::Peel {
-            self.lay_bark_strip(&material_name, removed_mass, hit_world);
-        } else if removed_mass > 1e-4 {
-            self.lay_wood_chips(&material_name, density, removed_mass, hit_world);
+            let patch_radius = match &outcome.cut {
+                creeer_sim::solid::SolidCut::Peel { radius, .. } => *radius,
+                _ => 0.0,
+            };
+            self.lay_bark_strips(
+                &material_name,
+                removed_mass,
+                hit_world,
+                patch_radius,
+                Some(density),
+            );
+        } else if outcome.kind == WorkKind::Chip {
+            // The removed mass whole, at the hit in the (edge, across,
+            // normal) frame: a flake solid of exactly the removed volume
+            // where the stone's grains hold its margin, else grit.
+            use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody};
+            let n_w = (turn * hit.normal).normalize_or(DVec3::Z);
+            let e0 = turn * edge_local;
+            let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
+            let a_w = n_w.cross(e_w);
+            let grain = law.grain_size.unwrap_or(0.0);
+            // The flake the removed volume was, L × 0.8L × 0.2L: ellipsoid
+            // volume (π/6)·0.16·L³, and a lump cell measures its
+            // ellipsoid's volume, so a lump of these proportions has
+            // exactly the removed mass.
+            let flake_len =
+                creeer_math::det::cbrt(outcome.removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
+            let crumbles = grain > 0.1 * 0.2 * flake_len
+                || outcome.removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
+            let mut note = None;
+            if !crumbles {
+                let half = DVec3::new(flake_len * 0.5, flake_len * 0.4, flake_len * 0.1);
+                let mut flake = SolidBody::from_base(
+                    SolidBase::Lump {
+                        half,
+                        surface: FaceSurface::Natural,
+                    },
+                    &material_name,
+                    density,
+                    None,
+                );
+                // The flake is the parent's own matter severed (the cut
+                // above already removed its mass from the parent): heat
+                // state is intensive, so inheriting it unchanged scales
+                // the carried enthalpy by the flake's mass share exactly
+                // as `heat_state::enthalpy_joules` books severed matter
+                // (G3.2 step 2; a cold-born flake invented the removal).
+                flake.heat = solid.heat;
+                let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
+                let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
+                    .normalize();
+                if let Some(mut body) = super::solids::body_for_solid(
+                    &flake,
+                    spot,
+                    fturn,
+                    self.items.densities.as_ref(),
+                ) {
+                    body.structure.velocity[0] = vel + spin.cross(spot - pos);
+                    body.structure.angular_velocity[0] = spin;
+                    body.solver.reset_history(&body.structure);
+                    let piece = creeer_sim::making::piece_of(&flake, grain);
+                    let fid = self.add_unlifted(body);
+                    self.solids.bodies.insert(fid, flake);
+                    note = Some(format!(
+                        "a flake came off: {}",
+                        creeer_sim::items::kit::describe(&Item::Piece(piece, Vec::new()))
+                    ));
+                }
+            }
+            chip_note = Some(note.unwrap_or_else(|| {
+                self.lay_bulk(
+                    &material_name,
+                    density,
+                    removed_mass,
+                    hit_world,
+                    grain,
+                    0.6,
+                    800.0,
+                    0.12,
+                );
+                format!(
+                    "it crumbled: {:.0} g of grit came off",
+                    removed_mass * 1000.0
+                )
+            }));
+        } else if removed_mass > 0.0 {
+            // Any removal lays its matter whole, however small: the solid
+            // has lost the volume either way (LAWS 3).
+            self.lay_bulk(
+                &material_name,
+                density,
+                removed_mass,
+                hit_world,
+                0.03,
+                0.35,
+                2700.0,
+                0.0,
+            );
         }
 
-        let count = self.commit_solid(id, solid, Some(cut_msg));
-        let msg = match (outcome.kind, count) {
+        // A chip split off after the cut: told as the whole shape (one cut message follows one
+        // revision). A compound piece's commit re-tells its whole kind instead.
+        // A stone chip's own note (a flake/grit laid above) takes precedence.
+        let told = outcome.chips.is_empty().then_some(cut_msg);
+        let count = self.commit_solid(piece_id, solid, told);
+        let msg = chip_note.unwrap_or_else(|| match (outcome.kind, count) {
             (WorkKind::Cleave, n) if n >= 2 => format!("cleaved along grain into {n} pieces"),
             (WorkKind::Cleave, _) => "split deepening along grain".into(),
             (WorkKind::Saw, n) if n >= 2 => format!("sawn through into {n} pieces"),
@@ -177,57 +325,10 @@ impl ServerWorld {
             (WorkKind::Notch, _) => "notch carved".into(),
             (WorkKind::Bore, _) => "hole bored".into(),
             (WorkKind::Chip, _) => "chipped".into(),
-        };
-        self.note(by, msg);
-        Some(outcome.removed_m3)
-    }
-
-    /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.
-    pub(super) fn lay_wood_chips(&mut self, material: &str, density: f64, mass: f64, at: DVec3) {
-        if mass <= 0.0 {
-            return;
-        }
-        let chips = Item::Bulk(Bulk {
-            mass,
-            composition: vec![(material.to_owned(), 1.0)],
-            temperature: 288.15,
-            specific_heat: 2700.0,
-            grain: 0.03,
-            bulk_density: 0.35 * density,
         });
-        let up = character::plumb(&self.world, at);
-        self.lay(chips, at, DQuat::from_rotation_arc(DVec3::Z, up));
-    }
-
-    /// Lays a real mass-conserving bark strip peeled from wood at `at`.
-    pub(super) fn lay_bark_strip(&mut self, _wood: &str, mass: f64, at: DVec3) {
-        let bast_name = "spruce_bast";
-        let rho = self
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.of(bast_name))
-            .unwrap_or(450.0);
-        let vol = (mass / rho).max(1e-5);
-        let width = 0.07;
-        let thick = creeer_sim::making::BARK;
-        let length = (vol / (width * thick)).clamp(0.25, 1.10);
-        let strip = Item::Piece(
-            Piece::solid(
-                bast_name,
-                rho,
-                Form::Block {
-                    size: DVec3::new(length, width, thick),
-                },
-            ),
-            Vec::new(),
-        );
-        let up = character::plumb(&self.world, at);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            strip,
-            at + side * 0.18 + up * 0.08,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
+        if let Some(by) = by {
+            self.note(by, msg);
+        }
+        Some(outcome.removed_m3)
     }
 }

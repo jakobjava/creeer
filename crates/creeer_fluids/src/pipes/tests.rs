@@ -2,11 +2,16 @@
 //! on its system curve, a check valve, the books.
 
 use super::friction::{colebrook, darcy};
-use super::{LinkKind, Liquid, Network, NodeKind};
+use super::{FluidPresets, LinkKind, Liquid, Network, NodeKind};
 use creeer_math::det;
 
 const G: f64 = 9.80665;
-const WATER: Liquid = Liquid::WATER_20C;
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 /// The Moody chart's points (L. F. Moody, Trans. ASME 66, 1944; the Colebrook equation):
 /// smooth pipe at Re 10⁵ and 10⁶, ε/D 10⁻³ at 10⁵ and 10⁷, the fully rough limit
@@ -39,7 +44,7 @@ fn friction_follows_the_moody_chart() {
 /// (Hagen–Poiseuille), exactly.
 #[test]
 fn laminar_flow_is_hagen_poiseuille() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let (a, b) = (
         net.node(0.0, NodeKind::Reservoir, 0.1),
         net.node(0.0, NodeKind::Reservoir, 0.0),
@@ -56,8 +61,8 @@ fn laminar_flow_is_hagen_poiseuille() {
         },
     );
     assert!(net.step(1.0).converged);
-    let exact = std::f64::consts::PI * det::pow(0.005, 4.0) * WATER.density * G * 0.1
-        / (128.0 * WATER.viscosity * 10.0);
+    let exact = std::f64::consts::PI * det::pow(0.005, 4.0) * water().density * G * 0.1
+        / (128.0 * water().viscosity * 10.0);
     assert!(
         (net.links[pipe].flow / exact - 1.0).abs() < 1e-9,
         "{} m³/s, {exact}",
@@ -69,7 +74,7 @@ fn laminar_flow_is_hagen_poiseuille() {
 /// level falls as √H = √H₀ − (a/A)·√(g/2)·t (Torricelli), 2 m to 0.5 m in 162.6 s.
 #[test]
 fn a_tank_drains_as_torricelli() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let tank = net.node(
         0.0,
         NodeKind::Tank {
@@ -107,7 +112,7 @@ fn a_tank_drains_as_torricelli() {
 /// 100 mm pipe settles where its curve meets the system's: H₀ − r·Q² = Δz + K·Q².
 #[test]
 fn a_pump_meets_its_system_curve() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let (low, high) = (
         net.node(0.0, NodeKind::Reservoir, 0.0),
         net.node(20.0, NodeKind::Reservoir, 20.0),
@@ -138,7 +143,7 @@ fn a_pump_meets_its_system_curve() {
     let q = net.links[pump].flow;
     // The system's K at this flow's friction factor.
     let area = 0.25 * std::f64::consts::PI * 0.01;
-    let re = WATER.density * q / area * 0.1 / WATER.viscosity;
+    let re = water().density * q / area * 0.1 / water().viscosity;
     let k = darcy(re, 0.01) * 200.0 / 0.1 / (2.0 * G * area * area);
     let exact = det::pow((40.0 - 20.0) / (2000.0 + k), 0.5);
     assert!(
@@ -165,7 +170,7 @@ fn a_pump_meets_its_system_curve() {
 /// potential energy held).
 #[test]
 fn a_network_keeps_its_books() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let well = net.node(-5.0, NodeKind::Reservoir, -5.0);
     let tank = net.node(
         10.0,
@@ -213,7 +218,7 @@ fn a_network_keeps_its_books() {
 /// flows; opened again, the line runs.
 #[test]
 fn a_shut_valve_cuts_a_line_off() {
-    let mut net = Network::new(WATER, G);
+    let mut net = Network::new(water(), G);
     let res = net.node(0.0, NodeKind::Reservoir, 5.0);
     let (j1, j2) = (
         net.node(0.0, NodeKind::Junction { demand: 0.0 }, 0.0),

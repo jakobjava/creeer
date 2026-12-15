@@ -70,6 +70,17 @@ fn invented_materials_load_from_data_only() {
     approx(wood.youngs_modulus.at(20.0), 13.5e9, 1.0);
     approx(wood.ultimate_strength.at(20.0), 68e6, 1.0);
     approx(wood.compressive_strength.expect("compression"), 34e6, 1.0);
+    // Its invented reaction data (G3.2 step 0): no shipped wood shares these.
+    let reaction = wood.reaction.as_ref().expect("invented reaction data");
+    approx(reaction.higher_heating_value, 18.2e6, 1.0);
+    approx(reaction.pyrolysis_onset, 290.0 + 273.15, 1e-9);
+    assert!(
+        wood.decomposes.is_none(),
+        "one decomposition truth: the reaction onset only"
+    );
+    approx(reaction.yield_at(500.0 + 273.15), 0.34, 1e-12);
+    approx(reaction.born_moisture, 0.55, 1e-12);
+    approx(reaction.elements.carbon, 0.48, 1e-12);
     // Not a shipped wood in disguise: spruce's across-grain strength is 1.8 MPa.
     let spruce = materials.get("spruce_green").unwrap();
     assert!((wood.across.unwrap() - spruce.across.unwrap()).abs() > 1.0);
@@ -211,6 +222,12 @@ fn invented_wood_drives_every_cut_shape_and_the_section_check() {
     let graze = DVec3::new(-0.2, 0.0, 0.98).normalize();
     let peel = contact_cut(&log, &mat, hit, graze, DVec3::Y, wedge_tool).expect("graze");
     assert_eq!(peel.kind, WorkKind::Peel);
+    // Peel depth is this invented law's own bark thickness (12 mm, no
+    // shipped species' value), from data alone (g3-peel-species).
+    let SolidCut::Peel { depth, .. } = peel.cut else {
+        panic!("a peel plan");
+    };
+    approx(depth, 0.012, 1e-12);
     let tools = Recipe::all(&data).unwrap();
     let bow_saw = tools.iter().find(|t| t.name == "bow_saw").unwrap();
     let sawing = Contact {

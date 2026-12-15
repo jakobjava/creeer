@@ -204,11 +204,14 @@ fn deterministic() {
     let run = || {
         let mut c = Circuit::new();
         let mut probes = Vec::new();
+        let red = DeviceTable::reference()
+            .diode("RED_LED")
+            .expect("the shipped RED_LED row");
         for k in 0..40 {
             let (top, mid) = (c.node(), c.node());
             c.voltage_source(top, GROUND, 5.0 + f64::from(k));
             c.resistor(top, mid, 100.0);
-            c.diode(mid, GROUND, Diode::RED_LED);
+            c.diode(mid, GROUND, red);
             c.capacitor(mid, GROUND, 1e-3);
             probes.push(mid);
         }

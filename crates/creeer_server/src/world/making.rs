@@ -1,13 +1,15 @@
-//! Making by hand in the world (G1.6d, ADR-0030): a blow breaks the brittle item it lands on
-//! (`creeer_sim::making::knap`), a made thing whose binding a blow overcomes comes apart, bark
-//! is stripped from the branch in the hands, and a head is bound to the haft in the hands with
-//! a strip. Each is checked, done whole, and told to the player (what came of it, or why not).
+//! Making by hand in the world (G1.6d, ADR-0030; brittle stone through
+//! the generic contact path since W3-5): a made thing whose binding a
+//! blow overcomes comes apart, bark is stripped from the branch in the
+//! hands, and a head is bound to the haft in the hands with a strip.
+//! Each is checked, done whole, and told to the player (what came of
+//! it, or why not).
 
 use super::*;
 use creeer_math::glam::DQuat;
 use creeer_sim::items::kit::describe;
 use creeer_sim::items::{Form, Item, Piece};
-use creeer_sim::making::{self, Broken};
+use creeer_sim::making;
 
 /// How long a blow's contact lasts (s): a few milliseconds for stone or steel on wood or stone,
 /// so its peak force is about its impulse over this.
@@ -25,24 +27,6 @@ pub(super) enum Head {
 }
 
 impl ServerWorld {
-    /// Avatar `by`'s blow of `energy` (J) and impulse `j` (N·s) fell on body `on` with a head of
-    /// `striker_hardness` (Pa): a brittle item breaks only if the striker is hard enough; the made
-    /// thing that struck comes apart if its binding gives.
-    pub(super) fn broken_by(
-        &mut self,
-        by: EntityId,
-        entity: Option<EntityId>,
-        on: EntityId,
-        energy: f64,
-        j: f64,
-        striker_hardness: f64,
-    ) {
-        self.break_item_with_hardness(Some(by), on, energy, striker_hardness);
-        if let Some(entity) = entity {
-            self.binding_bears(by, entity, j / CONTACT);
-        }
-    }
-
     /// A blow whose peak force on the head is `force` (N) by what avatar `by` holds: if a made
     /// thing's binding gives, it comes apart.
     /// `force` (N) on `entity`'s head: if its binding gives, it comes apart.
@@ -80,79 +64,37 @@ impl ServerWorld {
         self.note(by, format!("{why}: it came apart"));
     }
 
-    /// Item body `id`, if a brittle piece, struck with `energy` (J) by a head of
-    /// `striker_hardness` (Pa): enforces material hardness (`ADR-0046`), so soft sticks cannot
-    /// knap chert while steel hammers and hard cobbles flake or crush it.
-    pub(super) fn break_item_with_hardness(
-        &mut self,
-        by: Option<EntityId>,
-        id: EntityId,
-        energy: f64,
-        striker_hardness: f64,
-    ) {
-        let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id) else {
-            return;
-        };
-        let breaks = (self.items.densities.as_ref()).and_then(|d| d.breaks(&piece.material));
-        let Some(breaks) = breaks.filter(|_| inside.is_empty()) else {
-            return;
-        };
-        let rock_hardness = (self.items.densities.as_ref())
-            .and_then(|d| d.hardness(&piece.material))
-            .unwrap_or(1.0e9);
-        if striker_hardness < super::contact_work::HARDNESS_RATIO * rock_hardness {
-            if let Some(by) = by {
-                self.note(by, format!("too soft to break {}", piece.material));
-            }
-            return;
+    /// Solid entity `id` as a piece, if it is a loose grainless solid (a
+    /// chipped core or a flake): the piece its shape gives it
+    /// (`making::piece_of`, same mass), so it can be bound as a head or
+    /// swung as any stone can.
+    pub(super) fn solid_piece(&self, id: EntityId) -> Option<Item> {
+        let solid = self.solids.bodies.get(&id)?;
+        if solid.grain.is_some() {
+            return None;
         }
-        let mut core = piece.clone();
-        let Some(broken) = making::knap(&mut core, &breaks, energy) else {
-            if let Some(by) = by {
-                self.note(by, "it only bruised it".into());
-            }
-            return;
-        };
-        let Some(i) = self.index(id) else { return };
-        let s = &self.world.bodies[i].structure;
-        let (at, turn) = (s.position[0], s.orientation[0]);
-        // The core and what broke off both lie still: laid, not bodies (`laid.rs`).
-        self.remove_item(id);
-        let core = Item::Piece(core, Vec::new());
-        if core
-            .extents()
-            .is_some_and(|e| e[0] <= super::laid::LAID_LARGEST)
-        {
-            self.lay(core, at, turn);
-        } else {
-            let new = self.add_item(core, at, false);
-            if let Some(k) = self.index(new) {
-                let b = &mut self.world.bodies[k];
-                b.structure.orientation[0] = turn;
-                b.solver.reset_history(&b.structure);
-            }
-        }
-        let (off, note) = match broken {
-            Broken::Flake(p) => {
-                let flake = Item::Piece(p, Vec::new());
-                let note = format!("a flake came off: {}", describe(&flake));
-                (flake, note)
-            }
-            Broken::Grit(g) => {
-                let note = format!("it crumbled: {:.0} g of grit came off", g.mass * 1000.0);
-                (Item::Bulk(g), note)
-            }
-        };
-        let up = character::plumb(&self.world, at);
-        let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
-        self.lay(
-            off,
-            at + side * 0.12,
-            DQuat::from_rotation_arc(DVec3::Z, up),
-        );
-        if let Some(by) = by {
-            self.note(by, note);
-        }
+        let grain = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law(&solid.material))
+            .map_or(0.0, |law| law.grain_size.unwrap_or(0.0));
+        Some(Item::Piece(
+            creeer_sim::making::piece_of(solid, grain),
+            Vec::new(),
+        ))
+    }
+
+    /// What avatar `by` holds as an item: its item body, or the piece a
+    /// loose grainless solid (a chipped core or flake) is as a piece —
+    /// the one held-stone reading for swinging, locking and binding.
+    pub(super) fn held_item(&self, by: EntityId) -> Option<Item> {
+        let held = self.carried(by)?;
+        self.items
+            .bodies
+            .get(&held)
+            .cloned()
+            .or_else(|| self.solid_piece(held))
     }
 
     /// Avatar `by` strips bark from the branch in its hands.
@@ -208,7 +150,13 @@ impl ServerWorld {
             _ => return Err(format!("a haft is a stick of {SHORTEST_HAFT} m or more")),
         };
         let head_item = match head {
-            Head::Body(id) => self.items.bodies.get(&id).cloned().ok_or("nothing there")?,
+            Head::Body(id) => self
+                .items
+                .bodies
+                .get(&id)
+                .cloned()
+                .or_else(|| self.solid_piece(id))
+                .ok_or("nothing there")?,
             Head::Lying(id) => self.lying_in_reach(by, id)?.0,
         };
         let Item::Piece(stone, _) = &head_item else {
@@ -235,7 +183,12 @@ impl ServerWorld {
         }
         match head {
             Head::Body(id) => {
-                self.remove_item(id);
+                if self.items.bodies.contains_key(&id) {
+                    self.remove_item(id);
+                } else {
+                    self.solids.bodies.remove(&id);
+                    self.remove_entity(id);
+                }
             }
             Head::Lying(id) => self.take_lying(id),
         }

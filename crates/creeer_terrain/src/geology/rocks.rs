@@ -40,6 +40,19 @@ pub struct Rock {
     pub breaks: Option<Breaks>,
     /// How hard it is to dig (G1.5).
     pub strength: Strength,
+    /// The surface's own Young's modulus (Pa): how stiff the ground itself is when
+    /// something presses on it (Hertz contact stiffness, T05a). Required data on
+    /// every row — a rock that is ground must state how it springs.
+    pub surface_modulus: f64,
+    /// The surface's Poisson's ratio ν (dimensionless, 0 < ν < 0.5).
+    pub surface_poisson: f64,
+    /// A loose row's soil-spring numbers (T08, `creeer_building::soil::Soil`):
+    /// slip at ultimate as a share of a post's diameter (dimensionless), its
+    /// stiffness-proportional damping c (s) and its axial/lateral interaction
+    /// exponent e (dimensionless). `Some` exactly on loose rows (load-checked).
+    pub ultimate_slip_share: Option<f64>,
+    pub soil_damping: Option<f64>,
+    pub soil_interaction: Option<f64>,
     /// The minerals its deposit's grade scales (indices into its `minerals`; none for most).
     pub graded: Vec<usize>,
 }
@@ -100,6 +113,18 @@ struct RockDef {
     cohesion: Option<String>,
     #[serde(default)]
     friction: Option<f64>,
+    // Required on every row (T05a): no default — a missing surface modulus or
+    // Poisson's ratio is a load error, never a code constant (LAWS law 2).
+    surface_modulus: String,
+    surface_poisson: f64,
+    // Loose rows only (T08): required there, refused on a solid row — the
+    // `from_defs` kind check, never a default (LAWS law 2).
+    #[serde(default)]
+    ultimate_slip_share: Option<f64>,
+    #[serde(default)]
+    soil_damping: Option<f64>,
+    #[serde(default)]
+    soil_interaction: Option<f64>,
     #[serde(default)]
     graded: Vec<String>,
 }
@@ -207,13 +232,14 @@ impl RockTable {
                 (Some(s), None, None) => Strength::Solid {
                     compressive: pressure(s)?,
                 },
-                (None, Some(c), Some(f)) if (0.0..90.0).contains(&f) => Strength::Loose {
+                // Below 55 degrees (audit M3): soils stay under ~50; bearing factors overflow toward 90.
+                (None, Some(c), Some(f)) if (0.0..55.0).contains(&f) => Strength::Loose {
                     cohesion: pressure(c)?,
                     friction: f.to_radians(),
                 },
                 _ => {
                     return Err(context(
-                        "a strength, or a cohesion and a friction angle (0–90°)".into(),
+                        "a strength, or a cohesion and a friction angle (0-55 degrees)".into(),
                     ));
                 }
             };
@@ -223,6 +249,42 @@ impl RockTable {
             {
                 return Err(context(format!("strength {v} Pa")));
             }
+            let surface_modulus = parse_as(&r.surface_modulus, Dimension::PRESSURE)
+                .map_err(|e| context(e.to_string()))?;
+            if !(surface_modulus > 0.0 && surface_modulus.is_finite()) {
+                return Err(context("surface modulus must be positive".into()));
+            }
+            if !(r.surface_poisson > 0.0 && r.surface_poisson < 0.5) {
+                return Err(context(format!(
+                    "surface Poisson's ratio {} must be in (0, 0.5)",
+                    r.surface_poisson
+                )));
+            }
+            // A loose row's soil springs (T08): all three stated, positive and
+            // finite; a solid row states none (dead data is a load error).
+            let stated = |name: &str, v: Option<f64>| -> Result<f64, DataError> {
+                match v {
+                    Some(v) if v > 0.0 && v.is_finite() => Ok(v),
+                    Some(v) => Err(context(format!("{name} {v} must be positive"))),
+                    None => Err(context(format!("loose ground must state {name}"))),
+                }
+            };
+            let spring = match strength {
+                Strength::Loose { .. } => Some((
+                    stated("ultimate_slip_share", r.ultimate_slip_share)?,
+                    stated("soil_damping", r.soil_damping)?,
+                    stated("soil_interaction", r.soil_interaction)?,
+                )),
+                Strength::Solid { .. } => {
+                    if r.ultimate_slip_share.is_some()
+                        || r.soil_damping.is_some()
+                        || r.soil_interaction.is_some()
+                    {
+                        return Err(context("only loose ground states soil spring data".into()));
+                    }
+                    None
+                }
+            };
             let mut graded = Vec::with_capacity(r.graded.len());
             for name in &r.graded {
                 let k = (minerals.iter())
@@ -232,6 +294,11 @@ impl RockTable {
             }
             table.rocks.push(Rock {
                 strength,
+                surface_modulus,
+                surface_poisson: r.surface_poisson,
+                ultimate_slip_share: spring.map(|s| s.0),
+                soil_damping: spring.map(|s| s.1),
+                soil_interaction: spring.map(|s| s.2),
                 graded,
                 breaks,
                 color: parse_color(&r.color).ok_or_else(|| context("bad colour".into()))?,
@@ -327,3 +394,7 @@ fn parse_color(text: &str) -> Option<[u8; 3]> {
 fn plain<T>(defs: Vec<T>) -> Vec<(T, String)> {
     defs.into_iter().map(|d| (d, String::new())).collect()
 }
+
+#[cfg(test)]
+#[path = "rocks_tests.rs"]
+mod tests;

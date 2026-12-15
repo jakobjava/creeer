@@ -1,8 +1,8 @@
-//! Working trees with a made tool (G2.3, G2.8, the user's play): a flake as knapping gives it (a
-//! fifth as thick as long: 20 mm for a 10 cm one, thicker than a 36 mm haft's radius), split-hafted
-//! and bound with bast, cuts a standing tree and a felled stem, and its binding holds.
+//! Working trees with a made tool (G2.3, G2.8): a flake as knapping gives it (a fifth as thick
+//! as long), split-hafted and bound with bast, cuts a standing tree and a felled stem.
 
-use super::trees_tests::{chop, feller, put, stand, wait};
+use super::strike_aim_tests::strike_tree_command;
+use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::*;
 use creeer_net::message::Target;
 use creeer_sim::items::{Assembly, Edge, Form, Item, Piece};
@@ -44,7 +44,7 @@ pub(super) fn made_axe() -> Assembly {
 /// flake was thicker than the haft's radius, so only lashed on).
 #[test]
 fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     // The feller's spawned axe down first: hands take one thing (W3-4).
     w.apply(&Command::Drop, Some(ada)).unwrap();
@@ -52,13 +52,7 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
         .expect("in the hands");
     wait(&mut w, ada, 60);
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         assert!(
@@ -73,68 +67,140 @@ fn a_made_axe_cuts_a_standing_tree_and_holds_together() {
 /// the depth it cuts, not in a millisecond: taken so, every blow on a felled part broke it).
 #[test]
 fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
-    stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
-    let felled = |w: &ServerWorld| w.trees.felled.contains_key(&t.id);
-    chop(&mut w, ada, &t, 600, felled);
-    wait(&mut w, ada, 900);
-    let mut made = Some(made_axe());
-    let along = tree.crown_base + 1.0;
-    // Branches still on the felled part(s): the made axe's progress, counted physically.
-    let branches_left = |w: &ServerWorld| {
-        w.trees
-            .parts
-            .values()
-            .map(|p| {
-                (tree.nodes.iter().enumerate())
-                    .filter(|(_, n)| n.z >= p.from && n.z < p.to)
-                    .map(|(k, n)| n.branches.len().saturating_sub(p.off(k)))
-                    .sum::<usize>()
-            })
-            .sum::<usize>()
+    let (mut w, ada, t, tree, east) = axehand();
+    let r = tree.radius(0.7);
+    stand(&mut w, ada, &t, east, r + 0.6);
+    // Notch, then back cut (a one-sided notch can hang in the neighbours now that the
+    // crown collides; the fall itself is not this test's subject).
+    let whole = std::f64::consts::PI * r * r;
+    let half = |w: &ServerWorld| {
+        w.solids
+            .standing
+            .get(&t.id)
+            .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
+            .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
-    let before = branches_left(&w);
-    // (Through, measured: 221 blows, the binding holding all the while; 20 here for CI.)
-    for _ in 0..20 {
-        let Some((&id, part)) =
-            (w.trees.parts.iter()).find(|(_, p)| p.from <= along && along < p.to)
+    strike_until(&mut w, ada, &t, 400, half);
+    stand(&mut w, ada, &t, -east, r + 0.6);
+    wait(&mut w, ada, 90);
+    let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
+    strike_until(&mut w, ada, &t, 400, is_down);
+    for _ in 0..900 {
+        // settle cap: step until this tree's born solids sleep
+        wait(&mut w, ada, 1);
+        let resting = w
+            .solids
+            .stems
+            .iter()
+            .filter(|(_, tree_id)| **tree_id == t.id)
+            .all(|(id, _)| w.index(*id).is_none_or(|i| w.world.bodies[i].sleep.asleep));
+        if resting {
+            break;
+        }
+    }
+    let mut made = Some(made_axe());
+    // Progress counted physically: wood out, a bond severed, or the stem parted.
+    let progress = |w: &ServerWorld| -> (f64, usize, usize) {
+        let wood: f64 = w
+            .solids
+            .stems
+            .iter()
+            .filter(|(_, tree_id)| **tree_id == t.id)
+            .filter_map(|(id, _)| w.solids.bodies.get(id))
+            .map(|s| s.mass())
+            .sum();
+        let bonds = w.solids.bonds.len();
+        let stems = w.solids.stems.values().filter(|v| **v == t.id).count();
+        (wood, bonds, stems)
+    };
+    let before = progress(&w);
+    // (Through, measured: 221 blows holding; 20 here. Refused strikes retried, not counted.)
+    let mut landed = 0usize;
+    for _try in 0..200 {
+        if landed >= 20 {
+            break;
+        }
+        let Some(stem_id) = w
+            .solids
+            .stems
+            .iter()
+            .find(|(_, tree_id)| **tree_id == t.id)
+            .map(|(id, _)| *id)
         else {
             break;
         };
-        let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let (_, centre, _) = tree.part_mass(part);
-        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
+        let solid = w.solids.bodies[&stem_id].clone();
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
+        // The lowest stem point at least a metre from the butt end (a hanging stem's
+        // mid-span can be metres up in its neighbours; low sections stay reachable).
+        let butt_z = solid.pith.first().map_or(0.0, |p| p.z);
+        let mid = solid
+            .pith
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.z > butt_z + 1.0)
+            .min_by(|(_, a), (_, b)| {
+                let ha = {
+                    let world = pos + turn * **a;
+                    (world - w.ground_under(world)).dot(world.normalize())
+                };
+                let hb = {
+                    let world = pos + turn * **b;
+                    (world - w.ground_under(world)).dot(world.normalize())
+                };
+                ha.total_cmp(&hb)
+            })
+            .map_or(solid.pith[solid.pith.len() / 2], |(_, p)| *p);
+        let axis = pos + turn * mid;
         let up = axis.normalize();
-        let side = s.orientation[0] * DVec3::Z;
-        let feet = w.ground_under(axis + up.cross(side).normalize() * 0.9);
-        // Beside it once, then the tool in the hands (a carried thing stays where it was).
-        if let Some(m) = made.take() {
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis).reject_from(up).normalize_or(DVec3::X);
+        // Beside it every blow (the stem settles on its crown as bonds part), standing
+        // clear of the crown; the made tool goes in her hands on the first blow.
+        let feet = w.ground_under(axis + outward * 1.6);
+        // Stand beside it again only if she is no longer beside it (a put re-lays every
+        // trunk about her; beside a settled stem she simply stays).
+        if (me - axis).length() > 2.0 {
             put(&mut w, ada, feet);
             wait(&mut w, ada, 30);
+        }
+        if let Some(m) = made.take() {
             w.apply(&Command::Drop, Some(ada)).unwrap();
             w.put_in_hands(ada, Item::Made(Box::new(m)))
                 .expect("in the hands");
             wait(&mut w, ada, 60);
         }
         wait(&mut w, ada, 10);
-        let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let axis = s.position[0] + s.orientation[0] * (tree.centreline_at(along) - centre);
-        let up = axis.normalize();
+        // Aim last, from the stem's pose now (it settles between blows).
+        let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
+        let axis = pos + turn * mid;
+        let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let outward = (me - axis)
+            .reject_from(axis.normalize())
+            .normalize_or(DVec3::X);
+        // Aim at the upper face facing Ada so a downward swing meets the
+        // fallen stem squarely instead of glancing down its vertical bark.
+        let aim_side = (outward + axis.normalize()).normalize();
+        let at = super::trees_tests_d::surface_point(&w, stem_id, axis, aim_side);
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = Target {
-            body: Some(id),
-            at: axis + up * tree.surface_radius(along),
+            body: Some(stem_id),
+            at,
             seen: now,
         };
-        w.apply(
+        if w.apply(
             &Command::Strike {
                 target,
                 started: now,
             },
             Some(ada),
         )
-        .unwrap();
+        .is_err()
+        {
+            continue;
+        }
+        landed += 1;
         wait(&mut w, ada, 120);
         assert!(
             w.carried(ada).is_some(),
@@ -144,26 +210,27 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     }
     let notes = w.take_notes();
     // No note totals the cut (ADR-0053 deleted the "% through" strings): the cut itself
-    // is the evidence — wood taken out of the stem at `along`, or the stem severed there.
+    // is the evidence — wood taken out of the stem, a bond severed, or the stem parted.
     assert!(
         !notes.iter().any(|(_, n)| n.contains("% through")),
         "a percentage note remains: {notes:?}"
     );
-    let progressed = branches_left(&w) < before
-        || !w
-            .trees
-            .parts
-            .values()
-            .any(|p| p.from <= along && along < p.to)
+    let after = progress(&w);
+    let progressed = after.0 < before.0 - 1e-9
+        || after.1 < before.1
+        || after.2 > before.2
         || notes.iter().any(|(_, n)| n.contains("cut through"));
-    assert!(progressed, "it cut nothing: {notes:?}");
+    assert!(
+        progressed,
+        "it cut nothing: {before:?} -> {after:?}, {notes:?}"
+    );
 }
 
 /// The whole of it as a player does it (the user's play, G2.8): a chert core knapped with a
 /// hammerstone, a branch stripped, the sharpest flake bound on, and a standing tree struck.
 #[test]
 fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
-    let (mut w, ada, t, tree, east) = feller();
+    let (mut w, ada, t, tree, east) = axehand();
     stand(&mut w, ada, &t, east, tree.radius(0.7) + 0.6);
     // The feller's spawned axe down: she makes her tools by hand from here.
     w.apply(&Command::Drop, Some(ada)).unwrap();
@@ -216,40 +283,102 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
         c.sort_by(|a, b| b.1.total_cmp(&a.1));
         c.into_iter().map(|c| c.0).collect()
     };
+    // Aiming at a body's top, as a player sees it.
+    let aim_top = |w: &ServerWorld, id: EntityId| -> Target {
+        let body = &w.world.bodies[w.index(id).unwrap()];
+        let c = body.structure.position[0];
+        let up = character::plumb(&w.world, c);
+        let half = body.shapes[0].1.extent(body.structure.orientation[0], up);
+        #[allow(clippy::cast_precision_loss)]
+        let seen = w.tick as f64;
+        Target {
+            body: Some(id),
+            at: c + up * half,
+            seen,
+        }
+    };
     pick(&mut w, hammer);
+    // Bob holds the core fast while Ada knaps it three times (a loose
+    // core struck full swing skitters away; both stand steered).
+    let bob = w.avatar_of("bob");
+    let wait_both = |w: &mut ServerWorld, n: u32| {
+        for _ in 0..n {
+            w.steer(ada, &AvatarInput::default());
+            w.steer(bob, &AvatarInput::default());
+            w.step();
+        }
+    };
+    wait_both(&mut w, 30);
+    // Bob walks from the spawn to the core (Ada stands by her tree).
+    let core_at = w.items.laid[&chert(&w)[0]].1;
+    for _ in 0..1800 {
+        let me = w.world.bodies[w.index(bob).unwrap()].structure.position[0];
+        let up = me.normalize();
+        let d = (core_at - me).reject_from(up);
+        if d.length() <= 1.2 {
+            break;
+        }
+        let walk = d.normalize() * (d.length() - 1.2).clamp(0.3, 1.2);
+        w.steer(ada, &AvatarInput::default());
+        w.steer(
+            bob,
+            &AvatarInput {
+                walk,
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+    }
+    w.apply(
+        &Command::Pick {
+            loose: chert(&w)[0],
+            pocket: false,
+        },
+        Some(bob),
+    )
+    .unwrap();
+    wait_both(&mut w, 60);
+    let core = w.carried(bob).expect("bob holds the core");
     for _ in 0..3 {
-        let core = chert(&w)[0];
         #[allow(clippy::cast_precision_loss)]
         let started = w.tick as f64;
         w.apply(
-            &Command::StrikeLoose {
-                loose: core,
+            &Command::Strike {
+                target: aim_top(&w, core),
                 started,
             },
             Some(ada),
         )
         .unwrap();
-        wait(&mut w, ada, 130);
+        wait_both(&mut w, 160);
     }
+    w.apply(&Command::Drop, Some(bob)).unwrap();
+    wait_both(&mut w, 30);
     w.apply(&Command::Drop, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
     pick(&mut w, stick);
     w.apply(&Command::Strip, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
-    let sharp = |w: &ServerWorld, k: u64| matches!(&w.items.laid[&k].0, Item::Piece(p, _) if p.edge.is_some_and(|e| e.angle < 0.8));
-    let flake = (chert(&w).into_iter()).find(|&k| sharp(&w, k));
-    let flake = flake.unwrap_or_else(|| panic!("no flake: {:?}", w.take_notes()));
-    w.apply(&Command::BindLying(flake), Some(ada)).unwrap();
+    // The sharpest flake: the heaviest thin chert solid lying there.
+    let flake = w
+        .solids
+        .bodies
+        .iter()
+        .filter(|(_, s)| s.material == "chert")
+        .filter_map(|(id, s)| {
+            let (lo, hi) = s.bounds()?;
+            let e = hi - lo;
+            (e.min_element() < 0.35 * e.max_element()).then_some((*id, s.mass()))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| panic!("no flake: {:?}", w.take_notes()));
+    w.apply(&Command::Bind(aim_top(&w, flake)), Some(ada))
+        .unwrap();
     wait(&mut w, ada, 30);
     println!("{:?}", w.take_notes());
     for _ in 0..5 {
-        #[allow(clippy::cast_precision_loss)]
-        let now = w.tick as f64;
-        let strike = Command::StrikeTree {
-            tree: t.id,
-            height: 0.7,
-            started: now,
-        };
+        let strike = strike_tree_command(&w, ada, &t, &tree, 0.7);
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
         let notes = w.take_notes();

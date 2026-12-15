@@ -1,6 +1,7 @@
 //! Tools are items, part 3 (split from `tools_items_tests2.rs` for the line limit):
 //! review blockers/minor 4 — drop-to-empty miss, locked-entity wear, unknown material.
 
+use super::tools_items_tests::steel_axe;
 use super::tools_items_tests::{held_swing, log_and_ada};
 use super::trees_tests::wait;
 use super::*;
@@ -12,7 +13,7 @@ fn a_tool_dropped_mid_raise_lands_no_blow() {
     // Blocker 2 (review): a tool dropped mid-raise must not cut — empty hands at
     // the blow miss, however the swing was locked when it began.
     let (mut w, ada, id, at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let before = w.solids.bodies[&id].volume();
     #[allow(clippy::cast_precision_loss)]
@@ -49,7 +50,7 @@ fn a_swap_wears_the_axe_not_the_stone() {
     // Blocker 3 (review): wear (and binding load) go to the entity locked at the
     // swing's start, never to whatever is carried at the blow.
     let (mut w, ada, id, at, _way) = log_and_ada();
-    w.apply(&Command::HandTool { tool: 2 }, Some(ada)).unwrap();
+    steel_axe(&mut w, ada);
     wait(&mut w, ada, 30);
     let axe = w.carried(ada).expect("the axe in hand");
     #[allow(clippy::cast_precision_loss)]

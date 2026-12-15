@@ -2,11 +2,13 @@
 //! commands, ticks [`creeer_sim::mech_world::MechWorld`] alongside the physics step, feeds
 //! Newton's-third-law forces/torques into `world.bodies`, and builds replicated [`MechNetState`].
 
-use super::{DT, ServerWorld};
+use super::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{MechBeltView, MechCommand, MechNetState, MechPartView, MechSpec};
-use creeer_sim::mech_world::{BodyProbe, HostPose, MechKind, MechWorld, MountHost, StepContext};
+use creeer_net::message::{
+    MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec,
+};
+use creeer_sim::mech_world::{MechKind, MechWorld, MountHost, RotorGeom};
 use std::collections::BTreeMap;
 
 /// Server-owned mechanical runtime state.
@@ -14,9 +16,9 @@ use std::collections::BTreeMap;
 pub(super) struct MechState {
     pub(super) world: MechWorld,
     /// Player avatar -> `(crank_part_id, dir)` while actively turning a hand crank.
-    cranks: BTreeMap<EntityId, (u32, i8)>,
+    pub(super) cranks: BTreeMap<EntityId, (u32, i8)>,
     /// One-tick mechanical loads applied to `world.bodies`, cleared after `world.step()`.
-    applied: Vec<(usize, DVec3, DVec3)>,
+    pub(super) applied: Vec<(usize, usize, DVec3, DVec3)>,
 }
 
 impl MechState {
@@ -44,6 +46,10 @@ fn spec_to_kind(spec: MechSpec) -> MechKind {
             length,
             chord,
             pitch,
+            // The palette mounts sails; float and pocket rotors are built by
+            // geometry data the wire does not carry yet (their extension
+            // rides the next MechSpec bump, sequenced with face-mesh).
+            rotor: RotorGeom::Sail,
         },
         MechSpec::Winch { radius, max_rope } => MechKind::Winch { radius, max_rope },
         MechSpec::Cam {
@@ -56,6 +62,8 @@ fn spec_to_kind(spec: MechSpec) -> MechKind {
             arm_len,
         },
         MechSpec::Saw { radius, kerf } => MechKind::Saw { radius, kerf },
+        MechSpec::CrankPin { offset } => MechKind::CrankPin { offset },
+        MechSpec::Slider { mass, pitman_len } => MechKind::Slider { mass, pitman_len },
     }
 }
 
@@ -65,11 +73,16 @@ fn kind_to_spec(kind: MechKind) -> MechSpec {
         MechKind::Gear { radius, teeth } => MechSpec::Gear { radius, teeth },
         MechKind::Pulley { radius } => MechSpec::Pulley { radius },
         MechKind::Crank { arm_radius } => MechSpec::Crank { arm_radius },
+        // A float/pocket rotor replicates as its vane geometry only: the
+        // wire extension that carries the rotor kind is deferred to the
+        // face-mesh bump (see `spec_to_kind`), and no palette path mounts
+        // one yet, so nothing in play loses its geometry here.
         MechKind::Blades {
             count,
             length,
             chord,
             pitch,
+            ..
         } => MechSpec::Blades {
             count,
             length,
@@ -87,10 +100,47 @@ fn kind_to_spec(kind: MechKind) -> MechSpec {
             arm_len,
         },
         MechKind::Saw { radius, kerf } => MechSpec::Saw { radius, kerf },
+        MechKind::CrankPin { offset } => MechSpec::CrankPin { offset },
+        MechKind::Slider { mass, pitman_len } => MechSpec::Slider { mass, pitman_len },
     }
 }
 
 impl ServerWorld {
+    /// Resolves a mount (`host` entity or world ground) at world point `at`
+    /// with direction `axis` to the mech world's host-local form: bolted to
+    /// the structure joint nearest the point, tracking it as the structure
+    /// bends (mech #4), not to joint 0's frame.
+    fn resolve_mount(
+        &self,
+        host: &Option<EntityId>,
+        at: DVec3,
+        axis: DVec3,
+    ) -> Result<(MountHost, DVec3, DVec3), String> {
+        Ok(match host {
+            Some(id) => {
+                let i = self.index(*id).ok_or("host part is gone")?;
+                let s = &self.world.bodies[i].structure;
+                let node = s
+                    .position
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, a), (_, b)| {
+                        (**a - at)
+                            .length_squared()
+                            .total_cmp(&(**b - at).length_squared())
+                    })
+                    .map_or(0, |(i, _)| i);
+                let inv = s.orientation[node].conjugate();
+                (
+                    MountHost::Entity(id.0, u32::try_from(node).unwrap_or(u32::MAX)),
+                    inv * (at - s.position[node]),
+                    (inv * axis).normalize_or(DVec3::X),
+                )
+            }
+            None => (MountHost::World, at, axis.normalize_or(DVec3::X)),
+        })
+    }
+
     /// Applies a player's mechanical command (`Command::Mech`).
     pub(super) fn apply_mech(
         &mut self,
@@ -108,22 +158,28 @@ impl ServerWorld {
                 if !at.is_finite() || !axis.is_finite() || axis.length_squared() < 1e-8 {
                     return Err("invalid axle position or axis".into());
                 }
-                let (mount_host, local_pos, local_axis) = match host {
-                    Some(id) => {
-                        let i = self.index(*id).ok_or("host part is gone")?;
-                        let s = &self.world.bodies[i].structure;
-                        let inv = s.orientation[0].conjugate();
-                        (
-                            MountHost::Entity(id.0),
-                            inv * (*at - s.position[0]),
-                            (inv * *axis).normalize_or(DVec3::X),
-                        )
-                    }
-                    None => (MountHost::World, *at, axis.normalize_or(DVec3::X)),
-                };
+                let (mount_host, local_pos, local_axis) = self.resolve_mount(host, *at, *axis)?;
                 self.mech
                     .world
                     .mount_axle(mount_host, local_pos, local_axis, *radius, *length);
+            }
+            MechCommand::MountSlider {
+                host,
+                at,
+                axis,
+                mass,
+                pitman_len,
+            } => {
+                if !at.is_finite() || !axis.is_finite() || axis.length_squared() < 1e-8 {
+                    return Err("invalid slider position or axis".into());
+                }
+                if !mass.is_finite() || !pitman_len.is_finite() {
+                    return Err("invalid slider mass or pitman length".into());
+                }
+                let (mount_host, local_pos, local_axis) = self.resolve_mount(host, *at, *axis)?;
+                self.mech
+                    .world
+                    .mount_slider(mount_host, local_pos, local_axis, *mass, *pitman_len);
             }
             MechCommand::Attach { axle, spec, along } => {
                 if !along.is_finite() {
@@ -139,16 +195,24 @@ impl ServerWorld {
                 if !pretension.is_finite() {
                     return Err("belt pretension not finite".into());
                 }
+                self.refresh_mech_poses();
                 self.mech
                     .world
                     .link_belt(*a, *b, *pretension, 0.45)
                     .ok_or("select two pulleys on different axles for a belt")?;
             }
             MechCommand::HookWinch { winch, target } => {
+                self.refresh_mech_poses();
                 let target_pos = match target {
                     Some(id) => {
                         let i = self.index(*id).ok_or("load is gone")?;
-                        Some((id.0, self.world.bodies[i].structure.position[0]))
+                        // A rope end ties to matter, not to a person: avatars are never
+                        // probe bodies, so hooking one would hang inert forever (mech #12).
+                        if self.players[i].is_some() {
+                            return Err("a rope cannot hook a person".into());
+                        }
+                        let (node, pos) = self.mech_hook_target(*winch, i);
+                        Some((id.0, node, pos))
                     }
                     None => None,
                 };
@@ -161,6 +225,22 @@ impl ServerWorld {
                 if *crank == 0 || *dir == 0 {
                     self.mech.cranks.remove(&who);
                 } else {
+                    // Hands on a real crank, within reach of it — never a phantom entry
+                    // for a part or player that is not there (mech #7).
+                    self.refresh_mech_poses();
+                    let part = self.mech.world.part(*crank).ok_or("no such crank")?.clone();
+                    let MechKind::Crank { arm_radius } = part.kind else {
+                        return Err("that is not a crank".into());
+                    };
+                    let i = self.index(who).ok_or("only a player cranks")?;
+                    if self.players[i].is_none() {
+                        return Err("only a player cranks".into());
+                    }
+                    let at = self.world.bodies[i].structure.position[0];
+                    if (at - part.world_pos).length() > creeer_sim::reach::REACH + arm_radius + 1.0
+                    {
+                        return Err("the crank is beyond your reach".into());
+                    }
                     self.mech.cranks.insert(who, (*crank, (*dir).signum()));
                 }
             }
@@ -179,6 +259,7 @@ impl ServerWorld {
                 if !ok {
                     return Err("nothing to remove there".into());
                 }
+                self.prune_cranks();
             }
             MechCommand::SetWind(wind) => {
                 if !wind.is_finite() || wind.length() > 40.0 {
@@ -193,135 +274,35 @@ impl ServerWorld {
         Ok(())
     }
 
-    /// Steps mechanical drivetrains before `world.step()` and applies their reactions onto bodies.
-    pub(super) fn mech_before(&mut self) {
-        if self.mech.world.is_empty() {
-            return;
-        }
-        let ids_present: std::collections::HashSet<u32> = self.ids.iter().map(|id| id.0).collect();
-        self.mech.world.retain_hosts(|e| ids_present.contains(&e));
-        if self.mech.world.is_empty() {
-            return;
-        }
-        let active: Vec<DVec3> = (self.mech.world.parts())
-            .filter(|p| {
-                matches!(
-                    p.kind,
-                    MechKind::Cam { .. } | MechKind::Saw { .. } | MechKind::Winch { .. }
-                )
-            })
-            .map(|p| p.world_pos)
-            .collect();
-        let hooked: std::collections::HashSet<u32> =
-            self.mech.world.parts().filter_map(|p| p.hooked).collect();
-        let bodies: Vec<BodyProbe> = self
-            .world
-            .bodies
-            .iter()
-            .enumerate()
-            .filter(|&(i, b)| {
-                self.players[i].is_none()
-                    && (hooked.contains(&self.ids[i].0)
-                        || active
-                            .iter()
-                            .any(|&p| (b.structure.position[0] - p).length_squared() < 9.0))
-            })
-            .map(|(i, b)| BodyProbe {
-                entity: self.ids[i].0,
-                position: b.structure.position[0],
-                velocity: b.structure.velocity[0],
-                mass: b.structure.masses()[0],
-                radius: b
-                    .shapes
-                    .iter()
-                    .map(|(_, s)| s.bounding_radius())
-                    .fold(0.1, f64::max),
-                is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
-            })
-            .collect();
-        let sample_at = self
-            .mech
-            .world
-            .parts()
-            .next()
-            .map_or(self.spawn, |p| p.world_pos);
-        let gravity = (self.world.planet.as_ref()).map_or(DVec3::new(0.0, -9.806_65, 0.0), |g| {
-            g.acceleration(sample_at)
-        });
-        let (wind, air_density) = (self.surroundings.sky.as_ref())
-            .map_or((DVec3::ZERO, 1.225), |sky| {
-                (sky.wind, sky.air(sample_at).density)
-            });
-        let sea_radius = (self.terrain.planet().ocean)
-            .map_or(0.0, |_| self.terrain.planet().datum.radius(sample_at));
-        let cranks = self
-            .mech
-            .cranks
-            .values()
-            .map(|&(id, dir)| (id, f64::from(dir)))
-            .collect();
-        let ctx = StepContext {
-            dt: DT,
-            gravity,
-            wind,
-            air_density,
-            sea_radius,
-            cranks,
-            bodies,
-        };
-        let index = &self.index;
-        let world_bodies = &self.world.bodies;
-        let host_pose = |entity: u32| -> Option<HostPose> {
-            let i = *index.get(&EntityId(entity))?;
-            let s = &world_bodies[i].structure;
-            Some(HostPose {
-                position: s.position[0],
-                orientation: s.orientation[0],
-                velocity: s.velocity[0],
-                angular_velocity: s.angular_velocity[0],
-            })
-        };
-        let out = self.mech.world.step(&ctx, host_pose);
-        self.mech.applied.clear();
-        for r in out.reactions {
-            let Some(i) = self.index(EntityId(r.entity)) else {
-                continue;
-            };
-            let body = &mut self.world.bodies[i];
-            body.wake();
-            let arm = r.at - body.structure.position[0];
-            let torque = r.torque + arm.cross(r.force);
-            body.structure.load[0] += r.force;
-            body.structure.torque[0] += torque;
-            self.mech.applied.push((i, r.force, torque));
-        }
-        // Apply trip-hammer drop strike impulses and break brittle rock/ore on the anvil.
-        for strike in out.strikes {
-            if let Some(target) = strike.target
-                && let Some(i) = self.index(EntityId(target))
-            {
-                let body = &mut self.world.bodies[i];
-                let mass = body.structure.masses()[0];
-                if mass > 1e-3 && mass.is_finite() {
-                    body.wake();
-                    body.structure.velocity[0] += strike.impulse / mass;
+    /// Drops crank engagements whose player, crank part, or reach is gone: hands that
+    /// left (or a part that was removed) turn nothing (mech #7).
+    pub(super) fn prune_cranks(&mut self) {
+        let whos: Vec<EntityId> = self.mech.cranks.keys().copied().collect();
+        for who in whos {
+            let (part_id, _) = self.mech.cranks[&who];
+            let keep = match self.mech.world.part(part_id) {
+                Some(p) if matches!(p.kind, MechKind::Crank { .. }) => {
+                    let arm = match p.kind {
+                        MechKind::Crank { arm_radius } => arm_radius,
+                        _ => 0.0,
+                    };
+                    self.index(who).is_some_and(|i| {
+                        self.players[i].is_some()
+                            && (self.world.bodies[i].structure.position[0] - p.world_pos).length()
+                                <= creeer_sim::reach::REACH + arm + 1.0
+                    })
                 }
-                let j = strike.impulse.length();
-                let energy = 0.5 * j * j / 15.0;
-                self.break_item_with_hardness(None, EntityId(target), energy, 6.0e9);
+                _ => false,
+            };
+            if !keep {
+                self.mech.cranks.remove(&who);
             }
         }
-        self.advance_saw_cuts(&out.saw_hits);
     }
 
-    /// Releases one-tick mechanical loads after `world.step()`.
-    pub(super) fn mech_after(&mut self) {
-        for (i, force, torque) in self.mech.applied.drain(..) {
-            if let Some(body) = self.world.bodies.get_mut(i) {
-                body.structure.load[0] -= force;
-                body.structure.torque[0] -= torque;
-            }
-        }
+    /// Ends a player's crank engagement (called when their session goes away).
+    pub(crate) fn release_crank(&mut self, who: EntityId) {
+        self.mech.cranks.remove(&who);
     }
 
     /// Sets ambient wind velocity (m/s) in the planet's atmosphere.
@@ -359,7 +340,7 @@ impl ServerWorld {
                 torque: p.torque,
                 brake: p.brake,
                 rope_out: p.rope_out,
-                hooked: p.hooked.map(EntityId),
+                hooked: p.hooked.map(|(e, _node)| EntityId(e)),
                 tension: p.tension,
                 cam_lift: p.cam_lift,
             })
@@ -384,11 +365,23 @@ impl ServerWorld {
                 })
             })
             .collect();
+        let pitmans: Vec<MechPitmanView> = self
+            .mech
+            .world
+            .crank_drives()
+            .into_iter()
+            .map(|(pin, slider)| MechPitmanView { pin, slider })
+            .collect();
         let wind = self
             .surroundings
             .sky
             .as_ref()
             .map_or(DVec3::ZERO, |s| s.wind);
-        MechNetState { parts, belts, wind }
+        MechNetState {
+            parts,
+            belts,
+            wind,
+            pitmans,
+        }
     }
 }

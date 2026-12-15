@@ -9,6 +9,7 @@
 //! the budget: the states of what the client has been told of, most important first.
 
 use crate::replicate::{Shapes, state};
+use crate::session_mech::{MechSend, mech_send};
 use crate::world::ServerWorld;
 use creeer_math::glam::DVec3;
 use creeer_net::channel::{Pacer, RELIABLE, UNRELIABLE};
@@ -21,16 +22,7 @@ use creeer_net::snapshot::Sender;
 use creeer_terrain::edits::Edits;
 use std::collections::{HashSet, VecDeque};
 
-/// How far a client sees (m).
-pub const VIEW: f64 = 600.0;
-/// What it has leaves its view only this much farther out.
-pub const LEAVE: f64 = 1.1;
-/// Edits per message (each at most 59 bytes: a message under 1 kB).
-pub const EDITS_PER_MESSAGE: usize = 16;
-/// Commands a client may give a second, and at once.
-pub const COMMANDS_PER_SECOND: f64 = 5.0;
-/// See [`COMMANDS_PER_SECOND`].
-pub const COMMAND_BURST: f64 = 10.0;
+pub use crate::session_mech::{COMMAND_BURST, COMMANDS_PER_SECOND, EDITS_PER_MESSAGE, LEAVE, VIEW};
 
 /// A message waiting to be sent, and the entity it brings into view if it is a spawn.
 #[derive(Debug)]
@@ -40,7 +32,7 @@ struct Queued {
 }
 
 /// One client's session.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Session {
     /// The connection.
     pub client: ClientId,
@@ -57,6 +49,9 @@ pub struct Session {
     spawned: HashSet<EntityId>,
     /// What it will be, once the queue lets the spawn out.
     pending: HashSet<EntityId>,
+    /// Spawned entities whose kind changed: stay in `spawned` (snapshots keep their pose)
+    /// while a fresh `Spawn` replaces their kind in place.
+    refresh: HashSet<EntityId>,
     edits_told: usize,
     /// The replacement sequence it has been told of: edits replaced in their place
     /// since (a dig spot grown, G2.9) are resent, each once.
@@ -77,21 +72,8 @@ impl Session {
     pub fn new(client: ClientId) -> Self {
         Self {
             client,
-            player: None,
-            avatar: None,
-            inputs: InputQueue::default(),
-            sender: Sender::default(),
-            pacer: Pacer::default(),
-            outbox: VecDeque::new(),
-            spawned: HashSet::new(),
-            pending: HashSet::new(),
-            edits_told: 0,
-            replaced_told: 0,
-            taken_told: 0,
-            laid_told: 0,
-            trees_told: 0,
-            mech_rev: 0,
             commands: COMMAND_BURST,
+            ..Self::default()
         }
     }
 
@@ -123,6 +105,7 @@ impl Session {
     pub fn restart(&mut self) {
         self.outbox.clear();
         self.pending.clear();
+        self.refresh.clear();
         let mut gone: Vec<EntityId> = self.spawned.drain().collect();
         gone.sort_unstable();
         for id in gone {
@@ -135,13 +118,11 @@ impl Session {
         self.trees_told = 0;
         self.inputs = InputQueue::default();
     }
-    /// Entity `id` became something else (a character fallen, or up again): if the client
-    /// has it, it is despawned, to be spawned as it is now with the view's next update.
+    /// Entity `id` became something else (a character fallen, a compound cut): keep it
+    /// in `spawned`/`pending` and queue an in-place kind refresh on the next view update.
     pub fn forget(&mut self, id: EntityId) {
-        if self.pending.remove(&id) {
-            self.outbox.retain(|q| q.spawns != Some(id));
-        } else if self.spawned.remove(&id) {
-            self.queue(&ServerMessage::Despawn(id));
+        if self.has(id) {
+            self.refresh.insert(id);
         }
     }
 
@@ -193,17 +174,18 @@ impl Session {
             .copied()
             .collect();
         for id in gone {
-            if self.pending.remove(&id) {
-                // Never sent: unsent.
-                self.outbox.retain(|q| q.spawns != Some(id));
-            } else {
+            self.refresh.remove(&id);
+            self.outbox.retain(|q| q.spawns != Some(id));
+            if !self.pending.remove(&id) {
                 self.spawned.remove(&id);
                 self.queue(&ServerMessage::Despawn(id));
             }
         }
-        // Came: in the order of the ids (the oldest first).
+        // Came (new in view, or already spawned and needing a fresh kind): oldest id first.
         let mut came: Vec<EntityId> = near.into_iter().filter(|id| !self.has(*id)).collect();
+        came.extend(self.refresh.drain().filter(|id| kept.contains(id)));
         came.sort_unstable();
+        came.dedup();
         for id in came {
             let Some(i) = world.index(id) else { continue };
             // (A joint's side, or a load in someone's hands: not predicted on its own.)
@@ -212,25 +194,37 @@ impl Session {
                     .any(|j| j.a.0 == i || j.b.is_some_and(|b| b.0 == i));
             let drawn = world.drawn(i);
             let kind = shapes.kind(id, &world.world.bodies[i], (&drawn, joined), world.tick);
-            self.outbox.push_back(Queued {
+            let mut msgs = vec![Queued {
                 bytes: to_bytes(&ServerMessage::Spawn(id, kind)),
                 spawns: Some(id),
-            });
+            }];
             // What an item is, and a made thing's pieces, right after it (G1.6).
             if let Some(look) = world.item_look(id) {
-                self.outbox.push_back(Queued {
+                msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Item(id, look)),
                     spawns: Some(id),
                 });
             }
             // Its age right after it (G1.3c); unsent with it if it leaves first.
             if let Some(age) = world.age_told(id, tick) {
-                self.outbox.push_back(Queued {
+                msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Age(id, age)),
                     spawns: Some(id),
                 });
             }
-            self.pending.insert(id);
+            // Replace any earlier unsent spawn for `id` in place so FIFO order with
+            // later messages (e.g. `Trees(down)` or `Laid`) is preserved and bursts coalesce.
+            if let Some(pos) = self.outbox.iter().position(|q| q.spawns == Some(id)) {
+                self.outbox.retain(|q| q.spawns != Some(id));
+                for (k, msg) in msgs.into_iter().enumerate() {
+                    self.outbox.insert(pos + k, msg);
+                }
+            } else {
+                self.outbox.extend(msgs);
+            }
+            if !self.spawned.contains(&id) {
+                self.pending.insert(id);
+            }
         }
         // Edits not yet had (all of the world's: the terrain is everyone's).
         let edits = world.terrain.edits();
@@ -383,10 +377,18 @@ impl Session {
         self.pacer.flush();
         renet.send_message(self.client, UNRELIABLE, message);
         let rev = world.mech_revision();
-        if world.mech_active() || self.mech_rev != rev {
-            self.mech_rev = rev;
-            let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
-            renet.send_message(self.client, UNRELIABLE, mech);
+        match mech_send(world.mech_active(), self.mech_rev, rev) {
+            MechSend::Skip => {}
+            MechSend::Unreliable => {
+                self.mech_rev = rev;
+                let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
+                renet.send_message(self.client, UNRELIABLE, mech);
+            }
+            MechSend::Reliable => {
+                self.mech_rev = rev;
+                let mech = to_bytes(&ServerMessage::Mech(world.mech_view()));
+                renet.send_message(self.client, RELIABLE, mech);
+            }
         }
     }
 }

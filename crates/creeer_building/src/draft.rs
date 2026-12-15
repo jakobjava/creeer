@@ -2,9 +2,42 @@
 //! drawn on white drafting paper (metric units, orthogonal planes with meter offsets) and
 //! projected into 3D space when staked on site for Litematica-style build guides and snapping.
 
+use crate::radial_pattern::RadialPattern;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
+
+/// Largest sheet coordinate or offset a loaded drawing may hold (m): a building
+/// drawn on paper sits within a few hundred metres of its folio origin.
+pub(crate) const MAX_COORD: f64 = 500.0;
+/// Longest member a loaded drawing may hold (m).
+pub(crate) const MAX_MEMBER_LENGTH: f64 = 1000.0;
+/// Largest drawn cross-section side a loaded drawing may hold (m): timber and
+/// stone sections are centimetres to a few decimetres; 2 m is generous headroom.
+pub(crate) const MAX_SECTION: f64 = 2.0;
+/// Most sheets a loaded folio may hold: a hand drawing has a handful; a file
+/// past this is a corrupt or hostile dump whose pad would freeze rebuilding it.
+pub const MAX_SHEETS: usize = 64;
+/// Most members one sheet may hold (see [`MAX_SHEETS`]): generous for any
+/// hand-drawn building, bounded so hover-time geometry stays interactive.
+pub const MAX_MEMBERS_PER_SHEET: usize = 4096;
+/// Most construction guides one sheet may hold (see [`MAX_MEMBERS_PER_SHEET`]).
+pub const MAX_GUIDES_PER_SHEET: usize = 4096;
+/// Most radial-pattern outlines one sheet may hold (see [`MAX_MEMBERS_PER_SHEET`]):
+/// a hand drawing holds a handful of patterns; past this the file is the corrupt
+/// or hostile dump the sheet caps exist to refuse (audit m5).
+pub const MAX_OUTLINES_PER_SHEET: usize = 4096;
+/// Longest sheet or member name a loaded folio may hold (bytes): a name the pad
+/// shows is a word or two; past this the file is not a hand drawing (audit m5).
+pub const MAX_NAME_LEN: usize = 128;
+
+pub(crate) fn finite_in(v: f64, max: f64) -> bool {
+    v.is_finite() && v.abs() <= max
+}
+
+pub(crate) fn positive_in(v: f64, max: f64) -> bool {
+    v.is_finite() && v > 0.0 && v <= max
+}
 
 /// Which orthogonal plane of an assembly a 2D sheet lies in (assembly local frame: `+X` length,
 /// `+Y` up, `+Z` width).
@@ -163,6 +196,12 @@ pub struct Sheet {
     pub guides: Vec<Guide>,
     #[serde(default)]
     pub members: Vec<PlannedMember>,
+    /// Radial-symmetry part patterns drawn on this sheet with the Carve pen
+    /// (gear/cam/wheel guides for hand carving; never buildable members, so
+    /// they do not project to world slots). Persisted with the sheet so a
+    /// saved folio keeps its patterns (ADR-0044 addendum 2026-12-12).
+    #[serde(default)]
+    pub outlines: Vec<RadialPattern>,
 }
 
 impl Sheet {
@@ -174,6 +213,7 @@ impl Sheet {
             offset,
             guides: Vec::new(),
             members: Vec::new(),
+            outlines: Vec::new(),
         }
     }
 
@@ -207,13 +247,25 @@ impl Sheet {
     }
 
     /// Projects all valid (non-degenerate) members of this sheet into 3D [`WorldSlot`]s.
+    /// A non-finite or absurd member is skipped rather than staking a NaN-centre
+    /// slot drawn every frame: `len < 1e-4` is false for NaN, so finiteness is
+    /// asked for explicitly.
     pub fn world_slots(&self, sheet_idx: usize, origin: Frame64) -> Vec<WorldSlot> {
+        if !self.offset.is_finite() {
+            return Vec::new();
+        }
         let (au, av, _) = self.plane.basis();
         let plane_normal = au.cross(av).normalize();
         let mut out = Vec::with_capacity(self.members.len());
         for (member_idx, m) in self.members.iter().enumerate() {
+            if !m.start.iter().chain(&m.end).all(|v| v.is_finite())
+                || !m.width.is_finite()
+                || !m.thickness.is_finite()
+            {
+                continue;
+            }
             let len = m.length();
-            if len < 1e-4 {
+            if !len.is_finite() || len < 1e-4 || len > MAX_MEMBER_LENGTH {
                 continue;
             }
             let local_a = self.to_local(m.start[0], m.start[1]);
@@ -273,12 +325,25 @@ impl Folio {
         ron::ser::to_string_pretty(self, pretty).map_err(|e| e.to_string())
     }
 
-    /// Parses a Folio from RON text.
+    /// Parses a Folio from RON text, rejecting any drawing the pad could not have
+    /// produced safely: a shared or hand-edited file may carry `NaN`/`inf`
+    /// coordinates, a negative width (which the eraser can then never hit) or an
+    /// absurd length, and such a member would stake NaN slots drawn every frame
+    /// and could be removed only by clearing the page. Patterns are validated at
+    /// this boundary too (non-finite or absurd radii must not reach the pen).
     ///
     /// # Errors
-    /// If the text is not valid RON or does not match [`Folio`].
+    /// If the text is not valid RON, does not match [`Folio`], or holds an
+    /// out-of-range value.
     pub fn from_ron(text: &str) -> Result<Self, String> {
-        ron::from_str(text).map_err(|e| e.to_string())
+        let folio: Self = ron::from_str(text).map_err(|e| e.to_string())?;
+        for sheet in &folio.sheets {
+            for outline in &sheet.outlines {
+                outline.validate()?;
+            }
+        }
+        folio.validate()?;
+        Ok(folio)
     }
 
     /// Projects either one sheet (`Some(idx)`) or all sheets (`None`) into 3D [`WorldSlot`]s.
@@ -295,42 +360,5 @@ impl Folio {
                 .flat_map(|(i, s)| s.world_slots(i, origin))
                 .collect(),
         }
-    }
-
-    /// Finds where members on *other* sheets intersect `sheet_idx`'s plane (within a sheet
-    /// thickness margin), returned as 2D [`CrossRef`]s on `sheet_idx`.
-    pub fn cross_references(&self, sheet_idx: usize) -> Vec<CrossRef> {
-        let Some(target) = self.sheets.get(sheet_idx) else {
-            return Vec::new();
-        };
-        let mut refs = Vec::new();
-        for (i, other) in self.sheets.iter().enumerate() {
-            if i == sheet_idx {
-                continue;
-            }
-            for m in &other.members {
-                let a = other.to_local(m.start[0], m.start[1]);
-                let b = other.to_local(m.end[0], m.end[1]);
-                let (pa, da) = target.plane.project(a, target.offset);
-                let (pb, db) = target.plane.project(b, target.offset);
-                let margin = 0.5 * m.width.max(m.thickness).max(0.02);
-                if (da < -margin && db < -margin) || (da > margin && db > margin) {
-                    continue;
-                }
-                let hit = if (da - db).abs() > 1e-6 && da * db <= 0.0 {
-                    let t = (da / (da - db)).clamp(0.0, 1.0);
-                    [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t]
-                } else {
-                    [0.5 * (pa[0] + pb[0]), 0.5 * (pa[1] + pb[1])]
-                };
-                refs.push(CrossRef {
-                    at: hit,
-                    half_u: 0.5 * m.thickness.max(0.04),
-                    half_v: 0.5 * m.width.max(0.04),
-                    sheet_name: other.name.clone(),
-                });
-            }
-        }
-        refs
     }
 }

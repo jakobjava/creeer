@@ -12,8 +12,12 @@ mod carry;
 pub mod content;
 pub mod friction;
 pub mod gas;
+pub mod presets;
 
 pub use carry::{of_mixture, temperature};
+pub use presets::FluidPresets;
+#[cfg(test)]
+mod audit_tests;
 #[cfg(test)]
 mod carry_tests;
 mod dry;
@@ -23,6 +27,8 @@ mod dry_tests;
 mod gas_tests;
 mod links;
 mod liquid;
+#[cfg(test)]
+mod preset_tests;
 pub mod schedule;
 #[cfg(test)]
 mod schedule_tests;
@@ -33,19 +39,16 @@ mod turbine;
 
 use creeer_network::Ledger;
 
-/// A liquid's density (kg/m³) and dynamic viscosity (Pa·s).
+/// A liquid's density (kg/m³), dynamic viscosity (Pa·s) and the temperature (K)
+/// at which those two hold. The solvers take density and viscosity as the liquid's
+/// constants, as they always have; temperature states the condition they were
+/// measured at. Stated per fluid in `data/fluids/presets.ron`
+/// ([`presets::FluidPresets`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Liquid {
     pub density: f64,
     pub viscosity: f64,
-}
-
-impl Liquid {
-    /// Water at 20 °C (IAPWS: 998.21 kg/m³, 1.0016 mPa·s).
-    pub const WATER_20C: Self = Self {
-        density: 998.21,
-        viscosity: 1.0016e-3,
-    };
+    pub temperature: f64,
 }
 
 /// What a node is.
@@ -126,6 +129,11 @@ pub struct PipeReport {
     pub converged: bool,
 }
 
+/// One accepted piece of a step that was cut where a tank ran dry (`dry.rs`): its
+/// length (s), its links' volumetric flows (m³/s) and its nodes' actually-drawn
+/// demands (m³/s) as solved. A step with no cut records nothing.
+pub(crate) type Segment = (f64, Vec<f64>, Vec<f64>);
+
 /// A liquid's pipe network.
 #[derive(Clone, Debug)]
 pub struct Network {
@@ -135,6 +143,11 @@ pub struct Network {
     pub gravity: f64,
     pub(crate) ledger: Ledger,
     pub(crate) solver: Option<liquid::Solver>,
+    /// The last step's accepted segments, when it was cut at a dry tank (`dry.rs`).
+    pub(crate) segments: Vec<Segment>,
+    /// Each node's actually-drawn demand (m³/s) at its last step (nought where a
+    /// junction was cut off from every reservoir and tank: dry, unmet).
+    pub(crate) last_demands: Vec<f64>,
     /// Ticks gone by (`schedule.rs`: its rate falls on some).
     pub(crate) ticks: u64,
     /// Ticks a step (`schedule.rs`): once worked out from its structure, or held.
@@ -146,7 +159,15 @@ pub struct Network {
 
 impl Network {
     /// An empty network of `liquid` under gravity `gravity` (m/s²).
+    ///
+    /// # Panics
+    /// If `gravity` is not positive: heads are potentials per unit weight, and at
+    /// no gravity every link law divides by it.
     pub fn new(liquid: Liquid, gravity: f64) -> Self {
+        assert!(
+            gravity > 0.0,
+            "a pipe network needs positive gravity, not {gravity} m/s²"
+        );
         Self {
             nodes: Vec::new(),
             links: Vec::new(),
@@ -154,6 +175,8 @@ impl Network {
             gravity,
             ledger: Ledger::new(0.0),
             solver: None,
+            segments: Vec::new(),
+            last_demands: Vec::new(),
             ticks: 0,
             rate: None,
             held: None,
@@ -213,5 +236,14 @@ impl Network {
     /// Where its energy went.
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
+    }
+
+    /// Counts from now, at the energy now held: the books' starting store is moved
+    /// so they close at the tanks' present levels. For a restore that writes tank
+    /// levels in directly (a save, an abstraction's amounts): the jump is absorbed
+    /// into where counting started, never booked as flow.
+    pub fn rebaseline(&mut self) {
+        let off = self.ledger.imbalance(self.stored());
+        self.ledger.joined(off);
     }
 }

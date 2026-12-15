@@ -58,4 +58,35 @@
     // as the BTCV lays it out carries a crowd (about 3 t at its middle before a beam breaks):
     // carried loads sag it, these break it.
     (name: "test weight", material: "granite", form: Block(size: (1.0, 0.6, 0.63))),
+    // A hand-made stone axe's parts, as survival makes them (the made_axe of made_tools_tests.rs):
+    // a creative player's key 3 binds them as a player binds a head on (`making::bind_split`).
+    // A 36 mm green spruce haft, 60 cm.
+    (name: "axe haft", material: "spruce_green", form: Rod(radius: 0.018, length: 0.6)),
+    // A 10 cm chert flake as knapping gives it (a fifth as thick as long); its edge is knapping's.
+    (name: "chert flake", material: "chert", form: Lump(size: (0.10, 0.08, 0.02))),
+    // A strip of spruce bast to lash it with: 90 cm, 2 cm wide.
+    (name: "bast strip", material: "spruce_bast", form: Block(size: (0.9, 0.02, 0.0015))),
+    // The workbench's timbers (G3.1 phase 2, `creeer_building::bench`): seasoned spruce C24.
+    // A top slab, 560 mm across the bench by 110 mm wide by 55 mm thick: ten laid side by
+    // side with 22 mm dog-hole gaps between them make the 1.30 × 0.56 m top at 0.90 m.
+    (name: "bench top slab", material: "spruce_c24", form: Block(size: (0.56, 0.055, 0.11))),
+    // A bearer under the top, 1.14 m of 90 × 45 mm.
+    (name: "bench bearer", material: "spruce_c24", form: Block(size: (1.14, 0.09, 0.045))),
+    // A leg, 755 mm of 150 × 150 mm (ground to the bearer's underside): chunky, as a
+    // bench that must stand against its own working forces is.
+    (name: "bench leg", material: "spruce_c24", form: Block(size: (0.755, 0.15, 0.15))),
+    // A side stretcher between a leg pair's inner faces, 0.89 m of 90 × 40 mm.
+    (name: "bench stretcher", material: "spruce_c24", form: Block(size: (0.89, 0.09, 0.04))),
+    // The bench-hook batten: 450 mm, 25 mm wide and 20 mm tall, nailed on the top's front
+    // edge so work pushed to the front bears on it (research §1.5).
+    (name: "bench hook batten", material: "spruce_c24", form: Block(size: (0.45, 0.02, 0.025))),
+    // A gear blank slab: 350 × 350 × 40 mm of seasoned spruce, the first cog's stock.
+    (name: "gear blank", material: "spruce_c24", form: Block(size: (0.35, 0.04, 0.35))),
+    // A holdfast's bars (G3.1 phase 2): hardened steel bent and forged into one hooked bar
+    // (`creeer_sim::making::hook_bar`). The shank is 19 mm round, 150 mm long: through the
+    // dog hole, a stub above the jaw to tap. The jaw reaches 30 mm from the bend to its tip
+    // (the hole sits close past the work's edge), the tip 80 mm down the work's east face to the bench top.
+    (name: "holdfast shank", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.15)),
+    (name: "holdfast jaw", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.03)),
+    (name: "holdfast tip", material: "steel_hardened", form: Rod(radius: 0.008, length: 0.08)),
 ]

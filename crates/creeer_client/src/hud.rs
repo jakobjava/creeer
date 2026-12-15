@@ -35,7 +35,10 @@ pub(crate) fn game_screen(
     // (Not over the menu, as the rest of the HUD: the legend's window was drawn over the dimmed
     // world and beside the menu, G2.11 Q.)
     if screen.menu.is_none() {
-        if let Some(scale) = planet.stress.heatmap() {
+        if let Some(scale) = planet
+            .stress
+            .heatmap_when(planet.session.inspection_available())
+        {
             legend(ctx, &scale);
         }
         crate::stress_view::hud(ctx, camera, seen, tick);
@@ -75,7 +78,7 @@ pub(crate) fn draw(
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
     }
     if screen.menu.is_none() {
-        let target = crate::planet_aim::target(planet, camera);
+        let target = planet.aimed_now(camera);
         crate::hud_feedback::draw(ctx, &planet.session.connection, &screen.failed);
         let (seen, name) = crate::hud_seen::seen(planet, target.as_ref());
         let prompts = crate::prompts::prompts(&seen);
@@ -95,6 +98,10 @@ pub(crate) fn draw(
         planet
             .mech
             .draw_hud(ctx, camera, &planet.session.connection, mech_y);
+    }
+    // M1: a gone server is told standing, never a silent ghost world.
+    if let Some(why) = planet.session.disconnected() {
+        disconnected_note(ctx, why);
     }
     crate::inventory_ui::vitals(ctx, &planet.session.connection);
     if !game.controls_seen && screen.menu.is_none() {
@@ -121,6 +128,23 @@ fn first_hint(ctx: &egui::Context, game: &GameSettings) {
     paint::strip(&painter, top, &[row]);
 }
 
+/// M1: the connection is gone (why), told standing until the player leaves.
+fn disconnected_note(ctx: &egui::Context, why: &str) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("disconnected"),
+    ));
+    let text = format!("Connection lost ({why}). The world stays where it was.");
+    let row = Row {
+        key: None,
+        text: &text,
+        colour: TEXT,
+        size: BODY,
+    };
+    let top = ctx.content_rect().center_top() + egui::vec2(0.0, 96.0);
+    paint::strip(&painter, top, &[row]);
+}
+
 /// Applies a selection from the `Tab` Radial Action Wheel.
 pub(crate) fn apply_wheel(
     choice: crate::action_wheel::WheelChoice,
@@ -128,10 +152,18 @@ pub(crate) fn apply_wheel(
     screen: &mut Screen,
 ) {
     use crate::action_wheel::WheelChoice;
+    // m13: overlay choices release held keys/buttons as the key paths do;
+    // the fly keys follow via `screen.wheel_release_keys` in the app frame.
+    let release = |planet: &mut PlanetView, screen: &mut Screen| {
+        // Round 1/item 6: the one shared planet-side release path.
+        crate::app::menu::release_planet_keys(planet);
+        screen.wheel_release_keys = true;
+    };
     match choice {
         WheelChoice::DraftPaper => {
             planet.mech.open = false;
             planet.draft.pad.open = true;
+            release(planet, screen);
         }
         WheelChoice::TurnBlade => {
             planet.solids.blade_turned = !planet.solids.blade_turned;
@@ -142,9 +174,11 @@ pub(crate) fn apply_wheel(
         WheelChoice::Mechanical => {
             planet.draft.pad.open = false;
             planet.mech.open = true;
+            release(planet, screen);
         }
         WheelChoice::BuildKit => {
             screen.kit = !screen.kit;
+            release(planet, screen);
         }
         WheelChoice::MeasureTape => {
             planet.draft.measure.toggle();
@@ -154,6 +188,9 @@ pub(crate) fn apply_wheel(
         }
         WheelChoice::Inventory => {
             planet.inventory = !planet.inventory;
+            if planet.inventory {
+                release(planet, screen);
+            }
         }
         WheelChoice::StressView => {
             planet.stress.on = !planet.stress.on;

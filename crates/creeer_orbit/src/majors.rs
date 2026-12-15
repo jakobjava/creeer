@@ -62,15 +62,34 @@ impl Forces for MajorForces<'_> {
 }
 
 /// Mutual point-mass gravity, pair by pair in a fixed order (deterministic).
+///
+/// A pair at zero separation has no defined gravity (`0 · ∞` would be NaN and poison the
+/// state it was loaded into); a massive pair there is refused outright (audit B2). A pair
+/// in which neither body pulls (`mu = 0` on both sides) exerts no force at any separation,
+/// so it is skipped instead of manufacturing NaN from `0 · ∞`.
+#[allow(clippy::float_cmp)] // zero separation and zero mu are exact values here
 pub fn gravity(bodies: &[Body], x: &[DVec3], a: &mut [DVec3]) {
     a.fill(DVec3::ZERO);
     for i in 0..x.len() {
         for j in i + 1..x.len() {
+            if bodies[i].mu == 0.0 && bodies[j].mu == 0.0 {
+                continue;
+            }
             let d = x[j] - x[i];
             let r2 = d.length_squared();
+            if r2 == 0.0 {
+                panic!(
+                    "coincident bodies {} and {}: singular gravity at zero separation",
+                    bodies[i].name, bodies[j].name
+                );
+            }
             let inv_r3 = 1.0 / (r2 * r2.sqrt());
-            a[i] += d * (bodies[j].mu * inv_r3);
-            a[j] -= d * (bodies[i].mu * inv_r3);
+            if bodies[j].mu != 0.0 {
+                a[i] += d * (bodies[j].mu * inv_r3);
+            }
+            if bodies[i].mu != 0.0 {
+                a[j] -= d * (bodies[i].mu * inv_r3);
+            }
         }
     }
 }

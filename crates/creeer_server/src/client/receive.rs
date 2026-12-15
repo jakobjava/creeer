@@ -27,6 +27,7 @@ pub struct BlowReport {
 
 impl Connection {
     pub(super) fn handle(&mut self, message: ServerMessage) {
+        self.bump_poses();
         match message {
             ServerMessage::Welcome {
                 client,
@@ -62,18 +63,38 @@ impl Connection {
                     self.captured_swings.insert(id, c);
                 }
                 self.broken.remove(&id);
+                self.items.remove(&id);
                 self.aim_shapes.forget(id);
                 // Seed the solid cache whole (rule e): later changes to
                 // this solid arrive as `SolidCut` messages on top of it.
+                // A compound's pieces seed under their solid ids beside the
+                // root's; the previous kind's pieces are dropped first.
+                if let Some(Kind::Solid(old)) = self.kinds.get(&id) {
+                    for piece in &old.pieces {
+                        self.solids.remove(&EntityId(piece.id));
+                    }
+                }
                 match &kind {
-                    Kind::Solid(sol) => match decode_solid(&sol.spec) {
-                        Some(body) => {
-                            self.solids.insert(id, body);
+                    Kind::Solid(sol) => {
+                        match decode_solid(&sol.spec) {
+                            Some(body) => {
+                                self.solids.insert(id, body);
+                            }
+                            None => {
+                                self.solids.remove(&id);
+                            }
                         }
-                        None => {
-                            self.solids.remove(&id);
+                        for piece in &sol.pieces {
+                            match decode_solid(&piece.spec) {
+                                Some(body) => {
+                                    self.solids.insert(EntityId(piece.id), body);
+                                }
+                                None => {
+                                    self.solids.remove(&EntityId(piece.id));
+                                }
+                            }
                         }
-                    },
+                    }
                     _ => {
                         self.solids.remove(&id);
                     }
@@ -136,6 +157,10 @@ impl Connection {
             ServerMessage::Plastic(id, plastic) => self.deformed(id, &plastic),
             ServerMessage::Snapshot(snapshot) => self.snapshot(&snapshot),
             ServerMessage::Machines(list) => self.machines = list,
+            ServerMessage::Stance(stance) => {
+                self.stance = stance;
+                self.stance_seq = self.stance_seq.wrapping_add(1);
+            }
             ServerMessage::Mech(mech) => {
                 self.mech = mech;
                 self.mech_at = Some(std::time::Instant::now());
@@ -187,7 +212,18 @@ impl Connection {
     /// is kept in step. A revision that does not follow (or an unreadable
     /// cut) drops the cache and asks for the whole shape instead.
     pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut_bytes: &[u8]) {
+        self.bump_poses();
         if !self.kinds.contains_key(&id) && !self.solids.contains_key(&id) {
+            return;
+        }
+        // A compound piece's cut is never told incrementally (the server
+        // re-tells its root's whole kind): ask for the root whole instead.
+        if !self.kinds.contains_key(&id)
+            && let Some((root, _)) = self.kinds.iter().find(|(_, kind)| {
+                matches!(kind, Kind::Solid(sol) if sol.pieces.iter().any(|p| EntityId(p.id) == id))
+            })
+        {
+            self.command(Command::WantSolid(*root));
             return;
         }
         let mut body = match self

@@ -7,10 +7,13 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+creeer_data.workspace = true
 creeer_materials.workspace = true
 creeer_math.workspace = true
 creeer_network.workspace = true
 rayon.workspace = true
+ron.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

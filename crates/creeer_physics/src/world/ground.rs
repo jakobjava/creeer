@@ -119,12 +119,24 @@ pub(super) fn contacts_kept(
     margin: f64,
     kept: Kept<'_>,
 ) -> Vec<RawContact> {
-    // Cheap rejection from the centre's distance. The first-order distance can
+    // Cheap rejection from the shape's own centre (not the body node's origin,
+    // which can be metres away on a compound body). The first-order distance can
     // underestimate the true one on steep slopes, never by more than half.
-    let Some(center) = estimate(ground, pose.position) else {
+    let (local_c, local_r) = match shape {
+        Shape::Hull(h) => {
+            let (lo, hi) = h.vertices().iter().fold(
+                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                |(lo, hi), &v| (lo.min(v), hi.max(v)),
+            );
+            let c = 0.5 * (lo + hi);
+            (c, 0.5 * (hi - lo).length())
+        }
+        _ => (DVec3::ZERO, shape.bounding_radius()),
+    };
+    let Some(center) = estimate(ground, pose.position + pose.rotation * local_c) else {
         return Vec::new();
     };
-    if center * 0.5 > shape.bounding_radius() + margin {
+    if center * 0.5 > local_r + margin {
         return Vec::new();
     }
     match shape {

@@ -155,3 +155,76 @@ fn work_plan_derives_notch_cleave_saw_peel_and_rock_hardness_from_physics() {
         .is_err()
     );
 }
+
+/// Regression (W3-7 ledger): repeated notch blows from both sides at one height
+/// must never grow the solid, and removed volume must sum to the volume lost.
+#[test]
+fn repeated_notch_blows_conserve_volume_exactly() {
+    use crate::items::{ContactProfile, Edge};
+    let species_all = crate::trees::species::load(&creeer_data::Data::base()).expect("species");
+    let species = &species_all[0];
+    let tree = crate::trees::Tree::grow(species, 9, 0.24);
+    let mut solid = tree.stem_solid(0.0, 4.0, &species.wood);
+    let densities =
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base()).expect("base pack");
+    let wood = densities.law(&species.wood).expect("spruce law");
+    let axe = Contact {
+        aim_dir: DVec3::ZERO,
+        edge_dir: DVec3::ZERO,
+        impulse_n_s: 0.0,
+        profile: ContactProfile::Wedge(Edge {
+            angle: 25.0_f64.to_radians(),
+            length: 0.09,
+            radius: 1e-5,
+        }),
+        hardness_pa: 6.0e9,
+        energy_j: 95.0,
+        friction: densities
+            .friction("steel_s235", &species.wood)
+            .expect("steel pair"),
+    };
+    let v0 = solid.volume();
+    let mut removed_sum = 0.0;
+    let mut prev = v0;
+    for (side, from) in [(0, DVec3::X), (1, DVec3::NEG_X)] {
+        for _ in 0..40 {
+            let z = 0.7;
+            let origin = tree.centreline_at(z) + from * 0.8;
+            let Some(hit) = solid.raycast(origin, -from, 2.0) else {
+                break;
+            };
+            let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
+            let out = apply_contact(
+                &mut solid,
+                &wood,
+                hit,
+                &Contact {
+                    aim_dir: -from,
+                    edge_dir: edge,
+                    ..axe
+                },
+            )
+            .expect("blow lands");
+            let v = solid.volume();
+            removed_sum += out.removed_m3;
+            if v > prev + 1e-12 {
+                println!(
+                    "GROWTH side {side}: vol {prev:.6} -> {v:.6} (removed {})",
+                    out.removed_m3
+                );
+            }
+            prev = v;
+        }
+        println!(
+            "side {side} done: vol {:.6} removed_sum {:.6} lost {:.6}",
+            solid.volume(),
+            removed_sum,
+            v0 - solid.volume()
+        );
+    }
+    assert!(
+        (removed_sum - (v0 - solid.volume())).abs() < 1e-9 * v0,
+        "removed {removed_sum} vs lost {}",
+        v0 - solid.volume()
+    );
+}

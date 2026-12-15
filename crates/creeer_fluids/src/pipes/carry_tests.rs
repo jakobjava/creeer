@@ -2,12 +2,19 @@
 //! carried down a pipe at the temperature their enthalpies give; a reactor's gas through a
 //! pipeline's line pack; the books.
 
-use super::gas::{Gas, GasKind, GasNetwork};
-use super::{LinkKind, Liquid, Network, NodeKind, of_mixture, temperature};
+use super::gas::{GasKind, GasNetwork};
+use super::{FluidPresets, LinkKind, Liquid, Network, NodeKind, of_mixture, temperature};
 use creeer_chem::System;
 use creeer_materials::species::SpeciesTable;
 
 const G: f64 = 9.80665;
+
+/// The shipped water preset, from `data/fluids/presets.ron`.
+fn water() -> Liquid {
+    FluidPresets::reference()
+        .liquid("water_20c")
+        .expect("the shipped water preset")
+}
 
 fn pipe(length: f64, diameter: f64) -> LinkKind {
     LinkKind::Pipe {
@@ -29,7 +36,7 @@ fn hot_and_cold_mix_and_arrive_at_their_temperature() {
     let sys = System::new(&table, &["H2O(L)"]).unwrap();
     let hot = of_mixture(&sys, &[1.0], 353.15);
     let cold = of_mixture(&sys, &[1.0], 293.15);
-    let mut net = Network::new(Liquid::WATER_20C, G);
+    let mut net = Network::new(water(), G);
     let (h, c) = (
         net.node(0.0, NodeKind::Reservoir, 10.0),
         net.node(0.0, NodeKind::Reservoir, 10.0),
@@ -78,6 +85,54 @@ fn hot_and_cold_mix_and_arrive_at_their_temperature() {
     }
 }
 
+/// M3: a tank (1 m², 0.5 m of dyed water) draining to a reservoir 3 m below its floor
+/// in one 60 s step runs dry part-way: the dye follows the water out (the dry-cut
+/// segments replayed), leaving the tank holding ρ·A·(head − floor) ≈ 0 of tracer,
+/// and the downstream source booked the full pre-cut dye.
+#[test]
+fn carry_after_a_dry_cut_moves_only_the_water_that_left() {
+    let rho = water().density;
+    let mut net = Network::new(water(), G);
+    let tank = net.node(
+        0.0,
+        NodeKind::Tank {
+            area: 1.0,
+            floor: 0.0,
+        },
+        0.5,
+    );
+    let low = net.node(-3.0, NodeKind::Reservoir, -3.0);
+    net.link(
+        tank,
+        low,
+        LinkKind::Valve {
+            diameter: 0.05,
+            open: 1.0,
+            opening: 1.0,
+        },
+    );
+    let mut tracer = net.tracer(&[1.0]);
+    tracer.set(low, &[0.0]);
+    let initial = tracer.mass(tank);
+    assert!((initial - rho * 0.5).abs() < 1e-9, "{initial}");
+    net.step(60.0);
+    net.carry(&mut tracer, 60.0);
+    let head = net.nodes[tank].head;
+    let expected = rho * (head - 0.0);
+    assert!(
+        (tracer.mass(tank) - expected).abs() < 1e-6 * initial,
+        "tracer {} kg against ρ·A·(head−floor) {expected} kg (head {head})",
+        tracer.mass(tank)
+    );
+    let (_, _, exported, _) = tracer.ledger(1).totals();
+    assert!(
+        (exported / initial - 1.0).abs() < 1e-3,
+        "downstream got {exported} kg of dye against {initial}"
+    );
+    let held = tracer.held();
+    assert!(tracer.ledger(1).relative_imbalance(held[1]) < 1e-9);
+}
+
 /// A reactor's steam and hydrogen at 900 K fed into a pipeline of ten sections holding
 /// methane: the last section's gas turns over as a train of stirred stores would (half
 /// turned over near the line pack's residence time); content and books right. (The
@@ -88,7 +143,9 @@ fn a_pipeline_delivers_what_the_reactor_made() {
     let sys = System::new(&table, &["CH4", "H2", "H2O"]).unwrap();
     let methane = of_mixture(&sys, &[1.0, 0.0, 0.0], 288.15);
     let made = of_mixture(&sys, &[0.0, 1.0, 1.0], 900.0);
-    let gas = Gas::METHANE_15C;
+    let gas = FluidPresets::reference()
+        .gas("methane_15c")
+        .expect("the shipped methane preset");
     let mut net = GasNetwork::new(gas);
     let (d, l, sections) = (0.3, 20_000.0, 10);
     let volume = 0.25 * std::f64::consts::PI * d * d * l / f64::from(sections);

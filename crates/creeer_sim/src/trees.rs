@@ -17,6 +17,8 @@ use creeer_math::glam::{DQuat, DVec2, DVec3};
 use creeer_terrain::Terrain;
 
 pub mod chop;
+#[cfg(test)]
+mod down_tests;
 pub mod felled;
 pub mod form;
 pub mod grow;

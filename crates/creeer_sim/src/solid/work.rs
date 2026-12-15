@@ -65,9 +65,13 @@ pub struct WorkOutcome {
     pub changed: bool,
     pub removed_m3: f64,
     pub wear_m3: f64,
+    /// Chips split off between this notch and a cut beside it along the grain, applied after
+    /// `cut` (`chip_out`): a receiver needs these too (or the whole shape).
+    pub chips: Vec<SolidCut>,
 }
 
 mod calibration;
+mod chip_out;
 mod patch;
 mod sizing;
 
@@ -80,9 +84,15 @@ mod tests2;
 #[cfg(test)]
 #[path = "work_tests3.rs"]
 mod tests3;
-
-/// Bark thickness shaved in a local peel pass (m).
-pub const BARK_PEEL_DEPTH: f64 = 0.004;
+#[cfg(test)]
+#[path = "work_tests4.rs"]
+mod tests4;
+#[cfg(test)]
+#[path = "work_tests5.rs"]
+mod tests5;
+#[cfg(test)]
+#[path = "work_tests6.rs"]
+mod tests6;
 
 /// One contact on one solid (ARCHITECTURE §2 steps 3–4): size the cut from
 /// the workpiece's law and the contact, apply it to the solid's cells, and
@@ -100,6 +110,11 @@ pub fn apply_contact(
 ) -> Result<WorkOutcome, &'static str> {
     let (kind, cut) = sizing::plan(solid, law, hit, c)?;
     let res = solid.apply(cut.clone());
+    let (chips, chipped) = if kind == WorkKind::Notch && res.changed {
+        chip_out::release(solid, law, &cut, c.energy_j)
+    } else {
+        (Vec::new(), 0.0)
+    };
     let wear_m3 = if c.hardness_pa > 0.0 && res.removed_volume > 0.0 {
         c.energy_j * 1e-12 / (c.hardness_pa / 1e9).max(0.1)
     } else {
@@ -109,8 +124,9 @@ pub fn apply_contact(
         kind,
         cut,
         changed: res.changed,
-        removed_m3: res.removed_volume,
+        removed_m3: res.removed_volume + chipped,
         wear_m3,
+        chips,
     })
 }
 

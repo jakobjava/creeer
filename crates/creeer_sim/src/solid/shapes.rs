@@ -122,10 +122,59 @@ pub fn cell_frustum(
     ConvexCell::from_mesh(vertices, faces)
 }
 
-/// Builds a faceted 14-face beveled stone/lump cell inscribed in `half`.
+/// Builds a regular n-gon prism cell along local `Z`, centred at `center`
+/// with cap planes `length` (m) apart and both caps perpendicular to `Z`:
+/// the disc, rod and gear-blank pattern shape (G3.2 S5). `radius` is the
+/// **area-equivalent radius** (m), exactly as in [`cell_frustum`]: the ring
+/// polygon is scaled so its area is `pi * radius^2`, so the cell volume is
+/// `pi * radius^2 * length` and a chunk pressed from it neither gains nor
+/// loses matter (LAWS 3). This is a construction-time builder only: a solid
+/// born as `SolidBody::from_cells(vec![cell_prism(..)])` persists as tagged
+/// cells (the SOLI current-shape encoding since save v18), so no
+/// `SolidBase::Prism` recipe variant and no save version are spent on it
+/// (ADR-0056 addendum, G3.2 S5). The axis is local `Z`, as for the frustum;
+/// the caller places the cell (translation/rotation into the host frame is
+/// the caller's pose data until S2 wires hot sites).
+pub fn cell_prism(
+    center: DVec3,
+    radius: f64,
+    length: f64,
+    sides: u8,
+    surface: FaceSurface,
+) -> Option<ConvexCell> {
+    if !(radius > 0.0 && length > 0.0 && radius.is_finite() && length.is_finite()) {
+        return None;
+    }
+    let half = DVec3::new(0.0, 0.0, length * 0.5);
+    let mut cell = cell_frustum(center - half, radius, center + half, radius, sides, false)?;
+    for face in &mut cell.faces {
+        face.surface = surface;
+    }
+    Some(cell)
+}
+
+/// The bevel of a lump cell: the share whose cell volume is the
+/// ellipsoid's. In half-extent units the cell is the unit cube cut by
+/// `|u.x|+|u.y|+|u.z| <= s`, `s = 3·bevel` (aspect-free, so one `s`
+/// serves every lump); its volume `(4/3)(s³ - 3(s-1)³)` equated to the
+/// ellipsoid's `4π/3` gives `s³ - 3(s-1)³ = π`, s ≈ 1.5315 (Newton
+/// from 1.5; the former arbitrary 0.78 made ~1.8× mass at promotion).
+fn lump_bevel() -> f64 {
+    let mut s = 1.5;
+    for _ in 0..8 {
+        let g = s * s * s - 3.0 * (s - 1.0) * (s - 1.0) * (s - 1.0) - std::f64::consts::PI;
+        let gp = 3.0 * s * s - 9.0 * (s - 1.0) * (s - 1.0);
+        s -= g / gp;
+    }
+    s / 3.0
+}
+
+/// A faceted 14-face lump cell inscribed in `half`, corners cut at
+/// [`lump_bevel`] so its volume is the ellipsoid's at every aspect:
+/// promoting a lump piece creates no mass (LAWS 3).
 pub fn cell_lump(half: DVec3, surface: FaceSurface) -> Option<ConvexCell> {
     let mut cell = cell_box(DVec3::ZERO, half, surface)?;
-    let bevel = 0.78;
+    let bevel = lump_bevel();
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
             for sz in [-1.0, 1.0] {

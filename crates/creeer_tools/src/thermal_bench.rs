@@ -45,7 +45,7 @@ pub(crate) fn hall(machines: usize, parts: usize, carts: usize, cart_parts: usiz
         let (shape, speed) = (shapes[k % 4], 0.5 * (k % 5) as f64);
         net.link(Link::Convection {
             nodes: (node, air),
-            medium: Medium::Air,
+            medium: Medium::air(),
             area,
             shape,
             speed,

@@ -1,6 +1,6 @@
 //! Convection coefficients from the standard correlations (Incropera, *Fundamentals of Heat
 //! and Mass Transfer*, chapters 7 and 9), evaluated with the fluid's properties at the film
-//! temperature (the mean of surface and fluid), in air or in water.
+//! temperature (the mean of surface and fluid), for whatever fluid the [`Medium`] states.
 //!
 //! Natural convection (buoyancy, from the temperature difference and gravity) and forced
 //! convection (from the flow speed) are combined as Churchill's cube sum,
@@ -109,9 +109,10 @@ fn forced(shape: Shape, re: f64, pr: f64) -> f64 {
 /// A horizontal plate's face is the side buoyancy lifts the fluid from or onto: a plate
 /// warmer than the fluid facing up and one colder facing down both have the plume rising off
 /// them (Incropera §9.6); colder facing up, warmer facing down, the fluid lies against them.
-/// Water below 4 °C, which rises as it cools, turns both over.
+/// A fluid that expands as it cools (water below 4 °C, in the shipped data) turns
+/// both over.
 pub fn coefficient(
-    medium: Medium,
+    medium: &Medium,
     shape: Shape,
     surface: f64,
     fluid: f64,

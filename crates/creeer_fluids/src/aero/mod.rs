@@ -19,16 +19,18 @@ mod tests;
 
 use crate::atmosphere::Air;
 pub use coefficients::Section;
-use coefficients::{GAMMA, lift_drag, skin_friction, sphere_drag};
+use coefficients::{lift_drag, skin_friction, sphere_drag};
 use creeer_math::det;
 use creeer_math::glam::{DMat3, DVec3};
 use std::f64::consts::PI;
 
-/// Prandtl number taken for air.
+/// Prandtl number taken for gases (air's 0.71; other gases are within a few per
+/// cent — a documented preset, as the bluff Cd and added-mass constants are).
 const PRANDTL: f64 = 0.71;
 
 /// Sutton and Graves's constant for air (kg^½/m): q = k·√(ρ/R)·v³ at a stagnation point of
-/// nose radius R (NASA TR R-376, 1971).
+/// nose radius R (NASA TR R-376, 1971). An air preset, applied only where it beats
+/// the medium's own correlation (hypersonic gas flight, never a liquid's).
 const SUTTON_GRAVES: f64 = 1.7415e-4;
 
 /// What meets the air.
@@ -91,6 +93,11 @@ impl Surface {
                 normal,
                 chord,
             } => {
+                // A degenerate panel (no aspect ratio, a backwards area) has no
+                // force to give: finite nought, never NaN from its chord length.
+                if aspect <= 0.0 || area < 0.0 || !aspect.is_finite() || !area.is_finite() {
+                    return (DVec3::ZERO, frozen.unwrap_or((0.0, 0.0)));
+                }
                 let (mach, cf) = frozen.unwrap_or_else(|| {
                     let mach = speed / air.sound;
                     let length = (area / aspect).sqrt();
@@ -99,7 +106,7 @@ impl Surface {
                 });
                 let (n, c) = (rotation * normal, rotation * chord);
                 let alpha = det::atan2(u.dot(n), -u.dot(c));
-                let (cl, cd) = lift_drag(&section, aspect, efficiency, alpha, mach);
+                let (cl, cd) = lift_drag(&section, aspect, efficiency, alpha, mach, air.gamma);
                 let lift = along.cross(c.cross(n)).normalize_or_zero();
                 let tangential = u - n * u.dot(n);
                 let f = (lift * cl + along * cd) * (q * area)
@@ -135,6 +142,9 @@ impl Surface {
             chord,
         } = self.shape
         {
+            if aspect <= 0.0 || area < 0.0 || !aspect.is_finite() || !area.is_finite() {
+                return (DVec3::ZERO, DMat3::ZERO);
+            }
             let speed = velocity.length();
             if speed <= 0.0 {
                 return (DVec3::ZERO, DMat3::ZERO);
@@ -149,6 +159,7 @@ impl Surface {
                 section: &section,
                 n,
                 c,
+                gamma: air.gamma,
             };
             let (f, j) = slope::slope(
                 &panel,
@@ -177,9 +188,17 @@ impl Surface {
     pub fn heating(&self, velocity: DVec3, air: &Air, wall: f64) -> f64 {
         let speed = velocity.length();
         let mach = speed / air.sound;
-        let cp = air.sound * air.sound / ((GAMMA - 1.0) * air.t);
-        let rise = 0.5 * (GAMMA - 1.0) * mach * mach;
+        // The medium's own cp (J/kg·K): the stagnation enthalpy rise v²/2cp is
+        // ½(γ−1)M²·T for an ideal gas (a² = (γ−1)·cp·T), and water's own rise for
+        // the sea's medium — never air's baked-in constants.
+        let cp = air.cp;
+        let rise = 0.5 * speed * speed / (cp * air.t);
         match self.shape {
+            Shape::Panel { area, aspect, .. }
+                if aspect <= 0.0 || aspect.is_nan() || area < 0.0 || area.is_nan() =>
+            {
+                0.0
+            }
             Shape::Panel { area, aspect, .. } => {
                 // Turbulent recovery r = Pr^⅓; St = C_f/2·Pr^−⅔ (Reynolds–Colburn).
                 let recovery = air.t * (1.0 + det::cbrt(PRANDTL) * rise);

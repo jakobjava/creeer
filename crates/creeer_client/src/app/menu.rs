@@ -44,17 +44,19 @@ impl Running {
     fn close_menu(&mut self) {
         self.screen.menu = None;
         self.screen.rebinding = None;
-        if self.screen.dirty {
-            self.save_settings();
-        }
+        self.save_if_dirty();
     }
 
-    /// Every held key let go (a menu opened, the window left), so none stays down.
+    /// Every held key let go (a menu opened, the window left), so none stays
+    /// down: the fly keys, Q/Ctrl, Shift, the held swing and the crank button
+    /// (M2; a turning crank's stop is queued).
     pub(super) fn release_keys(&mut self) {
+        // Any release satisfies a pending wheel release (round 1/item 6):
+        // the input path already released after apply_wheel set the flag.
+        self.screen.wheel_release_keys = false;
         self.fly.release_all();
-        if let Some(h) = self.holding() {
-            h.key(Action::Turn, false);
-            h.key(Action::Fine, false);
+        if let Some(p) = &mut self.planet {
+            release_planet_keys(p);
         }
     }
 
@@ -69,14 +71,22 @@ impl Running {
         self.set_looking(false);
     }
 
-    /// Writes the settings file (if the environment names a place for it).
-    pub(super) fn save_settings(&mut self) {
-        self.screen.dirty = false;
-        if let Some(path) = &self.game_file
-            && let Err(e) = self.game.save(path)
-        {
-            eprintln!("settings: {e}");
+    /// Saves changed settings (m6: the one path menu-close, Quit and window
+    /// close share).
+    pub(super) fn save_if_dirty(&mut self) {
+        if crate::settings::GameSettings::save_when_dirty(
+            &self.game,
+            self.screen.dirty,
+            self.game_file.as_deref(),
+        ) {
+            self.screen.dirty = false;
         }
+    }
+
+    /// The window was asked to close (m6): settings changed in the still-open
+    /// menu are saved before the app exits.
+    pub(super) fn window_closing(&mut self) {
+        self.save_if_dirty();
     }
 
     /// `input` pressed while `action` waits for a key: it is the action's now (Esc: not).
@@ -117,9 +127,7 @@ impl Running {
             self.leave_planet();
         }
         if asked.quit {
-            if self.screen.dirty {
-                self.save_settings();
-            }
+            self.save_if_dirty();
             self.quit = true;
         }
         // The controls seen once: the hint saying how to find them is not shown again.
@@ -153,4 +161,21 @@ impl Running {
             self.set_looking(capture);
         }
     }
+}
+
+/// The planet-side held inputs let go (M2's one path, also overlay opens):
+/// Q/Ctrl with their queued rotation, Shift, the held swing, and the crank
+/// button with its stop queued if a crank was turning.
+pub(crate) fn release_planet_keys(planet: &mut crate::planet_view::PlanetView) {
+    planet.holding.release_turn_keys();
+    planet.shift = false;
+    planet.swing_held = false;
+    planet.mech.stop_crank();
+}
+
+/// m3: while a key waits to be rebound, a press that a menu widget consumed
+/// cancels the rebind (its follow-through click presses that widget, Back
+/// included); a press on nothing still binds, mouse buttons included.
+pub(crate) fn rebind_click_cancels(rebinding: bool, pressed: bool, consumed: bool) -> bool {
+    rebinding && pressed && consumed
 }

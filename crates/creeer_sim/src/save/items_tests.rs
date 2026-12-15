@@ -1,9 +1,11 @@
 //! Version 10 (G1.6a): the bodies that are items, and avatars' pockets, kept exactly; an earlier
 //! save has none.
 
+use super::{items_bytes, items_from};
 use crate::items::{Bulk, Form, Item, Piece, Store};
 use crate::save::tests::scene;
-use crate::save::{Save, SavedItems};
+use crate::save::{Save, SaveError, SavedItems};
+use creeer_math::codec::Writer;
 use creeer_math::glam::DVec3;
 
 const V10: &[u8] = include_bytes!("fixtures/v10_g1_world.bin");
@@ -28,6 +30,7 @@ fn items_scene() -> Save {
         specific_heat: 830.0,
         grain: 0.0005,
         bulk_density: 1600.0,
+        phase_fraction_solid: 1.0,
     };
     let held = vec![Item::Piece(stone, Vec::new()), Item::Bulk(sand)];
     let mut pocket = Store::new("jacket.chest.L", [0.095, 0.115, 0.03]);
@@ -65,6 +68,84 @@ fn write_v10_fixture() {
         "/src/save/fixtures/v10_g1_world.bin"
     );
     std::fs::write(path, items_scene().to_bytes()).unwrap();
+}
+
+/// The bytes of one `Item::Piece` nested `depth` levels deep (each level holds the next
+/// in its `inside` list), built byte by byte from the outside in: tag, a minimal piece
+/// (about 36 bytes), and a count of one -- about 38 bytes a level. The innermost piece
+/// holds nothing. Built without ever building the nested `Item` value, so making the
+/// bytes cannot itself recurse. Wrapped in an `ITEM` section by `nested_items_section`.
+fn nested_item_bytes(depth: usize) -> Vec<u8> {
+    let piece = Piece::solid("x", 1.0, Form::Ball { radius: 1.0 });
+    let mut pw = Writer::new();
+    pw.put(&piece);
+    let piece_bytes = pw.finish();
+    let mut item = Vec::with_capacity(depth * (piece_bytes.len() + 2));
+    for _ in 1..depth {
+        item.push(0);
+        item.extend_from_slice(&piece_bytes);
+        item.push(1);
+    }
+    item.push(0);
+    item.extend_from_slice(&piece_bytes);
+    item.push(0);
+    item
+}
+
+fn nested_items_section(depth: usize) -> Vec<u8> {
+    let item = nested_item_bytes(depth);
+    let mut w = Writer::new();
+    w.varint(1);
+    w.u32(1);
+    w.raw(&item);
+    w.varint(0);
+    w.varint(0);
+    w.varint(0);
+    w.finish()
+}
+
+#[test]
+fn a_deeply_nested_item_is_damaged_not_a_crash() {
+    // A nest 32 deep (far past any honest crate-in-a-crate) still round-trips exactly.
+    let honest = nested_items_section(32);
+    let decoded = items_from(&honest, crate::save::VERSION).expect("a depth-32 nest reads");
+    assert_eq!(items_bytes(&decoded), honest);
+    // 3000 deep on a 2 MiB-stack thread (the host thread's size): refused as damaged,
+    // and the thread returns -- never a stack-overflow abort of the process.
+    let crafted = nested_items_section(3000);
+    let joined = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || items_from(&crafted, crate::save::VERSION))
+        .expect("spawn the decode thread")
+        .join()
+        .expect("the decode thread returns");
+    assert!(
+        matches!(joined, Err(SaveError::Damaged(_))),
+        "3000 deep must be Damaged, got {joined:?}"
+    );
+}
+
+#[test]
+fn a_deeply_nested_built_item_is_damaged_not_a_crash() {
+    // The second entry point named in the audit (`save::built::built_from`, the `BILT`
+    // section): its items reach the same `Item` decode, so the one bound covers it too.
+    let mut w = Writer::new();
+    w.varint(1);
+    w.u32(7);
+    w.varint(1);
+    w.raw(&nested_item_bytes(3000));
+    w.varint(0);
+    let crafted = w.finish();
+    let joined = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || crate::save::built::built_from(&crafted))
+        .expect("spawn the decode thread")
+        .join()
+        .expect("the decode thread returns");
+    assert!(
+        matches!(joined, Err(SaveError::Damaged(_))),
+        "3000 deep in BILT must be Damaged, got {joined:?}"
+    );
 }
 
 #[test]

@@ -38,6 +38,9 @@ pub(crate) struct Screen {
     pub back: Option<&'static str>,
     /// Settings changed and not yet saved (saved as the menu closes).
     pub dirty: bool,
+    /// A wheel choice opened an overlay this frame (m13): the app releases
+    /// every held key once the frame's UI is done, as the key paths do.
+    pub wheel_release_keys: bool,
     pub note: Option<(String, Instant)>,
 }
 

@@ -156,7 +156,7 @@ pub fn refresh(hot: &mut Hot, cold: &mut Cold, link: &Link, ta: f64, tb: f64, gr
             conductivity.at(0.5 * (ta + tb)) * area / length
         }
         Link::Convection {
-            medium,
+            ref medium,
             area,
             shape,
             speed,
