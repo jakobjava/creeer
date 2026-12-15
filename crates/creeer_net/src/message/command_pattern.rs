@@ -44,11 +44,11 @@ impl Encode for PatternPrint {
         w.f64(self.pitch_radius);
         w.f64(self.bore_radius);
         w.f64(self.thickness);
+        w.put(&self.at);
         w.varint(self.points.len() as u64);
         for p in &self.points {
             w.put(p);
         }
-        w.put(&self.at);
     }
 }
 
@@ -63,8 +63,14 @@ impl Decode for PatternPrint {
         let pitch_radius = r.finite()?;
         let bore_radius = r.finite()?;
         let thickness = r.finite()?;
-        // 17 bytes a point against what is left, then the pattern bound.
-        let n = r.count(17)?;
+        let at: DVec3 = r.get()?;
+        if !at.is_finite() {
+            return Err(r.error("a print point that is not finite"));
+        }
+        // Points trail last at exactly 16 bytes each, so the count
+        // bounds against what is left with nothing after them (a
+        // trailing field would cap the count below the spec bound).
+        let n = r.count(16)?;
         if n > MAX_POINTS {
             return Err(r.error("a pattern with too many points"));
         }
@@ -75,10 +81,6 @@ impl Decode for PatternPrint {
                 return Err(r.error("a pattern point that is not finite"));
             }
             points.push([x, y]);
-        }
-        let at: DVec3 = r.get()?;
-        if !at.is_finite() {
-            return Err(r.error("a print point that is not finite"));
         }
         Ok(Self {
             name,

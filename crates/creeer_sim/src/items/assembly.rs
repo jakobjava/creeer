@@ -229,18 +229,30 @@ impl Assembly {
         if opening > 2.0 * lens[0].min(lens[1]) {
             return false;
         }
-        for (k, idx) in [i, j].iter().enumerate() {
+        // Verify before mutating: the candidate tips (each leg turned by
+        // asin(opening/2L) about the hinge) must stand exactly `opening`
+        // apart — unequal legs cannot, and a refused setting must leave
+        // the legs exactly as they were.
+        let mut turns = [DQuat::IDENTITY; 2];
+        let mut tips = [DVec3::ZERO; 2];
+        for (k, len) in lens.iter().enumerate() {
             let sign = if k == 0 { 1.0 } else { -1.0 };
-            let ang = sign * det::asin((opening / (2.0 * lens[k])).clamp(0.0, 1.0));
-            let turn = DQuat::from_rotation_z(ang);
+            let ang = sign * det::asin((opening / (2.0 * len)).clamp(0.0, 1.0));
+            turns[k] = DQuat::from_rotation_z(ang);
+            tips[k] = turns[k] * (DVec3::X * len);
+        }
+        if !tips[0].is_finite()
+            || !tips[1].is_finite()
+            || ((tips[0] - tips[1]).length() - opening).abs() > 1e-9
+        {
+            return false;
+        }
+        for (k, idx) in [i, j].iter().enumerate() {
             let part = &mut self.parts[*idx];
-            part.turn = turn;
-            part.at = turn * (DVec3::X * (0.5 * lens[k]));
+            part.turn = turns[k];
+            part.at = turns[k] * (DVec3::X * (0.5 * lens[k]));
         }
-        match self.marking_tips() {
-            Some([a, b]) => ((a - b).length() - opening).abs() <= 1e-9,
-            None => false,
-        }
+        true
     }
 }
 

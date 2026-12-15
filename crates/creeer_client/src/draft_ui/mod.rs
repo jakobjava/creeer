@@ -158,9 +158,13 @@ impl DraftPad {
         self.pattern().unwrap_or(&self.starter_pattern)
     }
     /// Takes a queued print (the Carve strip's Print link) as the wire
-    /// fields for the server to make the sheet at `at` (m, world).
-    pub fn print_request(&mut self, at: DVec3) -> Option<PatternPrint> {
+    /// fields for the server to make the sheet at `at` (m, world). With
+    /// no aim point (`None`: the crosshair met no world) the queued
+    /// print is consumed and nothing is built — no mid-air sheet, and
+    /// no stale print firing at a later aim.
+    pub fn print_at(&mut self, at: Option<DVec3>) -> Option<PatternPrint> {
         let p = self.request_print.take()?;
+        let at = at?;
         let kind = match p.kind {
             PartKind::Gear => 0,
             PartKind::Cam => 1,

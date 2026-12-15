@@ -38,7 +38,6 @@ impl ServerWorld {
                 | Command::Mech(_)
                 | Command::WantSolid(_)
                 | Command::Stance { .. }
-                | Command::PrintPattern(_)
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
