@@ -1,4 +1,4 @@
-# ADR-00XX: `fasteners::side()` must refuse unstated across-grain data (audit M8)
+# ADR-0103: `fasteners::side()` must refuse unstated across-grain data (audit M8)
 
 - **Status:** Implemented 2026-12-15 under the round-1 lead decision (addendum
   below). Round 0 stopped at the brief's decision-4 gate: shipped woods
