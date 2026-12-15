@@ -10,7 +10,6 @@ use super::trees_tests::wait;
 use super::*;
 use creeer_math::glam::DVec3;
 
-
 #[test]
 fn a_pushed_wedge_pares_along_a_drag_and_release_ends_it() {
     // No chisel row ships in the pack; the adze (wedge 35°, 90 mm edge)
