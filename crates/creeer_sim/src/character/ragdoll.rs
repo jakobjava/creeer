@@ -176,7 +176,7 @@ pub fn fall(world: &mut World, index: usize) -> Vec<usize> {
     // its contacts threw them out (a fall of 3 m, ended at rest, then took two healths).
     let feet = x - q * DVec3::Y * CENTRE;
     let hip = feet + q * DVec3::Y * HIPS;
-    let fold = (world.ray(hip, -(q * DVec3::Y), HIPS, Some(index)))
+    let fold = (world.support_ray(hip, -(q * DVec3::Y), HIPS, Some(index)))
         .map_or(1.0, |h| (h.distance / HIPS).clamp(0.1, 1.0));
     let stand = |p: DVec3| {
         if p.y < HIPS {
@@ -194,7 +194,7 @@ pub fn fall(world: &mut World, index: usize) -> Vec<usize> {
     // Any still in the ground under the body (its arms beside a body lying on its side, feet
     // folded under it) out of it, along its normal.
     let down = planet.as_ref().map_or(gravity, |p| p.acceleration(x));
-    if let Some(ground) = world.ray(x, down.normalize_or_zero(), 3.0, Some(index)) {
+    if let Some(ground) = world.support_ray(x, down.normalize_or_zero(), 3.0, Some(index)) {
         let n = ground.normal;
         for (p, seg) in at.iter_mut().zip(&SEGMENTS) {
             let reach: f64 = (0..3)

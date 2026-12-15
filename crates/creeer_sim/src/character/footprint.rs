@@ -64,7 +64,9 @@ pub(super) fn ground(
     (hip, up): (DVec3, DVec3),
     ahead: DVec3,
 ) -> Option<Hit> {
-    let ray = |at: DVec3| world.ray(at, -up, LEG_REACH, Some(index));
+    // Support rays skip shapes containing the hip (a pile she stands in): their
+    // nearest face is not the ground under her feet (physics-core #9, W3-7 piles).
+    let ray = |at: DVec3| world.support_ray(at, -up, LEG_REACH, Some(index));
     let centre = ray(hip);
     let plain = |h: Hit| h.body.is_none() && h.distance <= LEG_LENGTH;
     if centre.is_some_and(plain) && !near(world, index, (hip, up)) {

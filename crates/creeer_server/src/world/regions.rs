@@ -85,6 +85,16 @@ impl ServerWorld {
         let mut islands = lod::to_park(&self.world, centres);
         // A fallen person's ragdoll stays: it stands up, or is taken away.
         islands.retain(|members| !members.iter().any(|&i| self.in_ragdoll(self.ids[i])));
+        // A bonded island stays too: parking takes bodies out of the world and drops
+        // their joints (a hinged trunk would come back hingeless and slide instead of
+        // pivoting), so mechanics keep their bonds until they are unbonded.
+        islands.retain(|members| {
+            !self
+                .world
+                .joints()
+                .iter()
+                .any(|j| members.contains(&j.a.0) || j.b.is_some_and(|b| members.contains(&b.0)))
+        });
         if islands.is_empty() {
             return;
         }

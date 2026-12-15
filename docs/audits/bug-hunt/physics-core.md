@@ -510,3 +510,91 @@ that criterion despite their severity):
    falling through penetrated hulls; catastrophic when triggered, but requires a
    corrupt/hand-edited save (or, for #2's bark sub-case, a custom pack with a branch lighter
    than a quarter of bast density).
+
+## Fixes (agent/fix-physics-core, 2026-12-10)
+
+- #1 FIXED c55ff34 — Hull decode requires a sound hull (unit outward normals, distinct
+  coplanar CCW rings, sound face rectangles, edges matching the rings, radius/spread/volume
+  agreeing with the corners); StaticShape decode requires a unit plane normal, a unit
+  rotation and a positive bounded box half.
+- #2 FIXED c8c6915 — Piece decode requires density > 0, a valid form and wall ≥ 0; Bulk
+  decode requires mass > 0 and bulk_density > 0; Made decode requires a part; `strip()`
+  returns None (branch unchanged) when the peeled area would exceed the rod's section.
+- #3 FIXED d215409 — TGS carries node-0 AddedMass: `(m·I+M)⁻¹` in place of dry inverse mass
+  throughout, momentum shared with the water once per outer step, dry bodies bit-identical.
+- #4 FIXED 7fcce75 — Removing bodies (`retain_bodies`/`take_bodies`/`remove_body`) wakes
+  sleepers within the removed bodies' bounding balls, so what rested on them falls.
+- #5 FIXED 24c5a17 — LOD parking retains islands touching any joint (struts/grips are
+  per-step inputs their owners re-add, so they do not block parking).
+- #6 SKIPPED — Verification verdict UNREACHABLE (no game path builds a multi-node
+  zero-element body); latent API issue only, not fixed.
+- #7 FIXED fec6878 — A pending bounce fires only while still closing (`vn < 0`) and is
+  cleared whenever `vn ≥ 0` at `prepare_substep`.
+- #8 FIXED ff902e5 — `closest_points` uses a relative parallel test (sin²θ > 1e-12) and
+  handles zero-length segments as points (no NaN).
+- #9 FIXED 826483b — One ray contract: origin inside any shape (sphere/box/hull/capsule/
+  plane/static box/ground) hits at distance 0 with the nearest surface's unit outward
+  normal, falling back to against-the-ray at a centre.
+- #10 SKIPPED — Verification verdict UNREACHABLE (the bubble caller has no joints);
+  latent API issue only, not fixed.
+- #11 SKIPPED — Verification verdict UNREACHABLE (every production world runs at 1/60);
+  not fixed.
+- #12 SKIPPED — Verification verdict UNREACHABLE (the energy path is guarded in the same
+  solver, `born_tests.rs` covers the rigid case); not fixed.
+- #13 FIXED 2160531 — Warm-start forces are shared by bucket occupancy when seeded and
+  summed per bucket on write-back (one entry per key, sorted).
+- #14 SKIPPED — Verification verdict UNREACHABLE (production ranges stay within
+  (−2.4, 2.5); substeps cannot jump the branch); not fixed.
+- #15 FIXED b99284f (clamp restored after the g3 merge) — After the final normal
+  pass friction is clamped to the new cap and the joints re-solved once; after
+  pose/position sweeps joint point velocities are projected (block solve +
+  per-joint projection, as the pure-joint RATTLE path does). Measured after the
+  merge: dropping the clamp instead broke held-branch spin (10.2 rad/s), the
+  frame-split hand node and tower rest, so the clamp stays; its undo impulse
+  left last at tick end still jitters a resting pole across a trench at
+  0.07 m/s (`two_poles_carried_and_laid_across_a_gap` speed gate) — the coupled
+  block solve for that is recorded in docs/future-improvements.md.
+- Planet hash pin updated in 327a0f5 for the corrected TGS physics (same hash every run).
+
+## Re-merge onto the W3-7 tree (2026-12-15, e057370e)
+
+Merged g3 (W3-7 compound crowns, save 31 / protocol 54) into this branch. Three
+conflicts, resolved keeping both behaviours: TGS friction stays split into
+`tgs/contact/friction.rs` with g3's `roll_bed` ported into the split; item decode
+keeps g3's depth-bounded `decode_item` (save-27 phase fraction) with the #2
+bulk/made refusals inside it; the planet hash was re-pinned at
+0x6f78_8efd_8c4a_a37f (W3-7 solver changes plus the fixes above; same hash every
+run). All 16 finding tests pass on the merged tree and every fix was re-grepped
+in place. No fix is obsolete-by-W3-7: the compound crown did not remove any of
+the paths above (the #5 hinge test still parks only via its joint, the #4 wake
+still fires from body removal), and `world/solids/` is untouched by this branch.
+One interaction needed a refinement: on the W3-7 tree #9's hit-at-0 answer made
+support rays (the legs' ground search, the ragdoll fold) report the nearest face
+of a crown piece containing the hips as the support, so a character standing in
+a felled pile fell over (`a_blow_on_a_down_branch...`, lumberjack bucking).
+Support queries now use `World::support_ray`, which passes through shapes
+strictly containing the origin; `World::ray`/`Shape::ray` keep the #9 contract
+for aim and direct shape queries. Both tests pass with it, as does #9's own.
+
+## Round-1 review fixes (2026-12-15, trees lead)
+
+- The `support_ray` split is **ratified** by the trees lead: one aim/shape ray
+  contract keeping hit-at-0-from-inside (`World::ray`/`Shape::ray`), with
+  `World::support_ray` as the generic support-finding opt-out (no activity silo).
+  Remaining gaps — `capsule_ray` and the terrain ground march have no skip-inside
+  mode — are recorded in `docs/future-improvements.md`, not implemented here.
+- fix1: `hit_hull`'s inside branch now requires `far >= 0.0`, so a hull entirely
+  behind the origin no longer answers `Some((0, face))` (reviewer probe:
+  cuboid centre x=-0.5, origin 0, direction +X). `hit_box` already guarded
+  `far < 0` before its inside branch; ball/cylinder/capsule require the origin
+  inside or a non-negative entry parameter. Regression test
+  `a_ray_away_from_a_shape_behind_the_origin_misses_it` failed first with exactly
+  the probe result.
+- fix2: hull `sound()` recomputes volume and spread from the corners with the
+  same fan `Hull::new` builds them by (extracted as `mass_props`, used by both
+  `centre()` and decode validation) and requires agreement (relative 1e-6, plus a
+  1e-9·scale² floor for near-zero spread entries). Doubled-volume and
+  doubled-spread encodings are refused; both tests failed first (accepted).
+- fix5: `clamp_friction` has a direct unit test (above-cap clamped with the undo
+  impulse applied, below-cap untouched, zero normal leaves no friction); the
+  indirect joint-velocity regression test is unchanged.

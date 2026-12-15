@@ -3,6 +3,8 @@
 
 mod body;
 mod contact;
+#[cfg(test)]
+mod contact_tests;
 mod joint_pos;
 mod joints;
 mod manifold;
@@ -80,6 +82,11 @@ pub(super) fn step(
     warm_out: &mut Vec<(WarmKey, WarmEntry)>,
 ) {
     let mut tb: Vec<TgsBody> = bodies.iter().map(|b| TgsBody::from_body(b)).collect();
+    // Share momentum with the added water once, before any substep; from here the
+    // effective mass (dry + added) carries forces and impulses.
+    for b in &mut tb {
+        b.exchange_momentum();
+    }
     #[allow(clippy::cast_precision_loss)] // constant 4
     let h = dt / SUBSTEPS as f64;
     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);
@@ -230,6 +237,16 @@ pub(super) fn step(
         for c in &mut cm {
             c.solve_normal(&mut tb);
         }
+        // That pass may have lowered `jn` under friction solved against the old one:
+        // clamp friction to the new cap, then solve the joints once more, so the
+        // substep's velocity solve ends consistent in contacts and joints alike
+        // (not normal-last, joints-broken).
+        for c in &mut cm {
+            c.clamp_friction(&mut tb);
+        }
+        for j in &mut jts {
+            j.solve_vel(&mut tb, h);
+        }
         // Tiny micro-jitter settle for bodies already nearly still on frictional contact
         // (never touches rolling spheres, frictionless ice, carried grips, or moving bodies).
         if !cm.is_empty() && grips.is_empty() {
@@ -322,6 +339,20 @@ pub(super) fn step(
                 if pos_converged(&tb, &prev_pos, &prev_rot) {
                     break;
                 }
+            }
+            // Pose integration and position projection moved the joint points without
+            // touching velocities: project the point velocities onto the new joint
+            // configuration, as the pure-joint RATTLE path does, or every contacting
+            // limb ends the substep with its pivot point moving.
+            if jts.len() >= 2 {
+                for _ in 0..2 {
+                    joint_pos::solve_points_block(&mut jts, &mut tb, 0.0, false);
+                    for j in &mut jts {
+                        j.project_point_vel(&mut tb);
+                    }
+                }
+            } else {
+                jts[0].project_point_vel(&mut tb);
             }
         }
     }
