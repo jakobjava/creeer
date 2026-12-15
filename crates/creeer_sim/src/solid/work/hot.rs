@@ -25,7 +25,7 @@ pub(super) fn compact(
     dent_m3: f64,
 ) -> (Vec<(String, f64)>, bool) {
     let none = (Vec::new(), false);
-    if !(dent_m3 > 0.0) || hot.sound_density <= 0.0 {
+    if dent_m3.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || hot.sound_density <= 0.0 {
         return none;
     }
     let (mass, vol) = (solid.mass(), solid.volume());
