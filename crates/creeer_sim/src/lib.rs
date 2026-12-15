@@ -40,6 +40,8 @@ pub mod enclosure;
 mod enclosure_tests;
 #[cfg(test)]
 mod enclosure_tests2;
+#[cfg(test)]
+mod enclosure_tests3;
 pub mod fuel;
 #[cfg(test)]
 mod fuel_tests;
@@ -64,6 +66,8 @@ mod heat_state_collapse_tests;
 mod heat_state_tests;
 #[cfg(test)]
 mod heat_tests;
+#[cfg(test)]
+mod wall_tests;
 pub mod hydro;
 #[cfg(test)]
 mod hydro_tests;
