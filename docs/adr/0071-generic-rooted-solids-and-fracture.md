@@ -1130,3 +1130,96 @@ the axis does no bending here, as in `wind_on_crown`. Both deferrals
 are rows in `docs/future-improvements.md`. `Tree::load_at` is untouched
 and still live paths (dies in GS-11); nothing server-side calls the new
 functions yet — GS-6/GS-10 are their first callers.
+
+## Addendum: incremental physics-hull derivation (2026-12-15, engine-incremental-hull)
+
+Answers 2026-12-15 19:35 (trees item a): the `g3-hand-strokes` 52 ms stall
+is fixed in the engine, the 5 ms worst-tick assert unweakened. No caller
+signature, save or protocol change (derived cache only, rule d).
+
+**Prior work.** Three in-tree precedents and two textbook shapes:
+the server already caches compound piece hulls keyed by piece revision
+(`world/solids/build.rs`, `body_for_compound`), but a single solid's
+`body_for_solid` re-derived from zero every commit; the droppable
+per-revision recipe-cells cache on `SolidBody` (rule d) is the pattern
+followed here. Agglomerative merging by least linkage cost is standard
+clustering: a binary-heap implementation is O(n² log n) pair operations,
+and the nearest-neighbour-chain algorithm computes the same dendrogram
+in O(n²) — but only for reducible linkages, which box-volume bloat is
+not proven to be. Quickhull here is already the incremental form
+(`world/hull_build.rs`); no new hull algorithm was needed.
+
+**Measured split (base code, 162-cell bored blank, development
+machine).** A failing-first bench
+(`many_cell_blank_cut_ticks_stay_in_tick_budget`, 7x7 bore grid on a
+0.5 m block, 162 cells rising to 207 under strokes) measured clean-window
+worst 36.5 ms, overall worst 44.6 ms, p50 36.3 ms per small cut — the
+same stall the hand-strokes scene measured at 52 ms. Instrumenting the
+base derivation split it: at 162 cells, grouping 18.0 ms vs all eight
+`Hull::new` builds 1.6 ms (~92% grouping); cut application itself stayed
+<= 2.1 ms. The grouping rescan was O(n³) with a vertex scan per pair
+evaluation, recomputed from zero on every cut tick.
+
+**Decision.** Two changes in `solid/hulls.rs`, one in the hull builder:
+
+1. **Exact greedy, best-partner scans.** The least-bloat merge sequence
+   is unchanged (same groups, same point order, bit-identical hulls —
+   verified against a replica of the former rescan on the bore blank
+   and on a 29-cell leaning stem before this landed). Group boxes are
+   cached (union box = exact min/max over the same vertices, so pair
+   bloats are the former values bit for bit); each group caches its
+   cheapest partner keyed by (bloat, slot pair) — the rescan's
+   first-minimum order. A round takes the least cached key, recomputing
+   only the merged survivor and groups whose cached partner died or
+   changed version. The winner is still the global minimum: the least
+   pair is always the fresh cache entry of the side that merged last,
+   and every entry the scan reads has an accurate key (stale partner
+   versions force recomputation). Members move as index lists during
+   merges; vertex sequences materialise once, in the former append
+   order.
+2. **Hull cache keyed by the exact cells.** `SolidBody` gains a droppable
+   `hull_cache` (rule d, excluded from equality, cleared by
+   `drop_cache`): the last derivation's cell slice plus its group hulls
+   with their exact input point sequences. Repeat calls on the same
+   slice (the common case: probe and body build in one tick) clone and
+   re-`about` — a changed `about` never rebuilds. After a cut, each
+   group whose point sequence is bit-identical to a cached group's
+   reuses that hull (typical small stroke: 5-6 of 8 groups hit; the
+   rest rebuild). Keying by exact slice contents rather than revision
+   is load-bearing: revision bumps on every cut (a revision-keyed cache
+   would rebuild from zero exactly on the stalling path), and
+   `translate_cells` moves every vertex without bumping revision (a
+   revision-keyed cache would serve stale hulls there).
+3. **Ordered maps in the hull builder.** `hull_build.rs`'s per-point
+   owner/seen maps and merge maps were `HashMap`/`HashSet` rebuilt for
+   every visible point; they are lookups only, so `BTreeMap`/`BTreeSet`
+   give identical results (verified bit-equal by the equivalence probe)
+   without SipHash cost per insert, and remove hash-iteration order
+   from the determinism argument entirely. `Hull::new` phase after a
+   small cut fell from ~1.3-3.4 ms to ~0.4-1.6 ms.
+
+**Measured after.** Same bench: clean-window worst 1.62 ms (repeat run
+1.64 ms), p50 ~1.5 ms, overall worst 2.4-2.7 ms — inside the 5 ms
+budget with ~3x margin; grouping 0.3-0.85 ms, hull phase with reuse
+0.4-1.6 ms per cut. Cold first derivation on the blank (no reuse):
+~1.0 ms total. Hull cap <= 8 asserted every stroke; warm-cache hulls
+bit-equal a fresh body's (many-cell and per-cell paths); a face-shaving
+cut moves hull volume down (no stale service); `drop_cache` round-trips
+identical hulls.
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Cache keyed by `revision` only | Revision bumps on every changing cut, so the per-cut derivation rebuilds from zero — the stalling path gets nothing; and `translate_cells` shifts cells without a bump, which would serve stale hulls | **Rejected** — keyed by exact cell slice (pointer, then contents) |
+| Reuse the previous partition for unchanged cells, regroup only around changed cells | A cut can change the greedy merge sequence far from the cut, so a retained partition differs from a fresh body's groups — warm != fresh, breaking cache transparency | **Rejected** — grouping is a pure function of the cells; only bit-identical group inputs reuse hulls |
+| Hash fingerprint (e.g. FNV over vertices) as group identity | A collision serves a wrong hull silently; exact sequence compare costs ~1.6k `DVec3` compares per derivation (microseconds at blank scale) | **Rejected** — exact compare |
+| Heap agglomerative clustering (all pairs in a `BinaryHeap`) | Measured grouping 3.5-4.5 ms per cut on the blank (61k pushes/pops with stale entries) vs 0.3-0.85 ms best-partner; total derivation missed the budget | **Rejected** for best-partner scans (same merge sequence) |
+| Nearest-neighbour chain | O(n²) only under reducibility; box-volume bloat is not proven reducible, and a wrong chain assumption changes the merge sequence silently | **Rejected** — best-partner with stale-entry recomputation needs no linkage property |
+| Spatial axis-split grouping (octree/k-d slabs to 8 groups) | Near-linear and deterministic, but hulls bloat differently from the greedy blobs (slabs bridge the whole face) — a player-visible collision change to save work the exact algorithm already fits in budget | **Rejected** — unnecessary once exact greedy is O(n²) small-constant |
+
+**Limits.** Grouping initialisation is O(n²) pair evaluations (21k at
+207 cells, ~0.3 ms of the measured grouping): a hypothetical
+multi-thousand-cell solid would pay a quadratic first derivation per
+cut — no such solid exists in play today (visual coalescing and the
+hand-stroke scale sit at ~200). `translate_cells`/`recenter` shifts
+every point, so no group reuses (full eight rebuilds, ~1 ms at blank
+scale, at commit time). Both recorded in `docs/future-improvements.md`.
