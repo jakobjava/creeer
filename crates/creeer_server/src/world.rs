@@ -291,6 +291,8 @@ mod machine_tests;
 pub mod machines;
 #[cfg(test)]
 mod made_tools_tests;
+#[cfg(test)]
+mod marks_tests;
 pub(crate) mod making;
 #[cfg(test)]
 mod making_tests;
