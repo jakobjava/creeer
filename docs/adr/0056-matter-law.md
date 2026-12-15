@@ -943,9 +943,10 @@ solidification files touched; no pack constant or rig number moved.
     layer temperatures drift to ~2,000 K on multi-hour burns.
     Minimal fix shipped (bit-identical in every shipped 600 s
     window; S3 yield re-measured 68.4 % unchanged): fuel-lump
-    temperature retargeting saturates at the row curve's stated
-    validity bounds (50-4,000 K; the heat book itself is never
-    clamped), and the hearth retires spent lumps (virgin/char/
+    temperature retargeting saturates at the stated solver guard
+    bounds (50-4,000 K; not curve-validity limits — the curve
+    extrapolates linearly past its breakpoints, round-1 R8
+    correction; the heat book itself is never clamped), and the hearth retires spent lumps (virgin/char/
     water all spent) at step start, transferring their sensible
     heat into their layer's gas feed — no zero-mass lump keeps a
     temperature in the bed mean. The hour-long test closes its
@@ -985,12 +986,10 @@ solidification files touched; no pack constant or rig number moved.
     top) converts against layer `n-1-i` gas. Exchange per node:
     radiation over the bore cross-section against the layer's
     mean lump temperature under the S2 intercepted-radiation cap
-    (negative refunded to the lumps), plus packed-bed gas
-    convection at the through-stream capacity rate
-    (`1-exp(-ṁcp·dt/(M·cp_node))` approach to the layer gas
-    temperature, debited from the layer parcel's sensible
-    enthalpy, capped at a quarter of the parcel's sensible above
-    the node per step). Burnt bed carbon is replaced lump-by-
+    (negative refunded to the lumps), plus node-to-node face
+    radiation between adjacent inventories (round-1 replacement
+    for the round-0 gas-stream convection; measured reasons in
+    the round-1 section). Burnt bed carbon is replaced lump-by-
     lump from the bottom node's donor constituent (whole lumps
     only; the remainder stays booked in the node). Solids
     descend by plug flow at the pack descent rate
@@ -1018,13 +1017,13 @@ solidification files touched; no pack constant or rig number moved.
 
   | Arm | Result |
   |---|---|
-  | Hot rig, 200 L/min, 3 h (T2) | Bloom Fe 2.426 kg of 4.197 kg ore Fe = **57.8 %** (research band 50-75 %); charcoal 2.43 kg/kg bloom (real band 2-5); reduced 21.7 mol of 37.6 mol Fe2O3 |
-  | Cold rig, 100 L/min (halved), 3 h (T4) | Bloom 40.7 % (out of band); 59.2 % of Fe still Fe2O3 — the 1.4.4 cold failure; slag formation ~0 (gate) |
-  | Fe ledger, sampled through both rigs (T5) | Worst residual 4.2e-12 / 7.9e-12 kg (bound 1e-9) |
+  | Hot rig, 200 L/min, 3 h (T2) | Bloom Fe 2.126 kg of 4.197 kg ore Fe = **50.7 %** (research band 50-75 %); charcoal 2.83 kg/kg bloom (real band 2-5); reduced 19.0 mol of 37.6 mol Fe2O3 (round-1 exchange book; round-0 convection measured 57.8 %) |
+  | Cold rig, 100 L/min (halved), 3 h (T4) | Bloom 38.5 % (out of band); 61.5 % of Fe still Fe2O3 — the 1.4.4 cold failure; slag formation ~0 (gate) |
+  | Fe ledger, sampled through both rigs (T5) | Worst residual 5.5e-12 / 7.2e-12 kg (bound 1e-9); C/O ledgers round-1 below |
   | Slag window, stated inventories (T3) | Hot node (1550 K): formed 0.669 mol, pool liquid (phase 0 at 1287 °C); cold node (900 K): formed exactly 0 (gate), liquid exactly 0 |
-  | Bench arm at 300 L/min, 3 h | Bloom 51.7 %, slag pool 0.541 kg, formed 3.64 mol (recorded; the shipped rig states 200 L/min) |
+  | Bench arm at 300 L/min, 3 h (round-0 convection book, superseded) | Bloom 51.7 %, slag pool 0.541 kg, formed 3.64 mol (recorded history; the shipped rig states 200 L/min on the round-1 book) |
   | Perf (T8) | 4 rig-scale shafts, clean-window max 1.04 ms per 0.1 s round (budget 1.2 ms), mean 0.59 ms |
-  | Discovery (T6) | Placed stack forms one shaft site (no crucible site on the piece); with the stated blast seam the written-back bloom bulk holds 8.3 g iron_bloom after 600 s (reduced 16.0 mol) |
+  | Discovery + rig-swap (T6, R2 naming) | Placed stack forms one shaft site (no crucible site on the piece); with the rig-scale swap + stated blast seam the written-back bloom bulk holds 7.6 g iron_bloom after 600 s (reduced 16.9 mol). Production end-to-end owned by `g3-heat-live-hook` |
 
   Rig duration/extrapolation (stated): 3 h at Ø0.15 m bench
   scale against real 6-12 h runs at Ø0.3-0.6 m. The rig states
@@ -1032,9 +1031,10 @@ solidification files touched; no pack constant or rig number moved.
   gradually; descent residence (inventory/rate ≈ 2.9 h) is the
   rig's plug-flow clock, chosen inside the replica throughput
   band. Layer temperatures in the rig run inflated by the
-  parcel accumulation limit (peak bed mean 1768 °C at
+  parcel accumulation limit (peak bed mean 1886 °C at
   200 L/min over 3 h — above the adiabatic ceiling in the
-  mean, an artefact recorded below, not a reading to trust).
+  mean, an artefact recorded below, not a reading to trust;
+  the 50.7 % bloom is measured inside that envelope, R1).
 - **Measured and rejected**
 
   | What | Measured | Why not |
@@ -1053,8 +1053,8 @@ solidification files touched; no pack constant or rig number moved.
   (`hot_site_shaft_tests{,2,3}.rs`) — bloom band, cold failure,
   slag window both sides, Fe ledger ≤1e-9, invented-row shaft
   conversion (cuprite + invented donor, rows alone), perf
-  clean-window at budget, discovery end-to-end through the
-  world tick. Existing hot-site suite (33 tests incl. S2/S3)
+  clean-window at budget, discovery + rig-swap through the
+  world tick (production end-to-end: `g3-heat-live-hook`, R2). Existing hot-site suite (33 tests incl. S2/S3)
   green unchanged in behaviour. `cargo xtask fast` result in
   `AGENT_REPORT.md`.
 - **What S5/S6/S7 inherit:** bloom and slag arrive as bulks with
@@ -1097,3 +1097,101 @@ recorded as the heat track's remaining long-burn item
 temperatures past ~1 h at high blast needs the accumulation
 fix landed with its S2/S3 re-measurement owned by the heat
 track, not smuggled into a server slice.
+
+### Fix round 1 (2026-12-15, REVIEW fixes: blocker B1 + rulings R1-R9)
+
+Review verdict FIX FIRST (gate PASS; one parallel-load worst-tick
+flake in `server/tests.rs:306` reproduced only under full-suite
+load and passing standalone — untouched, unrelated). Each item
+test-first, red on `973c6619` recorded in `AGENT_REPORT.md`.
+
+- **B1 (blocker) — ash sink.** `retire_dead_lumps` dropped retired
+  ash mass silently (virgin beds lose ~0.8% of lump mass; the
+  born-char T1 rig at ash=0 could not see it). Fix: the hearth
+  carries an `ash_kg` sink; retirement adds each spent lump's ash
+  to it in the same step (sensible-heat transfer unchanged), the
+  step output books `ash_retired_kg` and `volatile_elements_kg`,
+  and server bed write-back mass includes the sink. Virgin-bed
+  burnout test (stratified, T1-rig shape): 20 of 80 virgin lumps
+  retire, sink holds exactly their ash (0.028000000 kg = 20 ×
+  50 g × row ash 0.028), mass ledger residual 5.2e-14 kg, ash
+  identity (sink + in-lump ash = pyrolysed × row fraction) exact.
+  Staging note measured: spruce-row virgin lumps cannot burn out
+  in-model (ash-layer diffusivity 2e-6 m²/s freezes their char —
+  2 g chips stall identically), so the test's virgin lumps use the
+  charcoal row (pyrolyses in-hearth, ash produced in-lump, burns
+  out like the T1 rig); the ash path under test is row-generic.
+- **R1 — accumulation deferral accepted** (heat track owns it;
+  future-improvements row updated). The round-0 artefact sentence
+  stands strengthened: rig layer temperatures are
+  artefact-inflated (peak bed mean 1886 °C, above the adiabatic
+  ceiling in the mean) and the 50.7 % bloom is measured inside
+  that envelope. No band retuned for it.
+- **R2 — T6 naming.** The test is a discovery + rig-swap test
+  (discovery asserted on placed matter; rig-scale swap per the
+  S2 item-3 precedent), not production end-to-end: discovered
+  airflow is 0 until a mover exists. True production
+  stack->site->bloom is owned by `g3-heat-live-hook` (mover/
+  nozzle routing sequenced after scene+bloomery+solidify).
+  Nozzle routing was not built here (R2).
+- **R3 — C/O ledgers asserted, with a stated boundary.** Shaft
+  C/O books close by construction (donor/oxidised cycle, feed
+  transfers, formation, exhaust/layer inventories counted in the
+  runner). Residuals over the 3 h hot rig: Fe 5.5e-12 kg (≤1e-9),
+  C 5.7e-9 kg, O 6.2e-8 kg. C/O do not meet 1e-9 kg: the residual
+  is the parcel equilibrium solver's element-polish tolerance
+  (1e-12 relative per solve, `finish.rs`) accumulated over
+  432k solves — worst-case systematic ~5e-7 kg, random-walk
+  ~1e-9 kg. Asserted envelope 1e-7 kg (derived in the test),
+  with this boundary stated here per R3's escape clause: the
+  shaft books exact; the residual is sim-solver tolerance, and
+  tightening it (finish.rs polish threshold) is sim work outside
+  this branch's touch list. Fe meets 1e-9 because iron never
+  enters the parcel solver.
+- **Exchange book replaced (measured).** Round-0 gas-stream
+  convection debited the layer parcel's temperature; measured
+  in round 1 it drove the parcel solver off its element books
+  (C −0.22 kg / O +0.30 kg over 3 h; reproduced in the pure
+  hearth by temperature edits alone, resid 0.35 mol within
+  600 steps). Debiting the lumps instead quenched CO generation
+  (bloom 57.8 % -> 6.6 % mass-share, 2.8 % hot-weighted). Shipped:
+  node-to-node face radiation (linearised radiative coefficient,
+  exact two-body exponential, energy conserved between nodes,
+  parcel and bed books untouched). Hot rig re-measures 50.7 %
+  bloom, charcoal 2.83 kg/kg (R7 band 2-5 restored, inside);
+  cold arm 38.5 % bloom / 61.5 % unreduced (failure signature
+  intact). No band moved for the artefact.
+- **R4 — donor honesty.** Feeding derives donor carbon from the
+  donor species' pack row (element shared with the row's
+  oxidised gas; fraction + kg/mol stored at attach; unnamed
+  donors book pure carbon, the S3 convention). A pack with more
+  than one distinct donor refuses loud at attach (panic before
+  mutation) instead of silently feeding the first. Tests:
+  multi-donor panic (red: silent first-donor), CH4-donor
+  stoichiometry (fed/burnt ratio distinguishes derived 1.335
+  from literal 1.000 — measured fed 0.2500 kg on 0.2189 kg
+  burnt, inside one feed lump of the derived expectation).
+- **R5 — slag validation.** `ShaftParams::validate` refuses a
+  slag row that is missing or carries no melting interval (load-
+  time, cached like the reduction table); the build re-checks
+  loud. Test: charcoal_wood named as slag_row refuses with the
+  interval message; slag_fayalite validates.
+- **R6 — discovery-loop perf.** Clean-window measurement of the
+  whole `hot_sites_step` (discovery + build + step) at rig
+  scale: first window max 0.384 ms, mean 0.189 ms — inside the
+  5 ms worst-tick budget with the ≤1.2 ms step budget (T8,
+  unchanged) reported separately.
+- **R7 — charcoal band restored** to the research 2-5 kg/kg
+  (measured 2.83 kg/kg on the round-1 book).
+- **R8 — retarget terminology.** Bounds renamed
+  `RETARGET_T_MIN/MAX_K` and documented as a solver saturation
+  guard (the curve extrapolates linearly past breakpoints —
+  `Enthalpy::state`); behaviour pinned by unit test (readback
+  saturates, heat book unclamped both signs). No behaviour
+  change; T1 rig numbers unchanged.
+- **R9 — diff hygiene.** `fuel.rs` doc lines truncated in
+  round 0 restored to full text from the base (docs only).
+
+No save/protocol change (32/55 stand). No shipped band moved:
+hearth sweeps, strata, S2/S3 rigs (Cu 68.4 % bit-identical) and
+the T1 long-burn test re-measure unchanged after B1/R8.
