@@ -215,12 +215,7 @@ impl ServerWorld {
             return self.lay_mark_contact(by, piece_id, solid, hit, style);
         }
         let grain = solid.grain.unwrap_or(DVec3::Z);
-        // The blow's edge (GS-3): the locked head's edge axis under the held
-        // tool's pose at the blow, turned into this body's frame (the
-        // `turn.conjugate()` pattern above) — rolling the held tool turns
-        // it along or across the grain. No wedge edge (or its entity gone):
-        // across the grain, as before GS-3. Sizing projects it square to
-        // the drive, unchanged.
+        // The blow's edge (GS-3): locked head's edge axis under the held tool's pose, in this body's frame; rolling turns it along/across grain. No wedge edge: across grain, as before. Sizing projects it square to the drive.
         let perp_grain = grain
             .cross(hit.normal)
             .normalize_or(hit.normal.any_orthonormal_vector());
