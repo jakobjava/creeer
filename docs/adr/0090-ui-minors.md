@@ -1,4 +1,4 @@
-# ADR-00XX: UI audit minors — dead progress ring deleted, plates capped to the screen, finite perf overlay
+# ADR-0090: UI audit minors — dead progress ring deleted, plates capped to the screen, finite perf overlay
 
 - **Status:** Proposed (fix-audit-ui-minors branch; renumber at merge). Fixes three
   CONFIRMED minors of `docs/audits/audit-render-audio-ui.md` — m28's dead `ring()`
