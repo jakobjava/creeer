@@ -4,8 +4,8 @@
 //! The drawn paint/meshes are identical either way; marks ride the rebuild.
 
 use super::*;
-use crate::planet_view::PlanetView;
 use crate::physics_sandbox::PhysicsSnapshot;
+use crate::planet_view::PlanetView;
 use crate::stress_view::StressView;
 use creeer_math::codec::Writer;
 use creeer_math::glam::DVec3;
@@ -43,13 +43,18 @@ fn joined_view() -> PlanetView {
 /// A curved stem of the given ring radii (m), as a carved lower trunk's
 /// solid: fixed-size fields, so equal ring counts encode equal lengths.
 fn stem(material: &str, radii: [f64; 4]) -> SolidBody {
-    let rings = [(0.0, radii[0]), (0.7, radii[1]), (1.4, radii[2]), (2.1, radii[3])]
-        .into_iter()
-        .map(|(z, radius)| StemRing {
-            center: DVec3::new(0.0, 0.0, z),
-            radius,
-        })
-        .collect();
+    let rings = [
+        (0.0, radii[0]),
+        (0.7, radii[1]),
+        (1.4, radii[2]),
+        (2.1, radii[3]),
+    ]
+    .into_iter()
+    .map(|(z, radius)| StemRing {
+        center: DVec3::new(0.0, 0.0, z),
+        radius,
+    })
+    .collect();
     SolidBody::from_base(
         SolidBase::CurvedStem {
             rings,
@@ -102,7 +107,16 @@ fn emit_frame(view: &mut PlanetView, arena: &mut MeshArena) -> Scene {
     scene
 }
 
-fn mesh_ids(view: &PlanetView, id: u64) -> (Option<MeshId>, Option<MeshId>, Option<MeshId>, Option<MeshId>, Option<MeshId>) {
+fn mesh_ids(
+    view: &PlanetView,
+    id: u64,
+) -> (
+    Option<MeshId>,
+    Option<MeshId>,
+    Option<MeshId>,
+    Option<MeshId>,
+    Option<MeshId>,
+) {
     let c = view.solids.standing.get(&id).expect("the notch is cached");
     (c.bark, c.cut, c.natural, c.marks, c.chalk_marks)
 }
@@ -120,13 +134,18 @@ fn swap_spec(view: &mut PlanetView, id: u64, bytes: Vec<u8>) {
 /// `fnv64` at all for it, and the drawn meshes are the first frame's.
 #[test]
 fn unchanged_solid_specs_are_not_rehashed_per_frame() {
-    let _guard = HASH_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = HASH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mut view, id, _wood, _bytes) = notched_view();
     let mut arena = MeshArena::default();
     reset_fnv64_calls();
     let scene1 = emit_frame(&mut view, &mut arena);
     let first_hashes = fnv64_calls();
-    assert!(first_hashes >= 1, "the first frame builds (and hashes) the solid");
+    assert!(
+        first_hashes >= 1,
+        "the first frame builds (and hashes) the solid"
+    );
     assert!(scene1.instance_count() > 0, "the notch draws");
     let ids1 = mesh_ids(&view, id);
     reset_fnv64_calls();
@@ -148,7 +167,9 @@ fn unchanged_solid_specs_are_not_rehashed_per_frame() {
 /// once on the next frame, its marks riding that same rebuild.
 #[test]
 fn a_longer_spec_rebuilds_the_paint() {
-    let _guard = HASH_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = HASH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mut view, id, wood, first) = notched_view();
     let mut arena = MeshArena::default();
     let _ = emit_frame(&mut view, &mut arena);
@@ -185,7 +206,9 @@ fn a_longer_spec_rebuilds_the_paint() {
 /// would leave the first frame's paint standing over different wood.
 #[test]
 fn a_same_length_spec_change_rebuilds_the_paint() {
-    let _guard = HASH_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = HASH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mut view, id, wood, first) = notched_view();
     let mut arena = MeshArena::default();
     let _ = emit_frame(&mut view, &mut arena);
@@ -230,13 +253,7 @@ fn tree_and_stress_views_share_one_poses_sample() {
         shares: Vec::new(),
         failures: Vec::new(),
     };
-    StressView { on: true }.draw_when(
-        &mut scene,
-        &meshes,
-        &view.session.connection,
-        &seen,
-        true,
-    );
+    StressView { on: true }.draw_when(&mut scene, &meshes, &view.session.connection, &seen, true);
     let builds = view.session.connection.poses_shared_builds() - builds0;
     assert!(
         builds <= 1,
