@@ -1,4 +1,4 @@
-# ADR-00XX: Art validator guards — non-finite vertex data, unbounded ground ranges, cyclic node graphs, manifest levels, deterministic facet reports
+# ADR-0091: Art validator guards — non-finite vertex data, unbounded ground ranges, cyclic node graphs, manifest levels, deterministic facet reports
 
 - **Status:** Proposed (fix-audit-art-minors branch; number assigned at merge). Fixes the
   confirmed art-validator minors m22–m27 of `docs/audits/audit-render-audio-ui.md` at merge
