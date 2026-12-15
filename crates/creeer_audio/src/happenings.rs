@@ -226,7 +226,11 @@ pub fn rub(
     };
     let mut spec = voice(at, modes, click, excite, seed);
     spec.key = key;
-    spec.peak = (modes.peak() * force * 0.01) as f32 + click.reach() * force as f32;
+    // The modes path carries only the fluctuation power above the 30 Hz corner floor
+    // (m20): the noise is flat to `corner`, so that share is (corner − 30)/corner —
+    // collapsing to nothing as sliding stops, ~1 at any real sliding speed.
+    let band = ((corner - 30.0) / corner).clamp(0.0, 1.0);
+    spec.peak = (modes.peak() * force * 0.01 * band) as f32 + click.reach() * force as f32;
     spec
 }
 

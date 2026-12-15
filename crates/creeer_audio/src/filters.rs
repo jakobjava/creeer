@@ -11,9 +11,28 @@ pub struct Biquad {
     z: [f32; 2],
 }
 
+/// A usable sample rate: a degenerate one (0, negative, NaN, infinite) is 48 kHz, so
+/// filter arithmetic downstream stays finite instead of panicking or going NaN.
+pub(crate) fn sane_rate(rate: f32) -> f32 {
+    if rate.is_finite() && rate > 0.0 {
+        rate
+    } else {
+        48_000.0
+    }
+}
+
 /// The corner kept below the Nyquist frequency (Hz at `rate` samples a second).
+///
+/// The clamp bounds are ordered by construction (m17): below a rate of about 2.2 Hz the
+/// old `clamp(1.0, 0.45·rate)` panicked (min > max), and a NaN rate panicked on the NaN
+/// bound. Here the ceiling is 0.45·rate, the floor never exceeds it, and a non-finite
+/// corner request falls back to the ceiling.
 fn corner(f: f32, rate: f32) -> f32 {
-    f.clamp(1.0, 0.45 * rate)
+    let rate = sane_rate(rate);
+    let hi = 0.45 * rate;
+    let lo = hi.min(1.0);
+    let f = if f.is_finite() { f } else { hi };
+    f.clamp(lo, hi)
 }
 
 impl Biquad {
@@ -27,6 +46,7 @@ impl Biquad {
 
     /// A low-pass at `f` Hz of quality `q` (0.707: no peak).
     pub fn lowpass(f: f32, q: f32, rate: f32) -> Self {
+        let rate = sane_rate(rate);
         let w = 2.0 * PI * corner(f, rate) / rate;
         let (s, c) = w.sin_cos();
         let alpha = s / (2.0 * q);
@@ -36,6 +56,7 @@ impl Biquad {
 
     /// A high-pass at `f` Hz of quality `q`.
     pub fn highpass(f: f32, q: f32, rate: f32) -> Self {
+        let rate = sane_rate(rate);
         let w = 2.0 * PI * corner(f, rate) / rate;
         let (s, c) = w.sin_cos();
         let alpha = s / (2.0 * q);
@@ -45,12 +66,14 @@ impl Biquad {
 
     /// A first-order high-pass at `f` Hz (6 dB an octave below it; bilinear).
     pub fn highpass1(f: f32, rate: f32) -> Self {
+        let rate = sane_rate(rate);
         let k = (PI * corner(f, rate) / rate).tan();
         Self::from([1.0, -1.0, 0.0], [1.0 + k, k - 1.0, 0.0])
     }
 
     /// A band-pass at `f` Hz of quality `q`, its peak at unit gain.
     pub fn bandpass(f: f32, q: f32, rate: f32) -> Self {
+        let rate = sane_rate(rate);
         let w = 2.0 * PI * corner(f, rate) / rate;
         let (s, c) = w.sin_cos();
         let alpha = s / (2.0 * q);
@@ -83,6 +106,7 @@ pub struct OnePole {
 impl OnePole {
     /// The coefficient of a corner at `f` Hz (its −3 dB point).
     pub fn coefficient(f: f32, rate: f32) -> f32 {
+        let rate = sane_rate(rate);
         1.0 - (-2.0 * PI * corner(f, rate) / rate).exp()
     }
 

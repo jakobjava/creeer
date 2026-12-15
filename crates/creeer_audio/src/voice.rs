@@ -1,94 +1,16 @@
 //! One sound as it plays (audio thread): its modes' resonators, the click of the contact, and
 //! what sets them going: one blow, a burst of grains (footsteps on loose ground, a crack), or a
 //! continuous drive (rubbing, creaking, wind). Its output is the pressure it makes a metre away
-//! (Pa); where it is heard from is the mixer's (`space.rs`).
+//! (Pa); where it is heard from is the mixer's (`space.rs`). What a sound is made of is
+//! [`VoiceSpec`] (`spec.rs`, re-exported here).
 
-use crate::filters::{Biquad, OnePole};
-use crate::modes::Modes;
+use crate::filters::{Biquad, OnePole, sane_rate};
 use crate::resonator::Bank;
 use crate::rng::Rng;
 use creeer_math::glam::DVec3;
 
-/// Which volume a sound comes under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bus {
-    Effects,
-    Ambience,
-}
-
-/// A stopped body's click (Koss & Alfredson 1973): Pa/m, contact (s), corner (Hz).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Click {
-    pub gain: f32,
-    pub contact: f32,
-    pub corner: f32,
-    pub baffled: bool,
-}
-
-impl Click {
-    /// Its reach per unit drive (Pa/m): a step through contact LP + radiation HP.
-    pub fn reach(&self) -> f32 {
-        let r = 1.0 / (std::f32::consts::PI * self.contact.max(1e-7) * self.corner.max(1.0));
-        let share = if self.baffled {
-            r / (r + 2.2)
-        } else {
-            r * r / (r * r + 2.0)
-        };
-        self.gain * share
-    }
-}
-
-/// How a grain burst's rate runs through it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Envelope {
-    /// Rising in a tenth of its time, then dying away (a crack).
-    Burst,
-    /// A footstep: the heel's burst, and the toe's (half as strong) `toe` seconds later.
-    Step { toe: f32 },
-}
-
-/// What sets a sound going.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Excite {
-    /// One blow: an impulse of 1 into the modes and a step of 1 through the click.
-    Blow,
-    /// Random small blows: `count` over `seconds`, power-law energies (`exponent`).
-    Grains {
-        count: f32,
-        seconds: f32,
-        exponent: f32,
-        shape: Envelope,
-    },
-    /// Until stopped: sliding/rolling contact, `force` N RMS noise at `corner` Hz.
-    Rub { force: f32, corner: f32 },
-    /// Until stopped: stick–slip bursts begun `rate` times a second, each slip `level` N·s.
-    Creak { rate: f32, level: f32 },
-    /// Until stopped: wind `speed` m/s, pressure `level` Pa at a metre (diffuse).
-    Wind { speed: f32, level: f32 },
-}
-
-impl Excite {
-    /// Whether it plays until stopped.
-    pub fn continuous(&self) -> bool {
-        matches!(
-            self,
-            Self::Rub { .. } | Self::Creak { .. } | Self::Wind { .. }
-        )
-    }
-}
-
-/// A sound ready to play: place (m), bus, key, modes, click, drive, peak (Pa/m), seed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VoiceSpec {
-    pub at: DVec3,
-    pub bus: Bus,
-    pub key: u64,
-    pub modes: Modes,
-    pub click: Click,
-    pub excite: Excite,
-    pub peak: f32,
-    pub seed: u64,
-}
+pub(crate) use crate::spec::audible_peak;
+pub use crate::spec::{Bus, Click, Envelope, Excite, VoiceSpec};
 
 /// A grain burst's state.
 #[derive(Clone, Copy, Debug, Default)]
@@ -119,8 +41,18 @@ pub struct Voice {
     /// What brings the low-passed noise to an RMS of 1.
     noisy: f32,
     gust: (f32, OnePole),
+    /// Brings the gust one-pole's output to unit variance (m14): white input of
+    /// variance 1/3 through a one-pole of coefficient k lands at k/(3(2−k)), so this
+    /// is √(3(2−k)/k) — σ ≈ 1 by construction at any rate.
+    gust_norm: f32,
     rng: Rng,
+    /// Samples a second it was built/retuned at, and seconds a sample (0: silent).
+    rate: f32,
     dt: f32,
+    /// Per-sample ease coefficients for the continuous levels (m17): per-second
+    /// rates turned into per-sample steps at this voice's rate.
+    ease_level: f32,
+    ease_wind: f32,
     /// Its time since it began (s), and samples still to wait (its sound's travel).
     pub t: f32,
     pub wait: u32,
@@ -133,8 +65,26 @@ pub struct Voice {
 
 /// Brings noise LP'd at `corner` Hz to unit RMS (bandwidth 1.11·corner of half rate).
 fn unit_noise(corner: f32, rate: f32) -> f32 {
+    let rate = sane_rate(rate);
+    let corner = if corner.is_finite() {
+        corner.max(0.0)
+    } else {
+        0.0
+    };
     let kept = (2.22 * corner.min(0.45 * rate) / rate).min(1.0);
-    3f32.sqrt() / kept.sqrt()
+    if kept > 0.0 && kept.is_finite() {
+        3f32.sqrt() / kept.sqrt()
+    } else {
+        1.0
+    }
+}
+
+/// A per-second ease as a per-sample coefficient: `1 − exp(−per_second/rate)`. The
+/// continuous levels used to ease by 0.002 (rub/creak) and 0.0005 (wind) *per sample* —
+/// at 48 kHz those are 96/s and 24/s, the values kept here so 48 kHz behaviour is
+/// unchanged while 8 kHz fades take the same seconds (m17).
+fn ease_coeff(per_second: f32, rate: f32) -> f32 {
+    1.0 - (-per_second / sane_rate(rate)).exp()
 }
 
 /// The mean of a power law of `exponent` capped at 1000 (`Rng::power_law`).
@@ -148,8 +98,65 @@ fn mean_energy(exponent: f32) -> f32 {
     (t - 1.0) * (m.powf(2.0 - t) - 1.0) / (2.0 - t) + m * m.powf(1.0 - t)
 }
 
+/// The filters a spec wants at `rate`, built fresh (also `set_rate`'s retune path).
+struct Built {
+    contact: Biquad,
+    radiate: Biquad,
+    noise: Biquad,
+    noisy: f32,
+    gust_k: f32,
+    gust_norm: f32,
+}
+
+fn build_filters(spec: &VoiceSpec, rate: f32) -> Built {
+    let contact = Biquad::lowpass(
+        1.0 / (std::f32::consts::PI * spec.click.contact.max(1e-6)),
+        0.707,
+        rate,
+    );
+    let mut radiate = if spec.click.baffled {
+        Biquad::highpass1(spec.click.corner, rate)
+    } else {
+        Biquad::highpass(spec.click.corner, 0.707, rate)
+    };
+    let mut noise = Biquad::lowpass(1000.0, 0.707, rate);
+    let mut noisy = 1.0;
+    let mut gust_k = 0.0;
+    let mut gust_norm = 0.0;
+    match spec.excite {
+        Excite::Rub { corner, .. } => {
+            noise = Biquad::lowpass(corner, 0.707, rate);
+            noisy = unit_noise(corner, rate);
+        }
+        Excite::Wind { speed, .. } => {
+            let corner = 200.0 + 40.0 * speed;
+            noise = Biquad::lowpass(corner, 0.707, rate);
+            noisy = unit_noise(corner, rate);
+            radiate = Biquad::highpass(40.0, 0.707, rate);
+            // A true 0.08 Hz gust corner (the audio corner floor of 1 Hz would make it
+            // flutter, not gust), normalised to unit variance (m14).
+            gust_k = 1.0 - (-2.0 * std::f32::consts::PI * 0.08 / rate).exp();
+            gust_norm = if gust_k > 0.0 && gust_k.is_finite() {
+                (3.0 * (2.0 - gust_k) / gust_k).sqrt()
+            } else {
+                0.0
+            };
+        }
+        _ => {}
+    }
+    Built {
+        contact,
+        radiate,
+        noise,
+        noisy,
+        gust_k,
+        gust_norm,
+    }
+}
+
 impl Voice {
-    /// `spec` begun at `rate` samples a second, after `wait` samples.
+    /// `spec` begun at `rate` samples a second, after `wait` samples. A degenerate
+    /// rate makes a silent voice (filters at a sane rate, no samples ever sounded).
     pub fn new(mut spec: VoiceSpec, rate: f32, wait: u32) -> Self {
         // A non-finite grain exponent would poison every grain it drove; use a crackling 1.5.
         if let Excite::Grains { exponent, .. } = &mut spec.excite
@@ -157,26 +164,27 @@ impl Voice {
         {
             *exponent = 1.5;
         }
-        let dt = 1.0 / rate;
-        let contact = Biquad::lowpass(
-            1.0 / (std::f32::consts::PI * spec.click.contact.max(1e-6)),
-            0.707,
-            rate,
-        );
+        let silent = !(rate.is_finite() && rate > 0.0);
+        let rate = sane_rate(rate);
+        // The peak counts only modes a bank at this rate runs (m21).
+        spec.peak = audible_peak(&spec, rate);
+        let built = build_filters(&spec, rate);
+        let mut gust_filter = OnePole::default();
+        gust_filter.set(built.gust_k);
         let mut voice = Self {
             spec,
             bank: Bank::new(&spec.modes, rate),
-            contact,
-            radiate: if spec.click.baffled {
-                Biquad::highpass1(spec.click.corner, rate)
-            } else {
-                Biquad::highpass(spec.click.corner, 0.707, rate)
-            },
-            noise: Biquad::lowpass(1000.0, 0.707, rate),
-            noisy: 1.0,
-            gust: (0.0, OnePole::default()),
+            contact: built.contact,
+            radiate: built.radiate,
+            noise: built.noise,
+            noisy: built.noisy,
+            gust: (0.0, gust_filter),
+            gust_norm: built.gust_norm,
             rng: Rng::new(spec.seed),
-            dt,
+            rate,
+            dt: if silent { 0.0 } else { 1.0 / rate },
+            ease_level: ease_coeff(96.0, rate),
+            ease_wind: ease_coeff(24.0, rate),
             t: 0.0,
             wait,
             grains: Grains::default(),
@@ -184,138 +192,82 @@ impl Voice {
             level: 0.0,
             stopping: false,
         };
-        match spec.excite {
-            Excite::Grains {
-                count,
-                seconds,
-                exponent,
-                shape,
-            } => {
-                let area = match shape {
-                    Envelope::Burst => 0.335 * seconds,
-                    Envelope::Step { .. } => 1.5 * (0.0025 + 0.025),
-                };
-                voice.grains = Grains {
-                    rate: count / area,
-                    per_energy: 1.0 / (count.max(1.0) * mean_energy(exponent)).sqrt(),
-                };
-                // A degenerate burst (non-finite count/seconds) is silent, never NaN grains.
-                if !voice.grains.rate.is_finite() || !voice.grains.per_energy.is_finite() {
-                    voice.grains = Grains::default();
-                }
+        if let Excite::Grains {
+            count,
+            seconds,
+            exponent,
+            shape,
+        } = spec.excite
+        {
+            let area = match shape {
+                Envelope::Burst => 0.335 * seconds,
+                Envelope::Step { .. } => 1.5 * (0.0025 + 0.025),
+            };
+            voice.grains = Grains {
+                rate: count / area,
+                per_energy: 1.0 / (count.max(1.0) * mean_energy(exponent)).sqrt(),
+            };
+            // A degenerate burst (non-finite count/seconds) is silent, never NaN grains.
+            if !voice.grains.rate.is_finite() || !voice.grains.per_energy.is_finite() {
+                voice.grains = Grains::default();
             }
-            Excite::Rub { corner, .. } => {
-                voice.noise = Biquad::lowpass(corner, 0.707, rate);
-                voice.noisy = unit_noise(corner, rate);
-            }
-            Excite::Wind { speed, .. } => {
-                voice.noise = Biquad::lowpass(200.0 + 40.0 * speed, 0.707, rate);
-                voice.noisy = unit_noise(200.0 + 40.0 * speed, rate);
-                voice.radiate = Biquad::highpass(40.0, 0.707, rate);
-                voice.gust.1.set(OnePole::coefficient(0.08, rate));
-            }
-            Excite::Blow | Excite::Creak { .. } => {}
         }
         voice
     }
 
-    /// A continuous sound's drive changed (its kind kept), or its place.
+    /// Rebuilt at a new device rate (m18): filters retuned, each bank mode keeping its
+    /// ringing state, the travel wait rescaled from samples to seconds and back. The
+    /// spec, elapsed time, eased level, grain/creak state and RNG all carry over.
+    #[allow(clippy::float_cmp)] // rate identity is exact: the same f32 the mixer carries
+    pub fn set_rate(&mut self, rate: f32) {
+        if !(rate.is_finite() && rate > 0.0) || rate == self.rate {
+            return;
+        }
+        let old = self.rate;
+        let built = build_filters(&self.spec, rate);
+        self.contact.retune(&built.contact);
+        self.radiate.retune(&built.radiate);
+        self.noise.retune(&built.noise);
+        self.noisy = built.noisy;
+        self.bank = self.bank.retuned(&self.spec.modes, old, rate);
+        self.gust.1.set(built.gust_k);
+        self.gust_norm = built.gust_norm;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a rescaled wait
+        {
+            self.wait = (f64::from(self.wait) / f64::from(old) * f64::from(rate)).round() as u32;
+        }
+        self.rate = rate;
+        self.dt = 1.0 / rate;
+        self.ease_level = ease_coeff(96.0, rate);
+        self.ease_wind = ease_coeff(24.0, rate);
+    }
+
+    /// A continuous sound's drive changed (its kind kept), or its place. The peak and
+    /// the noise RMS normalisation follow the new drive through the same retune path
+    /// a fresh `Play` takes (m11, m13).
     pub fn change(&mut self, excite: Excite, at: DVec3, rate: f32) {
         if std::mem::discriminant(&excite) == std::mem::discriminant(&self.spec.excite) {
-            if let Excite::Rub { corner, .. } = excite {
-                self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                self.noisy = unit_noise(corner, rate);
-            }
-            if let Excite::Wind { speed, .. } = excite {
-                self.noise
-                    .retune(&Biquad::lowpass(200.0 + 40.0 * speed, 0.707, rate));
-            }
-            self.spec.excite = excite;
-            self.spec.at = at;
-        }
-    }
-
-    /// The rate of grains now (a second).
-    fn grain_rate(&self, shape: Envelope, seconds: f32) -> f32 {
-        let burst = |t: f32, attack: f32, decay: f32| {
-            if t < 0.0 {
-                0.0
-            } else if t < attack {
-                t / attack
-            } else {
-                (-(t - attack) / decay).exp()
-            }
-        };
-        let envelope = match shape {
-            Envelope::Burst if self.t < seconds => burst(self.t, 0.1 * seconds, 0.3 * seconds),
-            Envelope::Burst => 0.0,
-            Envelope::Step { toe } => {
-                burst(self.t, 0.005, 0.025) + 0.5 * burst(self.t - toe, 0.005, 0.025)
-            }
-        };
-        self.grains.rate * envelope
-    }
-
-    /// The drive this sample: (into the modes, into the click).
-    fn drive(&mut self) -> (f32, f32) {
-        match self.spec.excite {
-            Excite::Blow => (if self.t < 0.5 * self.dt { 1.0 } else { 0.0 }, 1.0),
-            Excite::Grains {
-                seconds,
-                exponent,
-                shape,
-                ..
-            } => {
-                if self.rng.unit() >= self.grain_rate(shape, seconds) * self.dt {
-                    return (0.0, 0.0);
+            match excite {
+                Excite::Rub { corner, .. } => {
+                    self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
+                    self.noisy = unit_noise(corner, rate);
                 }
-                let a = self.rng.power_law(exponent, 1000.0).sqrt() * self.grains.per_energy;
-                let a = if self.rng.unit() < 0.5 { -a } else { a };
-                // A grain's click: a pulse of its contact's length, as an impulse of that area.
-                (a, a * self.spec.click.contact / self.dt)
+                Excite::Wind { speed, .. } => {
+                    let corner = 200.0 + 40.0 * speed;
+                    self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
+                    self.noisy = unit_noise(corner, rate);
+                }
+                _ => {}
             }
-            Excite::Rub { force, .. } => {
-                self.level += 0.002 * (if self.stopping { 0.0 } else { force } - self.level);
-                // This sample's impulse (N·s) at unit RMS; patch shaking via the click.
-                let noise = self.noise.run(self.rng.signed()) * self.noisy;
-                (noise * self.level * self.dt, noise * self.level)
-            }
-            Excite::Creak { rate, level } => {
-                self.level += 0.002 * (if self.stopping { 0.0 } else { level } - self.level);
-                (self.slip(rate), 0.0)
-            }
-            Excite::Wind { .. } => (0.0, 0.0),
+            self.spec = self.spec.retuned(excite, at);
         }
-    }
-
-    /// A creak's slip this sample, if one comes.
-    fn slip(&mut self, rate: f32) -> f32 {
-        let c = &mut self.creak;
-        if c.left <= 0.0 {
-            if self.stopping || self.rng.unit() >= rate * self.dt {
-                return 0.0;
-            }
-            // Stick–slip burst: 0.25–0.75 s, slips speeding up 1.5–2.5x.
-            c.length = 0.25 + 0.5 * self.rng.unit();
-            c.left = c.length;
-            c.rate = 12.0 + 15.0 * self.rng.unit();
-            c.to = c.rate * (1.5 + self.rng.unit());
-            c.phase = 0.0;
-        }
-        let c = &mut self.creak;
-        let through = 1.0 - c.left / c.length;
-        c.left -= self.dt;
-        c.phase += (c.rate + (c.to - c.rate) * through) * self.dt;
-        if c.phase < 1.0 {
-            return 0.0;
-        }
-        c.phase -= 1.0 + 0.2 * (self.rng.unit() - 0.5);
-        let swell = (std::f32::consts::PI * through).sin();
-        self.level * swell * (0.7 + 0.6 * self.rng.unit())
     }
 
     /// The next sample of its pressure a metre away (Pa).
     pub fn sample(&mut self) -> f32 {
+        if self.dt == 0.0 {
+            return 0.0;
+        }
         if self.wait > 0 {
             self.wait -= 1;
             return 0.0;
@@ -334,10 +286,10 @@ impl Voice {
     /// Wind: slow-gusting noise, pressure as speed cubed (Curle 1955).
     fn wind(&mut self, level: f32) -> f32 {
         let target = if self.stopping { 0.0 } else { level };
-        self.level += 0.0005 * (target - self.level);
+        self.level += self.ease_wind * (target - self.level);
         let g = &mut self.gust;
-        g.0 = g.1.run(self.rng.signed() * 12.0);
-        let gusting = (1.0 + 0.3 * g.0.clamp(-2.5, 2.5)).max(0.1);
+        g.0 = g.1.run(self.rng.signed());
+        let gusting = (1.0 + 0.3 * (g.0 * self.gust_norm).clamp(-2.5, 2.5)).max(0.1);
         let noise = self.radiate.run(self.noise.run(self.rng.signed())) * self.noisy;
         noise * self.level * gusting * gusting * gusting
     }
@@ -390,6 +342,13 @@ impl Voice {
     }
 }
 
+#[path = "voice_drive.rs"]
+mod drive;
+
 #[cfg(test)]
 #[path = "voice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "voice_minors_tests.rs"]
+mod minors_tests;
