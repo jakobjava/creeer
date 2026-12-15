@@ -1298,3 +1298,34 @@ carriage through the re-slice is future work, ADR-0089 row updated).
 |grain×normal|² ≤ 0.01 (groove walls / end grain with no wedge edge):
 `grain×aim` now stands in for the normalised cross — no pin moved
 (full gate green).
+
+### Round-1 fix (2026-12-15, review VERDICT: FIX FIRST — blocker)
+
+The centroid probe above rode the body's centre for node 0 of every
+multi-node body, including when a winch rope ties at joint 0
+(`mech_hook_target` picks the joint nearest the drum, which can be 0).
+Tension/reaction then answered at the centroid instead of the tied
+joint — wrong rope geometry and torque, and against the `BodyProbe`
+contract ("the hooked joint for winches", `types.rs:288`) and the
+probe's own comment. Fixed: the centroid is ridden only when
+`(entity, 0)` is not winch-hooked (`hooked_nodes`, already built for
+probe selection); hooked nodes — joint 0 included — keep their own
+points, and the comment says so. Probe building was extracted from
+`mech_before` into `mech_body_probes` (behaviour-neutral) so the
+contract is directly testable.
+
+**Validation.** `a_winch_hooked_at_node_zero_keeps_its_joint_probe`
+written first: on the pre-fix code it fails at the hooked assertion
+(probe reports the centroid, ~1 m from joint 0, with the joint's
+distinct velocity averaged away), and pins the preserved behaviour in
+the same test — unhooked, the node-0 probe still rides the centroid
+(position and velocity). After the fix both phases pass (1e-12), and
+the GS-5 suites stay green unchanged: mech 18/18 (incl.
+`a_powered_blow_on_a_built_member_works_the_same_matter` and the winch
+hoist), building_cut 10/10. Minors 2/3/4/6 accepted as documented with
+no code change; minor 5 (perf) re-measured on the still-loaded PC
+(server p50 3.74 ms, worst spike 62.76 ms under contention that also
+puts render at 28 ms p50) — the unloaded ≤5 ms worst-tick re-measure
+remains the merge seam's, per the round-1 brief. Branch re-baselined
+by merging `g3` (textually clean; save 35 / protocol 59 verified
+in-tree, unchanged by this fix).
