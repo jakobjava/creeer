@@ -17,9 +17,9 @@
 //! and mean temperature bit for bit (matter moved since the save
 //! means the snapshot is stale and rebuild-from-matter stands).
 
+use super::ServerWorld;
 use super::hot_site::SiteOutput;
 use super::hot_site_registry::Entry;
-use super::ServerWorld;
 use creeer_materials::MaterialTable;
 use creeer_net::entity::EntityId;
 use creeer_sim::hearth::Hearth;
@@ -37,12 +37,7 @@ impl Entry {
     /// credit completes a parked second, stepped at the credit
     /// (1 s by construction of the calls). A parked call inside
     /// the second steps nothing and reports asleep (no write-back).
-    pub(super) fn step_site(
-        &mut self,
-        dt: f64,
-        table: &MaterialTable,
-        parked: bool,
-    ) -> SiteOutput {
+    pub(super) fn step_site(&mut self, dt: f64, table: &MaterialTable, parked: bool) -> SiteOutput {
         if !parked {
             self.parked_credit_s = 0.0;
             return self.site.step(dt, table);

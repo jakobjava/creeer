@@ -37,13 +37,13 @@ pub mod electrochem;
 mod electrochem_tests;
 pub mod enclosure;
 #[cfg(test)]
+mod enclosure_state_tests;
+#[cfg(test)]
 mod enclosure_tests;
 #[cfg(test)]
 mod enclosure_tests2;
 #[cfg(test)]
 mod enclosure_tests3;
-#[cfg(test)]
-mod enclosure_state_tests;
 pub mod fuel;
 #[cfg(test)]
 mod fuel_tests;

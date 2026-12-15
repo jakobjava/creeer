@@ -273,7 +273,9 @@ impl Encode for HearthState {
 impl Decode for HearthState {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let cfg: HearthConfig = r.get()?;
-        let layers: Vec<GasLump> = (0..r.count(25)?).map(|_| r.get()).collect::<Result<_, _>>()?;
+        let layers: Vec<GasLump> = (0..r.count(25)?)
+            .map(|_| r.get())
+            .collect::<Result<_, _>>()?;
         let lumps: Vec<HearthLumpState> = (0..r.count(120)?)
             .map(|_| r.get())
             .collect::<Result<_, _>>()?;

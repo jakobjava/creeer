@@ -213,7 +213,7 @@ pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
 /// strength above the Draper point, the base material unchanged
 /// below (continuous from zero strength: no pop, LAWS 4).
 fn glowing(material: Material, solid: &SolidBody) -> Material {
-    #[allow(clippy::cast_precision_loss)] // presentation only, f32 like the rest of render
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // presentation only
     let celsius = (solid.heat.surface_k - 273.15) as f32;
     crate::physics_view::incandescent(material, celsius)
 }

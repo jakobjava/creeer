@@ -30,7 +30,10 @@ fn a_hot_solid_paints_emissive_and_a_cold_one_does_not() {
         "a 1200 K solid glows (bark emission {})",
         paint_hot.bark_material.emission
     );
-    assert!(paint_hot.cut_material.emission > 0.0, "its cut faces glow too");
+    assert!(
+        paint_hot.cut_material.emission > 0.0,
+        "its cut faces glow too"
+    );
     assert_eq!(paint_cold.bark_material.emission, 0.0);
     assert_eq!(paint_cold.cut_material.emission, 0.0);
 }

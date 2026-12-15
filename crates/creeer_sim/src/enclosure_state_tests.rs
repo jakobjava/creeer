@@ -36,7 +36,10 @@ fn assert_same(a: &EnclosureRegistry, b: &EnclosureRegistry) {
 fn clamp_continues_bit_identically_across_snapshot() {
     let material = mat("spruce_c24");
     let mut whole = EnclosureRegistry::default();
-    assert_eq!(whole.rebuild(pile_spec(0.10, LIT_K, false, 0.0, AIR_DRY)), 1);
+    assert_eq!(
+        whole.rebuild(pile_spec(0.10, LIT_K, false, 0.0, AIR_DRY)),
+        1
+    );
     for _ in 0..600 {
         whole.step(1.0);
     }
@@ -49,7 +52,8 @@ fn clamp_continues_bit_identically_across_snapshot() {
     let mut w = Writer::new();
     w.put(&snap);
     let bytes = w.finish();
-    let restored_snap: crate::enclosure::EnclosureState = Reader::new(&bytes).get().expect("decodes");
+    let restored_snap: crate::enclosure::EnclosureState =
+        Reader::new(&bytes).get().expect("decodes");
     assert_eq!(snap, restored_snap, "snapshot codec round-trips exactly");
     let mut resumed = EnclosureRegistry::restore(restored_snap, &material, &[]);
     for _ in 0..300 {
@@ -189,6 +193,7 @@ fn carried_small(reg: &EnclosureRegistry) -> Vec<StackLump> {
 fn run_12h(dt: f64) -> (f64, f64) {
     let mut reg = EnclosureRegistry::default();
     assert_eq!(reg.rebuild(small_pile(false, small_lumps())), 1);
+    #[allow(clippy::cast_possible_truncation)] // 216000 or 21600 exactly
     let vent_steps = (6.0 * 3600.0 / dt) as usize;
     for _ in 0..vent_steps {
         reg.step(dt);

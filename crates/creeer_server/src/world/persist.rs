@@ -267,10 +267,8 @@ impl ServerWorld {
         }
     }
 
-    /// After a save load: re-discovers each gear part's solid from the
-    /// persisted matter — live bodies AND parked islands (a mounted gear
-    /// parked >3 km away at save time re-links exactly like a live one) —
-    /// and re-links it. Derivation is never stored. Guards, all from the
+    /// After a save load: re-discovers each gear part's solid from the persisted
+    /// matter — live bodies AND parked islands — and re-links it. Guards, all from the
     /// persisted matter itself: the candidate body must be in the mounted
     /// state the save preserved (collision shapes rested — a loose solid
     /// with its shapes can never steal a kit gear's link), single-piece,

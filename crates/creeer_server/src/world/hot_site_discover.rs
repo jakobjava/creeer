@@ -1,35 +1,17 @@
-//! Hot-site discovery, registry and tick stepping (G3.2 S2, ADR-0056
-//! addendum): a site is derived from matter, never declared (LAWS 7 — no
-//! "furnace" flag anywhere). The rule, stated precisely (v1):
-//!
-//! - **Containment:** a crucible candidate is an item body holding a hollow
-//!   piece (`Piece::inside` — a wall with an inside, a geometric property)
-//!   whose held items include a bulk of positive mass (the charge).
-//! - **Support:** the candidate's body is seated on a built solid: in the
-//!   solid's tangent frame (radial up at the solid's centre, the planet
-//!   frame the world itself uses), the body's centre projects inside the
-//!   solid's footprint (its world AABB projected on the tangent plane) and
-//!   its bottom rests within the contact band (hot_site_seat.rs) of
-//!   the solid's top. The band is a measurement tolerance for resting,
-//!   solver-settled bodies
-//!   and the v1 AABB shapes (a heap's cone, a piece's box), labelled as
-//!   such — geometry, not a gameplay threshold.
-//! - **Bed:** a bulk item body seated on the same solid whose dominant
-//!   constituent (by mass share) names a material row carrying reaction
-//!   data (a fuel the hearth parcel can burn). One bed and one crucible
-//!   per solid in v1 (first in entity order — `BTreeMap` order is the
-//!   world's own deterministic order); a second crucible on one hearth
-//!   waits for the shared-bed refinement (future-improvements).
-//!
-//! The registry caches the evolving parcel per site key so the gas/lump
-//! history survives between calls; matter is the truth — if a bulk's mass
-//! or temperature changes under a cached site (a player pours or feeds),
-//! the site is rebuilt from the matter (the parcel history is the stated
-//! v1 loss, like a lump's). Charges are written back (temperature, phase,
-//! heat capacity) and bed bulks (mass, temperature) every awake step, so
-//! a save holds the heated matter and sites rebuild on load from it. The
-//! hearth solid's own heat state is untouched in v1 (wall nodes are the
-//! fire step-7 refinement); the discovered airflow is 0 until an air
+//! Hot-site discovery, registry and tick stepping (G3.2 S2, ADR-0056): a site
+//! is derived from matter, never declared (LAWS 7). The rule (v1): a crucible
+//! candidate holds a positive-mass bulk inside its hollow piece; its body is
+//! seated on a built solid (centre over the footprint in the solid's tangent
+//! frame, bottom within the `hot_site_seat.rs` contact band of the top — a
+//! measurement tolerance for resting bodies and the v1 AABB shapes, labelled
+//! geometry, not a gameplay threshold); the bed is a bulk seated on the same
+//! solid whose dominant constituent names a reaction row. One bed+crucible
+//! per solid (first in entity order); shared-bed waits (future-improvements).
+//! The registry caches the evolving parcel per site key; matter is the truth
+//! — a bulk mass/temperature change rebuilds the site from it. Charges write
+//! back (temperature/phase/cp) and bed bulks (mass/temperature) every awake
+//! step; save v35 also persists the parcel itself (`hot_site_parked.rs`).
+//! The hearth solid's own heat is untouched in v1; airflow is 0 until an air
 //! mover is discovered (the bellows branch feeds `airflow_m3_s`).
 
 use super::hot_site_registry::Entry;
@@ -68,15 +50,11 @@ impl Discovered {
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
     pub(super) entries: Vec<Entry>,
-    /// Crucible/bed ids of the last 10 Hz discovery pass (built entries
-    /// and discoverable-but-unbuildable matter alike): the membership
-    /// cache `hot_site_member` answers from, so the per-tick laying path
-    /// never re-runs discovery (fix round 1, item 1; LAWS 11 worst tick).
-    /// Refreshed only inside `hot_sites_step`; at most one island stale.
+    /// Crucible/bed ids of the last 10 Hz discovery pass: the membership cache
+    /// `hot_site_member` answers from, so laying never re-runs discovery
+    /// (fix round 1; LAWS 11). Refreshed only in `hot_sites_step`.
     members: std::collections::BTreeSet<EntityId>,
-    /// Test-only discovery counter (fix round 1, item 1): incremented by
-    /// every `discover_hot_sites` run so tests can prove the per-tick
-    /// path runs none. No production behaviour reads it.
+    /// Test-only discovery counter: proves the per-tick path runs no discovery.
     #[cfg(test)]
     discoveries: std::cell::Cell<u64>,
     /// The reduction pack table (S3): attempted once at world
@@ -409,11 +387,11 @@ impl ServerWorld {
 }
 
 #[cfg(test)]
-#[path = "hot_site_parked_tests.rs"]
-mod parked_tests;
-#[cfg(test)]
 #[path = "hot_site_fix_tests.rs"]
 mod fix_tests;
+#[cfg(test)]
+#[path = "hot_site_parked_tests.rs"]
+mod parked_tests;
 #[cfg(test)]
 #[path = "hot_site_round1_tests.rs"]
 mod round1_tests;

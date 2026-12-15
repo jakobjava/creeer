@@ -8,8 +8,8 @@
 
 use super::Save;
 use super::tests::scene;
-use crate::enclosure_tests::{pile_spec, totals};
 use crate::enclosure::EnclosureRegistry;
+use crate::enclosure_tests::{pile_spec, totals};
 use crate::save::SavedHearth;
 
 /// A scene whose save carries one hearth snapshot (bed entity 7),
@@ -42,7 +42,11 @@ fn hearth_scene() -> Save {
 fn the_version_35_fixture_reads_as_it_was_saved() {
     let save = super::decoded::reads_as_before("v35_g3_world");
     assert_eq!(super::VERSION, 35);
-    assert_eq!(save.hearths.len(), 1, "the fixture's hearth survives the read");
+    assert_eq!(
+        save.hearths.len(),
+        1,
+        "the fixture's hearth survives the read"
+    );
     let kept = &save.hearths[0];
     assert_eq!(kept.bed, 7);
     assert!((kept.airflow_m3_s - 0.0025).abs() < 1e-15);

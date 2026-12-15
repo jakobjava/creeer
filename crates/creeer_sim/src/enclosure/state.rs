@@ -10,9 +10,11 @@
 //! radii, the bed emissivity, no fixed cavity node — the registry's
 //! path), so a restored island re-derives its links identically.
 
-use super::{Enclosure, EnclosureRegistry, GRAVITY, PortSet, WallBuild, WallIsland, WallSolid, WallUnitState};
+use super::{
+    Enclosure, EnclosureRegistry, GRAVITY, PortSet, WallBuild, WallIsland, WallSolid, WallUnitState,
+};
 use crate::hearth::Hearth;
-use crate::hearth::{HearthState};
+use crate::hearth::HearthState;
 use crate::solid::SolidBody;
 use creeer_materials::Material;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
@@ -218,7 +220,9 @@ impl Decode for EnclosureState {
         if ports.leak_area_m2 < 0.0 || ports.draft_pressure_pa < 0.0 || ports.vent_height_m < 0.0 {
             return Err(r.error("port set out of range"));
         }
-        let centres: Vec<DVec3> = (0..r.count(24)?).map(|_| r.get()).collect::<Result<_, _>>()?;
+        let centres: Vec<DVec3> = (0..r.count(24)?)
+            .map(|_| r.get())
+            .collect::<Result<_, _>>()?;
         let ambient_k = r.finite()?;
         if ambient_k <= 0.0 {
             return Err(r.error("ambient out of range"));
@@ -234,7 +238,9 @@ impl Decode for EnclosureState {
                         let outer_k = r.finite()?;
                         let refractory = r.get()?;
                         let applied_damage = r.finite()?;
-                        if inner_k <= 0.0 || outer_k <= 0.0 || !(0.0..=1.0).contains(&applied_damage)
+                        if inner_k <= 0.0
+                            || outer_k <= 0.0
+                            || !(0.0..=1.0).contains(&applied_damage)
                         {
                             return Err(r.error("wall unit out of range"));
                         }

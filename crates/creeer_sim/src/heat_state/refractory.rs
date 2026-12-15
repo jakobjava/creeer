@@ -23,10 +23,10 @@
 //! from the service limit to zero at twice the limit.
 
 use super::{AMBIENT_K, SolidBody};
-use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use crate::solid::bonds::SCATTER_HALF_WIDTH;
 use crate::solid::{BondEnd, SolidCut};
 use creeer_materials::{Material, Refractory};
+use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::det;
 
 /// Gradient-episode damage scale (dimensionless, universal — not
@@ -309,9 +309,15 @@ impl Decode for RefractorySnapshot {
         };
         // Damage fractions are clamped sums of nonnegative books; the
         // episode excess is a temperature difference (K, >= 0).
-        let ok = [s.base, s.gradient_banked, s.episode_damage, s.inversion, s.service]
-            .iter()
-            .all(|x| (0.0..=1.0).contains(x))
+        let ok = [
+            s.base,
+            s.gradient_banked,
+            s.episode_damage,
+            s.inversion,
+            s.service,
+        ]
+        .iter()
+        .all(|x| (0.0..=1.0).contains(x))
             && s.episode_peak_excess >= 0.0;
         if !ok {
             return Err(r.error("refractory snapshot out of range"));

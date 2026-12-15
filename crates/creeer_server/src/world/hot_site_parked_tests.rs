@@ -101,11 +101,7 @@ fn an_observed_site_steps_every_call() {
     }
     let before = snapshot_of(&w);
     w.hot_sites_step(0.1);
-    assert_ne!(
-        snapshot_of(&w),
-        before,
-        "an observed site steps at 10 Hz"
-    );
+    assert_ne!(snapshot_of(&w), before, "an observed site steps at 10 Hz");
 }
 
 /// Save mid-burn, load, continue: the loaded world's site resumes
@@ -119,7 +115,11 @@ fn a_saved_site_continues_bit_identically_after_load() {
     }
     let mid = snapshot_of(&w);
     let bytes = w.to_save().to_bytes();
-    let mut loaded = ServerWorld::from_save(w.data.clone(), creeer_sim::save::Save::from_bytes(&bytes).expect("reads"), w.terrain.clone());
+    let mut loaded = ServerWorld::from_save(
+        w.data.clone(),
+        creeer_sim::save::Save::from_bytes(&bytes).expect("reads"),
+        w.terrain.clone(),
+    );
     loaded.hot_sites_step(0.1);
     assert_eq!(
         snapshot_of(&loaded),
