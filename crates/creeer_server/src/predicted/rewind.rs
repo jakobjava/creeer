@@ -34,6 +34,15 @@ impl Predicted {
         let Some(state) = snapshot.states.get(&avatar) else {
             return;
         };
+        // Left out by the budget (audit M2): its state here is the baseline it was last
+        // sent with, not where the server has it at `last_input`. Reconciling to it would
+        // replay only the inputs after `last_input` from that stale pose, dropping the
+        // inputs applied since the baseline (a rubber-band while walking). Skip the
+        // snapshot whole: pose, history, log and counts unchanged, and the next included
+        // snapshot reconciles exactly (the sender's priority growth brings it back).
+        if snapshot.stale.binary_search(&avatar).is_ok() {
+            return;
+        }
         self.reconciled = Some(tick);
         // The bodies it could touch before the next correction (ADR-0025, amended G2.10).
         let replayed = (self.log.pending())
@@ -46,6 +55,18 @@ impl Predicted {
         let (avatar_agrees, bodies_off) = self.history.disagreeing(snapshot, avatar, &self.nearby);
         let last_input = snapshot.last_input;
         if chosen == self.nearby && avatar_agrees && bodies_off == 0 {
+            // Agreeing, but the carried mass may have changed since the body was built
+            // (audit M3, LAWS 3: carried matter is carried mass): set it from the stored
+            // gas and load, as `afresh` does on a rewind, or the predicted step derives
+            // the jetpack's gas from the old mass until a corrective rewind. The avatar
+            // is body 0 (the `skip(1)` invariant below); none before it has come.
+            if let Some(body) = self.world.bodies.first_mut() {
+                body.solver.set_mass(
+                    &mut body.structure,
+                    0,
+                    character::DRY + self.gas + self.load,
+                );
+            }
             self.history.forget_before(last_input);
             self.log.applied(last_input);
             self.corrections.count += 1;
