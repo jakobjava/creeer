@@ -125,6 +125,7 @@ fn chips_off_a_casting_carry_its_alloy_and_close_the_mass() {
         }),
         hardness_pa: 6.0e9,
         material: "steel_hardened".into(),
+        edge_axis_piece: DVec3::ZERO,
         mark_style: None,
     };
     let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (800.0, 0.0, &axe));
