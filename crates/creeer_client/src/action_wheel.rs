@@ -1,4 +1,4 @@
-//! Sleek 8-sector Radial Action Wheel (`Tab`) replacing scattered letter hotkeys with one
+//! Sleek radial Action Wheel (`Tab`) replacing scattered letter hotkeys with one
 //! intuitive muscle-memory hub for Paper Drafting, Carving Jig, Mechanical Parts, Build Kit,
 //! Measuring Tape, Site Staking, Inventory, and Stress View.
 
@@ -18,7 +18,6 @@ const TEXT_DIM: Color32 = Color32::from_rgb(164, 172, 186);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WheelChoice {
     DraftPaper,
-    TurnBlade,
     Mechanical,
     BuildKit,
     MeasureTape,
@@ -27,13 +26,12 @@ pub enum WheelChoice {
     StressView,
 }
 
-const SECTORS: [(WheelChoice, &str, &str); 8] = [
+const SECTORS: [(WheelChoice, &str, &str); 7] = [
     (
         WheelChoice::DraftPaper,
         "White Paper",
         "2D Sketch & Radial Pen",
     ),
-    (WheelChoice::TurnBlade, "Turn Blade", "Turn the blade (Y)"),
     (
         WheelChoice::Mechanical,
         "Mechanical",
@@ -98,8 +96,10 @@ impl ActionWheel {
             }
             // Sector 0 sits at 12 o'clock (-Y), advancing clockwise.
             let angle = (d.y.atan2(d.x) + FRAC_PI_2 + TAU / 16.0).rem_euclid(TAU);
+            #[allow(clippy::cast_precision_loss)] // sector count is exact in f32
+            let sectors = SECTORS.len() as f32;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let idx = ((angle / (TAU / 8.0)).floor() as usize) % 8;
+            let idx = ((angle / (TAU / sectors)).floor() as usize) % SECTORS.len();
             Some(idx)
         });
 

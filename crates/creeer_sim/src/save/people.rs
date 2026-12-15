@@ -20,8 +20,6 @@ pub struct SavedPerson {
     /// What each of the body's parts has taken (shares of a whole health;
     /// version 18+: before, a loaded person's loss was its torso's).
     pub hurt: [f64; 4],
-    /// Its blade turned along the grain (version 18+; before, reset).
-    pub blade_turned: bool,
 }
 
 /// The people as the section holds them.
@@ -37,14 +35,16 @@ pub(super) fn people_bytes(people: &[SavedPerson]) -> Vec<u8> {
         for h in &p.hurt {
             w.f64(*h);
         }
-        w.put(&p.blade_turned);
     }
     w.finish()
 }
 
-/// The people from the section. `version` ≥ 18 carries `hurt` and
-/// `blade_turned`; older all-zero hurt reads as the torso loss the old
-/// restore formed, so a pre-18 save loads exactly as it did.
+/// The people from the section. `version` ≥ 18 carries `hurt`; versions
+/// 18..31 trail it with the blade byte version 32 drops (GS-3: the edge
+/// follows the held tool's pose, no mode survives to save) — read and
+/// discarded here, so a pre-32 save loads exactly as it did, hurt and
+/// all. Older still, all-zero hurt reads as the torso loss the old
+/// restore formed, so a pre-18 save loads exactly as it did either.
 pub(super) fn people_from(bytes: &[u8], version: u32) -> Result<Vec<SavedPerson>, SaveError> {
     let mut r = Reader::new(bytes);
     let people = (0..r.count(17)?)
@@ -61,7 +61,10 @@ pub(super) fn people_from(bytes: &[u8], version: u32) -> Result<Vec<SavedPerson>
             };
             if version >= 18 {
                 p.hurt = [r.finite()?, r.finite()?, r.finite()?, r.finite()?];
-                p.blade_turned = r.get()?;
+                if version < 32 {
+                    // The dropped blade byte (v18..31): consumed, never read.
+                    let _: bool = r.get()?;
+                }
             } else {
                 p.hurt = [0.0, 1.0 - health.clamp(0.0, 1.0), 0.0, 0.0];
             }

@@ -164,13 +164,19 @@ impl ServerWorld {
         let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
 
         let grain = solid.grain.unwrap_or(DVec3::Z);
-        let turned = by.is_some_and(|b| self.blade_turned(b));
-        // Compute natural blade orientation in body-local space:
-        // turned == false -> across grain; turned == true -> along grain (cleave / rip planks!).
+        // The blow's edge (GS-3): the locked head's edge axis under the held
+        // tool's pose at the blow, turned into this body's frame (the
+        // `turn.conjugate()` pattern above) — rolling the held tool turns
+        // it along or across the grain. No wedge edge (or its entity gone):
+        // across the grain, as before GS-3. Sizing projects it square to
+        // the drive, unchanged.
         let perp_grain = grain
             .cross(hit.normal)
             .normalize_or(hit.normal.any_orthonormal_vector());
-        let edge_local = if turned { grain } else { perp_grain };
+        let edge_local = self
+            .locked_edge_world(locked)
+            .map(|w| inv * w)
+            .unwrap_or(perp_grain);
 
         let Some(law) = self.workpiece_law(&solid.material) else {
             if let Some(by) = by {

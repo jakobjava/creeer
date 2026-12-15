@@ -165,12 +165,6 @@ pub(crate) fn apply_wheel(
             planet.draft.pad.open = true;
             release(planet, screen);
         }
-        WheelChoice::TurnBlade => {
-            planet.solids.blade_turned = !planet.solids.blade_turned;
-            planet.send(creeer_net::message::Command::TurnBlade(
-                planet.solids.blade_turned,
-            ));
-        }
         WheelChoice::Mechanical => {
             planet.draft.pad.open = false;
             planet.mech.open = true;

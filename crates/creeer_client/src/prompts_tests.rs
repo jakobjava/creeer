@@ -73,8 +73,9 @@ fn a_thing_too_heavy_is_not_offered_to_be_taken_and_is_named_without_its_kilogra
 #[test]
 fn an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut() {
     // Law 8 (ADR-0053): there is no predicted cut to name ("Notch wood", "Cleave along
-    // grain", ...) and no blade-turn prompt hangs on such a prediction. The strike is
-    // named; what it does is the wood's answer, seen as it happens.
+    // grain", ...) and no edge-turn prompt hangs on such a prediction (GS-3: the
+    // edge is turned by rolling what is held, a holding act, never an aimed one).
+    // The strike is named; what it does is the wood's answer, seen as it happens.
     for what in [What::Thing, What::Tree] {
         let seen = Seen {
             tool: true,
@@ -87,7 +88,7 @@ fn an_armed_aim_is_a_strike_and_no_prompt_names_the_coming_cut() {
         };
         let p = prompts(&seen);
         assert_eq!(p.aimed[0].verb, "Strike", "{what:?}");
-        assert!(!actions(&p.aimed).contains(&Action::TurnBlade), "{what:?}");
+        assert!(!actions(&p.aimed).contains(&Action::Roll), "{what:?}");
         for prompt in p.aimed.iter().chain(p.hands.iter()) {
             let verb = prompt.verb.to_lowercase();
             for word in ["notch", "cleave", "kerf", "peel", "chip", "bore", "grain"] {

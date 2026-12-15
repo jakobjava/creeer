@@ -1,12 +1,12 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 32** (GS-3, ADR-0071 D2b): as 31, minus each `PEOP` person's
+//! trailing blade byte (v18..31 read and discard it; `hurt` is unchanged).
 //! **Version 31** (W3-7 compounds, entered as 24/25 on the branch, renumbered
 //! at merge above g3's 30): as 30, plus trailing node-bond, foliage-seed,
 //! compound piece pose, hinge pivot/stem-tag and hinge-strength records in
 //! `TREE`. Read by trailing bytes: a g3 save (`TREE` ends at `edits`) reads
-//! with none; branch v24/25 saves (never shipped on g3 — g3's 24 is W3-10
-//! part solids, 25 is fix-mech) hold pieces as separate bodies, whose poses
-//! the server derives at load and merges into compounds then.
+//! with none; branch v24/25 saves (never shipped on g3 — g3's 24 is W3-10 part solids, 25 is fix-mech) hold pieces as separate bodies, whose poses the server derives at load and merges into compounds then.
 //! **Version 30** (audit-mech m4/M1): as 29, plus each `MECH` part trails its
 //! winch's hooked structure node and its cam's peak lift since the last drop.
 //! Older hooks meant joint 0 and read as such; an older cam rebuilds its peak
@@ -120,8 +120,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (31: W3-7 compound bonds/poses on 30; see header).
-pub const VERSION: u32 = 31;
+/// The version this game writes (32: GS-3 drops `PEOP`'s blade byte on 31; see header).
+pub const VERSION: u32 = 32;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

@@ -269,8 +269,8 @@ impl ServerWorld {
         }
     }
 
-    /// The people as a save holds them, each with its parts' hurt and its
-    /// player's blade orientation (`PEOP`, version 18+).
+    /// The people as a save holds them, each with its parts' hurt (`PEOP`;
+    /// its blade byte was version 18..31's, dropped at 32 by GS-3).
     pub(super) fn saved_people(&self) -> Vec<SavedPerson> {
         (self.people.iter())
             .map(|(id, p)| SavedPerson {
@@ -280,27 +280,8 @@ impl ServerWorld {
                 still: p.still,
                 dead_for: p.dead_for,
                 hurt: p.hurt,
-                blade_turned: self.player_name(*id, &p.parts).is_some_and(|name| {
-                    self.solids
-                        .blade_turned
-                        .get(&name)
-                        .copied()
-                        .unwrap_or(false)
-                }),
             })
             .collect()
-    }
-
-    /// The player name owning avatar `id` (or any of its ragdoll `parts`):
-    /// scanned from the ids/players arrays directly, so a fallen person's
-    /// blade orientation is found even when the index has no entry for the
-    /// avatar (review minor 9).
-    fn player_name(&self, id: EntityId, parts: &[EntityId]) -> Option<String> {
-        self.ids
-            .iter()
-            .zip(&self.players)
-            .find(|(e, _)| **e == id || parts.contains(e))
-            .and_then(|(_, p)| p.clone())
     }
 
     /// The people of a save (and a whole one for each avatar it does not name).
@@ -321,13 +302,7 @@ impl ServerWorld {
                 hurt,
                 ..Person::default()
             };
-            let parts = person.parts.clone();
             self.people.insert(EntityId(s.id), person);
-            if s.blade_turned
-                && let Some(player) = self.player_name(EntityId(s.id), &parts)
-            {
-                self.solids.blade_turned.insert(player, true);
-            }
         }
         for id in self.avatars() {
             self.people.entry(id).or_default();

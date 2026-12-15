@@ -45,4 +45,7 @@ pub use renet;
 /// entities, a branch solid carries its tree's seed so the client hangs its
 /// foliage in its own material, and a felled crown is one compound body, so a
 /// `Kind::Solid` may carry its other bonded pieces (shapes and local poses).)
-pub const PROTOCOL_VERSION: u32 = 54;
+/// 55, GS-3 (ADR-0071 D2b; save v32): `Command::TurnBlade` (tag 31) is
+/// deleted — a blow's edge direction is the held tool's own edge axis in
+/// its pose at the blow, turned by rolling what is held, never by a mode.
+pub const PROTOCOL_VERSION: u32 = 55;

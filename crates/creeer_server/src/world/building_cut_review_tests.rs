@@ -76,10 +76,14 @@ fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
     // the fault: its two strip cells' centroids stand either side of
     // no station, so a station partition finds nothing to move.)
     let (mut w, ada, id) = board();
+    // Flat base pose first (edge across this board's grain in this stance,
+    // GS-3): the crosswise notch below, as the unturned blade once cut it.
+    let base =
+        super::tools_items_tests3::quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
     let (at, way) = face_at(&w, id, 0.5);
     let notched = blow(&mut w, ada, id, 100.0, at, way).expect("the notch blow");
     assert!(notched > 0.0, "the notch blow removed nothing");
-    wait(&mut w, ada, 2);
+    super::tools_items_tests3::steer_held_turn(&mut w, ada, base, 2);
     // Roll the held axe a quarter turn about its haft through the hands
     // (GS-3): the edge lies along the grain at the blows below, as the
     // deleted blade mode once commanded. Every number under it stays.
