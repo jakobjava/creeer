@@ -26,7 +26,7 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
-pub use alloy::AlloyTable;
+pub use alloy::{AlloyTable, HotEntry, HotWork};
 pub use curve::Curve;
 pub use engineering::{Kind, Material, Melting, RateLaw, Structural};
 pub use formula::{Formula, FormulaError};

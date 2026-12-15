@@ -30,9 +30,8 @@ pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
 /// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
-    /// The data packs the world is made of (clients must have the same).
+    /// The data packs (clients must have the same) and the terrain.
     pub data: Arc<Data>,
-    /// The terrain (its edits are the world's).
     pub terrain: Arc<Terrain>,
     /// The physics world.
     pub world: World,
@@ -49,16 +48,14 @@ pub struct ServerWorld {
     spawn: DVec3,
     /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
-    /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
+    /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
-    /// Parked bodies found near a player, on their way back (a few each tick).
     returning: std::collections::VecDeque<(Body, regions::Tag)>,
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions this step (`character::release`).
+    /// Legs' reactions this step, and the players' characters as people.
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -253,6 +250,8 @@ mod grip_told_tests;
 mod hands;
 pub mod heat_scene;
 mod holes;
+#[cfg(test)]
+mod hot_perf_tests;
 mod hot_site;
 mod hot_site_build;
 mod hot_site_cast;
@@ -270,6 +269,8 @@ mod hot_site_shaft_discover;
 mod hot_site_shaft_form;
 mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
+#[cfg(test)]
+mod hot_work_tests;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]

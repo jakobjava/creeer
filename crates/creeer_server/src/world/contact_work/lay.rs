@@ -178,8 +178,11 @@ impl ServerWorld {
         law: &creeer_materials::MatterLaw,
         vel: DVec3,
         spin: DVec3,
+        density_before: f64,
+        composition_before: &[(String, f64)],
+        alloy_before: &[(String, f64)],
     ) -> Option<String> {
-        let (material_name, density) = (&solid.material, solid.density);
+        let (material_name, density) = (&solid.material, density_before);
         match lay {
             WorkLay::HeapAt(at) => {
                 if removed_mass > 0.0 {
@@ -192,7 +195,7 @@ impl ServerWorld {
                             Some(density),
                         );
                     } else {
-                        self.lay_sawdust(&self.composition_of(solid), density, removed_mass, at);
+                        self.lay_sawdust(composition_before, density, removed_mass, at);
                     }
                 }
                 None
@@ -209,7 +212,7 @@ impl ServerWorld {
                         );
                     } else {
                         self.lay_bulk_composition(
-                            &self.composition_of(solid),
+                            composition_before,
                             density,
                             removed_mass,
                             hit_world,
@@ -251,13 +254,16 @@ impl ServerWorld {
                         law,
                         vel,
                         spin,
+                        density_before,
+                        composition_before,
+                        alloy_before,
                     ));
                 }
                 // Any removal lays its matter whole, however small: the
                 // solid has lost the volume either way (LAWS 3).
                 if removed_mass > 0.0 {
                     self.lay_bulk_composition(
-                        &self.composition_of(solid),
+                        composition_before,
                         density,
                         removed_mass,
                         hit_world,
@@ -289,9 +295,12 @@ impl ServerWorld {
         law: &creeer_materials::MatterLaw,
         vel: DVec3,
         spin: DVec3,
+        density_before: f64,
+        composition_before: &[(String, f64)],
+        alloy_before: &[(String, f64)],
     ) -> String {
         use creeer_sim::solid::{SolidBase, SolidBody};
-        let (material_name, density) = (&solid.material, solid.density);
+        let (material_name, density) = (&solid.material, density_before);
         let n_w = frame.world_dir(hit.normal).normalize_or(DVec3::Z);
         let e0 = frame.world_dir(edge_local);
         let e_w = (e0 - n_w * e0.dot(n_w)).normalize_or(n_w.any_orthonormal_vector());
@@ -323,7 +332,7 @@ impl ServerWorld {
             // as `heat_state::enthalpy_joules` books severed matter
             // (G3.2 step 2; a cold-born flake invented the removal).
             flake.heat = solid.heat;
-            flake.alloy = solid.alloy.clone();
+            flake.alloy = alloy_before.to_vec();
             flake.cooling_rate_k_s = solid.cooling_rate_k_s;
             let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
             let fturn =
@@ -348,7 +357,7 @@ impl ServerWorld {
         }
         note.unwrap_or_else(|| {
             self.lay_bulk_composition(
-                &self.composition_of(solid),
+                composition_before,
                 density,
                 removed_mass,
                 hit_world,

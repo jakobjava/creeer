@@ -31,5 +31,17 @@
             sources: "Invented for the law-2 made-up-alloy test: plausible cast brass values near 70/30 brass handbooks, flagged estimates, no shipped table",
         ),
     ],
+    // Invented hot-flow entry for the same family (law-2 probe, S7):
+    // plausible brass flow points, flagged estimate.
+    hot_flow: Some([
+        (
+            id: "Cu-Zn",
+            flow: [(293.15, 210.0e6), (773.15, 120.0e6), (973.15, 45.0e6), (1173.15, 18.0e6), (1273.15, 10.0e6)],
+            knee_fraction: 0.25,
+            compaction_k: 10.0,
+            shed: None,
+            sources: "Invented for the law-2 hot-work probe: plausible cast-brass flow points, flagged estimate, no shipped table",
+        ),
+    ]),
     sources: Some("Invented Cu-Zn test-pack curves (law-2 probe); porosity and Niyama blocks inherited from the base pack by merge"),
 )

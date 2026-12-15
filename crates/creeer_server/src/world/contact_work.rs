@@ -3,7 +3,7 @@
 //! One handler ([`ServerWorld::work_entity`], GS-5, ADR-0071 D2) works every
 //! solid entity -- a hand blow or a powered contact, on a plain solid, a
 //! compound piece or a built FEA member's part solid -- through the one
-//! sizing in `creeer_sim::solid::work::apply_contact`. Dispatch is by
+//! sizing in `creeer_sim::solid::work::apply_contact_hot` (removed matter books pre-blow, S7 B1). Dispatch is by
 //! registry membership only (which stored record the struck entity has in
 //! [`super::solids`]/built part solids), never by material, tool or activity:
 //! resolve the struck solid, cast once, size, lay the removed matter, charge
@@ -24,6 +24,7 @@ mod entity;
 mod lay;
 mod mark;
 mod resolve;
+mod shed;
 
 /// What one handler pass did: the volume removed (m³, for the blow's
 /// binding load in `strikes.rs`) and the piece count after commit (the
@@ -134,7 +135,7 @@ impl ServerWorld {
 
     /// The one strike handler on any solid entity (GS-5): resolve the
     /// struck solid, cast in from behind `at` along `way`, size the contact
-    /// (`energy` J, `impulse` N·s, head `locked`) through `apply_contact`,
+    /// (`energy` J, `impulse` N·s, head `locked`) through `apply_contact_hot`,
     /// lay what came off, charge the head's wear, commit, then the
     /// registry's post-commit hook. `by` is who is told of the outcome
     /// (none for a machine blow, which tells nobody) -- it selects no
