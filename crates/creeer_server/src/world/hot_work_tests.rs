@@ -1,0 +1,181 @@
+//! S7 round 1 (blocker 1): a server consolidating blow conserves mass
+//! whole — the dent chips laid carry the PRE-blow density and
+//! composition (the matter that left, at the density it left at), the
+//! shed slag droplets carry the compaction loss, and parent + chips +
+//! shed closes to the pre-blow mass. Both entries: the hand strike
+//! (`work_body`) and the Cam trip hammer (`apply_cam_strikes`).
+
+use super::trees_tests::put;
+use super::*;
+use creeer_sim::items::Item;
+
+/// A porous hot bloom on the ground east of spawn (the S7 rig solid:
+/// iron/slag 0.85/0.15 by mass, porosity 0.30, 1150 C).
+fn hot_bloom(w: &ServerWorld, at: DVec3) -> creeer_sim::solid::SolidBody {
+    let d = w.items.densities.as_ref().expect("densities");
+    let shares = vec![
+        ("iron_bloom".to_owned(), 0.85),
+        ("slag_fayalite".to_owned(), 0.15),
+    ];
+    let inv: f64 = shares
+        .iter()
+        .map(|(n, f)| f / d.of(n).expect("constituent density"))
+        .sum();
+    let mut solid = creeer_sim::solid::SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::new(0.10, 0.07, 0.07),
+            surface: creeer_sim::solid::FaceSurface::Natural,
+        },
+        "iron_bloom",
+        0.70 / inv,
+        None,
+    );
+    solid.alloy = shares;
+    solid.heat = creeer_sim::heat_state::SolidHeat::uniform(1150.0 + 273.15);
+    let _ = at;
+    solid
+}
+
+fn place_bloom(w: &mut ServerWorld) -> (EntityId, DVec3, DVec3) {
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let at = feet + east * 0.5 + up * 0.25;
+    let solid = hot_bloom(w, at);
+    // Top face (+Z local) square to the strike ray, as a smith lays it.
+    let turn = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Z, up);
+    let body = super::solids::body_for_solid(
+        &solid,
+        at,
+        turn,
+        w.items.densities.as_ref(),
+    )
+    .expect("bloom body");
+    let id = w.add_body(body, None);
+    w.solids.bodies.insert(id, solid);
+    (id, at, up)
+}
+
+fn laid_since(w: &ServerWorld, before: &std::collections::BTreeSet<u64>) -> (f64, f64, Vec<Vec<(String, f64)>>) {
+    let (mut shed, mut chips, mut comps) = (0.0, 0.0, Vec::new());
+    for (id, (item, _, _)) in &w.items.laid {
+        if before.contains(id) {
+            continue;
+        }
+        if let Item::Bulk(b) = item {
+            if b.composition.len() == 1 && b.composition[0].0 == "slag_fayalite" {
+                shed += b.mass;
+            } else {
+                chips += b.mass;
+                comps.push(b.composition.clone());
+            }
+        }
+    }
+    (shed, chips, comps)
+}
+
+fn ledger(w: &ServerWorld, id: EntityId, before_ids: &std::collections::BTreeSet<u64>, mass_before: f64, alloy_before: &[(String, f64)], label: &str) {
+    let parent = w
+        .solids
+        .bodies
+        .get(&id)
+        .unwrap_or_else(|| panic!("bloom {id:?} remains (bodies: {:?})", w.solids.bodies.iter().map(|(k, s)| (*k, s.mass(), s.cells().len())).collect::<Vec<_>>()))
+        .mass();
+    let (shed, chips, comps) = laid_since(w, before_ids);
+    let created = parent + shed + chips - mass_before;
+    println!(
+        "{label} ledger: before {mass_before:.6} kg = parent {parent:.6} + shed {shed:.6} + chips {chips:.6} (created {created:+.6} kg)"
+    );
+    assert!(shed > 0.0, "{label}: slag droplets laid (shed {shed})");
+    assert!(chips > 0.0, "{label}: dent chips laid (chips {chips})");
+    assert!(
+        created.abs() <= 1e-9,
+        "{label}: mass created {created:+.6} kg (parent {parent}, shed {shed}, chips {chips}, before {mass_before})"
+    );
+    for comp in &comps {
+        assert_eq!(comp.as_slice(), alloy_before, "{label}: chips carry pre-blow composition");
+    }
+}
+
+fn steel_head(w: &ServerWorld) -> super::locked_head::LockedHead {
+    let law = w
+        .items
+        .densities
+        .as_ref()
+        .expect("densities")
+        .law("steel_hardened")
+        .expect("head steel");
+    super::locked_head::LockedHead {
+        entity: None,
+        profile: creeer_sim::items::ContactProfile::Blunt {
+            tip_radius: creeer_math::det::cbrt(
+                3.0 * 50.0 / (4.0 * std::f64::consts::PI * law.density),
+            ),
+        },
+        hardness_pa: law.hardness,
+        material: "steel_hardened".into(),
+        edge_axis_piece: DVec3::ZERO,
+        mark_style: None,
+    }
+}
+
+#[test]
+fn a_hand_blow_on_a_hot_bloom_conserves_mass_server_side() {
+    let mut w = super::tests::world();
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(w.spawn());
+    put(&mut w, ada, feet);
+    let (id, at, up) = place_bloom(&mut w);
+    let (mass_before, alloy_before) = {
+        let s = &w.solids.bodies[&id];
+        (s.mass(), s.alloy.clone())
+    };
+    let before_ids: std::collections::BTreeSet<u64> = w.items.laid.keys().copied().collect();
+    let head = steel_head(&w);
+    let removed = w.work_body(Some(ada), id, (at + up * 0.4, -up), (245.25, 0.0, &head));
+    assert!(
+        removed.is_some_and(|v| v > 0.0),
+        "the hand blow must dent the bloom, got {removed:?} (notes: {:?})",
+        w.take_notes()
+    );
+    ledger(&w, id, &before_ids, mass_before, &alloy_before, "hand");
+}
+
+#[test]
+fn a_cam_blow_on_a_hot_bloom_conserves_mass_server_side() {
+    let mut w = super::tests::world();
+    let (id, at, up) = place_bloom(&mut w);
+    let (mass_before, alloy_before) = {
+        let s = &w.solids.bodies[&id];
+        (s.mass(), s.alloy.clone())
+    };
+    let axle = w.mech.world.mount_axle(
+        creeer_sim::mech_world::MountHost::World,
+        at + up,
+        DVec3::X,
+        0.04,
+        0.8,
+    );
+    let cam = w
+        .mech
+        .world
+        .attach_to_axle(
+            axle,
+            creeer_sim::mech_world::MechKind::Cam {
+                lift: 0.5,
+                hammer_mass: 50.0,
+                arm_len: 0.7,
+            },
+            0.0,
+        )
+        .expect("cam mounts");
+    let before_ids: std::collections::BTreeSet<u64> = w.items.laid.keys().copied().collect();
+    w.apply_cam_strikes(&[creeer_sim::mech_world::CamStrike {
+        cam_id: cam,
+        target: Some(id.0),
+        at: at + up * 0.07,
+        impulse: -up * 100.0,
+        energy: 245.25,
+    }]);
+    ledger(&w, id, &before_ids, mass_before, &alloy_before, "cam");
+}

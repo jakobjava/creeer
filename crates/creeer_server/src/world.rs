@@ -244,6 +244,8 @@ mod contact_work;
 #[cfg(test)]
 mod contact_work_flake_tests;
 #[cfg(test)]
+mod hot_work_tests;
+#[cfg(test)]
 mod contact_work_peel_tests;
 #[cfg(test)]
 mod contact_work_tests;
