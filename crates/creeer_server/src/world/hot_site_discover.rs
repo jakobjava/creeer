@@ -384,5 +384,8 @@ impl ServerWorld {
 #[path = "hot_site_fix_tests.rs"]
 mod fix_tests;
 #[cfg(test)]
+#[path = "hot_site_round1_tests.rs"]
+mod round1_tests;
+#[cfg(test)]
 #[path = "hot_site_discover_tests.rs"]
 mod tests;
