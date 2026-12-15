@@ -1492,8 +1492,8 @@ task in flight also takes 36 — the merge seam renumbers) and protocol **61** (
 Pre-36 heads read as catalogue hardened steel at the reference pitch — the steel and
 pitch-blind behaviour those blades actually had, named in the one migration place
 (`save/mech.rs`, LAWS 12). `MechSpec` carries the same fields on the wire, hence the
-protocol bump. Decoded fixture references were renewed through the save module's own
-path and byte-verified (only the new head fields differ).
+protocol bump. No decoded fixture reference moves: no pinned fixture carries a saw/cam
+kind, so every fixture re-saves byte-identically at v36 (verified by the decoded suite).
 
 **Prior work.** ADR-0049/0062 (powered contacts through the one sizing; the spherical
 hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audit row 21
@@ -1501,8 +1501,10 @@ hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audi
 `g3-sawmill.md` (powered saw energy from shaft power).
 
 **Validation.** `the_powered_saw_cuts_a_crowned_stem_by_contact_energy` (direct fed
-presentation: dust laid, branch pieces whole, solids+laid ledger to 1e-9 kg; the pre-fix
-tree refuses it whole), `a_spinning_disc_cuts_a_part_still_carrying_its_crown` (the same
+presentation: dust laid, branch pieces whole, solids+laid ledger exact to 1e-9 kg after
+the first commit — the first commit's known ~0.1% cell-volume rebuild drift is bounded
+separately in the test, per future-improvements; the pre-fix tree refuses it whole),
+`a_spinning_disc_cuts_a_part_still_carrying_its_crown` (the same
 through full sim engagement — the probe gate's proof), `saw_pitch_changes_the_kerf_it_can_plan`
 (two pitch rows differ in dust at identical energy; a copper row cuts; an unknown id cuts
 nothing), and the ADR-0049 cam suites unchanged. The two pre-GS-13 crown-refusal tests are
