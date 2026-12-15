@@ -332,6 +332,37 @@ mod tests {
         assert!(err.contains("invented_testwood"), "{err}");
     }
 
+    /// A stated across-grain strength that is no strength (0, negative, NaN or
+    /// infinite, Pa) is refused by name, whichever field states it: the row
+    /// field wins when present, so a bad row field refuses even over a good
+    /// law value, and a bad law value refuses when the row field is absent.
+    #[test]
+    fn side_refuses_a_nonfinite_or_nonpositive_across_source() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut wood = invented();
+            wood.across = Some(bad);
+            let err = side(&wood, 0.05).expect_err("bad row across: refused");
+            assert!(err.contains("invented_testwood"), "{err} ({bad})");
+            let mut wood = invented();
+            wood.across = None;
+            wood.law.f_c_perp = bad;
+            let err = side(&wood, 0.05).expect_err("bad law f_c_perp: refused");
+            assert!(err.contains("invented_testwood"), "{err} ({bad})");
+        }
+    }
+
+    /// A stated across-grain modulus that is no modulus (0, negative, NaN or
+    /// infinite, Pa) is refused by name.
+    #[test]
+    fn side_refuses_a_nonfinite_or_nonpositive_e_perp() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut wood = invented();
+            wood.law.e_perp = Some(bad);
+            let err = side(&wood, 0.05).expect_err("bad e_perp: refused");
+            assert!(err.contains("invented_testwood"), "{err} ({bad})");
+        }
+    }
+
     /// Every shipped wood (each `Kind::Wood` row of the base pack) is accepted:
     /// the green woods state their strength across the grain on the row, the
     /// others (spruce C24, charcoal, the bast rows) in their law, and every
