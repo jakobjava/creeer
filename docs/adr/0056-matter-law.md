@@ -1368,3 +1368,126 @@ test-first, red on `973c6619` recorded in `AGENT_REPORT.md`.
 No save/protocol change (32/55 stand). No shipped band moved:
 hearth sweeps, strata, S2/S3 rigs (Cu 68.4 % bit-identical) and
 the T1 long-burn test re-measure unchanged after B1/R8.
+
+## Addendum (2026-12-15): G3.2 metal S7 — hot working the bloom
+
+- **Status:** Accepted as built (branch `agent/g3-metal-hotwork`,
+  step S7 of `docs/research/g3-metal-casting.md` §4, on the S4/S6
+  base @5b01517b). No save/protocol change: porosity rides the
+  existing density field against the composition's sound density,
+  slag rides the alloy composition entry (save >= 34 spec, carried
+  since S6) — a spec round-trip of a consolidated bloom is pinned
+  in the consolidation test.
+- **Prior work:** research 1.4.4 (bloom porosity 20-40 %, reheat to
+  welding heat 1100-1250 C, hammer consolidation, wrought bands
+  E 190-210 GPa / yield 180-250 MPa / UTS 270-350 MPa) and section 4
+  S7 verbatim; section 2 survey (the Cam trip hammer already emits
+  blunt contacts through `apply_cam_strikes` -> `powered_contact`,
+  so hand and Cam share the path by construction); EN 1993-1-2
+  strength-vs-temperature reduction (the shape the `steel_s235`
+  row carries) scaled to bloom iron's row yield, cross-checked
+  against ASM Handbook vol. 14 forging flow-stress orders (tens of
+  MPa for mild steel at 1100-1200 C, copper forging 700-900 C);
+  powder-forging densification kinetics (pore closure per unit
+  strain several times the volume-average strain: pore stress
+  concentration plus die-zone localisation) for the compaction
+  exponents. S2's thermal lump (cooling between blows), S4's bloom
+  bulk shape (composition incl. the slag entry, bulk-density
+  deficit at the pack porosity 0.30) and S6's alloy synthesis and
+  porosity curves are consumed, not forked.
+- **Decision:**
+  - **Hot-flow pack data** (`data/materials/alloy_curves.ron`,
+    `hot_flow` block beside the S6 families): per material or family
+    id a flow-stress curve vs temperature (Pa, K), a knee share of
+    the sound yield, a compaction exponent, and an optional shed
+    phase id. Entries: `iron_bloom` (shed `slag_fayalite`),
+    `copper_c11000`, `Cu-Sn`. Flow points and exponents are flagged
+    estimates in the data with their sources, per S6 precedent.
+    `Densities::hot_for_solid` resolves a solid's entry (family,
+    else dominant constituent, else material) with its sound
+    density and sound yield — beside `law_for_solid`, the one
+    lookup pattern; the Copy `MatterLaw` gains no id field (the
+    bark precedent in `law.rs`). No entry: the solid never
+    consolidates (documented, tested — no default knee).
+  - **Hot dent in sizing** (`solid/work/sizing.rs`, grainless
+    branch): a blunt contact whose surface temperature is at or
+    below the knee flow (`flow(T) <= knee_fraction x sound yield`,
+    off the curve — iron's knee resolves to 1178 K / 905 C) plans a
+    plastic dent through the existing plane-slab removal: patch
+    half-side from the hammer tip radius, depth from the
+    transferred work over the flow stress in the plastic zone
+    (removed volume = `BLOW_TRANSFER x E / sigma_flow`), surface
+    `Natural` (a forged face, laid as bulk by both server paths).
+    Below the knee the same blow chips exactly as before. Keyed
+    only on temperature + resolved hot data: no material id, no
+    profile beyond blunt, no hammer-specific code (LAWS 7).
+  - **Compaction** (`solid/work/hot.rs`, from `apply_contact_hot`):
+    after the dent, pore volume closes by
+    `exp(-k x dent_volume / volume_before)` (pack exponent k);
+    closed pore volume leaves first as the shed phase (slag-filled
+    pockets squeeze out, capped by the slag present), books as
+    `WorkOutcome.shed` [(name, kg)]; cells shrink to the closed
+    volume about their centroid (O(cells) per blow), density and
+    alloy shares re-derive from the remaining masses. Mass closes
+    by construction: before = dent chips (existing laying) + shed
+    droplets + after, per blow and cumulative (ledger <= 1e-9 kg
+    in the test).
+  - **Strength follows consolidation:** the weighted-constituent
+    law fallback now applies the same pack porosity knockdowns as
+    the family path (porosity from measured density against the
+    constituents' sound mix), so a bloom's resolved yield/UTS rise
+    as it densifies and its slag share falls — no parallel hardness
+    state. Single-material (alloy-empty) laws are unchanged: every
+    born bloom/casting in the engine carries its alloy.
+  - **Server:** hand (`contact_work`), Cam/saw (`mech_saw`) and
+    unbuilding/standing paths resolve the same hot data and call
+    `apply_contact_hot`; shed slag lays through the existing bulk
+    path as hot droplets (`lay_shed_droplets`: surface temperature,
+    phase from the slag row's interval); a reshaped solid is told
+    as the whole shape (`told = None`), since no cut message carries
+    compaction. The live bloom birth (S4 bulk -> solid) remains
+    `g3-heat-live-hook`'s; this slice consumes only the contact
+    entry points, as briefed.
+- **Measured** (release; rig stated in `work_tests8.rs`: box bloom
+  0.20 x 0.14 x 0.14 m, 18.30 kg, iron/slag 0.85/0.15 by mass,
+  porosity 0.30, 1150 C, 50 kg hammer dropping 0.5 m = 245 J,
+  strikes cycling a 3x3 top-face grid):
+
+  | Arm | Result |
+  |---|---|
+  | Consolidation (T1) | **111 blows** to porosity 0.0297; yield 66 -> **191 MPa**, UTS 110 -> **288 MPa** (wrought bands 180-250 / 270-350, via the S6-resolved law); slag droplets 2.665 kg + 0.080 kg slag in dent chips = all 2.745 kg initial slag; dent chips 2.873 kg; mass 18.300 -> 12.762 kg; per-blow and cumulative ledgers <= 1e-9 kg |
+  | Cold arm, 200 C (T2) | Same blows: zero shed, zero compaction, density/composition/porosity unchanged; first blow chips `Flaked` as today |
+  | One path (T3) | Hand-built and Cam-built blunt contacts at equal energy: identical density, alloy, volume, shed over 30 blows (bit-equal) |
+  | Reheat rhythm (T4) | Lump-cooled bloom (S2 node, 2 s probes): consolidating -> chipping flip at surface **1177.8 K** vs the curve's knee **1178.0 K** (905 C, inside the research ~900 C band) |
+  | Genericity (T5) | Invented Cu-Zn test-pack family with its own hot-flow entry: porosity 0.250 -> 0.015 in 60 blows, no code change; `steel_s235` (no entry) at 1150 C chips only, density unchanged |
+  | Perf (T6) | Clean-window worst hot blow **0.0207 ms** (24 windows x 40 blows, min of batch maxima) vs the 5 ms worst-tick budget; compaction is O(cells) with a 1-cell bloom, bounded by the solid's cell count |
+
+- **Measured and rejected**
+
+  | What | Measured | Why not |
+  |---|---|---|
+  | Compaction after any changed cut under hot data (first cut) | The cold arm shed slag and densified under 200 C chip blows (T2 red) | Compaction now gates on the hot branch's own dent cut at/above the knee; cold chips compact nothing (T2 green) |
+  | Slag ledger counting shed droplets only | Cumulative shed 2.665 kg vs 2.745 kg slag lost: the 0.080 kg balance left in dent chips (their slag share) | The ledger books both exits (droplets + slag share of dent chips) and closes <= 1e-9 kg; the per-blow identity (shed = closed pore volume x slag density, capped by slag present) is asserted from state snapshots |
+  | Hot-flow numbers in the Copy `MatterLaw` (curve + shed id) | `law.rs`'s own rule: a law stays Copy and an id is identity, not a number (the bark bast id lives on the row) | `HotWork` resolved beside the law by `hot_for_solid` (same facade, same per-solid resolution); sizing reads numbers only |
+
+- **Validation:** six new tests (`solid/work_tests8.rs`, red-first
+  on ef7f4b30): T1 consolidation ledger + wrought band + spec
+  round-trip, T2 cold arm, T3 one-path equality, T4 lump-cooled
+  knee flip, T5 invented-alloy genericity + curveless refusal,
+  T6 clean-window perf. Existing casting/work/law2 suites green
+  unchanged (weighted-law knockdown is exact at sound density).
+  `cargo xtask fast` result in `AGENT_REPORT.md`.
+- **Limits (also in docs/future-improvements.md):** flow points,
+  knee shares and compaction exponents are flagged estimates
+  pending a measured forging rig (the 111-blow count and the
+  2.87 kg dent-chip loss are this model's rig numbers, printed,
+  not tuned: dent loss fraction is governed by the compaction
+  exponent, and displaced-metal spreading is not modelled — the
+  dent removes its slab through the existing path per the S7
+  brief, future work is anisotropic spreading); compaction is
+  lumped (one porosity for the solid — no die-zone gradient, no
+  weld-line healing state beyond density); the knee keys on the
+  surface temperature the contact meets; family hot curves are
+  composition-independent in v1; bloom birth as a solid (S4 bulk
+  -> solid with its 0.30 porosity and slag share) is the live
+  hook's, so no play scene hammers a drawn bloom yet.
