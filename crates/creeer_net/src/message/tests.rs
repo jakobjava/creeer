@@ -121,6 +121,18 @@ fn client_messages_read_back() {
             },
             on: false,
         },
+        Command::DragAim {
+            target,
+            held: true,
+        },
+        Command::DragAim {
+            target: Target {
+                body: None,
+                at: DVec3::ZERO,
+                seen: 3.5,
+            },
+            held: false,
+        },
     ] {
         back(&ClientMessage::Command(command));
     }

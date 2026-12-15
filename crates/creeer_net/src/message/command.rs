@@ -19,8 +19,7 @@ pub enum Command {
     Frame(DVec3),
     /// Build a powerhouse (F6.8's machine) at a point.
     Powerhouse(DVec3),
-    /// The player's chosen skin tone and hair colour (G1.3e: indices into the palette's
-    /// lists; the server keeps their colour and outfit).
+    /// The player's chosen skin tone and hair colour (G1.3e palette indices).
     Look { skin: u8, hair: u8 },
     /// Take the catalogue tool `tool` (W3-4: an index into the tools' spawn recipes,
     /// `creeer_sim::tools`) made as a real item into the hands (creative servers only;
@@ -57,15 +56,12 @@ pub enum Command {
     Strip,
     /// Bind the head the player reaches for to the haft in the hands, with a strip from a pocket.
     Bind(Target),
-    /// Strike loose thing `loose` on the ground (G1.6: a stone lying there, by its id) with what
-    /// the hands hold, the swing begun at the player's own tick `started`.
+    /// Strike loose thing `loose` (G1.6, by its id) with what the hands hold, begun at `started`.
     StrikeLoose { loose: u64, started: f64 },
     /// Bind the thing lying on the ground at `loose` (by its id) to the haft in the hands.
     BindLying(u64),
-    /// Strike standing tree `tree` (G1.7: by its id) at the aimed `target` point on its
-    /// stem, along the player's look `look` (unit, the world's frame), with what the hands
-    /// hold, the swing begun at the player's own tick `started`: the blow lands where the
-    /// crosshair pointed, on the face it pointed at (2026-12-11).
+    /// Strike standing tree `tree` (G1.7, by its id) at `target` along `look`, begun at
+    /// `started`: the blow lands where the crosshair pointed (2026-12-11).
     StrikeTree {
         tree: u64,
         target: Target,
@@ -86,24 +82,22 @@ pub enum Command {
     /// Rotates the player's blade orientation 90° (false: across grain / cross-cut; true: along
     /// grain / cleave or rip, ADR-0046).
     TurnBlade(bool),
-    /// Asks for entity `EntityId`'s whole current shape again (ADR-0057
-    /// shape-truth, rule e): the client's solid revision did not follow a
-    /// `SolidCut` message, so it cannot apply the next one.
+    /// Asks for entity `EntityId`'s whole shape again (rule e resync).
     WantSolid(EntityId),
-    /// Take (or leave) a working stance at the surface `target` aims at (the
-    /// dedicated bench view, ADR 00XX): the server measures the aimed solid's
-    /// top as the player saw it and, if it qualifies and the hands hold no
-    /// body, records the stance (transient, no physics change) and tells it
-    /// back; `on: false` leaves it. Explicit, so a lost race between a
-    /// movement-key clear and the client's own exit cannot toggle it back on.
+    /// Take (or leave, `on: false`) a working stance at the aimed surface (the
+    /// bench view): the server measures the top as seen and tells it back.
     Stance { target: Target, on: bool },
+    /// Streamed aim while Use is held with a tool engaged (research
+    /// `g3-drafting-jig` §4 step 6, ADR-00XX): the aim the crosshair rests
+    /// on this tick (`held: true`, sent per tick), and its end on release
+    /// (`held: false`, target unused). The one aim-stream transport a
+    /// dragged saw/wedge, a scribe drag and later auger turns all ride;
+    /// the server turns successive aims' travel into ordinary contacts.
+    DragAim { target: Target, held: bool },
 }
 
-/// A work surface as the server measured it for a player's stance (the bench
-/// view's anchor): the solid, the aim projected on its plane and the plane's
-/// normal and principal axis (world frame), and how far the surface runs
-/// along that axis either way from the point (m). Carried by
-/// [`super::ServerMessage::Stance`]; the client aims the bench camera from it.
+/// A work surface as measured for a stance (the bench view's anchor),
+/// carried by [`super::ServerMessage::Stance`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StanceView {
     pub body: EntityId,
@@ -315,6 +309,11 @@ impl Encode for Command {
                 w.put(target);
                 w.u8(u8::from(*on));
             }
+            Self::DragAim { target, held } => {
+                w.u8(34);
+                w.put(target);
+                w.u8(u8::from(*held));
+            }
         }
     }
 }
@@ -385,6 +384,10 @@ impl Decode for Command {
             33 => Self::Stance {
                 target: r.get()?,
                 on: r.u8()? != 0,
+            },
+            34 => Self::DragAim {
+                target: r.get()?,
+                held: r.u8()? != 0,
             },
             _ => return Err(r.error("unknown command")),
         })
