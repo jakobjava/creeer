@@ -36,8 +36,20 @@ pub fn circular_speed(mu: f64, r: f64) -> f64 {
 }
 
 /// Speed at distance `r` on an orbit of semi-major axis `a` (vis-viva, m/s).
+/// "No such orbit" is 0 m/s (audit m2, signature unchanged): a negative v² (the
+/// claimed radius and axis cannot belong to one conic), a non-positive radius or
+/// gravitational parameter, or any non-finite input. Taking √negative used to
+/// return a silent NaN. A negative `a` is a hyperbola and is fine.
 pub fn vis_viva(mu: f64, r: f64, a: f64) -> f64 {
-    (mu * (2.0 / r - 1.0 / a)).sqrt()
+    if !mu.is_finite() || !r.is_finite() || !a.is_finite() || mu < 0.0 || r <= 0.0 {
+        return 0.0;
+    }
+    let v2 = mu * (2.0 / r - 1.0 / a);
+    if !v2.is_finite() || v2 < 0.0 {
+        0.0
+    } else {
+        v2.sqrt()
+    }
 }
 
 /// The two burns of a Hohmann transfer between circular orbits of radii `r1` and `r2`
@@ -97,15 +109,34 @@ pub fn primary_of(mu: &[f64], x: &[DVec3], parents: &[Option<usize>], p: DVec3) 
 /// `mu2`), in inertial coordinates, for the pair's instantaneous configuration: the
 /// equilibria of the frame turning with the line between them, about their barycentre.
 /// `v1`, `v2` give the orbital plane (L4 leads the secondary, L5 trails it).
+///
+/// Degenerate configuration (audit m2): coincident bodies have no separation
+/// direction or scale, so every point collapses to their common position. When the
+/// relative velocity is parallel to the separation (zero relative angular
+/// momentum) there is no orbital plane and no turning frame: L1–L3 keep the
+/// positions the mass ratio and separation alone define on the line between the
+/// bodies, and L4/L5 keep their equilateral geometry in one deterministic
+/// arbitrary plane ([`any_perpendicular`]), so their lead/trail meaning is void
+/// but the points stay finite instead of NaN.
 pub fn lagrange_points(
     (x1, v1, mu1): (DVec3, DVec3, f64),
     (x2, v2, mu2): (DVec3, DVec3, f64),
 ) -> [DVec3; 5] {
     let d = x2 - x1;
     let r = d.length();
+    if !d.is_finite() || r <= 0.0 || !r.is_finite() {
+        return [x1, x1, x1, x1, x1];
+    }
     let ex = d / r;
     let h = d.cross(v2 - v1);
-    let ez = h.normalize();
+    let hn = h.length();
+    // `normalize()` (not h / hn) on the ordinary path: it is the arithmetic the
+    // generated systems were seeded with, and the golden-hash test pins it.
+    let ez = if hn > 0.0 && hn.is_finite() {
+        h.normalize()
+    } else {
+        any_perpendicular(ex)
+    };
     let ey = ez.cross(ex); // direction of the secondary's motion
     let m = mu2 / (mu1 + mu2);
     let bary = x1 + d * m;
@@ -146,13 +177,51 @@ pub fn lagrange_points(
     ]
 }
 
+/// A deterministic unit vector perpendicular to `unit` (assumed unit and finite):
+/// the world axis least aligned with it, projected out and normalised. Ties resolve
+/// in x, y, z order, so the choice is stable frame to frame. Used only where the
+/// geometry leaves a direction undefined (no orbital plane, audit m2): a view then
+/// gets a fixed finite frame instead of NaN. The least-aligned axis is at most
+/// 1/√3 along `unit`, so the projection is never shorter than √(2/3).
+fn any_perpendicular(unit: DVec3) -> DVec3 {
+    let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+    let mut best = axes[0];
+    let mut best_dot = unit.dot(best).abs();
+    for &axis in &axes[1..] {
+        let dot = unit.dot(axis).abs();
+        if dot < best_dot {
+            best = axis;
+            best_dot = dot;
+        }
+    }
+    let p = best - unit * unit.dot(best);
+    p / p.length()
+}
+
 /// Axes of the frame turning with a pair: x towards the secondary, y along their orbital
 /// angular momentum (the world is Y-up: a prograde orbit turns about +Y), z = x × y, which
 /// points against the secondary's motion.
+///
+/// Degenerate configuration (audit m2): coincident bodies have no separation
+/// direction, so the axes are the identity axes (the frame is the inertial frame
+/// at the primary). With a separation but no relative angular momentum the x axis
+/// is kept and y is one deterministic perpendicular to it ([`any_perpendicular`]),
+/// so the frame stays orthonormal and `to_corotating`/`from_corotating` remain
+/// exact inverses.
 fn corotating_axes(x1: DVec3, v1: DVec3, x2: DVec3, v2: DVec3) -> (DVec3, DVec3, DVec3) {
     let d = x2 - x1;
+    let r = d.length();
+    if !d.is_finite() || r <= 0.0 || !r.is_finite() {
+        return (DVec3::X, DVec3::Y, DVec3::Z);
+    }
     let ex = d.normalize();
-    let ey = d.cross(v2 - v1).normalize();
+    let h = d.cross(v2 - v1);
+    let hn = h.length();
+    let ey = if hn > 0.0 && hn.is_finite() {
+        h.normalize()
+    } else {
+        any_perpendicular(ex)
+    };
     (ex, ey, ex.cross(ey))
 }
 
