@@ -213,6 +213,24 @@ fn derivation_of_a_many_cell_gear_is_fast() {
 }
 
 #[test]
+fn cache_distinguishes_a_flipped_bore_axis() {
+    // The same solid remounted flipped: the bore axis points the other way
+    // and the measure must carry that sign, not the cached opposite axis.
+    let solid = standard_gear();
+    let mut cache = GearMeasureCache::default();
+    let fwd = cache.measure(77, &solid, DVec3::Z).unwrap();
+    assert!(fwd.bore_axis.z > 0.0);
+    let flipped = cache.measure(77, &solid, DVec3::NEG_Z).unwrap();
+    assert_eq!(cache.derivations(), 2, "flipped axis re-derives");
+    assert!(
+        flipped.bore_axis.z < 0.0,
+        "the flipped measure carries the flipped axis: {}",
+        flipped.bore_axis
+    );
+    assert!((flipped.pitch_radius - fwd.pitch_radius).abs() < 1e-12);
+}
+
+#[test]
 fn measured_link_pose_puts_the_bore_on_the_shaft_at_any_angle() {
     // The pose the server drives the solid body to: bore centre on the shaft
     // position, bore axis on the shaft axis, for every spin angle.
