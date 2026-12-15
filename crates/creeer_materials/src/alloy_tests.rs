@@ -88,6 +88,68 @@ fn porosity_knocks_yield_down_far_more_than_modulus() {
     assert!(y_ratio < e_ratio - 0.05, "yield {y_ratio} vs E {e_ratio}");
 }
 
+/// Round-1 item 5 (porosity plateau): the porosity curves must keep
+/// weakening past their old 0.20 end — a 30 % porous casting's law differs
+/// from (is weaker than) a 20 % porous one's, never a silent clamp plateau.
+#[test]
+fn porosity_past_the_old_curve_end_keeps_weakening() {
+    let alloys = AlloyTable::from_data(&Data::base()).expect("alloy curves parse");
+    let sound = alloys.sound_density(&bronze_90_10()).unwrap();
+    let p20 = alloys.law(&bronze_90_10(), 0.80 * sound, 3.0).unwrap();
+    let p30 = alloys.law(&bronze_90_10(), 0.70 * sound, 3.0).unwrap();
+    // Material differences (not ulp rounding at the old clamp): 30 %
+    // porosity is at least 5 % weaker than 20 % on every knocked property.
+    assert!(
+        p30.yield_strength < 0.95 * p20.yield_strength,
+        "yield p30 {:.0} MPa must be materially below p20 {:.0} MPa",
+        p30.yield_strength / 1e6,
+        p20.yield_strength / 1e6
+    );
+    assert!(
+        p30.e_par.unwrap() < 0.95 * p20.e_par.unwrap(),
+        "E p30 must be materially below E p20 (no clamp plateau)"
+    );
+    assert!(
+        p30.elongation < 0.95 * p20.elongation,
+        "elongation p30 {} materially below p20 {}",
+        p30.elongation,
+        p20.elongation
+    );
+}
+
+/// Round-1 item 6 (domain refusal): the Cu-Sn curves end at 12 % Sn; a 25 %
+/// Sn composition is out of domain and must refuse loudly (no family, no
+/// law, no melting) — never silently take the 12 % values under a new name.
+/// The boundary itself (12 %) still resolves.
+#[test]
+fn out_of_domain_solute_refuses_instead_of_clamping() {
+    let alloys = AlloyTable::from_data(&Data::base()).expect("alloy curves parse");
+    let bronze_75_25 = vec![
+        ("copper_c11000".to_owned(), 0.75),
+        ("tin_white".to_owned(), 0.25),
+    ];
+    assert!(
+        alloys.family_for(&bronze_75_25).is_none(),
+        "25 % Sn is beyond the Cu-Sn curve domain (ends 12 %)"
+    );
+    assert!(
+        alloys.law(&bronze_75_25, 8600.0, 3.0).is_none(),
+        "no law is synthesised out of domain"
+    );
+    assert!(
+        alloys.melting(&bronze_75_25).is_none(),
+        "no melting interval is synthesised out of domain"
+    );
+    let at_edge = vec![
+        ("copper_c11000".to_owned(), 0.88),
+        ("tin_white".to_owned(), 0.12),
+    ];
+    assert!(
+        alloys.family_for(&at_edge).is_some(),
+        "12 % Sn, the last curve point, still resolves"
+    );
+}
+
 /// A composition naming no family (a single shipped row, or strangers)
 /// resolves no alloy law: the caller falls back, never a guessed family.
 #[test]

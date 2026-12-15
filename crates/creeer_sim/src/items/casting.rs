@@ -395,3 +395,6 @@ mod casting_tests;
 #[cfg(test)]
 #[path = "casting_tests2.rs"]
 mod casting_tests2;
+#[cfg(test)]
+#[path = "casting_tests3.rs"]
+mod casting_tests3;

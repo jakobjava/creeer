@@ -169,6 +169,28 @@ fn poured_bronze_freezes_in_the_mould_and_is_born_a_hot_solid() {
         "born mass {} is the poured mass {poured_kg} (no riser in the server rig)",
         casting.mass()
     );
+    // Round-1 item 4 (density pin): the drain filled the cavity at the
+    // pool's bulk density (~solid mix); the born density must still not
+    // exceed the sound density, and porosity must book the deficit in
+    // [0, 0.20], consistent with the born mass/volume.
+    let sound = densities
+        .alloys()
+        .sound_density(&casting.alloy)
+        .expect("the born alloy's sound density");
+    assert!(
+        casting.density <= sound * (1.0 + 1e-9),
+        "born density {:.1} must not exceed sound {sound:.1}",
+        casting.density
+    );
+    let porosity = 1.0 - casting.density / sound;
+    assert!(
+        (0.0..=0.20).contains(&porosity),
+        "born porosity {porosity} in [0, 0.20]"
+    );
+    assert!(
+        (casting.density - casting.mass() / casting.volume()).abs() < 1e-6,
+        "density is the born mass over the born volume"
+    );
     // The mould's pool is gone: its matter is the casting now.
     if let Item::Piece(_, inside) = &w.items.bodies[&mould_id] {
         let left: f64 = inside.iter().map(Item::mass).sum();

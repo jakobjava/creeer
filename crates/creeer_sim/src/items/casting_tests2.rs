@@ -347,13 +347,25 @@ fn the_born_cells_are_the_cavity_shrunk_by_the_alloy_line() {
     .unwrap();
     freeze(&mut node, table, &alloys, 5000);
     let (solid, book) = node.finish(&cells, volume, table, &alloys).unwrap();
-    let keep = 1.0 - s;
-    let expected = volume * keep * keep * keep;
+    // Round-1 book (items 4-5): the born volume fits the poured mass at
+    // sound density when the shrunk cavity would be denser than sound —
+    // poured here is 0.95 x sound x cavity, the liquid fill overfills a
+    // cavity (poured/liquid > cavity), so the shrunk-cavity volume
+    // (0.982^3 = 0.947) would book density 8776 > sound 8750. The born
+    // volume is therefore the poured mass at sound density (0.95 x
+    // cavity), never denser than sound.
+    let expected = sound * volume * 0.95 / sound;
     assert!(
         (book.born_volume_m3 - expected).abs() < 1e-9 * expected,
-        "born {} vs shrunk cavity {expected}",
-        book.born_volume_m3
+        "born {} fits the poured mass at sound density {expected} (shrunk cavity {})",
+        book.born_volume_m3,
+        volume * (1.0 - s) * (1.0 - s) * (1.0 - s)
     );
     assert!((solid.volume() - expected).abs() < 1e-9 * expected);
+    assert!(
+        solid.density <= sound * (1.0 + 1e-9),
+        "born density {:.1} never exceeds sound {sound:.1}",
+        solid.density
+    );
     let _ = SolidBody::from_cells(cells.clone(), "x", 1.0, None);
 }
