@@ -58,7 +58,10 @@ mod tests {
     fn only_engaging_heads_on_solids_stream() {
         // Blunt/auger heads never suppress ordinary strikes (item 1).
         assert!(!should_stream_drag(false, true), "blunt head: no stream");
-        assert!(should_stream_drag(true, true), "saw/wedge/scribe on a solid");
+        assert!(
+            should_stream_drag(true, true),
+            "saw/wedge/scribe on a solid"
+        );
         assert!(
             !should_stream_drag(true, false),
             "built member/container/ground: ordinary strike path"
@@ -73,6 +76,9 @@ mod tests {
         assert!(!drag_due(10.0, 10.4, true), "same tick again: held back");
         assert!(!drag_due(9.0, 10.0, false), "unchanged aim: held back");
         assert!(drag_due(10.0, 11.0, true), "next tick, changed aim goes");
-        assert!(!drag_due(11.0, 10.0, true), "stale seen never goes backwards");
+        assert!(
+            !drag_due(11.0, 10.0, true),
+            "stale seen never goes backwards"
+        );
     }
 }

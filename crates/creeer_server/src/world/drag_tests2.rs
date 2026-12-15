@@ -270,7 +270,10 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         w.steer(ada, &AvatarInput::default());
         let t = std::time::Instant::now();
         w.step();
-        eprintln!("PERF base {i}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        eprintln!(
+            "PERF base {i}: {:.2} ms",
+            t.elapsed().as_secs_f64() * 1000.0
+        );
     }
     let path = top_path(pose, 0.026, 0.0, -0.12, 0.12, 0.008);
     let mut worst_ms = 0.0f64;
@@ -324,9 +327,24 @@ fn a_pushed_wedge_groove_follows_travel_along_and_across_grain() {
         stream_tick(&mut w, ada, slab, *at);
     }
     stream_release(&mut w, ada);
-    let centre = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up);
-    let beside_a = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.018, 0.026)), up);
-    let beside_b = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, -0.018, 0.026)), up);
+    let centre = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)),
+        up,
+    );
+    let beside_a = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(0.0, 0.018, 0.026)),
+        up,
+    );
+    let beside_b = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(0.0, -0.018, 0.026)),
+        up,
+    );
     assert!(centre >= 0.0004, "along-grain groove exists: {centre} m");
     assert!(
         beside_a <= 0.0002 && beside_b <= 0.0002,
@@ -347,9 +365,24 @@ fn a_pushed_wedge_groove_follows_travel_along_and_across_grain() {
         stream_tick(&mut w, ada, slab, *at);
     }
     stream_release(&mut w, ada);
-    let centre = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up);
-    let beside_a = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.018, 0.0, 0.026)), up);
-    let beside_b = depth_at(&w, slab, world_at(&w, slab, DVec3::new(-0.018, 0.0, 0.026)), up);
+    let centre = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)),
+        up,
+    );
+    let beside_a = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(0.018, 0.0, 0.026)),
+        up,
+    );
+    let beside_b = depth_at(
+        &w,
+        slab,
+        world_at(&w, slab, DVec3::new(-0.018, 0.0, 0.026)),
+        up,
+    );
     assert!(centre >= 0.0004, "across-grain groove exists: {centre} m");
     assert!(
         beside_a <= 0.0002 && beside_b <= 0.0002,

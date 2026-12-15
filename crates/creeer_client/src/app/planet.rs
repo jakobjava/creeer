@@ -129,12 +129,9 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Left click held: stream the aim only when the held head
-            // engages a drag on a solid (ADR-00XX round 1 — client and
-            // server agree via the item's replicated predicate, so a
-            // blunt/auger head or a built member keeps ordinary repeat
-            // strikes); paced to one aim per server tick, on change.
-            // The same `aimed_now` the bench camera aims through.
+            // Held Use: stream only for engaging heads on solids
+            // (replicated predicate, paced ≤1/tick on change); else
+            // ordinary repeat strikes. Same `aimed_now` as the bench.
             if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
                 let aimed = planet
                     .carrying()

@@ -1,10 +1,5 @@
-//! Powered contacts (W3-6, ADR-0049 addendum): the saw blade and the trip
-//! hammer are pure motion sources in the sim (`MechKind::Saw`/`Cam` report
-//! blade power and hammer drop energy); here the server turns each into a
-//! [`Contact`] and runs the same `apply_contact` → chips → `commit_solid`
-//! path a hand blow takes. No raw plane cut, no invented hardness or mass:
-//! the head is hardened tool steel from pack data (`steel_hardened`, the
-//! catalogue blade/hammer steel: law hardness 6.0 GPa, density 7850 kg/m³).
+//! Powered contacts (W3-6, ADR-0049 addendum): saw/cam motion sources
+//! turned into [`Contact`]s through the one `apply_contact` path.
 
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
@@ -45,18 +40,13 @@ pub(super) struct Emitted {
     pub removed_m3: f64,
     pub wear_m3: f64,
     pub cut: SolidCut,
-    /// Whether the cut changed the solid (false: presented but refused
-    /// by the clip — nothing committed, the solid was restored).
+    /// Whether the cut changed the solid (false: clip refused it).
     pub changed: bool,
 }
 
 impl ServerWorld {
-    /// One emitted contact on `id` (powered or hand, ADR-00XX): raycast
-    /// per `ray`, `apply_contact` at `energy_j`/`impulse_n_s` with the
-    /// `head_material` head, removed matter laid per `dust` past
-    /// `dust_min_kg` (bark on a peel cut, GS-2), a changed cut commits.
-    /// `Err(reason)` when nothing was presented or the material
-    /// refused (the sizing's own words, for the striker's note).
+    /// One emitted contact (powered or hand): raycast, `apply_contact`,
+    /// dust per `dust`, commit. `Err` carries the refusal reason.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_contact(
         &mut self,
@@ -70,15 +60,9 @@ impl ServerWorld {
         dust: Dust,
         dust_min_kg: f64,
     ) -> Result<Emitted, &'static str> {
-        // Take ownership of an existing solid instead of cloning it per
-        // contact; a first promotion returns the clone `ensure_solid` keeps
-        // staged. The staged frame alignment (`align`, audit C6/ADR-0052)
-        // joins the body orientation for every world<->local transform and
-        // is consumed by `commit_solid`. Unchanged/refused contacts put an
-        // owned solid back and leave a staged promotion staged.
-        // A compound piece's pose derives from all pieces' masses, so
-        // resolve it before taking this piece's solid out (measured:
-        // after the take it read None and the contact silently missed).
+        // Own the solid (staged promotions stay staged on refusal);
+        // a compound piece's pose must resolve before the take (its
+        // mass derivation reads every piece — measured miss otherwise).
         let piece_pose = (self.index(id).is_none())
             .then(|| self.piece_world_pose(id))
             .flatten();
@@ -156,8 +140,7 @@ impl ServerWorld {
         if let Some((centre_l, radius)) = disc
             && (hit.point - centre_l).length() > radius + 1e-9
         {
-            // The feed line meets the workpiece outside the disc: the
-            // blade's rim never reaches it this tick.
+            // Feed line misses the disc rim this tick.
             restore(self, solid);
             return Err("nothing presented");
         }
@@ -216,8 +199,7 @@ impl ServerWorld {
                 }
             }
         }
-        // A chip split off after the cut is told as the whole shape (one
-        // cut message follows one revision), as on the hand path.
+        // Chip splits are told as the whole shape (one cut message).
         let (cut, removed_m3, wear_m3) = (outcome.cut.clone(), outcome.removed_m3, outcome.wear_m3);
         let told = outcome.chips.is_empty().then_some(outcome.cut);
         let count = self.commit_solid(id, solid, told);
@@ -244,7 +226,17 @@ impl ServerWorld {
         impulse_n_s: f64,
         dust: Dust,
     ) -> Option<usize> {
-        match self.emit_contact(id, ray, profile, HEAD_STEEL, edge_w, energy_j, impulse_n_s, dust, 1e-4) {
+        match self.emit_contact(
+            id,
+            ray,
+            profile,
+            HEAD_STEEL,
+            edge_w,
+            energy_j,
+            impulse_n_s,
+            dust,
+            1e-4,
+        ) {
             Ok(e) if e.changed => Some(e.count),
             _ => None,
         }
@@ -262,11 +254,8 @@ impl ServerWorld {
         }
     }
 
-    /// Powered circular sawblade (`MechKind::Saw`): each hit a toothed
-    /// contact of `power_w·DT` J along the feed (blade-centre velocity
-    /// less the material's, in the disc plane; edge `axis × into`).
-    /// Feed slower than 0.1 mm/tick presents nothing. Kerf dust heaps at
-    /// the blade. Crowned parts are refused (worked by hand first).
+    /// Powered sawblade hits: toothed contacts of `power_w·DT` J along
+    /// the feed; slow feed presents nothing; dust heaps at the blade.
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
         for hit in hits {
             let id = EntityId(hit.entity);
@@ -300,10 +289,7 @@ impl ServerWorld {
             }
             let into_w = feed_w / feed_len;
             let edge_w = axis_w.cross(into_w);
-            // Impulse of the contact (N·s): the resisting torque the power
-            // implies (`P/|ω|`) acting a tick at the rim, `τ·DT/R`. The
-            // sizing reads energy today; the impulse rides along as the
-            // stroke's carried momentum.
+            // Impulse: resisting torque `P/|ω|` acting a tick at the rim.
             let impulse = if part.speed.abs() > 1e-9 && blade_r > 0.0 {
                 hit.power_w * DT / (part.speed.abs() * blade_r)
             } else {
@@ -390,8 +376,7 @@ impl ServerWorld {
             bulk_density: 0.35 * density,
             phase_fraction_solid: 1.0,
         };
-        // The heap lies on the ground under the blade (`lay` puts it there), so it is the
-        // ground point, not the blade height, the next heap must be near.
+        // The heap lies on the ground under the blade (`lay` puts it there).
         let ground = self.ground_under(at);
         let heap = (self.items.laid.iter())
             .find(|(_, (item, centre, _))| {
