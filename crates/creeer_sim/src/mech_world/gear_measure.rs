@@ -11,12 +11,6 @@ use crate::solid::SolidBody;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
-/// Most radial interference a bore may have on its shaft (m): wood crushes a
-/// little on a driven fit; past half a millimetre the bore cannot be got on.
-pub const BORE_FIT_TIGHT_MAX_M: f64 = 0.0005;
-/// Most clearance a bore may have on its shaft (m): past two millimetres a
-/// wooden gear on a wooden shaft wobbles and walks off its key.
-pub const BORE_FIT_LOOSE_MAX_M: f64 = 0.002;
 /// Centre-distance tolerance (m) for a mesh involving a measured gear. A
 /// measured pitch radius is known to about a millimetre (the derivation
 /// band), so its mesh datum is tighter than the 35 mm by-eye placement

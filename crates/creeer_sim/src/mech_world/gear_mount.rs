@@ -4,8 +4,7 @@
 //! solid is kept beside the part. A refusal leaves the solid ordinary matter
 //! in the world — nothing is half-mounted (LAWS 1, 5).
 
-use super::gear_link::{MeasuredGear, MeasuredLink};
-use super::gear_measure::{BORE_FIT_LOOSE_MAX_M, BORE_FIT_TIGHT_MAX_M};
+use super::gear_link::{FitBand, MeasuredGear, MeasuredLink};
 use super::solver::MechWorld;
 use super::types::{MechId, MechKind};
 
@@ -55,16 +54,16 @@ impl MeasuredMountError {
     }
 }
 
-/// The fit verdict for a measured bore on a shaft of radius `shaft_radius`:
-/// `Ok(())` inside the stated band (see `gear_measure`'s constants).
-fn fit_check(shaft_radius: f64, bore_radius: f64) -> Result<(), MeasuredMountError> {
+/// The fit verdict for a measured bore on a shaft of radius `shaft_radius`
+/// against the gear material's `band` (see `gear_measure::fit_band_for`).
+fn fit_check(shaft_radius: f64, bore_radius: f64, band: FitBand) -> Result<(), MeasuredMountError> {
     let clearance = bore_radius - shaft_radius;
-    if clearance < -BORE_FIT_TIGHT_MAX_M {
+    if clearance < -band.tight_max_m {
         Err(MeasuredMountError::FitTight {
             shaft_radius,
             bore_radius,
         })
-    } else if clearance > BORE_FIT_LOOSE_MAX_M {
+    } else if clearance > band.loose_max_m {
         Err(MeasuredMountError::FitLoose {
             shaft_radius,
             bore_radius,
@@ -93,12 +92,14 @@ impl MechWorld {
     /// fit the shaft is refused with the measured reason and nothing is
     /// mounted. On success the part is an ordinary `MechKind::Gear` at the
     /// measured pitch radius and teeth, linked to its solid.
+    #[allow(clippy::too_many_arguments)]
     pub fn mount_measured_gear(
         &mut self,
         axle_id: MechId,
         measured: &MeasuredGear,
         entity: u32,
         revision: u32,
+        band: FitBand,
         along: f64,
         phase: f64,
     ) -> Result<MechId, MeasuredMountError> {
@@ -109,7 +110,7 @@ impl MechWorld {
             Some(MechKind::Axle { radius, .. }) => radius,
             _ => return Err(MeasuredMountError::NoAxle),
         };
-        fit_check(shaft_radius, measured.bore_radius)?;
+        fit_check(shaft_radius, measured.bore_radius, band)?;
         if self.measured.values().any(|l| l.entity == entity) {
             return Err(MeasuredMountError::AlreadyMounted { entity });
         }
@@ -148,6 +149,7 @@ impl MechWorld {
         part_id: MechId,
         measured: &MeasuredGear,
         revision: u32,
+        band: FitBand,
     ) -> bool {
         if !measured_sane(measured) || !self.measured.contains_key(&part_id) {
             return false;
@@ -165,7 +167,7 @@ impl MechWorld {
             Some(MechKind::Axle { radius, .. }) => radius,
             _ => return false,
         };
-        if fit_check(shaft_radius, measured.bore_radius).is_err() {
+        if fit_check(shaft_radius, measured.bore_radius, band).is_err() {
             return false;
         }
         if let Some(p) = self.parts.get_mut(&part_id) {

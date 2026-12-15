@@ -153,36 +153,47 @@ impl MechWorld {
             && radius > 0.0
         {
             let cand_pos = parent.world_pos + parent.world_axis * along;
-            let meshes = |pos: DVec3, axis: DVec3, r: f64, other: &MechPart| -> bool {
-                let MechKind::Gear {
-                    radius: ro,
-                    teeth: to,
-                } = other.kind
-                else {
-                    return false;
+            // Each pair is judged at ITS tolerance: measured if either gear
+            // of the pair is measured (candidate side passed explicitly).
+            let meshes =
+                |pos: DVec3, axis: DVec3, r: f64, mine_measured: bool, other: &MechPart| -> bool {
+                    let MechKind::Gear {
+                        radius: ro,
+                        teeth: to,
+                    } = other.kind
+                    else {
+                        return false;
+                    };
+                    if to == 0 || !ro.is_finite() || ro <= 0.0 {
+                        return false;
+                    }
+                    let dot = axis.dot(other.world_axis);
+                    if dot.abs() < super::topology::PARALLEL_DOT {
+                        return false;
+                    }
+                    let diff = other.world_pos - pos;
+                    let axial = diff.dot(axis).abs();
+                    let radial = (diff - axis * diff.dot(axis)).length();
+                    let tol = if mine_measured || self.measured.contains_key(&other.id) {
+                        super::gear_measure::MEASURED_MESH_TOL_M
+                    } else {
+                        super::topology::GEAR_MESH_TOL
+                    };
+                    axial <= super::topology::GEAR_AXIAL_TOL && (radial - (r + ro)).abs() <= tol
                 };
-                if to == 0 || !ro.is_finite() || ro <= 0.0 {
-                    return false;
-                }
-                let dot = axis.dot(other.world_axis);
-                if dot.abs() < super::topology::PARALLEL_DOT {
-                    return false;
-                }
-                let diff = other.world_pos - pos;
-                let axial = diff.dot(axis).abs();
-                let radial = (diff - axis * diff.dot(axis)).length();
-                let tol = if candidate_measured || self.measured.contains_key(&other.id) {
-                    super::gear_measure::MEASURED_MESH_TOL_M
-                } else {
-                    super::topology::GEAR_MESH_TOL
-                };
-                axial <= super::topology::GEAR_AXIAL_TOL && (radial - (r + ro)).abs() <= tol
-            };
             for other in self.parts.values() {
                 let Some(other_axle) = other.axle else {
                     continue;
                 };
-                if other_axle == axle_id || !meshes(cand_pos, parent.world_axis, radius, other) {
+                if other_axle == axle_id
+                    || !meshes(
+                        cand_pos,
+                        parent.world_axis,
+                        radius,
+                        candidate_measured,
+                        other,
+                    )
+                {
                     continue;
                 }
                 // Candidate meshes with `other_axle`; refused if this axle
@@ -194,7 +205,13 @@ impl MechWorld {
                     mine.axle == Some(axle_id)
                         && self.parts.values().any(|theirs| {
                             theirs.axle == Some(other_axle)
-                                && meshes(mine.world_pos, mine.world_axis, rm, theirs)
+                                && meshes(
+                                    mine.world_pos,
+                                    mine.world_axis,
+                                    rm,
+                                    self.measured.contains_key(&mine.id),
+                                    theirs,
+                                )
                         })
                 });
                 if already {

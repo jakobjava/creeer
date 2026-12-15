@@ -7,7 +7,7 @@
 //! sectors between bore and root, trapezoid teeth between root and tip) —
 //! test staging for a gear a player made by hand, never a shipped spawn path.
 
-use super::gear_link::GearMeasureCache;
+use super::gear_link::{FitBand, GearMeasureCache, fit_band_for};
 use super::gear_measure::measure_gear;
 use super::*;
 use crate::solid::{ConvexCell, ConvexFace, FaceSurface, SolidBody};
@@ -96,6 +96,20 @@ pub(super) fn authored_gear(
 
 /// The standard staged gear: 12 teeth, bore 31 mm, root 103 mm, tip 137 mm
 /// (pitch (103+137)/2 = 120 mm), 50 mm thick.
+/// The spruce C24 fit band (pack law) at a bore radius: the staged gears
+/// are spruce, so their mounts are judged by spruce's band.
+pub(super) fn spruce_band(bore_radius: f64) -> FitBand {
+    use std::sync::OnceLock;
+    static LAW: OnceLock<creeer_materials::MatterLaw> = OnceLock::new();
+    let law = LAW.get_or_init(|| {
+        crate::items::kit::Densities::from_data(&creeer_data::Data::base())
+            .expect("base pack")
+            .law("spruce_c24")
+            .expect("spruce law")
+    });
+    fit_band_for(law, bore_radius)
+}
+
 pub(super) fn standard_gear() -> SolidBody {
     authored_gear(0.031, 0.103, 0.137, 12, None, 1)
 }
@@ -178,9 +192,17 @@ fn derivation_is_cached_by_revision_and_refresh_tracks_a_recut() {
     let mut mw = MechWorld::new();
     let a1 = mw.mount_axle(MountHost::World, DVec3::ZERO, DVec3::Z, 0.030, 0.8);
     let gear = mw
-        .mount_measured_gear(a1, &m1, 77, solid.revision, 0.0, 0.0)
+        .mount_measured_gear(
+            a1,
+            &m1,
+            77,
+            solid.revision,
+            spruce_band(m1.bore_radius),
+            0.0,
+            0.0,
+        )
         .unwrap();
-    assert!(mw.refresh_measured_gear(gear, &m3, recut.revision));
+    assert!(mw.refresh_measured_gear(gear, &m3, recut.revision, spruce_band(m3.bore_radius)));
     let MechKind::Gear { teeth, .. } = mw.part(gear).unwrap().kind else {
         panic!("still a gear part");
     };
@@ -245,7 +267,15 @@ fn measured_link_pose_puts_the_bore_on_the_shaft_at_any_angle() {
         0.8,
     );
     let gear = mw
-        .mount_measured_gear(a1, &m, 77, solid.revision, 0.0, 0.7)
+        .mount_measured_gear(
+            a1,
+            &m,
+            77,
+            solid.revision,
+            spruce_band(m.bore_radius),
+            0.0,
+            0.7,
+        )
         .unwrap();
     let link = mw.measured_link(gear).unwrap();
     let part = mw.part(gear).unwrap().clone();

@@ -47,7 +47,10 @@ mod work;
 mod work_cam;
 mod work_chamber;
 
-pub use gear_link::{GearMeasureCache, GearMeasureError, MeasuredGear, MeasuredLink, bore_phase};
+pub use gear_link::{
+    FitBand, GearMeasureCache, GearMeasureError, MeasuredGear, MeasuredLink, bore_phase,
+    fit_band_for,
+};
 pub use gear_measure::measure_gear;
 pub use gear_mount::MeasuredMountError;
 pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};

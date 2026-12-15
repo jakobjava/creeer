@@ -169,13 +169,18 @@ impl GearMeasureCache {
         axis: DVec3,
     ) -> Result<MeasuredGear, GearMeasureError> {
         let key = (entity, solid.revision);
+        // Axis direction is part of the measure: a flipped remount derives
+        // again and carries the flipped signed axis (never the cached one).
         if let Some((cached_axis, out)) = self.entries.get(&key)
-            && cached_axis.dot(axis.normalize_or(DVec3::ZERO)).abs() > 1.0 - 1e-9
+            && cached_axis.dot(axis.normalize_or(DVec3::ZERO)) > 1.0 - 1e-9
         {
             return *out;
         }
         self.derivations += 1;
         let out = measure_gear(solid, axis);
+        // Bound: one entry per entity (a revision move or axis flip drops
+        // the stale entry of the same solid).
+        self.entries.retain(|&(e, _), _| e != entity);
         self.entries.insert(key, (axis, out));
         out
     }
@@ -188,5 +193,54 @@ impl GearMeasureCache {
     /// Drops one entity's entries (its solid left the world).
     pub fn forget(&mut self, entity: u32) {
         self.entries.retain(|&(e, _), _| e != entity);
+    }
+}
+
+/// The bore fit band for one material (m, on radius): how much interference
+/// the bore wall can crush through, and how much clearance a key/wedge can
+/// honestly take up. From the material law, never one constant for all
+/// matter (LAWS 2): the tight side is the across-grain crush strain
+/// `f_c_perp / E_perp` of the bore radius (spruce C24: 2.5 MPa / 0.37 GPa ≈
+/// 0.68% → 0.21 mm on a 31 mm bore; hardened steel: 2000 MPa / 210 GPa ≈
+/// 0.95% → 0.29 mm, a press fit at its strength). The loose side is wedge
+/// take-up for anisotropic (wood-like, `e_perp` stated) laws — ten crush
+/// strains, ≈2 mm on the same bore — and a sliding-fit clearance for
+/// isotropic laws (0.4% of bore radius: a hand-filed steel bore loose by
+/// 1.9 mm is refused, as it should be). Factors are order-of-magnitude
+/// practice bands (ADR-00XX), clamped sane either way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FitBand {
+    /// Most radial interference allowed (m): bore may be this much smaller
+    /// than the shaft.
+    pub tight_max_m: f64,
+    /// Most clearance allowed (m): bore may be this much larger.
+    pub loose_max_m: f64,
+}
+
+/// The fit band for a gear of the material whose law is `law`, at bore
+/// radius `bore_radius` (m). Laws without a modulus fall back to a 0.1%
+/// crush strain (terrain-rock synth laws state none yet). Wedge take-up
+/// (the loose wood band) applies only to genuinely anisotropic laws —
+/// `e_perp` far below `e_par` (spruce 0.37/11 GPa ≈ 0.03); an isotropic law
+/// states `e_perp = e_par` and gets the sliding-fit band instead.
+pub fn fit_band_for(law: &creeer_materials::MatterLaw, bore_radius: f64) -> FitBand {
+    let e_eff = law.e_perp.or(law.e_par);
+    let strain = match e_eff {
+        Some(e) if e > 0.0 && law.f_c_perp > 0.0 && law.f_c_perp.is_finite() => law.f_c_perp / e,
+        _ => 0.001,
+    };
+    let anisotropic = law
+        .e_perp
+        .zip(law.e_par)
+        .is_some_and(|(ep, ea)| ea > 0.0 && ep / ea < 0.5);
+    let tight_max_m = (bore_radius * strain).clamp(0.00005, 0.002);
+    let loose_max_m = if anisotropic {
+        (bore_radius * strain * 10.0).clamp(0.0005, 0.004)
+    } else {
+        (bore_radius * 0.004).clamp(0.0001, 0.0005)
+    };
+    FitBand {
+        tight_max_m,
+        loose_max_m,
     }
 }
