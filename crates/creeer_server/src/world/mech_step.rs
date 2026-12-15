@@ -174,11 +174,25 @@ impl ServerWorld {
             }
             for n in nodes {
                 let node = (n as usize).min(b.structure.position.len() - 1);
+                // The body probe rides the body's centre (GS-5): node 0
+                // of a built structure is one arbitrary end node, which
+                // put a long member's centre a metre from its probe and
+                // hid it from a saw blade at its mid-span. Hooked nodes
+                // keep their own points.
+                let (position, velocity) = if n == 0 && b.structure.position.len() > 1 {
+                    let count = b.structure.position.len() as f64;
+                    (
+                        b.structure.position.iter().sum::<DVec3>() / count,
+                        b.structure.velocity.iter().sum::<DVec3>() / count,
+                    )
+                } else {
+                    (b.structure.position[node], b.structure.velocity[node])
+                };
                 bodies.push(BodyProbe {
                     entity: self.ids[i].0,
                     node: n,
-                    position: b.structure.position[node],
-                    velocity: b.structure.velocity[node],
+                    position,
+                    velocity,
                     // The body's whole mass (mech #10): joint 0's share would stiffen a
                     // winch rope against a fraction of the load it must lift.
                     mass: b.structure.total_mass(),

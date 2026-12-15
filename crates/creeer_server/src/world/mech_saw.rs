@@ -1,203 +1,28 @@
-//! Powered contacts (W3-6, ADR-0049 addendum): the saw blade and the trip
-//! hammer are pure motion sources in the sim (`MechKind::Saw`/`Cam` report
-//! blade power and hammer drop energy); here the server turns each into a
-//! [`Contact`] and runs the same `apply_contact` → chips → `commit_solid`
-//! path a hand blow takes. No raw plane cut, no invented hardness or mass:
-//! the head is hardened tool steel from pack data (`steel_hardened`, the
-//! catalogue blade/hammer steel: law hardness 6.0 GPa, density 7850 kg/m³).
+//! Powered contacts (W3-6, ADR-0049 addendum; GS-5 routing): the saw
+//! blade and the trip hammer are pure motion sources in the sim
+//! (`MechKind::Saw`/`Cam` report blade power and hammer drop energy);
+//! here the server turns each into a locked head and a presentation
+//! (the disc's feed ray, the anvil-past ray, the dust heap at the blade)
+//! and hands it to the one strike handler (`contact_work.rs`), which
+//! sizes, lays, commits and hooks it exactly as a hand blow -- a saw on
+//! a built structure therefore works its part solid like any blow. No
+//! raw plane cut, no invented hardness or mass: the head is hardened
+//! tool steel from pack data (`steel_hardened`, the catalogue
+//! blade/hammer steel: law hardness 6.0 GPa, density 7850 kg/m³).
 
+use super::contact_work::{WorkLay, WorkRay};
+use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, ContactProfile, Item};
 use creeer_sim::mech_world::{CamStrike, MechKind, MechPart, MountHost, SawHit};
-use creeer_sim::solid::work::{Contact, apply_contact};
-use creeer_sim::solid::{SolidBody, SolidCut};
 
 /// The head material of a saw blade's teeth and a trip hammer's face:
 /// heat-treated carbon tool steel (HRC 52–58), as the catalogue tool heads
 /// are (`data/tools.ron`, `data/materials/engineering.ron`).
 const HEAD_STEEL: &str = "steel_hardened";
 
-/// Where a powered contact's removed matter goes: sawdust merged into the
-/// one heap at the blade (ADR-0049), or grit scattered at the hit point.
-enum Dust {
-    HeapAt(DVec3),
-    Scatter,
-}
-
-/// How the contact's ray reaches the solid: along the feed through the disc
-/// plane, or in from just behind the strike point (the hand path's 0.45 m,
-/// falling back to 0.8 m).
-enum Ray {
-    Disc {
-        centre_w: DVec3,
-        into_w: DVec3,
-        radius: f64,
-    },
-    Past {
-        at_w: DVec3,
-        dir_w: DVec3,
-    },
-}
-
 impl ServerWorld {
-    /// One powered contact on body `id`: raycast per `ray`, then
-    /// `apply_contact` with `profile` at `energy_j` (J) and `impulse_n_s`
-    /// (N·s), the head hardened steel on the workpiece's pair friction.
-    /// Removed mass becomes dust/grit per `dust` — or its bark strip when
-    /// the applied cut is a peel, as on the hand path (GS-2: keyed on the
-    /// cut). The saw cannot reach that arm: sizing returns the Toothed
-    /// kerf before its peel branch, so this lays bark only for a powered
-    /// profile that does reach Peel (code-reviewed, not bench-proven);
-    /// a changed cut commits
-    /// (severed pieces counted, as `commit_solid` reports). `None` when
-    /// nothing was presented, the material refused the contact, or no pack
-    /// law covers head or workpiece — the motion source's impulse/loading
-    /// already happened, exactly as a refused hand blow still swings.
-    #[allow(clippy::too_many_arguments)]
-    fn powered_contact(
-        &mut self,
-        id: EntityId,
-        ray: Ray,
-        profile: ContactProfile,
-        edge_w: DVec3,
-        energy_j: f64,
-        impulse_n_s: f64,
-        dust: Dust,
-    ) -> Option<usize> {
-        // Take ownership of an existing solid instead of cloning it per
-        // contact; a first promotion returns the clone `ensure_solid` keeps
-        // staged. The staged frame alignment (`align`, audit C6/ADR-0052)
-        // joins the body orientation for every world<->local transform and
-        // is consumed by `commit_solid`. Unchanged/refused contacts put an
-        // owned solid back and leave a staged promotion staged.
-        let owned = self.solids.bodies.remove(&id);
-        let was_owned = owned.is_some();
-        let (mut solid, align) = match owned {
-            Some(s) => (s, DQuat::IDENTITY),
-            None => self.ensure_solid(id)?,
-        };
-        let restore = |w: &mut Self, solid: SolidBody| {
-            if was_owned {
-                w.solids.bodies.insert(id, solid);
-            }
-        };
-        let Some(idx) = self.index(id) else {
-            restore(self, solid);
-            return None;
-        };
-        let (Some(work_law), Some(head_law)) = (
-            self.workpiece_law_solid(&solid),
-            self.workpiece_law(HEAD_STEEL),
-        ) else {
-            restore(self, solid);
-            return None;
-        };
-        let friction = self.tool_friction_solid(HEAD_STEEL, &solid);
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-        let inv = turn.conjugate();
-        let is_past = matches!(ray, Ray::Past { .. });
-        let (origin, dir, max_t, disc) = match ray {
-            Ray::Disc {
-                centre_w,
-                into_w,
-                radius,
-            } => {
-                let centre_l = inv * (centre_w - pos);
-                let into_l = (inv * into_w).normalize_or_zero();
-                if into_l == DVec3::ZERO {
-                    restore(self, solid);
-                    return None;
-                }
-                let diag = solid.bounds().map_or(radius, |(lo, hi)| (hi - lo).length());
-                let reach = radius + diag;
-                (
-                    centre_l - into_l * reach,
-                    into_l,
-                    2.0 * reach,
-                    Some((centre_l, radius)),
-                )
-            }
-            Ray::Past { at_w, dir_w } => {
-                let at_l = inv * (at_w - pos);
-                let dir_l = (inv * dir_w).normalize_or_zero();
-                if dir_l == DVec3::ZERO {
-                    restore(self, solid);
-                    return None;
-                }
-                (at_l - dir_l * 0.45, dir_l, 1.5, None)
-            }
-        };
-        let mut hit = solid.raycast(origin, dir, max_t);
-        if hit.is_none() && is_past {
-            hit = solid.raycast(origin - dir * 0.35, dir, 2.5);
-        }
-        let Some(hit) = hit else {
-            restore(self, solid);
-            return None;
-        };
-        if let Some((centre_l, radius)) = disc
-            && (hit.point - centre_l).length() > radius + 1e-9
-        {
-            // The feed line meets the workpiece outside the disc: the
-            // blade's rim never reaches it this tick.
-            restore(self, solid);
-            return None;
-        }
-        let contact = Contact {
-            profile,
-            hardness_pa: head_law.hardness,
-            friction,
-            aim_dir: dir,
-            edge_dir: (inv * edge_w).normalize_or_zero(),
-            energy_j,
-            impulse_n_s,
-        };
-        let outcome = match apply_contact(&mut solid, &work_law, hit, &contact) {
-            Ok(o) => o,
-            Err(_) => {
-                restore(self, solid);
-                return None;
-            }
-        };
-        if !outcome.changed {
-            restore(self, solid);
-            return None;
-        }
-        let (mat, density) = (solid.material.clone(), solid.density);
-        let removed_mass = outcome.removed_m3 * density;
-        if removed_mass > 1e-4
-            && let SolidCut::Peel { radius, .. } = &outcome.cut
-        {
-            let hit_world = pos + turn * hit.point;
-            self.lay_bark_strips(&mat, removed_mass, hit_world, *radius, Some(density));
-        } else if removed_mass > 1e-4 {
-            match dust {
-                Dust::HeapAt(at) => {
-                    self.lay_sawdust(&self.composition_of(&solid), density, removed_mass, at)
-                }
-                Dust::Scatter => {
-                    let hit_world = pos + turn * hit.point;
-                    self.lay_bulk_composition(
-                        &self.composition_of(&solid),
-                        density,
-                        removed_mass,
-                        hit_world,
-                        0.03,
-                        0.35,
-                        2700.0,
-                        0.0,
-                    );
-                }
-            }
-        }
-        // A chip split off after the cut is told as the whole shape (one
-        // cut message follows one revision), as on the hand path.
-        let told = outcome.chips.is_empty().then_some(outcome.cut);
-        Some(self.commit_solid(id, solid, told))
-    }
-
     /// World velocity of a mech part's centre: its host body's point
     /// velocity at the part's mount node (mech #4: the joint the part is
     /// bolted to, clamped to the body's last joint), or rest for a
@@ -228,6 +53,9 @@ impl ServerWorld {
     /// branches are worked by hand first, as by hand), so promoting it can
     /// never delete branch mass.
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
+        let Some(head_law) = self.workpiece_law(HEAD_STEEL) else {
+            return;
+        };
         for hit in hits {
             let id = EntityId(hit.entity);
             let Some(part) = self.mech.world.part(hit.saw_id).cloned() else {
@@ -269,30 +97,40 @@ impl ServerWorld {
             } else {
                 0.0
             };
-            let count = self.powered_contact(
-                id,
-                Ray::Disc {
-                    centre_w,
-                    into_w,
-                    radius: blade_r,
-                },
-                ContactProfile::Toothed {
+            let locked = LockedHead {
+                entity: None,
+                profile: ContactProfile::Toothed {
                     kerf,
                     pitch: 0.0,
                     length: 2.0 * blade_r,
                     tip_radius: 0.0,
                 },
-                edge_w,
+                hardness_pa: head_law.hardness,
+                material: HEAD_STEEL.to_owned(),
+                edge_axis_piece: DVec3::ZERO,
+                mark_style: None,
+            };
+            let done = self.work_entity_ray(
+                None,
+                id,
+                centre_w,
+                into_w,
                 hit.power_w * DT,
                 impulse,
-                Dust::HeapAt(centre_w),
+                &locked,
+                WorkRay::Disc {
+                    centre: centre_w,
+                    radius: blade_r,
+                },
+                Some(edge_w),
+                WorkLay::HeapAt(centre_w),
             );
-            if let Some(count) = count.filter(|&n| n >= 2) {
+            if let Some(done) = done.filter(|d| d.pieces >= 2) {
                 for av in self.avatars() {
                     if let Some(i) = self.index(av)
                         && (self.world.bodies[i].structure.position[0] - centre_w).length() < 8.0
                     {
-                        self.note(av, format!("{count} pieces lie apart"));
+                        self.note(av, format!("{} pieces lie apart", done.pieces));
                     }
                 }
             }
@@ -331,17 +169,25 @@ impl ServerWorld {
             let tip_radius = creeer_math::det::cbrt(
                 3.0 * hammer_mass / (4.0 * std::f64::consts::PI * head_law.density),
             );
-            self.powered_contact(
+            let locked = LockedHead {
+                entity: None,
+                profile: ContactProfile::Blunt { tip_radius },
+                hardness_pa: head_law.hardness,
+                material: HEAD_STEEL.to_owned(),
+                edge_axis_piece: DVec3::ZERO,
+                mark_style: None,
+            };
+            self.work_entity_ray(
+                None,
                 id,
-                Ray::Past {
-                    at_w: strike.at,
-                    dir_w,
-                },
-                ContactProfile::Blunt { tip_radius },
-                dir_w.any_orthonormal_vector(),
+                strike.at,
+                dir_w,
                 strike.energy,
                 j,
-                Dust::Scatter,
+                &locked,
+                WorkRay::Past,
+                Some(dir_w.any_orthonormal_vector()),
+                WorkLay::Scatter,
             );
         }
     }
@@ -350,7 +196,13 @@ impl ServerWorld {
     /// the same matter already lying there (as digging merges into its heap), or laid as a new
     /// heap beside the blade. Sawing a log through therefore leaves one pile, not one entity
     /// per tick.
-    fn lay_sawdust(&mut self, composition: &[(String, f64)], density: f64, mass: f64, at: DVec3) {
+    pub(super) fn lay_sawdust(
+        &mut self,
+        composition: &[(String, f64)],
+        density: f64,
+        mass: f64,
+        at: DVec3,
+    ) {
         let dust = Bulk {
             mass,
             composition: composition.to_vec(),

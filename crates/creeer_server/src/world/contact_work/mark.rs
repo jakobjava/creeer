@@ -15,7 +15,7 @@ impl ServerWorld {
     /// a mark contact takes no volume from the workpiece or its law).
     ///
     /// Cadence: today's only held-tool contact is the discrete Strike
-    /// swing (Use = one strike command = one blow in `work_body`), so a
+    /// swing (Use = one strike command = one blow in `work_entity`), so a
     /// prick press lays a dot, and a line-style press following another
     /// on the same solid joins from the previous point of the same
     /// style — successive presses trace the line a dragged point would,

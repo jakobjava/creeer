@@ -229,6 +229,11 @@ impl ServerWorld {
         if let Some(solid) = self.solids.bodies.get(&id) {
             return solid.grain.is_some();
         }
+        // A built member's timber is its part solid (GS-5: the handler
+        // resolves it there, so a powered saw can be presented with it).
+        if let Some(parts) = self.building.part_solids.get(&id) {
+            return parts.iter().any(|p| p.solid.grain.is_some());
+        }
         if let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id)
             && inside.is_empty()
             && piece.wall == 0.0
