@@ -145,7 +145,10 @@ fn bed_solver_mass_follows_the_burn() {
         surface_area_m2: 0.125,
         thickness_m: 0.1,
     };
-    let site = super::super::hot_site_build::build_hot_site(&disc, &d, &table)
+    let reduction =
+        super::super::hot_site_data::ReductionTable::from_data(&creeer_data::Data::base(), &table)
+            .expect("reduction table loads");
+    let site = super::super::hot_site_build::build_hot_site(&disc, &d, &table, Some(&reduction))
         .expect("rig-scale site builds");
     w.hot.entries[0].site = site;
     w.hot.entries[0].site.set_airflow_m3_s(300.0 * 1e-3 / 60.0);

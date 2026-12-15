@@ -53,10 +53,9 @@ pub struct ServerWorld {
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear: on land, on the ground.
+    /// Where avatars first appear.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2: their players'
-    /// machines predict them in the same).
+    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -65,11 +64,9 @@ pub struct ServerWorld {
     /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// The characters' legs' reactions on what they stand on, for this step alone
-    /// (`creeer_sim::character::release`).
+    /// The characters' legs' reactions this step (`character::release`).
     reactions: Vec<character::Reaction>,
-    /// The players' characters as people (G1.2d), by their avatars, and the entities that
-    /// became something else since the sessions were last told (`people.rs`).
+    /// The players' characters as people (G1.2d, `people.rs`).
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     /// Every entity's age (G1.3c, `ageing.rs`).
@@ -99,12 +96,11 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in built
-    /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
+    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
 }
 
@@ -276,7 +272,12 @@ mod hands;
 mod holes;
 mod hot_site;
 mod hot_site_build;
+mod hot_site_data;
+mod hot_site_data_def;
 mod hot_site_discover;
+mod hot_site_reduce;
+mod hot_site_reduce_charge;
+mod hot_site_registry;
 mod hot_site_seat;
 pub(crate) mod item_bodies;
 mod items;

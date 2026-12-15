@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+creeer_chem.workspace = true
 creeer_core.workspace = true
 creeer_building.workspace = true
 creeer_data.workspace = true
@@ -19,6 +20,7 @@ creeer_sim.workspace = true
 creeer_terrain.workspace = true
 creeer_thermal.workspace = true
 renet.workspace = true
+serde.workspace = true
 renet_netcode.workspace = true
 
 [lints]

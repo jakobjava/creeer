@@ -28,6 +28,15 @@ impl ServerWorld {
         persist::tag_ground(&mut world, items.densities.as_ref());
         let trees = trees::Trees::from_data(&data, &terrain, spawn);
         let building = building::Building::from_data(&data);
+        // B1: the reduction table is attempted once, here, reusing
+        // the startup species table above — the tick path never
+        // parses it (hot_site_registry.rs).
+        let mut hot = hot_site_discover::HotSites::default();
+        hot.attempt_reduction(
+            &data,
+            &species,
+            items.densities.as_ref().map(|d| d.materials()),
+        );
         Self {
             data,
             terrain,
@@ -66,7 +75,7 @@ impl ServerWorld {
             watch: site::Watch::default(),
             chambers: Vec::new(),
             creative: false,
-            hot: hot_site_discover::HotSites::default(),
+            hot,
         }
     }
 }
