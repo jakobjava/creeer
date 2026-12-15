@@ -96,6 +96,21 @@ impl CrossSection {
 impl SolidBody {
     /// Slices `self` with the plane `(plane_p, plane_n)` and returns its exact [`CrossSection`].
     pub fn slice_section(&self, plane_p: DVec3, plane_n: DVec3) -> Option<CrossSection> {
+        slice_section_of(self.cells().iter(), plane_p, plane_n)
+    }
+}
+
+/// Slices the given cells (in iteration order) with the plane
+/// `(plane_p, plane_n)`: the one slicing loop behind
+/// [`SolidBody::slice_section`], also used with a pre-filtered cell
+/// subset (cells the plane cannot touch contribute no polygon, so a
+/// subset that provably excludes only those yields the identical
+/// section, sums and all).
+pub(crate) fn slice_section_of<'a>(
+    cells: impl Iterator<Item = &'a ConvexCell>,
+    plane_p: DVec3,
+    plane_n: DVec3,
+) -> Option<CrossSection> {
         let n = plane_n.normalize_or_zero();
         if n == DVec3::ZERO {
             return None;
@@ -111,7 +126,7 @@ impl SolidBody {
         let mut vertices = Vec::new();
         let mut polygons = Vec::new();
 
-        for cell in self.cells().iter() {
+        for cell in cells {
             let poly = slice_cell_2d(cell, plane_p, n, u, v, d);
             if poly.len() < 3 {
                 continue;
@@ -147,7 +162,6 @@ impl SolidBody {
             vertices,
             polygons,
         })
-    }
 }
 
 /// Intersects `cell` with plane `n · x = d` and returns a CCW 2D polygon in `(u, v)`.
