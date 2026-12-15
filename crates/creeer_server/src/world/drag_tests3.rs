@@ -143,7 +143,13 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
             Some((bond.branch, mid, height))
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(b, p, _)| (b, p))
+        .map(|(b, _p, _)| {
+            // Stage near the branch base (junction), not its mid: the
+            // root station must stay within reach of the hands there.
+            let solid = &w.solids.bodies[&b];
+            let near_base = solid.pith[solid.pith.len().saturating_sub(1).min(2)];
+            (b, near_base)
+        })
         .expect("a reachable bonded branch");
     let (bpos, bturn) = w.piece_world_pose(branch).expect("branch pose");
     let axis_pt = bpos + bturn * at_local;
@@ -177,24 +183,34 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
     // felled crown creeps; stale world points miss it).
     let root_before = w.solids.bodies[&root].mass();
     let root_pith = w.solids.bodies[&root].pith.clone();
-    // The root station nearest the staged branch (mid-stem is out of
-    // reach from the branch staging — measured).
+    // The root station nearest Ada now (mid-stem is out of reach from
+    // the branch staging — measured; the crown creeps during staging
+    // waits, so distance is judged at aim time, not staging time).
+    let ada_pos = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let ada_up = character::plumb(&w.world, ada_pos);
+    let hands = creeer_sim::reach::hands(ada_pos, ada_up);
+    let (rpos0, rturn0) = w.piece_world_pose(root).expect("root pose");
     let near_station = root_pith
         .iter()
         .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            let da = {
-                let (p, t) = w.piece_world_pose(root).expect("root pose");
-                (p + t * **a - axis_pt).length()
-            };
-            let db = {
-                let (p, t) = w.piece_world_pose(root).expect("root pose");
-                (p + t * **b - axis_pt).length()
-            };
-            da.total_cmp(&db)
+        .min_by_key(|(_, a)| {
+            let d = (rpos0 + rturn0 * **a - hands).length();
+            (d * 1000.0) as i64
         })
         .map(|(i, _)| i)
         .expect("root pith");
+    // Stage Ada beside the root aim point (the branch staging leaves
+    // the root station at the edge of reach — measured).
+    {
+        let (pos, turn) = w.piece_world_pose(root).expect("root pose");
+        let axis = pos + turn * root_pith[near_station];
+        let up0 = axis.normalize();
+        let aim0 = surface_point(&w, root, axis, up0);
+        let side = (ada_pos - aim0).reject_from(up0).normalize_or(DVec3::X);
+        let feet = w.ground_under(aim0 + side * 0.55);
+        super::trees_tests::put(&mut w, ada, feet);
+        wait(&mut w, ada, 25);
+    }
     // One root aim (travel zero: engages the entry frame, cuts
     // nothing — a cut that splits a compound piece retires its id at
     // commit, measured, so the switch is staged without a root cut).
