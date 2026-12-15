@@ -1,4 +1,4 @@
-# ADR-00XX: Logic audit fixes (audit-electric B2, M4, M5, M6, M7)
+# ADR-0088: Logic audit fixes (audit-electric B2, M4, M5, M6, M7)
 
 - **Status:** Accepted (agent/fix-audit-logic; number assigned at merge)
 - **Context:** `docs/audits/audit-electric.md` on g3 (`1b8e8484`), findings B2, M4, M5, M6, M7
