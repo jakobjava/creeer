@@ -281,12 +281,17 @@ mod tests {
         wood
     }
 
-    /// No stated strength across the grain (Pa) but a stated compressive strength
-    /// along it: refused by name, not quietly given a tenth of the along-grain one.
+    /// No usable stated strength across the grain (Pa): the row field is absent
+    /// and the law's across-grain compressive strength is 0 (invalid), though a
+    /// compressive strength along the grain is stated. Refused by name, not
+    /// quietly given a tenth of the along-grain one. (Clearing only the row
+    /// field no longer refuses: the law states the same quantity, as on the
+    /// shipped spruce C24 row — that is the round-1 source decision.)
     #[test]
     fn side_refuses_a_wood_with_no_across_grain_data() {
         let mut wood = invented();
         wood.across = None;
+        wood.law.f_c_perp = 0.0;
         assert!(
             wood.compressive_strength.is_some(),
             "along-grain strength stated"
@@ -296,15 +301,19 @@ mod tests {
         assert!(err.contains("has no grain to fasten into"), "{err}");
     }
 
-    /// Stated across-grain strength (Pa) and stiffness (Pa) come back exactly as
-    /// stated: no tenth of the along-grain strength, no thirtieth of its modulus.
+    /// The law's stated across-grain strength (Pa) and modulus (Pa) come back
+    /// exactly as stated when the row field is absent: 2.5 MPa stated, not
+    /// compressive/10 (2.1 MPa from the stated 21 MPa along the grain), and
+    /// the stated modulus, not E/30.
     #[test]
-    fn a_wood_that_states_its_across_grain_data_gets_exactly_those_values() {
+    fn side_uses_the_laws_stated_across_values_exactly() {
         let mut wood = invented();
-        wood.across = Some(7_777_777.0);
+        wood.across = None;
+        wood.compressive_strength = Some(21_000_000.0);
+        wood.law.f_c_perp = 2_500_000.0;
         wood.law.e_perp = Some(123_456_789.0);
         let s = side(&wood, 0.05).expect("stated across-grain data");
-        assert_eq!(s.across, 7_777_777.0, "Pa");
+        assert_eq!(s.across, 2_500_000.0, "Pa");
         assert_eq!(s.across_stiffness, 123_456_789.0, "Pa");
     }
 
@@ -320,7 +329,9 @@ mod tests {
     }
 
     /// Every shipped wood (each `Kind::Wood` row of the base pack) is accepted:
-    /// its pack row states both its strength and its modulus across the grain.
+    /// the green woods state their strength across the grain on the row, the
+    /// others (spruce C24, charcoal, the bast rows) in their law, and every
+    /// row states its modulus across the grain in its law.
     #[test]
     fn shipped_woods_all_carry_across_grain_data() {
         let table = MaterialTable::from_data(&Data::base()).expect("the shipped materials load");
