@@ -31,8 +31,9 @@ impl LockedHead {
     pub fn tip_radius(&self) -> f64 {
         match self.profile {
             ContactProfile::Wedge(e) => e.radius,
-            ContactProfile::Blunt { tip_radius }
-            | ContactProfile::Toothed { tip_radius, .. } => tip_radius,
+            ContactProfile::Blunt { tip_radius } | ContactProfile::Toothed { tip_radius, .. } => {
+                tip_radius
+            }
             ContactProfile::Auger { radius, .. } => radius,
         }
     }

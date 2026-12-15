@@ -131,7 +131,9 @@ fn a_tool_of_unknown_material_is_refused() {
 /// The turn of what ada holds now (its node's world orientation).
 pub(super) fn held_turn(w: &ServerWorld, ada: EntityId) -> DQuat {
     let held = w.carried(ada).expect("a held tool");
-    w.world.bodies[w.index(held).expect("the held tool")].structure.orientation[0]
+    w.world.bodies[w.index(held).expect("the held tool")]
+        .structure
+        .orientation[0]
 }
 
 /// `turn` rolled by `angle` (rad) about the held thing's own long axis
@@ -149,8 +151,12 @@ pub(super) fn steer_held_turn(w: &mut ServerWorld, ada: EntityId, turn: DQuat, t
         let Some(held) = w.carried(ada) else {
             return;
         };
-        let centre = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
-        let pos = w.world.bodies[w.index(held).expect("held")].structure.position[0];
+        let centre = w.world.bodies[w.index(ada).expect("ada")]
+            .structure
+            .position[0];
+        let pos = w.world.bodies[w.index(held).expect("held")]
+            .structure
+            .position[0];
         w.steer(
             ada,
             &AvatarInput {
@@ -184,8 +190,12 @@ pub(super) fn roll_held(w: &mut ServerWorld, ada: EntityId) -> DQuat {
 /// blow on the bark there (the swing's way runs into the face, not along
 /// it), so the contact notches or cleaves instead of peeling bark off.
 fn log_side_at(w: &ServerWorld, ada: EntityId, id: EntityId) -> DVec3 {
-    let pos = w.world.bodies[w.index(id).expect("the log")].structure.position[0];
-    let me = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
+    let pos = w.world.bodies[w.index(id).expect("the log")]
+        .structure
+        .position[0];
+    let me = w.world.bodies[w.index(ada).expect("ada")]
+        .structure
+        .position[0];
     let up = pos.normalize();
     let to_ada = (me - pos).reject_from(up).normalize();
     pos + to_ada * 0.15
@@ -320,13 +330,19 @@ fn a_mid_swing_swap_still_changes_no_head() {
         #[allow(clippy::cast_possible_truncation)]
         let due = ((swing.to_blow() / DT).round() as u64 + 5) as u32;
         wait(&mut w, ada, u64::from(due));
-        (before - w.solids.bodies[&id].volume(), has_split_face(&w, id))
+        (
+            before - w.solids.bodies[&id].volume(),
+            has_split_face(&w, id),
+        )
     };
     let (control, control_split) = run(false);
     let (swapped, swapped_split) = run(true);
     println!("rolled cleave control {control:.6e} m3, swapped {swapped:.6e} m3");
     assert!(control > 0.0 && control_split, "the rolled control cleaved");
-    assert!(swapped_split, "the swapped blow still cleaved with the locked axe");
+    assert!(
+        swapped_split,
+        "the swapped blow still cleaved with the locked axe"
+    );
     assert!(
         (0.4..2.5).contains(&(swapped / control)),
         "swap moved the cleave: {control:.3e} -> {swapped:.3e}"

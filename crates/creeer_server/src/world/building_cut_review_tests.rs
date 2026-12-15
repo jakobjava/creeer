@@ -78,8 +78,7 @@ fn a_turned_blade_splits_a_board_along_its_grain_without_severing_it() {
     let (mut w, ada, id) = board();
     // Flat base pose first (edge across this board's grain in this stance,
     // GS-3): the crosswise notch below, as the unturned blade once cut it.
-    let base =
-        super::tools_items_tests3::quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
+    let base = super::tools_items_tests3::quarter_held(&mut w, ada, -std::f64::consts::FRAC_PI_2);
     let (at, way) = face_at(&w, id, 0.5);
     let notched = blow(&mut w, ada, id, 100.0, at, way).expect("the notch blow");
     assert!(notched > 0.0, "the notch blow removed nothing");
