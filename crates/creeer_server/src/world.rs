@@ -1,5 +1,4 @@
-//! The authoritative world: bodies on a planet's terrain, each an entity clients know.
-//! The server checks requests (plan.md §1): sandbox acts within [`REACH`], nothing non-finite.
+//! The authoritative world: bodies on a planet's terrain, each an entity clients know (plan.md §1).
 
 use crate::things::{frame, upright};
 use creeer_core::profile;
@@ -26,10 +25,8 @@ pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
 
-/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
-///
-/// # Errors
-/// If the file is not there or is not a valid planet.
+/// A planet's terrain from `planet` in `data` (`"planets/home.ron"`).
+/// # Errors: if the file is not there or is not a valid planet.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
@@ -130,9 +127,8 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own (a crown's branch solids) still need ids from the
-    /// same counter, so every id in the world stays unique.
+    /// The next id without adding a body (compound pieces share the counter,
+    /// so every id in the world stays unique).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
@@ -359,6 +355,10 @@ mod tools_items_tests2;
 mod tools_items_tests3;
 #[cfg(test)]
 mod tools_items_tests4;
+#[cfg(test)]
+mod transfer_tests;
+#[cfg(test)]
+mod transfer_tests2;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
