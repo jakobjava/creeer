@@ -3,6 +3,7 @@
 use super::*;
 
 mod content_reload;
+mod drag_stream;
 mod input;
 pub(crate) mod menu;
 mod planet;
@@ -36,8 +37,7 @@ struct Running {
     egui_state: egui_winit::State,
     sim: SimThread<OrbitSandbox>,
     physics: physics_view::PhysicsView,
-    /// F6's benches: circuits (F6.3), drivetrains (F6.4), the chemistry lab (F6.5), pipes
-    /// (F6.6), the control panel (F6.7) and the powerhouse (F6.8).
+    /// F6's benches: circuits, drivetrains, the lab, water and controls.
     circuit: crate::circuit_bench::CircuitBench,
     drive: crate::drive_bench::DriveBench,
     lab: crate::lab::Lab,
@@ -68,8 +68,7 @@ struct Running {
     started: Instant,
     last_frame: Instant,
     settings: Settings,
-    /// The player's settings (G2.11 A3: `settings.rs`) and their file; the menu, debug view and
-    /// kit shown (`menu.rs`); the mouse captured to look (walking); the menu asked to quit.
+    /// The player's settings and their file; menu/debug/kit state is beside it.
     game: crate::settings::GameSettings,
     game_file: Option<std::path::PathBuf>,
     screen: crate::menu::Screen,

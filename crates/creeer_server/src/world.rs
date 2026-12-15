@@ -266,6 +266,8 @@ mod drag;
 mod drag_tests;
 #[cfg(test)]
 mod drag_tests2;
+#[cfg(test)]
+mod drag_tests3;
 mod felling;
 mod grip_told;
 #[cfg(test)]

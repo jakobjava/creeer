@@ -326,3 +326,54 @@ fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         "median mid-carve drag tick {median_ms:.3} ms over {cell_count} cells (worst {worst_ms:.3} ms, baseline median {baseline_median:.3} ms)"
     );
 }
+
+#[test]
+fn a_pushed_wedge_groove_follows_travel_along_and_across_grain() {
+    // Review item 3: the wedge edge lies along the hand's travel (as
+    // the saw's does), so the groove channels along the push in both
+    // grain directions — never prismatic across it from a grain rule.
+    // Along the grain (local X = grain):
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
+    let (solids0, dust0) = ledger(&w, "spruce_c24");
+    hold(&mut w, ada, recipe_item("adze"));
+    let path = top_path(pose, 0.026, 0.0, -0.08, 0.08, 0.008);
+    for at in &path {
+        stream_tick(&mut w, ada, slab, *at);
+    }
+    stream_release(&mut w, ada);
+    let centre = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up);
+    let beside_a = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.018, 0.026)), up);
+    let beside_b = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, -0.018, 0.026)), up);
+    assert!(centre >= 0.0004, "along-grain groove exists: {centre} m");
+    assert!(
+        beside_a <= 0.0002 && beside_b <= 0.0002,
+        "along-grain groove stays on the travel line: beside {beside_a}/{beside_b} m vs centre {centre} m"
+    );
+    let (solids1, dust1) = ledger(&w, "spruce_c24");
+    let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
+    assert!(rel < 1e-9, "mass ledger exact (along grain): rel {rel}");
+    // Across the grain (local Y push):
+    let (mut w, ada, slab, _east, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
+    let (solids0, dust0) = ledger(&w, "spruce_c24");
+    hold(&mut w, ada, recipe_item("adze"));
+    let path = top_path(pose, 0.026, 0.0, -0.04, 0.04, 0.008);
+    // top_path walks local X; rotate the path into local Y by hand.
+    let path: Vec<DVec3> = path.iter().map(|p| DVec3::new(0.0, p.x, p.z)).collect();
+    for at in &path {
+        stream_tick(&mut w, ada, slab, *at);
+    }
+    stream_release(&mut w, ada);
+    let centre = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.0, 0.0, 0.026)), up);
+    let beside_a = depth_at(&w, slab, world_at(&w, slab, DVec3::new(0.018, 0.0, 0.026)), up);
+    let beside_b = depth_at(&w, slab, world_at(&w, slab, DVec3::new(-0.018, 0.0, 0.026)), up);
+    assert!(centre >= 0.0004, "across-grain groove exists: {centre} m");
+    assert!(
+        beside_a <= 0.0002 && beside_b <= 0.0002,
+        "across-grain groove stays on the travel line: beside {beside_a}/{beside_b} m vs centre {centre} m"
+    );
+    let (solids1, dust1) = ledger(&w, "spruce_c24");
+    let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
+    assert!(rel < 1e-9, "mass ledger exact (across grain): rel {rel}");
+}
