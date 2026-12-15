@@ -17,50 +17,89 @@ fn stone(material: &str, density: f64) -> Piece {
     )
 }
 
+/// A tangential graze on a barked stem peels the law's bark layer (GS-14: the
+/// graze contact is the only peel path; the removed mass is the branch's loss,
+/// exactly), and a second graze at the same patch peels nothing — the bark
+/// cells there are gone (the repeated-peel farming guard, free from geometry).
 #[test]
-fn bark_peels_as_the_branchs_loss() {
-    let mut branch = Piece::solid(
-        "spruce_c24",
-        420.0,
-        Form::Rod {
-            radius: 0.02,
-            length: 0.6,
+fn a_graze_peels_only_the_bark_layer_and_a_second_graze_at_the_same_patch_peels_nothing() {
+    use crate::items::{ContactProfile, kit::Densities};
+    use crate::solid::{SolidBase, SolidBody, SolidCut, StemRing, work::Contact};
+    let densities = Densities::from_data(&creeer_data::Data::base()).unwrap();
+    let law = densities.law("spruce_green").unwrap();
+    let thick = law.bark_thickness.expect("spruce law states bark");
+    let rho = densities.of("spruce_green").unwrap();
+    let mut stem = SolidBody::from_base(
+        SolidBase::CurvedStem {
+            rings: vec![
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, -0.6),
+                    radius: 0.1,
+                },
+                StemRing {
+                    center: DVec3::new(0.0, 0.0, 0.6),
+                    radius: 0.1,
+                },
+            ],
+            sides: 12,
+            bark: true,
+            r#gen: crate::solid::STEM_GEN,
         },
+        "spruce_green",
+        rho,
+        Some(DVec3::Z),
     );
-    let before = branch.mass();
-    let strip = strip(&mut branch, ("spruce_bast", 600.0)).expect("it peels");
-    assert!((branch.mass() + strip.mass() - before).abs() < 1e-12 * before);
-    let thin = Piece::solid(
-        "spruce_c24",
-        420.0,
-        Form::Rod {
-            radius: 0.004,
-            length: 0.6,
-        },
+    let graze = |stem: &mut SolidBody| {
+        let hit = stem
+            .raycast(
+                DVec3::new(0.3, 0.0, 1.0),
+                DVec3::new(-0.2, 0.0, -0.98).normalize(),
+                3.0,
+            )
+            .expect("the graze meets the bark");
+        crate::solid::work::apply_contact(
+            stem,
+            &law,
+            hit,
+            &Contact {
+                profile: ContactProfile::Blunt { tip_radius: 0.02 },
+                hardness_pa: 6.0e9,
+                friction: 0.5,
+                aim_dir: DVec3::new(-0.2, 0.0, -0.98).normalize(),
+                edge_dir: DVec3::Y,
+                energy_j: 50.0,
+                impulse_n_s: 0.0,
+            },
+        )
+    };
+    let before = stem.mass();
+    let out = graze(&mut stem).expect("the graze peels");
+    let SolidCut::Peel { depth, .. } = out.cut else {
+        panic!("a tangential graze on bark peels, got {:?}", out.cut);
+    };
+    assert!(
+        (depth - thick).abs() < 1e-12,
+        "peel depth {depth} m is the law's bark thickness {thick} m at full tangential work"
     );
-    assert!(super::strip(&mut thin.clone(), ("spruce_bast", 600.0)).is_none());
-}
-
-/// Bark heavier than the branch under it: the strip's mass is more than the rod's
-/// whole section at 6 mm (600 kg/m³ bast on 120 kg/m³ balsa), so nothing peels and
-/// the radius is left finite and unchanged, never NaN.
-#[test]
-fn bark_does_not_peel_a_light_branch_to_nothing() {
-    let mut branch = Piece::solid(
-        "balsa",
-        120.0,
-        Form::Rod {
-            radius: 0.006,
-            length: 0.6,
-        },
+    let removed = out.removed_m3 * rho;
+    assert!(removed > 0.0, "the peel removed {removed} kg");
+    assert!(
+        (before - stem.mass() - removed).abs() < 1e-9 * before,
+        "stem loss {} vs removed {removed}",
+        before - stem.mass()
     );
-    assert!(strip(&mut branch, ("spruce_bast", 600.0)).is_none());
-    assert_eq!(
-        branch.form,
-        Form::Rod {
-            radius: 0.006,
-            length: 0.6
-        }
+    // The guard: the same graze again at the same patch finds no bark there.
+    let before2 = stem.mass();
+    if let Ok(out2) = graze(&mut stem) {
+        assert!(
+            !matches!(out2.cut, SolidCut::Peel { .. }) && out2.removed_m3 <= 1e-12,
+            "a second graze at the peeled patch removed {:?} m3",
+            out2.removed_m3
+        );
+    }
+    assert!(
+        (stem.mass() - before2).abs() < 1e-12,
+        "the peeled patch gives no second strip"
     );
 }
 
@@ -128,15 +167,14 @@ fn a_stone_axe_holds_what_its_binding_holds_and_comes_apart_whole() {
         },
     );
     let head = stone("chert", 2600.0);
-    let mut branch = Piece::solid(
-        "spruce_c24",
-        420.0,
-        Form::Rod {
-            radius: 0.02,
-            length: 0.9,
+    // A bast strip as a peel lays it (0.9 m of 1.5 mm bast, 63 mm wide).
+    let binding = Piece::solid(
+        "spruce_bast",
+        600.0,
+        Form::Block {
+            size: DVec3::new(0.9, 0.0628, BARK),
         },
     );
-    let binding = strip(&mut branch, ("spruce_bast", 600.0)).unwrap();
     let made = bind(haft.clone(), head.clone(), binding.clone(), 20e6).unwrap();
     // Wraps of the strip's strength (20 MPa over its section), each gripping twice by friction.
     let Form::Block { size } = binding.form else {
