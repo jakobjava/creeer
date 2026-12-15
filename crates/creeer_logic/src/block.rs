@@ -241,26 +241,73 @@ fn pulse(input: bool, state: &mut State, length: f64, dt: f64) -> Signal {
 }
 
 impl Pid {
+    /// The output range as `step` uses it, whatever was stored: a NaN bound opens that side to
+    /// infinity and an inverted pair is swapped, so the pair handed to `f64::clamp` is always
+    /// ordered and never NaN (`clamp` panics on either). Saves are refused unless the bounds
+    /// are already finite and ordered (`save.rs`); this guards blocks built by hand.
+    fn bounds(self) -> (f64, f64) {
+        let lo = if self.min.is_nan() {
+            f64::NEG_INFINITY
+        } else {
+            self.min
+        };
+        let hi = if self.max.is_nan() {
+            f64::INFINITY
+        } else {
+            self.max
+        };
+        if lo > hi { (hi, lo) } else { (lo, hi) }
+    }
+
     /// The controller's output for `setpoint` and `measurement` over `dt`: proportional on the
     /// error, integral of the error (held while the output is driven past its range, so it does
     /// not wind up), derivative of the measurement (a setpoint's jump gives no kick).
+    ///
+    /// A non-finite error (a NaN or infinite reading, or a setpoint/measurement pair whose
+    /// difference is not finite) is a sensor fault, not a control signal: the integral is held
+    /// (never integrated, never poisoned), the stored last measurement is kept for the next
+    /// derivative, and the last finite output — clamped into range, or 0 before the first —
+    /// is repeated. The tick after the sensor recovers therefore continues exactly as if the
+    /// fault tick had repeated the previous setting. An integral found non-finite (a crafted
+    /// save) is repaired to zero rather than carried forever.
     pub fn step(self, setpoint: f64, measurement: f64, state: &mut State, dt: f64) -> f64 {
-        let error = setpoint - measurement;
-        let rate = if state.last && dt > 0.0 {
-            (measurement - state.previous) / dt
+        let (lo, hi) = self.bounds();
+        if !state.time.is_finite() {
+            state.time = 0.0;
+        }
+        let held = state.held.number();
+        let last_good = if held.is_finite() {
+            held.clamp(lo, hi)
         } else {
-            0.0
+            0.0_f64.clamp(lo, hi)
         };
-        let (state_last, previous) = (true, measurement);
+        let error = setpoint - measurement;
+        if !error.is_finite() {
+            return last_good;
+        }
+        let rate =
+            if state.last && state.previous.is_finite() && measurement.is_finite() && dt > 0.0 {
+                (measurement - state.previous) / dt
+            } else {
+                0.0
+            };
         let unclamped = self.kp * error + state.time + self.ki * error * dt - self.kd * rate;
-        let out = unclamped.clamp(self.min, self.max);
+        if unclamped.is_nan() {
+            // Finite inputs, overflowing gains (inf - inf): hold like a sensor fault.
+            return last_good;
+        }
+        let out = unclamped.clamp(lo, hi);
         // Integrate unless that drives the output further past its range.
         #[allow(clippy::float_cmp)] // clamped exactly to its range
-        let saturated = (out == self.max && error > 0.0) || (out == self.min && error < 0.0);
+        let saturated = (out == hi && error > 0.0) || (out == lo && error < 0.0);
         if !saturated {
-            state.time += self.ki * error * dt;
+            let integrated = state.time + self.ki * error * dt;
+            if integrated.is_finite() {
+                state.time = integrated;
+            }
         }
-        (state.last, state.previous) = (state_last, previous);
+        state.held = Signal::Number(out);
+        (state.last, state.previous) = (true, measurement);
         out
     }
 }

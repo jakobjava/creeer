@@ -236,31 +236,17 @@ typedef unsigned int IdxT;
 */
 #if !defined(l_randomizePivot)		/* { */
 
-#include <time.h>
-
-/* size of 'e' measured in number of 'unsigned int's */
-#define sof(e)		(sizeof(e) / sizeof(unsigned int))
-
 /*
-** Use 'time' and 'clock' as sources of "randomness". Because we don't
-** know the types 'clock_t' and 'time_t', we cannot cast them to
-** anything without risking overflows. A safe way to use their values
-** is to copy them to an array of a known type and use the array values.
+** Creeer: a fixed value, never the clock or the time (ADR-0015, like the
+** fixed string hash seed in luaconf.h). Stock Lua mixes in 'time' and
+** 'clock', which made 'sort' of equal keys differ from run to run and
+** machine to machine, and handed scripts a wall-clock oracle. A constant
+** keeps every run bit-for-bit the same; the middle-element pivot is used
+** whenever no randomization is requested, and this only picks a fixed
+** offset inside the middle half when a partition comes out imbalanced.
 */
 static unsigned int l_randomizePivot (void) {
-#if defined(__wasi__)
-  return arc4random();
-#else
-  clock_t c = clock();
-  time_t t = time(NULL);
-  unsigned int buff[sof(c) + sof(t)];
-  unsigned int i, rnd = 0;
-  memcpy(buff, &c, sof(c) * sizeof(unsigned int));
-  memcpy(buff + sof(c), &t, sof(t) * sizeof(unsigned int));
-  for (i = 0; i < sof(buff); i++)
-    rnd += buff[i];
-  return rnd;
-#endif
+  return 0x2545F491u;
 }
 
 #endif					/* } */

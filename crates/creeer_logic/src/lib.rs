@@ -3,6 +3,7 @@
 //! microcontrollers run within a budget, the same on every machine.
 
 mod block;
+mod bulk;
 mod network;
 mod order;
 mod persist;
@@ -22,3 +23,9 @@ mod tests;
 
 #[cfg(test)]
 mod script_tests;
+
+#[cfg(test)]
+mod audit_tests;
+
+#[cfg(test)]
+mod audit2_tests;

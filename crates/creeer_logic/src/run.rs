@@ -178,14 +178,21 @@ impl Network {
                             if delayed { at | DELAYED } else { at }
                         }));
                     }
-                    let out = c.value_at[block.first].1;
                     let sources = start..index(part.sources.len());
                     if let Kind::Script(i) = block.kind {
                         c.script_at[i] = (index(p), index(part.scripts.len()));
                         let script = scripts[i].take().expect("one block a script");
+                        // A script with no outputs has no slot in `values` to index; its
+                        // (empty) output run writes nothing wherever it is pointed.
+                        let out = if outputs[i] == 0 {
+                            0
+                        } else {
+                            c.value_at[block.first].1
+                        };
                         part.scripts.push((script, out, sources));
                         continue;
                     }
+                    let out = c.value_at[block.first].1;
                     let op = match block.kind {
                         Kind::Constant(_) => Op::Skip,
                         kind => kind.pure().map_or(Op::Stateful(kind), Op::Pure),
