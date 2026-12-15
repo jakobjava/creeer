@@ -1,9 +1,7 @@
-//! Review fixes for W3-10 `beam-cut` (REVIEW.md blockers 1-3, minors 4
-//! and 9): a set post keeps every element on its part solid, a rolled
-//! blade splits a board along the grain without severing it across,
-//! repeated blows do not grow the struck member's collision hulls, and
-//! a removal too small for the old chip threshold still lays its chips
-//! (its mass goes somewhere, LAWS 3).
+//! Review fixes for W3-10 `beam-cut` (REVIEW.md blockers 1-3, minors 4 and 9): a set post keeps
+//! every element on its part solid, a rolled blade splits a board along the grain without
+//! severing it across, repeated blows do not grow the struck member's collision hulls, and a
+//! removal too small for the old chip threshold still lays its chips (its mass goes somewhere, LAWS 3).
 
 use super::building_cut_tests::{board, laid_bulk, mid_element, mid_face, total_volume};
 use super::building_tests::{centre, wait};

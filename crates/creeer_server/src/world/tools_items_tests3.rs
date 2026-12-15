@@ -184,7 +184,9 @@ pub(super) fn steer_haft_along(w: &mut ServerWorld, ada: EntityId, want: DVec3) 
 /// A single solid body's grain axis in the world (its body orientation
 /// composed with its local grain; the test logs are single solids).
 pub(super) fn grain_world(w: &ServerWorld, id: EntityId) -> DVec3 {
-    let orient = w.world.bodies[w.index(id).expect("the solid")].structure.orientation[0];
+    let orient = w.world.bodies[w.index(id).expect("the solid")]
+        .structure
+        .orientation[0];
     orient * w.solids.bodies[&id].grain.unwrap_or(DVec3::Z)
 }
 

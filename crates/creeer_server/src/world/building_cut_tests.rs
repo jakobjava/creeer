@@ -42,11 +42,12 @@ pub(super) fn board() -> (ServerWorld, EntityId, EntityId) {
 
 /// One fixed 100 J blow of the locked steel axe on the board's mid-span thin face (its depth side), straight in. Its volume (m³).
 fn axe_blow(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> Option<f64> {
-    // GS-3 staging: haft across the board's grain, steered through the
-    // hands — the pose the deleted flag's across-grain edge played from.
+    // GS-3 staging: haft across the board's grain, steered through the hands — the pose the deleted flag's across-grain edge played from.
     let axis = {
         let s = &w.world.bodies[w.index(id).unwrap()].structure;
-        let e = (0..s.element_count()).find_map(|e| s.member(e)).expect("a member");
+        let e = (0..s.element_count())
+            .find_map(|e| s.member(e))
+            .expect("a member");
         (s.position[e.1] - s.position[e.0]).normalize()
     };
     let up = w.world.bodies[w.index(ada).unwrap()].structure.position[0].normalize();
@@ -56,8 +57,7 @@ fn axe_blow(w: &mut ServerWorld, ada: EntityId, id: EntityId) -> Option<f64> {
     w.strike_built_member(ada, id, (at, way), (100.0, 10.0, &locked))
 }
 
-/// The surface point and inward way at the board's mid-span, on its thin
-/// (depth) face: from the element chain and its section frame as they lie.
+/// The surface point and inward way at the board's mid-span, on its thin (depth) face: from the element chain and its section frame as they lie.
 pub(super) fn mid_face(w: &ServerWorld, id: EntityId) -> (DVec3, DVec3) {
     let i = w.index(id).expect("built");
     let s = &w.world.bodies[i].structure;
