@@ -146,7 +146,7 @@ pub(crate) struct LawDef {
 }
 
 /// A row's curve-derived values its law is completed with (density, the
-/// room-temperature moduli and ductile set, and whether it is a wood).
+/// room-temperature moduli and ductile set).
 pub(crate) struct LawBase {
     pub density: f64,
     pub e_par: f64,
@@ -154,7 +154,6 @@ pub(crate) struct LawBase {
     pub yield_strength: f64,
     pub ultimate: f64,
     pub elongation: f64,
-    pub wood: bool,
 }
 
 const FRACTURE: Dimension = Dimension::ENERGY.div(Dimension::AREA);
@@ -162,8 +161,10 @@ const SPECIFIC_ENERGY_VOL: Dimension = Dimension::ENERGY.div(Dimension::VOLUME);
 
 impl LawDef {
     /// The row's law, completed with its density and room-temperature curves.
-    /// A wood must state `e_perp`; any other kind takes it equal to `e_par`
-    /// (isotropic) where the row states none.
+    /// What a row claims decides `e_perp`, for every kind: an anisotropic
+    /// row (a perpendicular strength below the parallel one) must state its
+    /// across-grain modulus `e_perp`; an isotropic row (perpendicular equal
+    /// to parallel throughout) may omit it and takes it equal to `e_par`.
     pub(crate) fn build(self, base: LawBase) -> Result<MatterLaw, String> {
         let LawBase {
             density,
@@ -172,7 +173,6 @@ impl LawDef {
             yield_strength,
             ultimate,
             elongation,
-            wood,
         } = base;
         let pressure =
             |s: &str| parse_as(s, Dimension::PRESSURE).map_err(|e| format!("{s:?}: {e}"));
@@ -180,18 +180,26 @@ impl LawDef {
         let specific =
             |s: &str| parse_as(s, SPECIFIC_ENERGY_VOL).map_err(|e| format!("{s:?}: {e}"));
         let e_perp = self.e_perp.map(|s| pressure(&s)).transpose()?;
-        if wood && e_perp.is_none() {
-            return Err("law: a wood must state its across-grain modulus e_perp".into());
+        let f_t_par = pressure(&self.f_t_par)?;
+        let f_t_perp = pressure(&self.f_t_perp)?;
+        let f_c_par = pressure(&self.f_c_par)?;
+        let f_c_perp = pressure(&self.f_c_perp)?;
+        if e_perp.is_none() && (f_t_perp < f_t_par || f_c_perp < f_c_par) {
+            return Err(
+                "law: an anisotropic row (a perpendicular strength below the parallel one) \
+                 must state its across-grain modulus e_perp"
+                    .into(),
+            );
         }
         Ok(MatterLaw {
             density,
             e_par: Some(e_par),
             e_perp: Some(e_perp.unwrap_or(e_par)),
             g_par: Some(g_par),
-            f_t_par: pressure(&self.f_t_par)?,
-            f_t_perp: pressure(&self.f_t_perp)?,
-            f_c_par: pressure(&self.f_c_par)?,
-            f_c_perp: pressure(&self.f_c_perp)?,
+            f_t_par,
+            f_t_perp,
+            f_c_par,
+            f_c_perp,
             f_m_par: pressure(&self.f_m_par)?,
             f_v: pressure(&self.f_v)?,
             hankinson_n: [
@@ -227,7 +235,8 @@ impl LawDef {
 
 impl MatterLaw {
     /// Ranges and ordering every engineering law must satisfy (the validator's
-    /// law half; a wood's stated `e_perp` is required at build, above).
+    /// law half; an anisotropic row's stated `e_perp` is required at build,
+    /// above).
     pub(crate) fn check(&self) -> Result<(), String> {
         let e_par = self.e_par.unwrap_or(0.0);
         let positive = [

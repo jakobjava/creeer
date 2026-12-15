@@ -10,6 +10,8 @@ pub mod elements;
 pub mod engineering;
 pub mod formula;
 pub mod friction;
+#[cfg(test)]
+mod kin_gate_tests;
 pub mod law;
 #[cfg(test)]
 mod material_tests;
