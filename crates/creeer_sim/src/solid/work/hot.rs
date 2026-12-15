@@ -17,14 +17,18 @@ use creeer_math::glam::DVec3;
 /// Compacts `solid` after a dent that removed `dent_m3` from it, under
 /// its resolved `hot` data (resolved for this solid's composition before
 /// the blow). Returns the shed mass per constituent (at most the trapped
-/// phase) and whether the solid reshaped. No-op (empty, false) when the
-/// solid carries no pore volume or the dent moved nothing.
+/// phase), whether the solid reshaped, and the removed-volume equivalent
+/// (at the pre-compaction density) of any sliver cell the shrink took
+/// under the cell minimum: such a cell leaves as removed matter booked
+/// in the caller's removed volume, so one sliver never stalls the whole
+/// compaction (round-1 minor 4). No-op when the solid carries no pore
+/// volume, the dent moved nothing, or every cell is a sliver.
 pub(super) fn compact(
     solid: &mut SolidBody,
     hot: &HotWork,
     dent_m3: f64,
-) -> (Vec<(String, f64)>, bool) {
-    let none = (Vec::new(), false);
+) -> (Vec<(String, f64)>, bool, f64) {
+    let none = (Vec::new(), false, 0.0);
     if dent_m3.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) || hot.sound_density <= 0.0 {
         return none;
     }
@@ -76,13 +80,15 @@ pub(super) fn compact(
     if mass_after <= 0.0 || vol_after <= 0.0 {
         return none;
     }
-    // Shrink the cells to the closed volume about their centroid; any
-    // cell that will not rebuild aborts the compaction whole (density
-    // and composition are only written once the geometry holds).
+    // Shrink the cells to the closed volume about their centroid. A cell
+    // the shrink takes under the cell minimum will not rebuild: it
+    // leaves as removed matter (booked below), never stalling the rest.
     let cells = solid.cells();
     let centre: DVec3 = cells.iter().map(|c| c.centroid * c.volume).sum::<DVec3>() / vol;
     let k = det::cbrt(vol_after / vol);
+    let rho_pre = solid.density;
     let mut scaled: Vec<ConvexCell> = Vec::with_capacity(cells.len());
+    let mut dropped_vol = 0.0;
     for cell in cells.iter() {
         let vertices: Vec<DVec3> = cell
             .vertices
@@ -101,13 +107,22 @@ pub(super) fn compact(
             .collect();
         match ConvexCell::from_mesh(vertices, faces) {
             Some(c) => scaled.push(c),
-            None => return none,
+            None => dropped_vol += cell.volume * k * k * k,
         }
     }
     let actual_vol: f64 = scaled.iter().map(|c| c.volume).sum();
-    if actual_vol <= 0.0 {
+    // Dropped sliver mass at the scaled solid's density, returned as the
+    // removed-volume equivalent at the pre-compaction density so the
+    // caller's removed book (laid at that density) closes exactly.
+    let dropped_mass = dropped_vol * mass_after / vol_after;
+    if actual_vol <= 0.0 || dropped_mass >= mass_after {
         return none;
     }
+    let dropped_equiv = if rho_pre > 0.0 {
+        dropped_mass / rho_pre
+    } else {
+        0.0
+    };
     solid.shape = Shape::Cells(scaled.into());
     for p in &mut solid.pith {
         *p = centre + (*p - centre) * k;
@@ -116,9 +131,10 @@ pub(super) fn compact(
         m.a = centre + (m.a - centre) * k;
         m.b = centre + (m.b - centre) * k;
     }
-    // Density from the remaining mass over the rebuilt volume: the mass
-    // book then closes against the geometry exactly.
-    solid.density = mass_after / actual_vol;
+    // Density from the kept mass over the rebuilt volume: the mass book
+    // then closes against the geometry exactly (kept + shed + dropped).
+    solid.density = (mass_after - dropped_mass) / actual_vol;
+    solid.prune_marks();
     if !solid.alloy.is_empty() {
         solid.alloy = masses
             .iter()
@@ -130,5 +146,5 @@ pub(super) fn compact(
         Some(name) if shed_kg > 0.0 => vec![(name.clone(), shed_kg)],
         _ => Vec::new(),
     };
-    (shed, true)
+    (shed, true, dropped_equiv)
 }

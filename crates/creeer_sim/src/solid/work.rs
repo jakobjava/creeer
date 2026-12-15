@@ -181,9 +181,9 @@ fn apply_contact_inner(
             ..
         }
     ) && hot.is_some_and(|h| h.is_hot(solid.heat.surface_k));
-    let (shed, reshaped) = match (hot, res.changed && hot_dent) {
+    let (shed, reshaped, dropped_m3) = match (hot, res.changed && hot_dent) {
         (Some(hot), true) => hot::compact(solid, hot, res.removed_volume),
-        _ => (Vec::new(), false),
+        _ => (Vec::new(), false, 0.0),
     };
     // The severing path's former 0.1 GPa hardness floor lives here, at
     // this call site only — not in the law (round-1 blocker fix).
@@ -199,7 +199,7 @@ fn apply_contact_inner(
     Ok(WorkOutcome {
         cut,
         changed: res.changed,
-        removed_m3: res.removed_volume + chipped,
+        removed_m3: res.removed_volume + chipped + dropped_m3,
         wear_m3,
         chips,
         shed,

@@ -111,13 +111,12 @@ fn compaction_survives_one_sliver_cell_instead_of_stalling() {
         FaceSurface::Natural,
     )
     .expect("medium cell");
-    assert!(medium.volume > 2.0e-6 && medium.volume < 4.0e-6, "medium cell {}", medium.volume);
-    let mut solid = SolidBody::from_cells(
-        vec![main, medium],
-        "iron_bloom",
-        0.15 / inv,
-        None,
+    assert!(
+        medium.volume > 2.0e-6 && medium.volume < 4.0e-6,
+        "medium cell {}",
+        medium.volume
     );
+    let mut solid = SolidBody::from_cells(vec![main, medium], "iron_bloom", 0.15 / inv, None);
     solid.alloy = shares;
     solid.heat = crate::heat_state::SolidHeat::uniform(1150.0 + 273.15);
     let (mb, db) = (solid.mass(), solid.density);
@@ -129,7 +128,9 @@ fn compaction_survives_one_sliver_cell_instead_of_stalling() {
     let c = Contact {
         profile: ContactProfile::Blunt { tip_radius: 0.115 },
         hardness_pa: 6.0e9,
-        friction: d.friction_for_solid("steel_hardened", &solid).unwrap_or(0.0),
+        friction: d
+            .friction_for_solid("steel_hardened", &solid)
+            .unwrap_or(0.0),
         aim_dir: DVec3::NEG_Z,
         edge_dir: DVec3::X,
         energy_j: 200000.0,
@@ -144,7 +145,11 @@ fn compaction_survives_one_sliver_cell_instead_of_stalling() {
         solid.cells().len()
     );
     assert!(out.reshaped, "compaction happened despite the sliver cell");
-    assert!(solid.density > db, "consolidated: {db} -> {}", solid.density);
+    assert!(
+        solid.density > db,
+        "consolidated: {db} -> {}",
+        solid.density
+    );
     assert!(shed > 0.0, "slag shed on the consolidating blow");
     let ledger = out.removed_m3 * db + shed + solid.mass();
     assert!(
