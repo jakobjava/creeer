@@ -42,6 +42,12 @@ impl WorkFrame {
         }
     }
 
+    /// Origin and turn of this frame (a mark contact's pose: a plain
+    /// solid's own pose, a built part's basis as a turn).
+    pub(super) fn pose(&self) -> (DVec3, DQuat) {
+        (self.pos, DQuat::from_mat3(&self.mat))
+    }
+
     /// A world direction in local components (dimensionless).
     pub(super) fn local_dir(&self, w: DVec3) -> DVec3 {
         self.mat.transpose() * w

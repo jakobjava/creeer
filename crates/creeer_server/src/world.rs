@@ -14,7 +14,6 @@ use creeer_sim::{TerrainGround, character, planet_gravity};
 use creeer_terrain::edits::{Brush, Edit, Edits};
 use creeer_terrain::{Planet, Terrain};
 use std::{collections::HashMap, sync::Arc};
-/// The time step (s).
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 /// How far from a player's avatar a command may act (m).
 pub const REACH: f64 = 500.0;
@@ -27,24 +26,19 @@ pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
 }
-/// The world.
 #[derive(Debug)]
 pub struct ServerWorld {
     /// The data packs (clients must have the same) and the terrain.
     pub data: Arc<Data>,
     pub terrain: Arc<Terrain>,
-    /// The physics world.
     pub world: World,
-    /// The planet's data file.
     pub planet: String,
-    /// Ticks stepped.
     pub tick: u64,
     /// Per body: its id, and the player whose avatar it is.
     ids: Vec<EntityId>,
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
-    /// Where avatars first appear.
     spawn: DVec3,
     /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
@@ -359,6 +353,12 @@ mod tools_items_tests2;
 mod tools_items_tests3;
 #[cfg(test)]
 mod tools_items_tests4;
+#[cfg(test)]
+mod transfer_tests;
+#[cfg(test)]
+mod transfer_tests2;
+#[cfg(test)]
+mod transfer_tests3;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;

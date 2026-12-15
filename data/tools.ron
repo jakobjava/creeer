@@ -110,4 +110,11 @@
     // ids only), so style 2 waits for one (ADR 00XX).
     (name: "scribe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.08081829546217331, head: 0.016956000000000002, length: 0.20, grip: 0.03, radius: 0.011, carry: 0.1209803979445919, carry_radius: 0.011, gyration: 0.13789699109825318, strike: 0.23, tip: 0.0002, mark: Some(0), hold_n: 50000.0, head_dims: (0.06, 0.006, 0.006)),
     (name: "awl", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.0898815504232087, head: 0.00628, length: 0.22, grip: 0.04, radius: 0.012, carry: 0.11768567071604082, carry_radius: 0.012, gyration: 0.13577897770692932, strike: 0.245, tip: 0.0005, mark: Some(1), hold_n: 50000.0, head_dims: (0.05, 0.004, 0.004)),
+    // Dividers (research §4 step 5): two 180 mm steel legs (r 2.5 mm, each
+    // a prick point) turning on a 20×12×8 mm steel hinge block at the grip.
+    // `legs` states the legs; the haft material is the legs', the head is
+    // the hinge (0.015072 kg at 7850 kg/m³). Legs: 2·π·0.0025²·0.18·7850 =
+    // 0.05548838024402972 kg; carry/gyration/strike are the built assembly's
+    // (legs closed), solved from the same rod+block geometry.
+    (name: "dividers", model: "axe", haft_material: "steel_hardened", head_material: "steel_hardened", mass: 0.07056038024402972, head: 0.015072, length: 0.20, grip: 0.01, radius: 0.01, carry: 0.07077561380326072, carry_radius: 0.01, gyration: 0.09221705804359197, strike: 0.1800173602739469, tip: 0.0005, legs: Some((0.18, 0.0025)), hold_n: 50000.0, head_dims: (0.02, 0.012, 0.008)),
 ]

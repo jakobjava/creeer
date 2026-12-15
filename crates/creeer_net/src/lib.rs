@@ -67,4 +67,7 @@ pub use renet;
 /// `Bind` (21) and `BindLying` (23) are deleted — peeling is a graze
 /// `Strike` on the piece, binding is the timed joining queue entered by a
 /// `Fasten` contact. Their tags are refused as unknown.
-pub const PROTOCOL_VERSION: u32 = 60;
+/// 61, pattern transfer (save unchanged at v32 on its branch; entered as 56,
+/// renumbered at merge above g3's 60): `Command::PrintPattern` (tag 34)
+/// carries a draft pattern to the server to print as a paper sheet.)
+pub const PROTOCOL_VERSION: u32 = 61;

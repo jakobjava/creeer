@@ -63,13 +63,15 @@ impl ServerWorld {
             && let Struck::Solid {
                 piece_id,
                 solid,
+                frame,
                 hit,
                 ..
             } = &struck
         {
-            let (piece_id, solid, hit) = (*piece_id, solid.clone(), *hit);
+            let (piece_id, solid, hit, pose) =
+                (*piece_id, solid.clone(), *hit, frame.pose());
             return self
-                .lay_mark_contact(by, piece_id, solid, hit, style)
+                .mark_contact(by, piece_id, (solid, hit, style), pose, way)
                 .map(|_| ZERO_DONE);
         }
         let (mut solid, frame, hit, aim_local, vel, spin, commit) = match struck {

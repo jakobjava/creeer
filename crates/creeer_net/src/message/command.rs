@@ -19,12 +19,10 @@ pub enum Command {
     Frame(DVec3),
     /// Build a powerhouse (F6.8's machine) at a point.
     Powerhouse(DVec3),
-    /// The player's chosen skin tone and hair colour (G1.3e: indices into the palette's
-    /// lists; the server keeps their colour and outfit).
+    /// The player's chosen skin tone and hair colour (G1.3e palette indices).
     Look { skin: u8, hair: u8 },
-    /// Take the catalogue tool `tool` (W3-4: an index into the tools' spawn recipes,
-    /// `creeer_sim::tools`) made as a real item into the hands (creative servers only;
-    /// putting it away is `Drop`, so the tool lies in the world and never vanishes).
+    /// Take catalogue tool `tool` (a `creeer_sim::tools` index) into the hands
+    /// (creative only; `Drop` lies it in the world, it never vanishes).
     HandTool { tool: u8 },
     /// Strike what the player aims at with the tool in hand (G1.4e), the swing begun at the
     /// player's own tick `started` (fractional, as snapshots are numbered: its avatar's, ahead).
@@ -66,9 +64,8 @@ pub enum Command {
         look: DVec3,
         started: f64,
     },
-    /// Fastens the two parts touching nearest the target with one of a fastener (G2.3: its
-    /// name in the catalogue, `data/fasteners.ron`); a target on no body is a point on a
-    /// standing tree's trunk, and the part touching it there is fastened to the tree (G2.9).
+    /// Fastens the parts touching nearest the target with a named fastener
+    /// (`data/fasteners.ron`); on no body it fastens to the aimed tree's trunk (G2.9).
     Fasten { target: Target, fastener: String },
     /// Takes the fasteners out of the joint nearest the target on a built structure (G2.6), or
     /// (on no body) of the joint to the standing tree's trunk there (G2.9).
@@ -81,13 +78,13 @@ pub enum Command {
     /// shape-truth, rule e): the client's solid revision did not follow a
     /// `SolidCut` message, so it cannot apply the next one.
     WantSolid(EntityId),
-    /// Take (or leave) a working stance at the surface `target` aims at (the
-    /// dedicated bench view, ADR 00XX): the server measures the aimed solid's
-    /// top as the player saw it and, if it qualifies and the hands hold no
-    /// body, records the stance (transient, no physics change) and tells it
-    /// back; `on: false` leaves it. Explicit, so a lost race between a
-    /// movement-key clear and the client's own exit cannot toggle it back on.
+    /// Take (or leave) a working stance at the aimed surface (bench view):
+    /// transient, no physics change; `on: false` leaves it.
     Stance { target: Target, on: bool },
+    /// Print a draft-pad radial pattern as a paper sheet at its point
+    /// (research §4 step 5): the pad's own hand action, as staking is; the
+    /// server makes the sheet a solid with the contour marked on it.
+    PrintPattern(super::PatternPrint),
 }
 
 /// A work surface as the server measured it for a player's stance (the bench
@@ -293,6 +290,10 @@ impl Encode for Command {
                 w.put(target);
                 w.u8(u8::from(*on));
             }
+            Self::PrintPattern(print) => {
+                w.u8(34);
+                w.put(print);
+            }
         }
     }
 }
@@ -360,6 +361,7 @@ impl Decode for Command {
                 target: r.get()?,
                 on: r.u8()? != 0,
             },
+            34 => Self::PrintPattern(r.get()?),
             _ => return Err(r.error("unknown command")),
         })
     }

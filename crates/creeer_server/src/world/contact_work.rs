@@ -23,6 +23,7 @@ use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod entity;
 mod lay;
 mod mark;
+mod print_sheet;
 mod resolve;
 mod shed;
 
