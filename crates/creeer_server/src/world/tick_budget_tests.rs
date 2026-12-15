@@ -153,7 +153,7 @@ fn scenario(window: usize) -> Vec<f64> {
     // speed fix): staging is deterministic and must not move.
     assert_eq!(staged_cells, 211, "staged cell count pin");
     assert!(
-        (staged_mass - 2.865_698_915_509_652_8e2).abs() < 1e-9,
+        (staged_mass - 2.865_698_915_509_653e2).abs() < 1e-9,
         "staged mass pin: {staged_mass:.17e}"
     );
     let feet = w.ground_under(w.spawn());
@@ -175,7 +175,21 @@ fn scenario(window: usize) -> Vec<f64> {
     let mut times = Vec::new();
     let mut last_id: Option<crate::world::EntityId> = None;
     let mut slices = 0usize;
-    for k in 0..10 {
+    // Outcome pins recorded from the base implementation: a speed
+    // fix changes when the ms go, never what the tick commits.
+    const PINS: [(usize, f64, usize); 10] = [
+        (212, 2.846_498_915_509_654_4e2, 2),
+        (213, 2.827_298_915_509_655e2, 3),
+        (213, 2.808_098_915_509_654e2, 4),
+        (213, 2.788_898_915_509_654_4e2, 5),
+        (213, 2.769_868_729_820_006e2, 6),
+        (213, 2.750_793_956_015_348e2, 7),
+        (214, 2.731_593_956_015_349e2, 8),
+        (214, 2.712_456_569_113_020_4e2, 9),
+        (213, 2.693_762_533_538_647e2, 9),
+        (213, 2.674_562_533_538_648e2, 10),
+    ];
+    for (k, &(pin_cells, pin_mass, pin_bodies)) in PINS.iter().enumerate() {
         let before = w.solids.bodies[&id].clone();
         let (lo, hi) = before.bounds().expect("blank bounds");
         // A little inside the largest fragment's near edge, stepping
@@ -209,29 +223,14 @@ fn scenario(window: usize) -> Vec<f64> {
         let total = t_apply + t_commit;
         times.push(total.as_secs_f64() * 1e3);
         let (cells, mass, bodies) = world_totals(&w);
-        // Outcome pins recorded from the base implementation: a speed
-        // fix changes when the ms go, never what the tick commits.
-        const PINS: [(usize, f64, usize); 10] = [
-            (212, 2.846_498_915_509_654_4e2, 2),
-            (213, 2.827_298_915_509_654_8e2, 3),
-            (213, 2.808_098_915_509_654_0e2, 4),
-            (213, 2.788_898_915_509_654_4e2, 5),
-            (213, 2.769_868_729_820_005_9e2, 6),
-            (213, 2.750_793_956_015_348_3e2, 7),
-            (214, 2.731_593_956_015_349_3e2, 8),
-            (214, 2.712_456_569_113_020_4e2, 9),
-            (213, 2.693_762_533_538_646_8e2, 9),
-            (213, 2.674_562_533_538_647_8e2, 10),
-        ];
         assert_eq!(
             (cells, bodies),
-            (PINS[k].0, PINS[k].2),
+            (pin_cells, pin_bodies),
             "tick {k} cell/body pin (w={window})"
         );
         assert!(
-            (mass - PINS[k].1).abs() < 1e-9,
-            "tick {k} mass pin (w={window}): {mass:.17e} vs {:.17e}",
-            PINS[k].1
+            (mass - pin_mass).abs() < 1e-9,
+            "tick {k} mass pin (w={window}): {mass:.17e} vs {pin_mass:.17e}"
         );
         eprintln!(
             "PIN w={window} tick={k} cells={cells} mass={mass:.17e} bodies={bodies} pieces={pieces} \
