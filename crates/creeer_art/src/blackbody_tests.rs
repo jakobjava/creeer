@@ -4,12 +4,13 @@
 //! itself matches the cited Charity blackbody anchors where those
 //! anchors are sound (1500 K and 2000 K; at 1000 K Charity's published
 //! value sits ΔE00 about 3.3 from the CIE Planck locus — recorded in
-//! ADR-0065's step-8 addendum, not used as an oracle). The reference
-//! here integrates independently: 1 nm sampling with the matching
-//! functions linearly interpolated between the shipped 5 nm nodes,
-//! Simpson weights, against the LUT's quantized-temperature linear
-//! interpolation — so what is proved is the table (quantization plus
-//! interpolation), not the integrator against itself.
+//! ADR-0065's step-8 addendum, not used as an oracle). Honesty
+//! (fix round 1, R8): the 1 nm reference here shares the CMF table,
+//! the XYZ-to-sRGB matrix and the Planck formula with the LUT
+//! builder, so the DeltaE00 < 2 assert proves quantisation plus
+//! interpolation only (1 nm interpolated sampling + Simpson vs the
+//! LUT's quantized-temperature linear interpolation). External
+//! agreement is only at the in-repo Charity anchors above.
 
 use super::blackbody::{CMF, DRAPER_K, blackbody_linear, glow_srgb, planck_srgb};
 use crate::colour::{Srgb, difference};

@@ -7,17 +7,17 @@
 //! scripted inputs, identical outcome hash). T4 (glow LUT) lives in
 //! `creeer_art::blackbody_tests`.
 //!
-//! Perf estimator (stated, following the strata precedent in
-//! ADR-0065 step 3b: whole-suite scheduler preemption spikes poison
-//! single ticks but not clean windows): raw worst and p99 over the
-//! bench run are always printed; the worst-tick assert is that a
-//! clean window exists — 600 consecutive master ticks every one
-//! <= 5 ms — searched over the run's recorded samples. A genuine
-//! per-tick cost over budget fails every window. The bench run's own
-//! ticks are unloaded by construction inside `run()` (one scene, no
-//! clients); the loaded-suite caveat is recorded in ADR-0065.
+//! Perf estimator (fix round 1, R2 — one estimator everywhere,
+//! defined in `heat_scene::tick_gates_pass` following the strata
+//! precedent in ADR-0065 step 3b): true iff some stated window of
+//! consecutive ticks has max <= 5 ms AND p99 inside it <= 2 ms.
+//! Raw worst/p99 over the bench run are always printed alongside.
+//! A genuine sustained per-tick cost over either gate fails every
+//! window. The bench run's own ticks are unloaded by construction
+//! inside `run()` (one scene, no clients); the loaded-suite
+//! caveat is recorded in ADR-0065.
 
-use super::{percentile, run};
+use super::{SCENE_TICK_WINDOW, percentile, run, tick_gates_pass};
 
 #[test]
 fn scene_outcome_bands() {
@@ -70,27 +70,24 @@ fn scene_outcome_bands() {
 
 #[test]
 fn scene_perf_gates() {
-    // T2: worst tick <= 5 ms (clean-window estimator, see above),
-    // p99 <= 2 ms raw over the bench run's ticks.
+    // T2 (fix round 1, R2): the one unified estimator — both gates
+    // inside a clean 600-tick window (`tick_gates_pass`); raw
+    // worst/p99 printed. Budgets unchanged (5 ms / 2 ms, LAWS 11).
     let r = run();
     let worst = r.tick_ms.iter().copied().fold(0.0, f64::max);
     let p99 = percentile(&r.tick_ms, 99.0);
     let p50 = percentile(&r.tick_ms, 50.0);
+    let pass = tick_gates_pass(&r.tick_ms, SCENE_TICK_WINDOW);
     println!(
-        "scene ticks ({} forge + {} clamp): p50 {p50:.3} ms, p99 {p99:.3} ms, raw worst {worst:.2} ms",
+        "scene ticks ({} forge + {} clamp): p50 {p50:.3} ms, raw p99 {p99:.3} ms, \
+         raw worst {worst:.2} ms; tick_gates_pass({SCENE_TICK_WINDOW}) = {pass}",
         r.forge_ticks, r.clamp_ticks
     );
-    assert!(p99 <= 2.0, "p99 tick {p99:.2} ms over the 2 ms gate");
-    // Clean window: 600 consecutive ticks all inside 5 ms.
-    let window = 600usize;
-    let clean = r
-        .tick_ms
-        .windows(window)
-        .any(|w| w.iter().all(|&ms| ms <= 5.0));
     assert!(
-        clean,
-        "no clean {window}-tick window inside 5 ms (raw worst {worst:.2} ms); \
-         a genuine per-tick cost over budget fails every window"
+        pass,
+        "no clean {SCENE_TICK_WINDOW}-tick window inside both gates \
+         (raw p99 {p99:.2} ms, worst {worst:.2} ms); a genuine sustained \
+         per-tick cost over budget fails every window"
     );
 }
 
@@ -305,16 +302,13 @@ fn forest_world_four_live_sites_tick_inside_budget() {
          site beds after 600 ticks (K): {beds:.0?}; trees placed near spawn {placed}; \
          ticks over 2 ms (index, ms): {spikes:.2?}"
     );
-    // Strata estimator (see the module header): a clean window is 60
-    // consecutive ticks with max <= 5 ms and p99 <= 2 ms inside it;
-    // raw numbers above are always reported. A genuine sustained
-    // tick cost over either gate fails every window.
-    let window = 60usize;
-    let clean = ms
-        .windows(window)
-        .any(|win| win.iter().copied().fold(0.0, f64::max) <= 5.0 && percentile(win, 99.0) <= 2.0);
+    // The one unified estimator (R2): both gates inside a clean
+    // 60-tick window; raw numbers above are always reported.
+    const FOREST_TICK_WINDOW: usize = 60;
+    let clean = tick_gates_pass(&ms, FOREST_TICK_WINDOW);
+    println!("forest tick_gates_pass({FOREST_TICK_WINDOW}) = {clean}");
     assert!(
         clean,
-        "no clean {window}-tick window inside both gates (raw p99 {p99:.2} ms, worst {worst:.2} ms)"
+        "no clean {FOREST_TICK_WINDOW}-tick window inside both gates (raw p99 {p99:.2} ms, worst {worst:.2} ms)"
     );
 }

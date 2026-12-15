@@ -27,8 +27,17 @@ const CLAMP_T0_K: f64 = 425.0 + 273.15;
 /// before the seal: the tending the research band's realistic
 /// outcome assumes (some charge pays for the heat-up as burn loss;
 /// step 4's sweep arms ran six hours for the same reason).
-const VENT_STEPS: usize = 21600;
-const SEAL_STEPS: usize = 10800;
+pub(super) const VENT_STEPS: usize = 21600;
+pub(super) const SEAL_STEPS: usize = 10800;
+/// Sealed cooling steps (1 s each) and the open read-out window,
+/// from the measured bed decay (fix round 1): seal-end bed 254 degC,
+/// after 1 h sealed 209 degC, after the 10 min open window 175 degC
+/// with char unchanged (4.868 kg) — at those temperatures open-air
+/// oxidation over the read-out is negligible, so 1 h is the stated
+/// cool (the research's 4-12 h cooling approaches ambient slowly
+/// past this point; the bench reports the final bed temperature).
+pub(super) const COOL_STEPS: usize = 3600;
+pub(super) const OPEN_STEPS: usize = 600;
 /// Uncovered share while vented (step 4's mid arm, 10 %).
 const VENT_UNCOVERED: f64 = 0.10;
 
@@ -196,19 +205,17 @@ fn current_pile(reg: &EnclosureRegistry) -> Vec<StackLump> {
 
 /// The clamp segment: vented burn, then sealed cook (the rebuild
 /// carries the reacting lump states, as patching a real clamp
-/// preserves the pile), then open and read the yield. Returns the
-/// outcomes and every 1 s island step's wall time (ms).
+/// preserves the pile), then cool sealed, then open vented as the
+/// bench read-out window, and read the yield. Returns the outcomes
+/// and every 1 s island step's wall time (ms).
 pub(super) fn run_clamp(d: &Densities) -> (ClampOutcome, Vec<f64>) {
     let mut tick_ms: Vec<f64> = Vec::new();
     let mut reg = EnclosureRegistry::default();
     assert_eq!(reg.rebuild(pile_spec(d, virgin_pile(d), false)), 1);
-    let m_c = creeer_materials::elements::atomic_weight(6) * 1e-3;
     let mut clamp_peak = f64::MIN;
-    let mut burned_kg = 0.0f64;
     for _ in 0..VENT_STEPS {
         let t0 = Instant::now();
         let out = reg.step(1.0);
-        burned_kg += out[0].hearth.oxidised_carbon_mol * m_c;
         clamp_peak = clamp_peak.max(out[0].hearth.bed_temperature_k);
         tick_ms.push(t0.elapsed().as_secs_f64() * 1e3);
     }
@@ -217,13 +224,28 @@ pub(super) fn run_clamp(d: &Densities) -> (ClampOutcome, Vec<f64>) {
     for _ in 0..SEAL_STEPS {
         let t0 = Instant::now();
         let out = reg.step(1.0);
-        burned_kg += out[0].hearth.oxidised_carbon_mol * m_c;
         clamp_peak = clamp_peak.max(out[0].hearth.bed_temperature_k);
         tick_ms.push(t0.elapsed().as_secs_f64() * 1e3);
     }
-    let _ = burned_kg;
+    // COOL: the sealed build kept, stepped while the bed decays
+    // (measured decay in the fix-round note below; COOL_STEPS).
+    for _ in 0..COOL_STEPS {
+        let t0 = Instant::now();
+        let out = reg.step(1.0);
+        clamp_peak = clamp_peak.max(out[0].hearth.bed_temperature_k);
+        tick_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    // OPEN: cover off, vents open, stepped as the read-out window
+    // before totals are read (hot char meets air for OPEN_STEPS).
     let open_lumps = current_pile(&reg);
     assert_eq!(reg.rebuild(pile_spec(d, open_lumps, false)), 1);
+    for _ in 0..OPEN_STEPS {
+        let t0 = Instant::now();
+        let out = reg.step(1.0);
+        clamp_peak = clamp_peak.max(out[0].hearth.bed_temperature_k);
+        tick_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    let final_bed_c = reg.enclosures()[0].hearth().bed_temperature_k() - 273.15;
     let (char_kg, virgin_kg, ash_kg) = clamp_totals(&reg);
     #[allow(clippy::cast_precision_loss)] // 18 lumps of 1 kg
     let dry0 = PILE_N as f64 * PILE_LUMP_KG;
@@ -235,6 +257,7 @@ pub(super) fn run_clamp(d: &Densities) -> (ClampOutcome, Vec<f64>) {
             peak_bed_c: clamp_peak - 273.15,
             dry_kg: dry0,
             wet_kg: dry0 * (1.0 + AIR_DRY_MOISTURE),
+            final_bed_c,
         },
         tick_ms,
     )

@@ -311,8 +311,10 @@ pub(crate) fn add_box(
 /// by 900 °C, yellow-white past 1300 °C. The colour is the blackbody
 /// chromaticity at the temperature (Planck integration cached in a LUT,
 /// `creeer_art::blackbody`, fire step 8 — replacing the ad-hoc ramp
-/// that interpolated three cited table values); the brightness rises
-/// steeply with temperature, as visible radiance does.
+/// that interpolated three cited table values). The LUT holds
+/// chromaticity only: this sandbox applies its own ad-hoc strength
+/// curve below, and planet glow from replicated temperature waits
+/// for step 9 (fix round 1, R7).
 fn incandescent(base: Material, celsius: f32) -> Material {
     let t = f64::from(celsius) + 273.15;
     // Below the Draper point, or no temperature at all (NaN).

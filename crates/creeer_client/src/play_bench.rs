@@ -16,9 +16,9 @@
 //! - `cog` (G3.1 phase 2): the cog bench staged (`creeer_server::play::cog`: nailed bench,
 //!   gear blank against the hook, holdfast jammed past it), the player standing at its front
 //!   looking at the clamped blank, ready for hand work;
-//! - `heat` (G3.2 step 8): the fire play scene headless (hour-scale burns step
-//!   bench ticks, `creeer_server::world::heat_scene`); `--seconds` does not apply,
-//!   `--gate` fails outside the research bands;
+//! - `heat` (G3.2 step 8): the rig-composed fire scene bypassing the hosted world
+//!   (no player build/pump in play; `creeer_server::world::heat_scene`); `--seconds`
+//!   does not apply, `--gate` fails outside the research bands and tick gates;
 //! - `aim` (2026-12-11): *lumberjack*'s feller in first person with the steel axe held, the
 //!   crosshair's target computed every frame, the real aimed-hold update
 //!   (`holding.update_with_draft`) each frame and the solids (the notched stem, then its parts)

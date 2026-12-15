@@ -5,9 +5,12 @@
 //! sandbox's ad-hoc linear ramp (`physics_view.rs` before step 8): one
 //! shared integration, cached in a 2048-entry lookup table by quantized
 //! temperature (research 5.7) so a frame's glow costs an interpolation,
-//! not an integral. Strength is the caller's (`epsilon * sigma * T^4`
-//! through the tonemapper); the table holds chromaticity only, the
-//! brightest linear channel normalized to 1 at each temperature.
+//! not an integral. The table holds chromaticity only (brightest
+//! linear channel normalized to 1 at each temperature): no caller
+//! books an `epsilon * sigma * T^4` strength through it yet — the
+//! sandbox keeps its own ad-hoc presentation strength
+//! (`physics_view::incandescent`), and planet glow from replicated
+//! temperature waits for step 9.
 //!
 //! The colour matching table is the CIE 1931 2-degree XYZ standard
 //! observer at 5 nm steps, 380-780 nm (the colour-vision laboratory
@@ -15,8 +18,7 @@
 //! `cvrl.org/database` ciexyz31). Temperatures are kelvin. Below the
 //! Draper point (798 K, about 525 degC) a blackbody emits no visible
 //! light a player could see, so [`glow_srgb`] returns `None` there and
-//! cold matter is pixel-identical (LAWS 4: no pop at the boundary — the
-//! emissive strength a caller books from radiance is continuous from 0).
+//! cold matter is pixel-identical (LAWS 4: no pop at the boundary).
 
 use crate::colour::Srgb;
 use creeer_math::det;
