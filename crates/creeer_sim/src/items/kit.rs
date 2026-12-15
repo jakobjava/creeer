@@ -104,9 +104,11 @@ impl Densities {
         self.rocks.rocks[usize::from(self.rocks.rock(material)?)].breaks
     }
 
-    /// A wood's compressive strength across its grain (Pa), if `material` is one (G2.3).
+    /// A material's compressive strength across its grain (Pa): its law's `f_c_perp`
+    /// (an engineering row's, or a synthesised rock's compressive strength), `None`
+    /// where the packs carry no law for it. One stated number, in the law (T06).
     pub fn across(&self, material: &str) -> Option<f64> {
-        self.materials.get(material)?.across
+        self.law(material).map(|l| l.f_c_perp)
     }
 
     /// Whether `material` is a wood in the engineering material table.

@@ -226,9 +226,7 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
     for s in defs {
         let bad = |what: &str| format!("{TREES}: {}: {what}", s.name);
         let wood = (materials.get(&s.wood)).ok_or_else(|| bad(&format!("no wood {}", s.wood)))?;
-        let across = wood
-            .across
-            .ok_or_else(|| bad("its wood has no strength across"))?;
+        let across = wood.law.f_c_perp;
         let compression = wood
             .compressive_strength
             .unwrap_or(wood.ultimate_strength.at(20.0));

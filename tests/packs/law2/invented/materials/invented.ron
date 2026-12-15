@@ -15,7 +15,7 @@
         yield_strength: "68 MPa",
         ultimate_strength: "68 MPa",
         compressive_strength: Some("34 MPa"),
-        // Across the grain: well above spruce's 1.8 MPa and oak's 3.4 MPa, so
+        // Across the grain (its law's f_c_perp): well above spruce's 1.8 MPa and oak's 3.4 MPa, so
         // cuts in it must come out shallower for the same blow. Its law (below)
         // carries an invented hardness of 90 MPa, in no shipped wood's range.
         seasoned: Some("660 kg/m^3"),

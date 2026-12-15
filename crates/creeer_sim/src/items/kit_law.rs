@@ -66,18 +66,18 @@ impl Densities {
             f_c_perp: compressive,
             f_m_par: compressive / ratios.bending_divisor,
             f_v: compressive / ratios.shear_divisor,
-            hankinson_n: [2.0; 4],
+            hankinson_n: ratios.hankinson_n,
             g_split: breaks.fracture_energy,
-            g_cross: breaks.fracture_energy,
-            g_shear: breaks.fracture_energy,
-            r_par: breaks.fracture_energy,
-            r_perp: breaks.fracture_energy,
+            g_cross: breaks.fracture_energy * ratios.g_cross_ratio,
+            g_shear: breaks.fracture_energy * ratios.g_shear_ratio,
+            r_par: breaks.fracture_energy * ratios.separation_ratio,
+            r_perp: breaks.fracture_energy * ratios.separation_ratio,
             tau_par: compressive / ratios.shear_divisor,
             tau_perp: compressive / ratios.shear_divisor,
             hardness,
             u_saw: ratios.bore_factor * compressive,
             u_bore: ratios.bore_factor * compressive,
-            saw_rip_factor: 1.0,
+            saw_rip_factor: ratios.saw_rip_factor,
             restitution: ratios.restitution,
             yield_strength: tensile,
             ultimate: tensile,
@@ -256,7 +256,12 @@ mod tests {
         }
         let species = crate::trees::species::load(&Data::base()).unwrap();
         for s in &species {
-            assert_eq!(s.across, densities.law(&s.wood).unwrap().f_c_perp, "{}", s.name);
+            assert_eq!(
+                s.across,
+                densities.law(&s.wood).unwrap().f_c_perp,
+                "{}",
+                s.name
+            );
         }
     }
 
@@ -282,8 +287,10 @@ mod tests {
     /// A one-pack mod (in `target/agent-tmp`) whose `rocklaw.ron` is `text`,
     /// opened on the base pack, as `content_tests::broken` builds its packs.
     fn rocklaw_data(name: &str, text: &str) -> Data {
-        let root =
-            repo_path(&format!("target/agent-tmp/rocklaw-{name}-{}", std::process::id()));
+        let root = repo_path(&format!(
+            "target/agent-tmp/rocklaw-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         let pack = root.join("altrocklaw");
         std::fs::create_dir_all(&pack).unwrap();
@@ -330,16 +337,39 @@ mod tests {
     #[test]
     fn rocklaw_out_of_range_is_refused_naming_the_field() {
         for (tag, text, field) in [
-            ("hank", rocklaw_text("(3.5, 2.0, 2.0, 2.0)", "1.0", "1.0", "1.0", "1.0"), "hankinson_n"),
-            ("gcross", rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "0.0", "1.0", "1.0", "1.0"), "g_cross_ratio"),
-            ("gshear", rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "-1.0", "1.0", "1.0"), "g_shear_ratio"),
-            ("sep", rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "1.0", "0.0", "1.0"), "separation_ratio"),
-            ("saw", rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "1.0", "1.0", "1.5"), "saw_rip_factor"),
+            (
+                "hank",
+                rocklaw_text("(3.5, 2.0, 2.0, 2.0)", "1.0", "1.0", "1.0", "1.0"),
+                "hankinson_n",
+            ),
+            (
+                "gcross",
+                rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "0.0", "1.0", "1.0", "1.0"),
+                "g_cross_ratio",
+            ),
+            (
+                "gshear",
+                rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "-1.0", "1.0", "1.0"),
+                "g_shear_ratio",
+            ),
+            (
+                "sep",
+                rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "1.0", "0.0", "1.0"),
+                "separation_ratio",
+            ),
+            (
+                "saw",
+                rocklaw_text("(2.0, 2.0, 2.0, 2.0)", "1.0", "1.0", "1.0", "1.5"),
+                "saw_rip_factor",
+            ),
         ] {
             let data = rocklaw_data(tag, &text);
             let err = creeer_materials::RockLaw::from_data(&data)
                 .expect_err("an out-of-range rocklaw is refused");
-            assert!(err.contains(field) && err.contains("outside"), "{field}: {err}");
+            assert!(
+                err.contains(field) && err.contains("outside"),
+                "{field}: {err}"
+            );
         }
     }
 

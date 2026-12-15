@@ -22,7 +22,7 @@
         emissivity: 0.9,
         absorptivity: 0.7,
         decomposes: Some("300 °C"),
-        // The example's own law, scaled from its row (across 4.6 MPa here against
+        // The example's own law, scaled from its row (f_c_perp 4.6 MPa here against
         // the base pack's oak_green 3.4: a mod replaces the whole row, law included).
         law: (
             e_perp: Some("0.85 GPa"),
