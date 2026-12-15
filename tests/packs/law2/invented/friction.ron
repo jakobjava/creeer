@@ -6,4 +6,7 @@
     (a: "invented stone", b: "invented stone", mu: 0.68),
     (a: "invented stone, tougher", b: "invented stone, tougher", mu: 0.68),
     (a: "steel_s235", b: "invented_wood", mu: 0.44),
+    // T01 two-pack check: restate the shipped bast-on-wood bind pair at 0.8, so a
+    // hand-bound hold resolved through this pack doubles the shipped pack's.
+    (a: "spruce_bast", b: "spruce_green", mu: 0.8),
 ]

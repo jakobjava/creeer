@@ -44,13 +44,38 @@
     (a: "leather", b: "spruce_c24", mu: 0.45),
     // Woods against themselves: wood on wood runs 0.3-0.5 dry (less green/wet).
     // 0.5 is the top of the band, for rough barked or rough-sawn surfaces (the
-    // common case: logs, sticks, crates); dressed bast on wood is the lashing
-    // clamp's own 0.4 in fasteners.ron, a different consumer.
+    // common case: logs, sticks, crates). Dressed bast on wood sits lower, at
+    // the lashing rows below.
     (a: "spruce_c24", b: "spruce_c24", mu: 0.5),
     (a: "spruce_green", b: "spruce_green", mu: 0.5),
     (a: "pine_green", b: "pine_green", mu: 0.5),
     (a: "birch_green", b: "birch_green", mu: 0.5),
     (a: "oak_green", b: "oak_green", mu: 0.5),
+    // Bast on wood, the hand-bound lashing's pair (T01): fresh bast wound tight
+    // on a haft, μ 0.4 for every shipped bast on every shipped haft wood — the
+    // bast_lashing clamp in fasteners.ron (wood on wood μ 0.4, Wood Handbook
+    // 0.3-0.5), so a hand-bound and a catalogue-bound lashing agree. Stated
+    // explicitly, not the geometric mean of the 0.5 self values above.
+    (a: "spruce_bast", b: "spruce_c24", mu: 0.4),
+    (a: "spruce_bast", b: "spruce_green", mu: 0.4),
+    (a: "spruce_bast", b: "pine_green", mu: 0.4),
+    (a: "spruce_bast", b: "birch_green", mu: 0.4),
+    (a: "spruce_bast", b: "oak_green", mu: 0.4),
+    (a: "pine_bast", b: "spruce_c24", mu: 0.4),
+    (a: "pine_bast", b: "spruce_green", mu: 0.4),
+    (a: "pine_bast", b: "pine_green", mu: 0.4),
+    (a: "pine_bast", b: "birch_green", mu: 0.4),
+    (a: "pine_bast", b: "oak_green", mu: 0.4),
+    (a: "birch_bast", b: "spruce_c24", mu: 0.4),
+    (a: "birch_bast", b: "spruce_green", mu: 0.4),
+    (a: "birch_bast", b: "pine_green", mu: 0.4),
+    (a: "birch_bast", b: "birch_green", mu: 0.4),
+    (a: "birch_bast", b: "oak_green", mu: 0.4),
+    (a: "oak_bast", b: "spruce_c24", mu: 0.4),
+    (a: "oak_bast", b: "spruce_green", mu: 0.4),
+    (a: "oak_bast", b: "pine_green", mu: 0.4),
+    (a: "oak_bast", b: "birch_green", mu: 0.4),
+    (a: "oak_bast", b: "oak_green", mu: 0.4),
     // G3.2 step-0 materials against themselves (dry bands, estimates):
     // charcoal lumps (powdery carbon surfaces), earth, and fired clay brickwork.
     (a: "charcoal_wood", b: "charcoal_wood", mu: 0.45),
