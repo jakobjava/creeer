@@ -235,7 +235,7 @@ impl ServerWorld {
     }
 
     /// What avatar `by` holds, made into `item`: the old put down, the new taken in the hands.
-    fn swap_held(&mut self, by: EntityId, item: Item) -> Result<(), String> {
+    pub(super) fn swap_held(&mut self, by: EntityId, item: Item) -> Result<(), String> {
         let held = self.carried(by).ok_or("nothing in hand")?;
         self.let_go(by);
         self.remove_item(held);

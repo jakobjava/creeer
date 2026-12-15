@@ -497,6 +497,43 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         ),
         sources: "Bark and bast-fibre strength: estimates (G1.6d), to be replaced by tests",
     ),
+    (
+        // Paper sheet (fix round 1 item 6): the matter a printed draft
+        // pattern is made of — cellulose fibre sheet, the dried cousin of
+        // bast. Bulk density ~750 kg/m³ (printing paper's sheet density
+        // band); strength/stiffness are bast-band estimates, flagged:
+        // a printed sheet is handled, pricked and trimmed, never loaded.
+        id: "paper",
+        name: "Paper sheet (cellulose fibre)",
+        kind: Wood,
+        density: "750 kg/m^3",
+        youngs_modulus: "1.5 GPa",
+        shear_modulus: "0.1 GPa",
+        yield_strength: "20 MPa",
+        ultimate_strength: "20 MPa",
+        compressive_strength: None,
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 2.0e-4,
+        conductivity: "0.2 W/(m·K)",
+        specific_heat: "1400 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e9 Ω·m",
+        emissivity: 0.9,
+        absorptivity: 0.7,
+        decomposes: Some("250 °C"),
+        law: (
+            e_perp: Some("0.15 GPa"),
+            f_t_par: "20 MPa", f_t_perp: "2 MPa", f_c_par: "20 MPa", f_c_perp: "1 MPa",
+            f_m_par: "20 MPa", f_v: "2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "100 J/m^2", g_cross: "500 J/m^2", g_shear: "100 J/m^2",
+            r_par: "100 J/m^2", r_perp: "500 J/m^2", tau_par: "2 MPa", tau_perp: "2 MPa",
+            hardness: "30 MPa", u_saw: "20 MJ/m^3", u_bore: "20 MJ/m^3",
+            saw_rip_factor: 1.0, restitution: 0.05,
+        ),
+        sources: "Paper sheet: bast-band estimates for a handled fibre sheet (fix round 1 item 6), to be replaced by tests",
+    ),
     // Species bast strips (G3 hand-work packs, research g3-hand-lumber L0): the
     // inner bark peeled from each green wood above, laid as that species' own
     // material. Same shape as spruce_bast: along-fibre values are estimates

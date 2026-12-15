@@ -6,10 +6,7 @@
 //! streamed aim will feed `lay_mark` unchanged.
 
 use super::*;
-use creeer_building::paper_sheet::paper_sheet;
-use creeer_building::radial_pattern::{PartKind, RadialPattern};
-use creeer_net::message::PatternPrint;
-use creeer_sim::solid::{MARK_LINE, MARK_PRICK, SolidBase, SolidBody, SolidHit};
+use creeer_sim::solid::{MARK_PRICK, SolidBody, SolidHit};
 
 impl ServerWorld {
     /// Lays the mark of a marker point's contact (locked style `style`)
@@ -75,30 +72,43 @@ impl ServerWorld {
     }
 }
 
-/// The fibre a printed sheet is made of: spruce bast, the pack's sheet
-/// fibre (the kit's bast strip and making's binding strips are the same
-/// matter; the packs carry no paper id). Its density sizes the sheet.
-const SHEET_FIBRE: &str = "spruce_bast";
 /// The thickest sheet (m) a prick press passes through to the matter
 /// under it: paper and bast sheet (1–1.5 mm) yes, a board no — geometry,
 /// never a material or item identity (LAWS 7).
 const SHEET_MAX_THICKNESS_M: f64 = 0.003;
+/// The narrowest broad face (m) that still reads as a sheet rather than
+/// a rod or wire: a hand's-breadth panel (20 mm) at least — a 2 mm rod
+/// casts no prick through, however thin.
+const SHEET_MIN_BREADTH_M: f64 = 0.02;
 /// How far past a sheet's face a prick press reaches for the matter
 /// under it (m): the sheet's own thickness plus a laid gap. An awl's
 /// exposed point is centimetres long in life; 12 mm past the face is
 /// the generous end, and past the slab's surface the raycast stops.
 const PRICK_REACH_M: f64 = 0.012;
-/// How close a two-legged tool's placement must land to an existing
+/// How close a two-point tool's placement must land to an existing
 /// prick to read as its needle in that prick (m): the prick is ~1 mm
 /// across and a placed point lands within a fraction of it on a flat
 /// face; 4 mm also covers a player aiming at the mark by eye.
 const SET_TOL_M: f64 = 0.004;
+/// How exactly a stepping press's point must stand at the legs' set
+/// separation from a seated prick (m): the legs' separation is exact
+/// geometry (set from stored datums, item 2) and a placed point lands
+/// within a few hundredths of a millimetre of its aim on a flat face
+/// (stored datum pricks read back exact to ~0.05 mm in the tests), so
+/// 0.4 mm covers placement error with margin — and stays under the
+/// sub-millimetre corrections a closure pass makes (0.64 mm a step in
+/// the test), which is what tells setting datums (a pair standing
+/// ~their new separation apart) from a seated step. A correction
+/// smaller than this tolerance is indistinguishable from the legs
+/// already standing there, and stepping simply continues at the
+/// current opening.
+const STEP_TOL_M: f64 = 0.0004;
 
 impl ServerWorld {
     /// The mark contact of a marker press (research §4 step 5): a prick
-    /// press first asks whether it is a two-legged tool placing a needle
-    /// in an existing prick (setting its opening), then whether it
-    /// pricks through a thin sheet to the solid under it; everything
+    /// press on a pricked, non-sheet face with a two-point tool in hand
+    /// is that tool's placement or step ([`Self::pair_press`]); a prick
+    /// press on a sheet pricks through to the solid under it; everything
     /// else is the plain mark of [`Self::lay_mark_contact`], unchanged.
     pub(in crate::world) fn mark_contact(
         &mut self,
@@ -109,88 +119,136 @@ impl ServerWorld {
         way: DVec3,
     ) -> Option<f64> {
         if style == MARK_PRICK {
-            if self
-                .divider_placement(by, piece_id, &solid, hit, pose)
-                .is_some()
-            {
+            if !is_sheet(&solid) && self.pair_press(by, piece_id, &solid, hit, pose) {
                 return Some(0.0);
             }
-            if is_thin_sheet(&solid) {
+            if is_sheet(&solid) {
                 return self.prick_through(by, piece_id, hit, pose, way);
             }
         }
         self.lay_mark_contact(by, piece_id, solid, hit, style)
     }
 
-    /// A two-legged tool's setting placement: the held thing has exactly
-    /// two marking points (geometry, LAWS 7) and this press lands within
-    /// [`SET_TOL_M`] of an existing prick on the struck solid. The first
-    /// such placement records its datum (no mark laid — the needle is in
-    /// the hole); the second sets the legs' opening to the datum
-    /// distance, rewriting the held assembly's leg turns (the grip
-    /// closing on the spread). Returns `Some(())` when the press was a
-    /// setting placement and laid nothing; a press landing on fresh
-    /// matter clears any pending datum and falls through to stepping.
-    fn divider_placement(
+    /// A two-point tool's press on a face that already carries pricks
+    /// (the held thing has exactly two marking points — geometry,
+    /// LAWS 7; the face is not a sheet, so this is direct layout).
+    /// Returns whether the press was handled here (laid or refused);
+    /// `false` falls through to the ordinary mark paths (a virgin face
+    /// takes a plain prick from any point, legs open or closed).
+    ///
+    /// Hand logic, from what the legs actually do:
+    /// - **Setting**: a needle placed in an existing prick (within
+    ///   [`SET_TOL_M`] of the *stored* prick point — the datum is the
+    ///   stored mark, never the aim). Two consecutive such placements
+    ///   set the opening to the stored datums' distance (read in the
+    ///   world at the second placement, so a nudged body carries its
+    ///   datum): the first records the datum, the second closes the
+    ///   grip on the spread — the held assembly is swapped whole
+    ///   (`swap_held`, the existing held-change path), so clients are
+    ///   told the new look and the body's hull is rebuilt to match.
+    /// - **Stepping**: a press lays only with the other leg seated —
+    ///   some stored prick stands at the legs' current separation
+    ///   (±[`STEP_TOL_M`]) from this press's point. That is distance
+    ///   transfer modelled, and it is also what tells a corrected
+    ///   re-step (aim near an old prick, the previous corrected prick
+    ///   one separation away) from a setting placement (no prick one
+    ///   separation away): the correction loop plays on one slab.
+    ///   A press matching no seated prick lays nothing.
+    fn pair_press(
         &mut self,
         by: Option<EntityId>,
         piece_id: EntityId,
         solid: &SolidBody,
         hit: SolidHit,
         pose: (DVec3, DQuat),
-    ) -> Option<()> {
-        let by = by?;
-        let held = self.carried(by)?;
-        let is_pair = matches!(
-            self.items.bodies.get(&held),
-            Some(Item::Made(made)) if made.marking_tips().is_some()
-        );
-        if !is_pair {
-            return None;
-        }
-        let near_prick = solid
+    ) -> bool {
+        let Some(by) = by else {
+            return false;
+        };
+        let Some(held) = self.carried(by) else {
+            return false;
+        };
+        let Some(tips) = self.items.bodies.get(&held).and_then(|item| match item {
+            Item::Made(made) => made.marking_tips(),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let separation = (tips[0] - tips[1]).length();
+        let pricks: Vec<DVec3> = solid
             .marks
             .iter()
             .filter(|m| m.style == MARK_PRICK)
-            .any(|m| {
-                (m.a - hit.point).length() <= SET_TOL_M || (m.b - hit.point).length() <= SET_TOL_M
-            });
-        if !near_prick {
-            self.solids.divider_aims.remove(&by);
-            return None;
+            .map(|m| m.a)
+            .collect();
+        if pricks.is_empty() {
+            return false;
         }
-        // Datums are body-local: a body nudged between placements carries
-        // its prick with it, so the opening is read in the world now.
-        let first = self
-            .solids
-            .divider_aims
-            .get(&by)
-            .filter(|(h, _, _)| *h == held)
-            .map(|(_, b, p)| (*b, *p));
-        match first {
-            None => {
-                self.solids
-                    .divider_aims
-                    .insert(by, (held, piece_id, hit.point));
-                self.note(by, "one leg in the prick".into());
-            }
-            Some((body, local)) => {
-                self.solids.divider_aims.remove(&by);
+        let near = pricks
+            .iter()
+            .copied()
+            .filter(|q| (*q - hit.point).length() <= SET_TOL_M)
+            .min_by(|a, b| {
+                (hit.point - *a)
+                    .length()
+                    .total_cmp(&(hit.point - *b).length())
+            });
+        let seated = |exclude: Option<DVec3>| {
+            pricks.iter().any(|q| {
+                Some(*q) != exclude && ((hit.point - *q).length() - separation).abs() <= STEP_TOL_M
+            })
+        };
+        if let Some(datum) = near {
+            let pending = self
+                .solids
+                .pair_datums
+                .get(&by)
+                .filter(|(h, _, _)| *h == held)
+                .map(|(_, b, p)| (*b, *p));
+            if let Some((body, first_local)) = pending {
+                self.solids.pair_datums.remove(&by);
                 let Some((fpos, fturn)) = self.piece_world_pose(body) else {
-                    return Some(());
+                    return true;
                 };
-                let first_w = fpos + fturn * local;
-                let opening = (pose.0 + pose.1 * hit.point - first_w).length();
-                let set = match self.items.bodies.get_mut(&held) {
-                    Some(Item::Made(made)) => made.set_marking_opening(opening),
-                    _ => false,
-                };
-                if set {
+                let opening = (pose.0 + pose.1 * datum - (fpos + fturn * first_local)).length();
+                let swapped = self
+                    .items
+                    .bodies
+                    .get(&held)
+                    .cloned()
+                    .and_then(|item| match item {
+                        Item::Made(mut made) => made
+                            .set_marking_opening(opening)
+                            .then_some(Item::Made(made)),
+                        _ => None,
+                    })
+                    .is_some_and(|item| self.swap_held(by, item).is_ok());
+                if swapped {
                     self.note(by, "the legs are set".into());
                 }
+                return true;
             }
+            if seated(Some(datum)) {
+                self.lay_mark_contact(Some(by), piece_id, solid.clone(), hit, MARK_PRICK);
+                return true;
+            }
+            self.solids.pair_datums.insert(by, (held, piece_id, datum));
+            self.note(by, "one leg in the prick".into());
+            return true;
         }
-        Some(())
+        // A fresh point: stepping stands or falls on a seated other leg.
+        let pending_held = self
+            .solids
+            .pair_datums
+            .get(&by)
+            .is_some_and(|(h, _, _)| *h == held);
+        if pending_held {
+            self.solids.pair_datums.remove(&by);
+        }
+        if seated(None) {
+            self.lay_mark_contact(Some(by), piece_id, solid.clone(), hit, MARK_PRICK);
+        }
+        true
     }
 
     /// Pricking through a laid thin sheet (research §1.4): the point is
@@ -210,20 +268,22 @@ impl ServerWorld {
     ) -> Option<f64> {
         let dir = way.normalize_or(DVec3::NEG_Z);
         let origin_w = pose.0 + pose.1 * hit.point;
-        let ids: Vec<EntityId> = self.solids.bodies.keys().copied().collect();
-        let mut best: Option<(f64, EntityId, SolidBody, SolidHit)> = None;
-        for id in ids {
+        // Bounds first, borrowed: only solids the point could reach are
+        // ever cloned (a press in a forest of solids pays no clone per
+        // solid — fix round 1 item 8).
+        let mut near_ids: Vec<EntityId> = Vec::new();
+        for id in self.solids.bodies.keys().copied().collect::<Vec<_>>() {
             if id == piece_id {
                 continue;
             }
-            let (Some(sol), Some((ppos, pturn))) = (
-                self.solids.bodies.get(&id).cloned(),
-                self.piece_world_pose(id),
-            ) else {
+            let Some((ppos, pturn)) = self.piece_world_pose(id) else {
                 continue;
             };
             let inv = pturn.conjugate();
             let o_local = inv * (origin_w - ppos);
+            let Some(sol) = self.solids.bodies.get(&id) else {
+                continue;
+            };
             let Some((lo, hi)) = sol.bounds() else {
                 continue;
             };
@@ -236,6 +296,18 @@ impl ServerWorld {
             {
                 continue;
             }
+            near_ids.push(id);
+        }
+        let mut best: Option<(f64, EntityId, SolidBody, SolidHit)> = None;
+        for id in near_ids {
+            let (Some(sol), Some((ppos, pturn))) = (
+                self.solids.bodies.get(&id).cloned(),
+                self.piece_world_pose(id),
+            ) else {
+                continue;
+            };
+            let inv = pturn.conjugate();
+            let o_local = inv * (origin_w - ppos);
             let d_local = inv * dir;
             let Some(h) = sol.raycast(o_local, d_local, PRICK_REACH_M) else {
                 continue;
@@ -253,80 +325,18 @@ impl ServerWorld {
             None => Some(0.0),
         }
     }
-
-    /// Prints a draft pattern as a paper sheet in the world (the pad's
-    /// hand action, research §3.3): the pattern validates as a sheet
-    /// ([`paper_sheet`]), and the sheet comes into the world a solid of
-    /// bast fibre at the pack density — its mass the datum
-    /// (density × blank volume), conserved whole thereafter — with the
-    /// contour laid as marks on its top face and the centre pricked, so
-    /// the player aligns the lay by the printed line itself.
-    pub(in crate::world) fn print_pattern(
-        &mut self,
-        by: EntityId,
-        print: &PatternPrint,
-    ) -> Result<(), String> {
-        let densities = self.items.densities.as_ref().ok_or("no materials loaded")?;
-        let rho = densities
-            .of(SHEET_FIBRE)
-            .ok_or_else(|| format!("no sheet fibre ({SHEET_FIBRE}) in the packs"))?;
-        let kind = match print.kind {
-            0 => PartKind::Gear,
-            1 => PartKind::Cam,
-            2 => PartKind::Wheel,
-            k => return Err(format!("no pattern kind {k}")),
-        };
-        let pattern = RadialPattern {
-            name: print.name.clone(),
-            kind,
-            symmetry: print.symmetry,
-            pitch_radius: print.pitch_radius,
-            bore_radius: print.bore_radius,
-            thickness: print.thickness,
-            sector_points: print.points.clone(),
-        };
-        let sheet = paper_sheet(&pattern)?;
-        let mut solid = SolidBody::from_base(
-            SolidBase::Box {
-                half: sheet.half,
-                surface: FaceSurface::CutWood,
-            },
-            SHEET_FIBRE,
-            rho,
-            None,
-        );
-        let top = sheet.half.z;
-        solid.lay_mark(
-            DVec3::new(0.0, 0.0, top),
-            DVec3::new(0.0, 0.0, top),
-            MARK_PRICK,
-        );
-        let n = sheet.contour.len();
-        for i in 0..n {
-            let a = sheet.contour[i];
-            let b = sheet.contour[(i + 1) % n];
-            solid.lay_mark(
-                DVec3::new(a[0], a[1], top),
-                DVec3::new(b[0], b[1], top),
-                MARK_LINE,
-            );
-        }
-        let up = creeer_sim::character::plumb(&self.world, print.at);
-        let turn = DQuat::from_rotation_arc(DVec3::Z, up);
-        let pos = print.at + up * top;
-        let body = super::super::solids::body_for_solid(&solid, pos, turn, Some(densities))
-            .ok_or("the sheet cannot lie in the world")?;
-        let id = self.add_body(body, None);
-        self.solids.bodies.insert(id, solid);
-        self.note(by, "a sheet printed from the drawing".into());
-        Ok(())
-    }
 }
 
-/// Whether `solid` is a sheet a prick passes through: its thinnest
-/// extent is at most [`SHEET_MAX_THICKNESS_M`] — pure geometry.
-fn is_thin_sheet(solid: &SolidBody) -> bool {
-    solid
-        .bounds()
-        .is_some_and(|(lo, hi)| (hi - lo).min_element() <= SHEET_MAX_THICKNESS_M)
+/// Whether `solid` is a sheet a prick passes through: planar geometry —
+/// thinnest extent at most [`SHEET_MAX_THICKNESS_M`] with a broad face
+/// (middle extent at least [`SHEET_MIN_BREADTH_M`]), so a thin rod or
+/// wire is no sheet however thin. Pure geometry (LAWS 7).
+fn is_sheet(solid: &SolidBody) -> bool {
+    let Some((lo, hi)) = solid.bounds() else {
+        return false;
+    };
+    let e = hi - lo;
+    let mut ext = [e.x, e.y, e.z];
+    ext.sort_by(|a, b| a.total_cmp(b));
+    ext[0] <= SHEET_MAX_THICKNESS_M && ext[1] >= SHEET_MIN_BREADTH_M
 }

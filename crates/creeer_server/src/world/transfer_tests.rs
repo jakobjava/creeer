@@ -142,7 +142,12 @@ fn paper_point_on_slab(w: &ServerWorld, paper: EntityId, slab: EntityId, plocal:
 
 /// Prints `pattern` through the player's draft-pad hand action at `at`;
 /// returns the new paper solid's entity.
-pub(super) fn print_paper(w: &mut ServerWorld, ada: EntityId, at: DVec3, pattern: &RadialPattern) -> EntityId {
+pub(super) fn print_paper(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    at: DVec3,
+    pattern: &RadialPattern,
+) -> EntityId {
     let before: HashSet<EntityId> = w.solids.bodies.keys().copied().collect();
     let kind = match pattern.kind {
         PartKind::Gear => 0,

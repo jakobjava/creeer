@@ -35,8 +35,8 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // 31: 30 (26 (16 (oak_green, hand, steel_hardened) + the six G3.2 S0
     // rows + the four G3.2 steps 0-1 rows (charcoal_wood, clay_unfired,
     // clay_fired, fireclay)) + the four G3 hand-work rows (the three
-    // species bast, tallow)) + the G3.2 step-5 leather row.
-    assert_eq!(count("materials"), Some(31));
+    // species bast, tallow)) + the G3.2 step-5 leather row + the paper row.
+    assert_eq!(count("materials"), Some(32));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));

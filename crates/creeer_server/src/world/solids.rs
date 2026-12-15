@@ -118,12 +118,13 @@ pub(super) struct Solids {
     pub(super) foliage: BTreeMap<EntityId, u64>,
     /// Per-player blade orientation (`false`: across grain, `true`: along grain / cleave).
     pub(super) blade_turned: BTreeMap<String, bool>,
-    /// A two-legged tool's first setting placement (avatar → held entity,
-    /// datum body, datum point in that body's frame): the second placement
-    /// on a prick sets the legs' opening from the two datums, read in the
-    /// world at the second placement so a nudged body carries its datum
-    /// with it (research §4 step 5). Runtime only.
-    pub(super) divider_aims: BTreeMap<EntityId, (EntityId, EntityId, DVec3)>,
+    /// A two-point tool's first setting placement (avatar → held entity,
+    /// datum body, the stored prick point in that body's frame): the
+    /// second placement on a prick sets the legs' opening from the two
+    /// stored datums, read in the world at the second placement so a
+    /// nudged body carries its datum with it (research §4 step 5).
+    /// Runtime only.
+    pub(super) pair_datums: BTreeMap<EntityId, (EntityId, EntityId, DVec3)>,
     /// Staged promotions (C6): (solid, frame alignment) applied at commit.
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
     /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).

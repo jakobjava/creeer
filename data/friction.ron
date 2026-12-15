@@ -18,6 +18,8 @@
     (a: "ice", b: "ice", mu: 0.05),
     (a: "granite", b: "granite", mu: 0.7),
     (a: "spruce_bast", b: "spruce_bast", mu: 0.5),
+    // Paper sheet on itself (dry paper bands ~0.3–0.5; estimate).
+    (a: "paper", b: "paper", mu: 0.4),
     // Species bast against itself (G3 hand-work packs): rough fresh inner
     // bark, in spruce bast's band.
     (a: "pine_bast", b: "pine_bast", mu: 0.5),

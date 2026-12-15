@@ -14,7 +14,7 @@ use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{AvatarInput, PatternPrint, Target};
 use creeer_sim::items::Item;
-use creeer_sim::solid::{MARK_PRICK, FaceSurface, SolidBase, SolidBody};
+use creeer_sim::solid::{FaceSurface, MARK_PRICK, SolidBase, SolidBody};
 use std::time::Instant;
 
 /// Slab top (m, local z of the marks-test slab's upper face).
@@ -115,7 +115,9 @@ fn divider_stepping_requires_the_set_separation() {
     press(&mut w, ada, slab, matched);
     let solid = w.solids.bodies[&slab].clone();
     assert!(
-        prick_points(&solid).iter().any(|q| (*q - matched).length() <= 0.005),
+        prick_points(&solid)
+            .iter()
+            .any(|q| (*q - matched).length() <= 0.005),
         "a press at the set separation from the centre prick lays: {:?}",
         solid.marks
     );
@@ -193,13 +195,8 @@ fn pricking_through_a_thin_rod_lays_no_through_prick() {
     );
     let (spos, sturn) = w.piece_world_pose(slab).expect("slab pose");
     let rpos = spos + sturn * DVec3::new(0.0, 0.0, TOP + 0.001);
-    let rbody = super::solids::body_for_solid(
-        &rod,
-        rpos,
-        sturn,
-        w.items.densities.as_ref(),
-    )
-    .expect("rod body");
+    let rbody = super::solids::body_for_solid(&rod, rpos, sturn, w.items.densities.as_ref())
+        .expect("rod body");
     let rod_id = w.add_body(rbody, None);
     w.solids.bodies.insert(rod_id, rod);
     wait(&mut w, ada, 40);
@@ -248,12 +245,7 @@ fn printing_on_a_survival_server_is_refused() {
 /// One timed press: restage Ada beside `entity`, aim a Strike at its
 /// `local` point, and time every tick to the blow. Returns (worst,
 /// median) tick durations (µs) over the swing.
-fn timed_press(
-    w: &mut ServerWorld,
-    ada: EntityId,
-    entity: EntityId,
-    local: DVec3,
-) -> (u128, u128) {
+fn timed_press(w: &mut ServerWorld, ada: EntityId, entity: EntityId, local: DVec3) -> (u128, u128) {
     let (pos0, turn0) = w.piece_world_pose(entity).expect("the piece's pose");
     let beside = w.ground_under(pos0 - turn0 * DVec3::X * 0.45);
     super::trees_tests::put(w, ada, beside);
@@ -312,17 +304,14 @@ fn pricking_through_a_sheet_stays_in_the_tick_budget_with_marks_toward_the_cap()
         );
         let at = w.ground_under(spot + east * off) + up * 0.02;
         let turn = DQuat::from_rotation_arc(DVec3::Z, up);
-        let body = super::solids::body_for_solid(
-            &offcut,
-            at,
-            turn,
-            w.items.densities.as_ref(),
-        )
-        .expect("offcut body");
+        let body = super::solids::body_for_solid(&offcut, at, turn, w.items.densities.as_ref())
+            .expect("offcut body");
         let id = w.add_body(body, None);
         w.solids.bodies.insert(id, offcut);
     }
-    wait(&mut w, ada, 40);
+    // Let the staged scene come to rest (asleep bodies): the measured
+    // ticks are a resting bench scene's, not bodies still settling.
+    wait(&mut w, ada, 200);
     // The slab's marks toward the cap (2000 staged pricks): each
     // through-press commits the whole spec, marks included.
     {
@@ -338,6 +327,7 @@ fn pricking_through_a_sheet_stays_in_the_tick_budget_with_marks_toward_the_cap()
     let at = w.ground_under(spot + east * 0.9);
     let paper = print_paper(&mut w, ada, at, &pattern);
     lay_paper(&mut w, ada, paper, slab, (0.0, 0.0), 0.0);
+    wait(&mut w, ada, 120);
     let (lo, hi) = w.solids.bodies[&paper].bounds().expect("paper bounds");
     let top = (hi.z - lo.z) * 0.5;
     hold(&mut w, ada, recipe_item("awl"));

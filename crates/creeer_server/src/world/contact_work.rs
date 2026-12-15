@@ -19,6 +19,7 @@ use creeer_sim::solid::work::{Contact, apply_contact};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod lay;
 mod mark;
+mod print_sheet;
 
 impl ServerWorld {
     /// Pair friction of a head of material `head` on workpiece `workpiece` from
