@@ -8,7 +8,10 @@
 //! [`super::solids`]/built part solids), never by material, tool or activity:
 //! resolve the struck solid, cast once, size, lay the removed matter, charge
 //! wear, commit, then the registry's post-commit hook (built members
-//! re-slice through `after_part_cut`; the compound hook lands with GS-6).
+//! re-slice through `after_part_cut`; compound pieces rebuild, remap their
+//! node bonds and split at severed bonds, GS-6). A born compound from a fall
+//! (GS-8) is ordinary compound matter here: no pre-emption, no second path —
+//! a blow on its stem or a branch lands as this handler on that piece.
 //! Standing trees keep their own cast in `contact_standing.rs` (GS-9/GS-11).
 //! What comes off is laid by the applied cut's variant and surface (GS-2:
 //! no outcome label is ever read); the edge is the locked head's under its

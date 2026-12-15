@@ -8,7 +8,7 @@ use crate::tree_draw::{
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::trees::species::Outline;
-use creeer_sim::trees::{Part, Species, Tree};
+use creeer_sim::trees::{Species, Tree};
 
 /// A point on a skeleton branch at fraction `frac` of its node-along length (scaled tree
 /// frame), with the branch tangent there: where forks leave and foliage hangs, on the
@@ -85,13 +85,18 @@ fn tiered(species: &Species) -> bool {
 pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
     out: &mut PhysicsSnapshot,
     tree: &Tree,
-    part: &Part,
+    // The drawn span: (from, to, seed) up the stem (m, m, the tree's seed).
+    // Every branch in the span is drawn (GS-8: no saved-part record decides
+    // what hangs where; a down crown's pieces are solids drawn by `solid_view`,
+    // this draws only the notched standing upper whose span this is).
+    span: (f64, f64, u64),
     at: &Placing<F>,
     species: &Species,
     with_forks: bool,
     eye: DVec3,
 ) {
-    let kept = tree.kept(part);
+    let (from, to, seed) = span;
+    let kept = tree.branches_between(from, to);
     let tiers = tiered(species);
     // Every cluster carries the tree's own seed and species variation, so a felled
     // or notched crown is instanced in the standing tree's material (tree_draw::draw).
@@ -121,7 +126,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             for w in leader.nodes.windows(2) {
                 let (a, b) = (scale_pt(w[0].pos), scale_pt(w[1].pos));
                 let (lo, hi) = (a.z.min(b.z), a.z.max(b.z));
-                if hi < part.from || lo > part.to {
+                if hi < from || lo > to {
                     continue;
                 }
                 // Clip the segment to the part's span (lerp on z).
@@ -133,16 +138,8 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                         p.lerp(q, ((z - p.z) / (q.z - p.z)).clamp(0.0, 1.0))
                     }
                 };
-                let a2 = if a.z < part.from {
-                    clip(a, b, part.from)
-                } else {
-                    a
-                };
-                let b2 = if b.z > part.to {
-                    clip(a, b, part.to)
-                } else {
-                    b
-                };
+                let a2 = if a.z < from { clip(a, b, from) } else { a };
+                let b2 = if b.z > to { clip(a, b, to) } else { b };
                 rod(
                     &mut out.things,
                     at,
@@ -158,7 +155,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
         }
         for anchor in &skel.anchors[..skel.leader_anchors] {
             let p = scale_pt(anchor.pos);
-            if p.z < part.from || p.z > part.to {
+            if p.z < from || p.z > to {
                 continue;
             }
             let centre = (at.place)(p);
@@ -170,7 +167,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                 mass: if tiers { Mass::Tier } else { Mass::Clump },
                 species: at.species,
                 lod: lod_for_distance((centre - eye).length()),
-                seed: part.seed,
+                seed: seed,
                 variation,
             });
         }
@@ -247,7 +244,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
                     mass: Mass::Clump,
                     species: at.species,
                     lod: lod_for_distance((centre - eye).length()),
-                    seed: part.seed,
+                    seed: seed,
                     variation,
                 });
             }
@@ -262,7 +259,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             mass: Mass::Clump,
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
-            seed: part.seed,
+            seed: seed,
             variation,
         });
     }
@@ -294,7 +291,7 @@ pub(crate) fn branches<F: Fn(DVec3) -> DVec3>(
             mass: Mass::Tier,
             species: at.species,
             lod: lod_for_distance((centre - eye).length()),
-            seed: part.seed,
+            seed: seed,
             variation,
         });
     }
@@ -305,7 +302,7 @@ mod tests {
     use super::*;
     use crate::tree_draw::Placing;
     use creeer_math::glam::DQuat;
-    use creeer_sim::trees::{Part, Tree};
+    use creeer_sim::trees::Tree;
 
     #[test]
     fn felled_split_crown_keeps_its_leaders() {
@@ -326,14 +323,7 @@ mod tests {
         let (r_scale, h_scale) = creeer_sim::trees::skeleton::instance_scale(sp, skel, tree.dbh);
         let scale_pt = |p: DVec3| DVec3::new(p.x * r_scale, p.y * r_scale, p.z * h_scale);
         let trunk_top = skel.branches[0].nodes.last().expect("trunk").pos.z * h_scale;
-        let part = Part {
-            species: u16::try_from(idx).expect("few species"),
-            seed: 42,
-            dbh: tree.dbh,
-            from: trunk_top - 0.5,
-            to: tree.height,
-            cut: Vec::new(),
-        };
+        let (from, to) = (trunk_top - 0.5, tree.height);
         let mut snap = PhysicsSnapshot::default();
         let at = Placing {
             place: |p: DVec3| p,
@@ -344,7 +334,7 @@ mod tests {
         branches(
             &mut snap,
             &tree,
-            &part,
+            (from, to, 42),
             &at,
             sp,
             true,
@@ -365,7 +355,7 @@ mod tests {
         for leader in &leaders {
             for w in leader.nodes.windows(2) {
                 let (a, b) = (scale_pt(w[0].pos), scale_pt(w[1].pos));
-                if b.z < part.from || a.z > part.to {
+                if b.z < from || a.z > to {
                     continue;
                 }
                 expected += 1;
@@ -387,9 +377,7 @@ mod tests {
         // Leaves on the leaders: a foliage cluster near an in-span leader anchor.
         let anchor_hit = skel.anchors[..skel.leader_anchors].iter().any(|a| {
             let p = scale_pt(a.pos);
-            p.z >= part.from
-                && p.z <= part.to
-                && snap.foliage.iter().any(|f| (f.centre - p).length() < 0.35)
+            p.z >= from && p.z <= to && snap.foliage.iter().any(|f| (f.centre - p).length() < 0.35)
         });
         assert!(anchor_hit, "foliage hangs on a leader above the split");
     }
