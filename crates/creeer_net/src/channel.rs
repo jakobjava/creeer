@@ -6,7 +6,9 @@
 //! wire, headers counted) pays for every message as it is handed to renet; reliable messages
 //! wait in the server's outbox until the bucket can pay for them, and the snapshot takes what
 //! is left (never less than [`SNAPSHOT_FLOOR`], so the world keeps moving while a joining
-//! client is sent a large structure). renet itself is let send whatever it is given.
+//! client is sent a large structure), except while a large head message is waiting: then the
+//! snapshot yields below the floor so the bucket can accumulate what the head costs (see
+//! [`Pacer::snapshot_budget`]). renet itself is let send whatever it is given.
 
 use renet::{ChannelConfig, ConnectionConfig, SendType};
 use std::time::Duration;
@@ -69,6 +71,9 @@ pub fn config() -> ConnectionConfig {
 pub struct Pacer {
     tokens: f64,
     round: usize,
+    /// This round's refused head message, capped as in [`Self::may_send`] (bytes, message
+    /// overhead included). Set by a refusal, cleared by an approval and by [`Self::flush`].
+    pending: Option<usize>,
 }
 
 impl Default for Pacer {
@@ -76,6 +81,7 @@ impl Default for Pacer {
         Self {
             tokens: Self::BURST,
             round: 0,
+            pending: None,
         }
     }
 }
@@ -107,22 +113,66 @@ impl Pacer {
 
     /// Whether a reliable message of `len` bytes may go this round: if the bucket pays for
     /// it and still for a snapshot's floor (one larger than the bucket goes into debt).
-    pub fn may_send(&self, len: usize) -> bool {
+    ///
+    /// A refusal records the capped head as this round's pending claim on the bucket (see
+    /// [`Self::snapshot_budget`]); an approval clears it, because the approved head is
+    /// charged this round by [`Self::send`] and the snapshot must not reserve for it twice.
+    /// [`Self::send`] never touches the claim, so the round marker the session sends through
+    /// `send` ahead of an approved head cannot clear one: the next blocked head registers
+    /// its own claim here before that round's snapshot budget is asked for.
+    pub fn may_send(&mut self, len: usize) -> bool {
         let len = len.min(SNAPSHOT_MOST) + MESSAGE_OVERHEAD;
-        self.tokens >= self.cost(len, SNAPSHOT_FLOOR)
+        let allowed = self.tokens >= self.cost(len, SNAPSHOT_FLOOR);
+        self.pending = if allowed { None } else { Some(len) };
+        allowed
     }
 
-    /// Pays for a reliable message of `len` bytes.
+    /// Pays for a reliable message of `len` bytes. Does not touch the pending claim (see
+    /// [`Self::may_send`]).
     pub fn send(&mut self, len: usize) {
         self.tokens -= (len + MESSAGE_OVERHEAD) as f64;
         self.round += len + MESSAGE_OVERHEAD;
     }
 
     /// The bytes a snapshot may take this round.
+    ///
+    /// Audit M1: spending essentially all tokens above a small reserve every round starves
+    /// a large head forever, because approving it needs more tokens than one round's refill
+    /// (1066 2/3 bytes) while the snapshot keeps spending the refill. So while this round's
+    /// pending head costs more than one round's refill to approve next round (when `round`
+    /// is reset), the snapshot must leave that cost in the bucket after this round's flush:
+    /// it may take only the tokens above it, down to 1 byte instead of the floor, and the
+    /// bucket then climbs by about a refill a round until the head is approved (from a
+    /// drained bucket: two rounds; the failing-first test bounds it at 60). A head costing
+    /// no more than a refill cannot starve — a refill alone pays for it once the bucket has
+    /// climbed out of any debt at refill minus the floor snapshot a round — so smaller
+    /// heads keep the plain budget: at least [`SNAPSHOT_FLOOR`], at most [`SNAPSHOT_MOST`].
     pub fn snapshot_budget(&self) -> usize {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
         let left = (self.tokens - self.cost(0, 0)).max(0.0) as usize;
-        left.clamp(SNAPSHOT_FLOOR, SNAPSHOT_MOST)
+        let plain = left.clamp(SNAPSHOT_FLOOR, SNAPSHOT_MOST);
+        let Some(pending) = self.pending else {
+            return plain;
+        };
+        // Approving `pending` next round, when flush has reset `round` to 0.
+        #[allow(clippy::cast_precision_loss)]
+        let head_cost = (packets(pending) * PACKET_OVERHEAD
+            + pending
+            + SNAPSHOT_FLOOR
+            + MESSAGE_OVERHEAD
+            + PACKET_OVERHEAD) as f64;
+        let round_refill = BYTES_PER_SECOND * f64::from(SEND_EVERY) / f64::from(TICK_RATE);
+        if head_cost <= round_refill {
+            return plain;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss
+        )] // clamped to [1, SNAPSHOT_MOST]
+        let spare =
+            (self.tokens - self.cost(0, 0) - head_cost).clamp(1.0, SNAPSHOT_MOST as f64) as usize;
+        spare
     }
 
     /// Pays for a snapshot of `len` bytes.
@@ -130,10 +180,14 @@ impl Pacer {
         self.tokens -= (len + MESSAGE_OVERHEAD + PACKET_OVERHEAD) as f64;
     }
 
-    /// Ends the round: pays for the packets its reliable messages filled.
+    /// Ends the round: pays for the packets its reliable messages filled. Also drops the
+    /// pending claim: it is a claim on this round's snapshot budget only, and the next
+    /// round's `may_send` registers it again if the head is still blocked, so a head that
+    /// left the outbox between rounds cannot reserve against snapshots for ever.
     pub fn flush(&mut self) {
         self.tokens -= (packets(self.round) * PACKET_OVERHEAD) as f64;
         self.round = 0;
+        self.pending = None;
     }
 
     /// The bytes left (negative: in debt).
