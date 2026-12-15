@@ -71,19 +71,19 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 31 base rows + the example's basalt (its granite and oak replace in place;
+    // 32 base rows + the example's basalt (its granite and oak replace in place;
     // steel_hardened, W3-4, sits at 2, after steel_s235; the G3.2 rows (S0 at
     // 16..22, steps 0-1 after), the G3 hand-work rows (species bast and
-    // tallow after spruce_bast, pushing oak_green from 14 to 18) and the
-    // step-5 leather row after tallow (oak_green to 19) sit before
-    // the example's addition).
-    assert_eq!(materials.all().len(), 32);
+    // tallow after spruce_bast, pushing oak_green from 14 to 18), the
+    // step-5 leather row after tallow (oak_green to 19) and the paper row
+    // after spruce_bast (oak_green to 20) sit before the example's addition).
+    assert_eq!(materials.all().len(), 33);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[9].id, "granite");
-    assert_eq!(materials.all()[19].id, "oak_green");
-    assert_eq!(materials.all()[31].id, "basalt");
+    assert_eq!(materials.all()[20].id, "oak_green");
+    assert_eq!(materials.all()[32].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();
