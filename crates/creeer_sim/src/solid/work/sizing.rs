@@ -104,15 +104,12 @@ pub(super) fn plan(
             let normal_cos = (-into.dot(hit.normal)).clamp(0.0, 1.0);
             let e_useful = c.energy_j * normal_cos * normal_cos;
             let ext0 = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
-            let edge_span0 =
-                ext0.x * edge.x.abs() + ext0.y * edge.y.abs() + ext0.z * edge.z.abs();
+            let edge_span0 = ext0.x * edge.x.abs() + ext0.y * edge.y.abs() + ext0.z * edge.z.abs();
             let span = (0.45 * tip_radius)
                 .min(edge_span0.max(0.0) * 0.5)
                 .min(ext0.max_element() * 0.3)
                 .max(1e-4);
-            let span_into = ext0.x * into.x.abs()
-                + ext0.y * into.y.abs()
-                + ext0.z * into.z.abs();
+            let span_into = ext0.x * into.x.abs() + ext0.y * into.y.abs() + ext0.z * into.z.abs();
             let area = 4.0 * span * span;
             let mut depth = BLOW_TRANSFER * e_useful / (4.0 * sigma * span * span).max(1e-9);
             depth = depth.clamp(0.0, span_into.max(0.0));

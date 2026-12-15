@@ -154,7 +154,11 @@ impl Densities {
         // family path does (S7: strength follows consolidation — a
         // compacting bloom's law rises as its density recovers).
         let inv_sound: f64 = laws.iter().map(|(f, l)| f / l.density).sum();
-        let sound = if inv_sound > 0.0 { 1.0 / inv_sound } else { 0.0 };
+        let sound = if inv_sound > 0.0 {
+            1.0 / inv_sound
+        } else {
+            0.0
+        };
         let porosity = if density_kg_m3 > 0.0 && sound > 0.0 {
             (1.0 - density_kg_m3 / sound).clamp(0.0, 0.95)
         } else {

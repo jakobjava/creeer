@@ -55,7 +55,11 @@ impl HotDef {
             return Err(format!("hot_flow {}: shed names no material", self.id));
         }
         let flow = curve_of(self.flow, "hot flow", 1.0e4, 5.0e9)?;
-        if let Some((t, _)) = flow.points().iter().find(|(t, _)| !(100.0..=4000.0).contains(t)) {
+        if let Some((t, _)) = flow
+            .points()
+            .iter()
+            .find(|(t, _)| !(100.0..=4000.0).contains(t))
+        {
             return Err(format!(
                 "hot_flow {}: flow temperature {t} K outside [100, 4000]",
                 self.id

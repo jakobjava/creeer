@@ -77,12 +77,15 @@ impl ServerWorld {
                     // Liquid share across the phase's melting interval;
                     // the bulk books the solid share.
                     let liquid = match m.melting {
-                        Some(melt) if melt.liquidus > melt.solidus => {
-                            ((surface_k - melt.solidus) / (melt.liquidus - melt.solidus))
-                                .clamp(0.0, 1.0)
-                        }
+                        Some(melt) if melt.liquidus > melt.solidus => ((surface_k - melt.solidus)
+                            / (melt.liquidus - melt.solidus))
+                            .clamp(0.0, 1.0),
                         Some(melt) => {
-                            if surface_k < melt.solidus { 0.0 } else { 1.0 }
+                            if surface_k < melt.solidus {
+                                0.0
+                            } else {
+                                1.0
+                            }
                         }
                         None => 0.0,
                     };
@@ -101,7 +104,11 @@ impl ServerWorld {
                 bulk_density: density,
                 phase_fraction_solid: phase,
             });
-            self.lay(bulk, at + side * offset + up * 0.02, DQuat::from_rotation_arc(DVec3::Z, up));
+            self.lay(
+                bulk,
+                at + side * offset + up * 0.02,
+                DQuat::from_rotation_arc(DVec3::Z, up),
+            );
         }
     }
 

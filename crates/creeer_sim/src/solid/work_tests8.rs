@@ -75,7 +75,8 @@ fn bloom(d: &Densities, temp_k: f64) -> SolidBody {
 /// sphere dropping 0.5 m — energy m g h, radius from the sphere's mass.
 fn cam_contact(d: &Densities, solid: &SolidBody) -> Contact {
     let head = d.law("steel_hardened").expect("head steel row");
-    let tip_radius = creeer_math::det::cbrt(3.0 * 50.0 / (4.0 * std::f64::consts::PI * head.density));
+    let tip_radius =
+        creeer_math::det::cbrt(3.0 * 50.0 / (4.0 * std::f64::consts::PI * head.density));
     Contact {
         profile: ContactProfile::Blunt { tip_radius },
         hardness_pa: head.hardness,
@@ -214,7 +215,13 @@ fn a_cold_bloom_only_chips_under_the_same_blows() {
         assert!(!out.reshaped, "cold blow {k} compacted");
         if k == 0 {
             assert!(
-                matches!(out.cut, SolidCut::Plane { surface: FaceSurface::Flaked, .. }),
+                matches!(
+                    out.cut,
+                    SolidCut::Plane {
+                        surface: FaceSurface::Flaked,
+                        ..
+                    }
+                ),
                 "cold blow chips as today: {:?}",
                 out.cut
             );
@@ -339,12 +346,18 @@ fn an_invented_alloy_consolidates_and_a_curveless_metal_never_does() {
     );
     brass.alloy = shares;
     brass.heat = crate::heat_state::SolidHeat::uniform(900.0 + 273.15);
-    assert!(d.hot_for_solid(&brass).is_some(), "invented hot data resolves");
+    assert!(
+        d.hot_for_solid(&brass).is_some(),
+        "invented hot data resolves"
+    );
     let p_before = porosity_of(&d, &brass);
     let c = cam_contact(&d, &brass);
     for k in 0..60 {
         let out = strike(&d, &mut brass, &c, 0.0, 0.0);
-        assert!(out.shed.is_empty(), "invented brass sheds nothing (shed: None)");
+        assert!(
+            out.shed.is_empty(),
+            "invented brass sheds nothing (shed: None)"
+        );
         let _ = k;
     }
     let p_after = porosity_of(&d, &brass);

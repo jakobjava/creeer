@@ -18,8 +18,8 @@ use creeer_data::merge::Step;
 mod def;
 #[path = "hot.rs"]
 pub mod hot;
-pub use hot::{HotEntry, HotWork};
 use def::{AlloyDef, curve_of};
+pub use hot::{HotEntry, HotWork};
 
 /// One alloy family's property curves against composition and cooling.
 #[derive(Clone, Debug, PartialEq)]
