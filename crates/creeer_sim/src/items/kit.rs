@@ -69,10 +69,13 @@ pub struct Densities {
     palette: creeer_art::palette::Palette,
     friction: creeer_materials::FrictionTable,
     rock_law: Option<creeer_materials::RockLaw>,
+    alloys: creeer_materials::AlloyTable,
 }
 
 // The material-law facade (`law`, pair friction, spawn surfaces) over the same
 // tables, in its own file to keep this one under the line limit.
+#[path = "kit_alloy.rs"]
+mod alloy_impl;
 #[path = "kit_law.rs"]
 mod law_impl;
 
@@ -88,6 +91,7 @@ impl Densities {
             palette: creeer_art::palette::Palette::from_data(data)?,
             friction: creeer_materials::FrictionTable::from_data(data)?,
             rock_law: creeer_materials::RockLaw::from_data(data)?,
+            alloys: creeer_materials::AlloyTable::from_data(data)?,
         })
     }
 

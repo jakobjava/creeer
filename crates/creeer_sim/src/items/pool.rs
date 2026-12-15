@@ -209,12 +209,23 @@ impl LiquidPool {
         Some(())
     }
 
+    /// The sensible specific-heat curve of its composition (the `cp`
+    /// half of [`Self::alloy_enthalpy`], for callers building an enthalpy
+    /// with their own melting interval — the casting step's alloy curves).
+    pub fn sensible_curve(&self, table: &MaterialTable) -> Option<Curve> {
+        let mut rows: Vec<(f64, &Material)> = Vec::with_capacity(self.bulk.composition.len());
+        for (name, share) in &self.bulk.composition {
+            rows.push((*share, table.get(name)?));
+        }
+        Some(alloy_curves_of(&rows).0)
+    }
+
     /// Books a temperature on a bulk from an alloy curve: the temperature
     /// itself, the curve's *sensible* specific heat there as the bulk's
     /// specific heat (the one meaning that field has everywhere — latent
     /// heat lives in the curve and the phase fraction, never in it), and
     /// the solid fraction the curve implies there.
-    fn set_on(bulk: &mut Bulk, alloy: &Enthalpy, temperature_k: f64) {
+    pub(super) fn set_on(bulk: &mut Bulk, alloy: &Enthalpy, temperature_k: f64) {
         bulk.temperature = temperature_k;
         bulk.specific_heat = alloy.sensible_specific_heat(temperature_k);
         bulk.phase_fraction_solid = alloy.fraction_solid(alloy.at(temperature_k));
@@ -230,7 +241,7 @@ impl LiquidPool {
 /// capacity (hundreds of kelvin), then crawls back one sensible step per
 /// iteration and exhausts its iterations still hot. Bisection halves the
 /// bracket either way, to rounding in 200 steps.
-fn temperature_at_enthalpy(alloy: &Enthalpy, specific_enthalpy: f64, guess: f64) -> f64 {
+pub(super) fn temperature_at_enthalpy(alloy: &Enthalpy, specific_enthalpy: f64, guess: f64) -> f64 {
     let (mut lo, mut hi) = (guess, guess);
     let mut span = 1.0;
     for _ in 0..100 {
@@ -271,6 +282,13 @@ fn temperature_at_enthalpy(alloy: &Enthalpy, specific_enthalpy: f64, guess: f64)
 /// rows (a never-melting row contributes 0) — renormalising it would
 /// invent fusion energy per kg of alloy (LAWS 3).
 fn alloy_enthalpy_of(rows: &[(f64, &Material)]) -> Enthalpy {
+    let (specific_heat, melting) = alloy_curves_of(rows);
+    Enthalpy::new(&specific_heat, melting)
+}
+
+/// The two halves of [`alloy_enthalpy_of`]: the mass-weighted sensible
+/// specific-heat curve and the weighted melting interval.
+fn alloy_curves_of(rows: &[(f64, &Material)]) -> (Curve, Option<Melting>) {
     let mut breaks: Vec<f64> = rows
         .iter()
         .flat_map(|(_, row)| row.specific_heat.points().iter().map(|(t, _)| *t))
@@ -315,7 +333,7 @@ fn alloy_enthalpy_of(rows: &[(f64, &Material)]) -> Enthalpy {
             }
         })
     };
-    Enthalpy::new(&specific_heat, melting)
+    (specific_heat, melting)
 }
 
 #[cfg(test)]
