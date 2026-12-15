@@ -10,6 +10,9 @@ use super::hot_site::HotSite;
 use super::hot_site_data::ReductionTable;
 use super::hot_site_discover::Discovered;
 use super::hot_site_discover::HotSites;
+use super::hot_site_shaft::ShaftSite;
+use super::hot_site_shaft_data::ShaftParams;
+use super::hot_site_shaft_discover::ShaftDiscovered;
 use creeer_data::Data;
 use creeer_materials::MaterialTable;
 use creeer_materials::species::SpeciesTable;
@@ -32,6 +35,18 @@ impl HotSites {
         self.reduction_builds.set(self.reduction_builds.get() + 1);
         self.reduction = Some(match materials {
             Some(m) => ReductionTable::from_data_with_species(data, species.clone(), m).ok(),
+            None => None,
+        });
+    }
+
+    /// Attempts the shaft parameters once and caches the outcome
+    /// (the S4 twin of `attempt_reduction`): `shaft_params` becomes
+    /// `Some(params)` or `Some(None)`. Called at world construction.
+    pub(super) fn attempt_shaft(&mut self, data: &Data, materials: Option<&MaterialTable>) {
+        #[cfg(test)]
+        self.shaft_builds.set(self.shaft_builds.get() + 1);
+        self.shaft_params = Some(match materials {
+            Some(m) => ShaftParams::from_data_with_materials(data, m).ok(),
             None => None,
         });
     }
@@ -63,6 +78,35 @@ impl Entry {
     #[allow(clippy::float_cmp)] // bit-exact sync compares, see above
     pub(super) fn stale(&self, d: &Discovered) -> bool {
         d.charge != *self.site.charge_bulk()
+            || d.bed_row != self.bed_row
+            || d.bed_bulk.mass != self.site.bed_mass_kg()
+            || d.bed_bulk.temperature != self.site.bed_temperature_k()
+    }
+}
+
+/// A cached shaft site (S4) and its last written inside bulks (the
+/// stale snapshot: nodes top-first, then bloom, slag, residue).
+#[derive(Debug)]
+pub(super) struct ShaftEntry {
+    pub(super) piece: EntityId,
+    pub(super) solid: EntityId,
+    pub(super) bed: EntityId,
+    pub(super) bed_row: String,
+    pub(super) site: ShaftSite,
+    pub(super) snapshot: Vec<creeer_sim::items::Bulk>,
+}
+
+impl ShaftEntry {
+    pub(super) fn key(&self) -> (EntityId, EntityId, EntityId) {
+        (self.piece, self.solid, self.bed)
+    }
+
+    /// Whether the matter moved under this site: the whole written
+    /// inside-bulk set (bit-exact), the bed row, or the bed's
+    /// written mass/temperature differs from the discovered matter.
+    #[allow(clippy::float_cmp)] // bit-exact sync compares, as Entry::stale
+    pub(super) fn stale(&self, d: &ShaftDiscovered) -> bool {
+        d.inside_bulks != self.snapshot
             || d.bed_row != self.bed_row
             || d.bed_bulk.mass != self.site.bed_mass_kg()
             || d.bed_bulk.temperature != self.site.bed_temperature_k()

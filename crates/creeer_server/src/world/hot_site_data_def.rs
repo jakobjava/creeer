@@ -10,6 +10,7 @@ const DENSITY: Dimension = Dimension::MASS.div(Dimension::LENGTH.pow(3));
 const VELOCITY: Dimension = Dimension::LENGTH.div(Dimension::TIME);
 const DIFFUSIVITY: Dimension = Dimension::LENGTH.pow(2).div(Dimension::TIME);
 const MOLAR_ENERGY: Dimension = Dimension::ENERGY.div(Dimension::AMOUNT);
+const TEMPERATURE: Dimension = Dimension::TEMPERATURE;
 
 fn quantity(text: &str, dim: Dimension) -> Result<f64, String> {
     parse_as(text, dim).map_err(|e| format!("hearth: {e}"))
@@ -49,6 +50,15 @@ pub(super) struct RowDef {
     /// e.g. C(gr) for charcoal carbon; any constituent name).
     #[serde(default)]
     donor: String,
+    /// Formation-only fields: the solid partner constituent consumed
+    /// per mole of reactant, and the temperature floor (K) below
+    /// which the formation melt does not exist.
+    #[serde(default)]
+    partner: String,
+    #[serde(default)]
+    partner_per_mol: f64,
+    #[serde(default)]
+    min_temp: Option<String>,
 }
 
 impl RowDef {
@@ -138,6 +148,67 @@ impl RowDef {
                     reductant,
                     oxidised,
                     donor,
+                })
+            }
+            "formation" => {
+                let surface_a = self.surface_a;
+                let RowDef {
+                    species,
+                    partner,
+                    partner_per_mol,
+                    products,
+                    co_per_mol: co,
+                    carbon_per_mol: carbon,
+                    reductant,
+                    oxidised,
+                    donor,
+                    min_temp,
+                    ..
+                } = self;
+                if partner.is_empty()
+                    || reductant.is_empty()
+                    || oxidised.is_empty()
+                    || donor.is_empty()
+                {
+                    return Err(format!(
+                        "hearth {species}: a formation row needs partner, reductant, \
+                         oxidised and donor"
+                    ));
+                }
+                if products.is_empty() {
+                    return Err(format!("hearth {species}: formation names no products"));
+                }
+                for (_, nu) in &products {
+                    check("product stoichiometry", *nu, false)?;
+                }
+                check("partner_per_mol", partner_per_mol, false)?;
+                check("co_per_mol", co, false)?;
+                check("carbon_per_mol", carbon, true)?;
+                let min_temp_k = match &min_temp {
+                    Some(text) => quantity(text, TEMPERATURE)?,
+                    None => 0.0,
+                };
+                if min_temp.is_some() && !(min_temp_k > 0.0 && min_temp_k.is_finite()) {
+                    return Err(format!(
+                        "hearth {species}: min_temp must be a positive temperature"
+                    ));
+                }
+                Ok(Row::Formation {
+                    species,
+                    density,
+                    film,
+                    diffusivity,
+                    surface_a,
+                    activation,
+                    partner,
+                    partner_per_mol,
+                    products,
+                    co_per_mol: co,
+                    carbon_per_mol: carbon,
+                    reductant,
+                    oxidised,
+                    donor,
+                    min_temp_k,
                 })
             }
             other => Err(format!("hearth {}: unknown kind {other:?}", self.species)),

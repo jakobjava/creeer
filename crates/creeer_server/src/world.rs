@@ -23,10 +23,7 @@ pub const REACH: f64 = 500.0;
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS;
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`).
-///
-/// # Errors
-/// If the file is not there or is not a valid planet.
+/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`); errors if invalid.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
@@ -44,7 +41,7 @@ pub struct ServerWorld {
     pub planet: String,
     /// Ticks stepped.
     pub tick: u64,
-    /// For each body of `world`: its id, and the player whose avatar it is.
+    /// Per body: its id, and the player whose avatar it is.
     ids: Vec<EntityId>,
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
@@ -118,16 +115,14 @@ impl ServerWorld {
         self.add_unlifted_as(body, None)
     }
 
-    /// Hands out the next id without adding a body: compound pieces that are not
-    /// entities of their own still need ids from the same counter, so ids stay unique.
+    /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
 
-    /// Adds `body` where it is under the pre-allocated `id` (a compound piece
-    /// becoming the root of its own body keeps its solid id as its entity id).
+    /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
         self.world.add(body);
@@ -181,8 +176,7 @@ impl ServerWorld {
 
     /// Steers avatar `id` by `input` for the next step.
     pub fn steer(&mut self, id: EntityId, input: &AvatarInput) {
-        // Any movement key leaves the bench stance (and is then processed
-        // normally below): the stance is where the player chose to stand.
+        // Any movement key leaves the bench stance (then processed normally below).
         if input.walk.length_squared() > 0.0 || input.jump {
             self.clear_stance(id);
         }
@@ -272,6 +266,12 @@ mod hot_site_reduce;
 mod hot_site_reduce_charge;
 mod hot_site_registry;
 mod hot_site_seat;
+mod hot_site_shaft;
+mod hot_site_shaft_data;
+mod hot_site_shaft_discover;
+mod hot_site_shaft_form;
+mod hot_site_shaft_reduce;
+mod hot_site_shaft_step;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]

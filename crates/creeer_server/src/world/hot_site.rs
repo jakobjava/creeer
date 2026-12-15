@@ -219,7 +219,13 @@ impl HotSite {
 
     /// Bed mass now (kg): the lumps' total, ash and unburnt char included.
     pub fn bed_mass_kg(&self) -> f64 {
-        self.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum()
+        // Lumps plus the hearth ash sink (retired ash stays in the bed pile).
+        self.hearth
+            .lumps
+            .iter()
+            .map(|h| h.lump.mass_kg())
+            .sum::<f64>()
+            + self.hearth.ash_kg
     }
 
     /// Charge temperature now (K). Test-facing since stale compares

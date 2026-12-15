@@ -32,12 +32,11 @@
 //! fire step-7 refinement); the discovered airflow is 0 until an air
 //! mover is discovered (the bellows branch feeds `airflow_m3_s`).
 
-use super::hot_site_registry::Entry;
-use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected};
+use super::hot_site_registry::{Entry, ShaftEntry};
+use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected, solid_geom};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
-use creeer_sim::heat_state::{min_thickness, surface_area};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 
 /// One discovered site's matter, cloned out of the world for building and
@@ -67,13 +66,13 @@ impl Discovered {
 /// The world's hot sites: derived each call, cached between calls.
 #[derive(Debug, Default)]
 pub(super) struct HotSites {
-    entries: Vec<Entry>,
+    pub(super) entries: Vec<Entry>,
     /// Crucible/bed ids of the last 10 Hz discovery pass (built entries
     /// and discoverable-but-unbuildable matter alike): the membership
     /// cache `hot_site_member` answers from, so the per-tick laying path
     /// never re-runs discovery (fix round 1, item 1; LAWS 11 worst tick).
     /// Refreshed only inside `hot_sites_step`; at most one island stale.
-    members: std::collections::BTreeSet<EntityId>,
+    pub(super) members: std::collections::BTreeSet<EntityId>,
     /// Test-only discovery counter (fix round 1, item 1): incremented by
     /// every `discover_hot_sites` run so tests can prove the per-tick
     /// path runs none. No production behaviour reads it.
@@ -90,6 +89,14 @@ pub(super) struct HotSites {
     /// proves construction attempts once and steps parse zero times.
     #[cfg(test)]
     pub(super) reduction_builds: std::cell::Cell<u64>,
+    /// Discovered shaft sites (S4, `hot_site_shaft_discover.rs`),
+    /// cached between calls like `entries`.
+    pub(super) shaft_entries: Vec<ShaftEntry>,
+    /// Shaft pack parameters (S4): attempted once at construction
+    /// like `reduction`; inner `None` is a cached load failure.
+    pub(super) shaft_params: Option<Option<super::hot_site_shaft_data::ShaftParams>>,
+    #[cfg(test)]
+    pub(super) shaft_builds: std::cell::Cell<u64>,
 }
 
 /// The charge bulk discovery picks inside a crucible: the first
@@ -129,7 +136,7 @@ impl ServerWorld {
 
     /// The seat of body `id` (local box `half`) on solid `sid` at `scentre`
     /// with projected range `(slo, shi)` in `basis`.
-    fn seat_of(
+    pub(super) fn seat_of(
         &self,
         id: EntityId,
         half: DVec3,
@@ -150,6 +157,35 @@ impl ServerWorld {
         })
     }
 
+    /// First seated fuel bulk on the solid (entity order): its
+    /// dominant constituent names a row carrying reaction data.
+    pub(super) fn find_seated_bed(
+        &self,
+        scentre: DVec3,
+        slo: DVec3,
+        shi: DVec3,
+        basis: (DVec3, DVec3, DVec3),
+    ) -> Option<(EntityId, Bulk, String)> {
+        let densities = self.items.densities.as_ref()?;
+        for (bid, item) in &self.items.bodies {
+            let Item::Bulk(b) = item else { continue };
+            let Some(name) = dominant(b) else { continue };
+            let Some(row) = densities.material(name) else {
+                continue;
+            };
+            if row.reaction.is_none() || b.mass <= 0.0 {
+                continue;
+            }
+            let Some(seat) = self.seat_of(*bid, heap_half(b), scentre, slo, shi, basis) else {
+                continue;
+            };
+            if seat.seated() {
+                return Some((*bid, b.clone(), name.to_owned()));
+            }
+        }
+        None
+    }
+
     /// Discovers hot sites from the matter now (see the module docs).
     fn discover_hot_sites(&self) -> Vec<Discovered> {
         #[cfg(test)]
@@ -168,45 +204,16 @@ impl ServerWorld {
             let Some(basis) = frame(scentre) else {
                 continue;
             };
-            let Some((blo, bhi)) = solid.bounds() else {
+            let Some(geom) = solid_geom(solid, scentre, sturn, basis) else {
                 continue;
             };
-            let shalf = (bhi - blo) * 0.5;
-            let scentre_local = (blo + bhi) * 0.5;
-            let (slo, shi) = {
-                // Project the solid's own corners about its body centre,
-                // then shift by the bounds centre's offset in the frame.
-                let (lo, hi) = projected(scentre, sturn, shalf, basis);
-                let off = sturn * scentre_local;
-                let o = DVec3::new(off.dot(basis.0), off.dot(basis.1), off.dot(basis.2));
-                (lo + o, hi + o)
-            };
-            let top_area = (shi.x - slo.x) * (shi.y - slo.y);
-            let volume = (shi.x - slo.x) * (shi.y - slo.y) * (shi.z - slo.z);
-            let surface = surface_area(solid);
-            let thickness = min_thickness(solid);
-            if !(top_area > 0.0 && volume > 0.0 && surface > 0.0 && thickness > 0.0) {
-                continue;
-            }
+            let (slo, shi) = (geom.slo, geom.shi);
+            let top_area = geom.top_area_m2;
+            let volume = geom.volume_m3;
+            let surface = geom.surface_area_m2;
+            let thickness = geom.thickness_m;
             // Bed: first seated fuel bulk in entity order.
-            let mut bed_found: Option<(EntityId, Bulk, String)> = None;
-            for (bid, item) in &self.items.bodies {
-                let Item::Bulk(b) = item else { continue };
-                let Some(name) = dominant(b) else { continue };
-                let Some(row) = densities.material(name) else {
-                    continue;
-                };
-                if row.reaction.is_none() || b.mass <= 0.0 {
-                    continue;
-                }
-                let Some(seat) = self.seat_of(*bid, heap_half(b), scentre, slo, shi, basis) else {
-                    continue;
-                };
-                if seat.seated() {
-                    bed_found = Some((*bid, b.clone(), name.to_owned()));
-                    break;
-                }
-            }
+            let bed_found = self.find_seated_bed(scentre, slo, shi, basis);
             // Crucible: first seated hollow piece holding a bulk charge.
             let mut crucible_found: Option<(EntityId, Piece, Bulk)> = None;
             for (cid, item) in &self.items.bodies {
@@ -222,6 +229,12 @@ impl ServerWorld {
                 let Form::Block { size } = p.form else {
                     continue;
                 };
+                // Shaft-shaped cavities are the bloomery's (S4), not
+                // crucibles: one piece, one site kind (see
+                // hot_site_shaft_discover).
+                if super::hot_site_shaft_discover::shaft_shaped(p, inside) {
+                    continue;
+                }
                 let Some(seat) = self.seat_of(*cid, size * 0.5, scentre, slo, shi, basis) else {
                     continue;
                 };
@@ -367,6 +380,8 @@ impl ServerWorld {
                 body.solver.set_mass(&mut body.structure, 0, mass);
             }
         }
+        // Bloomery shafts (S4) step beside the crucible sites.
+        self.shaft_sites_step(dt);
     }
 }
 

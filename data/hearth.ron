@@ -88,4 +88,75 @@
         oxidised: "CO2",
         donor: "C(gr)",
     ),
+    // Hematite overall-via-CO reduction (G3.2 S4 bloomery, ADR-0056
+    // S4 addendum): Fe2O3(cr) + 3 CO -> 2 Fe + 3 CO2 as ONE row, the
+    // bench-supported form (staged FeO->Fe equilibrium needs 46-79 %
+    // CO from the species Gibbs energies — pack-benched — while the
+    // stratified parcel's layers carry at most ~28 % CO; the overall
+    // driving stays positive at every shaft temperature). Density
+    // restates the `hematite` mineral row (5260 kg/m3).
+    // Film 0.15 m/s: the Wakao-Kaguei packed-bed correlation the
+    // hearth booking uses, at a shaft superficial velocity of
+    // ~0.2 m/s and 1200 K (Sh ~ 7 on a 10 mm grain) — the shaft's
+    // forced draught, not the crucible's stagnant limit.
+    // Diffusivity 1e-4 m2/s: the hematite->magnetite product layer
+    // cracks and pores on the phase change (packed-bed hematite
+    // pellets measure effective diffusivities up to ~1e-4 m2/s;
+    // flagged estimate at that cracked-pellet end).
+    // Surface: apparent activation 90 kJ/mol inside the hematite-CO
+    // band (~60-120 kJ/mol by step and grain); a = 1e4 m/s puts the
+    // surface velocity above the film velocity across 900-1200 C
+    // (compendia report hematite-CO as film/layer-controlled there;
+    // flagged estimate). carbon_per_mol 1.5: the shaft CO cycle net
+    // (Fe2O3 + 3/2 C -> 2 Fe + 3/2 CO2, the S3 cycle book).
+    // metal_species "Fe(a)": phase selection takes the liquid
+    // variant above the solid's range (the S3 Cu/Sn rule).
+    (
+        species: "Fe2O3(cr)",
+        kind: "reduction",
+        density: "5260 kg/m^3",
+        film: "0.15 m/s",
+        diffusivity: "1e-4 m^2/s",
+        surface_a: 1.0e4,
+        activation: "90 kJ/mol",
+        metal: "iron_bloom",
+        metal_species: "Fe(a)",
+        metal_atoms: 2.0,
+        co_per_mol: 3.0,
+        carbon_per_mol: 1.5,
+        reductant: "CO",
+        oxidised: "CO2",
+        donor: "C(gr)",
+    ),
+    // Fayalite slag formation (S4): SiO2(a-qz) + Fe2O3(cr) + 0.888 CO
+    // -> Fe2SiO4(cr) + 0.888 CO2 + 0.056 O2, per mole of the reactant
+    // silica (partner Fe2O3 one mole per mole; the wustite-route
+    // stoichiometry of research 1.4.3 folded to the overall ore
+    // species the shaft inventories carry — atom balance pinned by
+    // the table validation). Density restates the `quartz` mineral
+    // row (2650 kg/m3). Surface: slag-forming reaction kinetics,
+    // apparent activation 100 kJ/mol (slag/melt reaction band
+    // ~80-120 kJ/mol, flagged estimate); a = 1e4 m/s. min_temp is the
+    // slag_fayalite row's solidus (1150 C, data/materials/
+    // engineering.ron): below it there is no melt for the reaction
+    // to run in, however favourable the solid Gibbs balance.
+    // carbon_per_mol 0.444: the same shaft CO cycle net as above.
+    (
+        species: "SiO2(a-qz)",
+        kind: "formation",
+        density: "2650 kg/m^3",
+        film: "0.05 m/s",
+        diffusivity: "2e-5 m^2/s",
+        surface_a: 1.0e4,
+        activation: "100 kJ/mol",
+        partner: "Fe2O3(cr)",
+        partner_per_mol: 1.0,
+        products: [("Fe2SiO4(cr)", 1.0), ("O2", 0.056)],
+        co_per_mol: 0.888,
+        carbon_per_mol: 0.444,
+        reductant: "CO",
+        oxidised: "CO2",
+        donor: "C(gr)",
+        min_temp: Some("1150 °C"),
+    ),
 ]
