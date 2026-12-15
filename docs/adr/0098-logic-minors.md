@@ -1,4 +1,4 @@
-# ADR-00XX: Logic audit minors (audit-electric m2–m7)
+# ADR-0098: Logic audit minors (audit-electric m2–m7)
 
 - **Status:** Accepted (agent/fix-audit-logic-minors; number assigned at merge)
 - **Context:** `docs/audits/audit-electric.md` on g3 (`3fd84a25`), minors m2–m7 in
