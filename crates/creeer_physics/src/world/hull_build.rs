@@ -20,7 +20,7 @@ fn owner_map_into(faces: &[[usize; 3]], out: &mut Vec<((usize, usize), usize)>) 
             out.push(((t[k], t[(k + 1) % 3]), f));
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out.sort_by_key(|a| a.0);
     let mut w = 0usize;
     for r in 0..out.len() {
         let entry = out[r];
@@ -226,9 +226,9 @@ pub(super) fn merge(
     // Bucket triangles by root in one ascending pass (the same member
     // order the per-root filter produced, without rescanning per root).
     let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); roots.len()];
-    for f in 0..triangles.len() {
+    for (f, &root) in groups.iter().enumerate() {
         let slot = roots
-            .binary_search(&groups[f])
+            .binary_search(&root)
             .expect("a triangle's root is listed");
         buckets[slot].push(f);
     }
