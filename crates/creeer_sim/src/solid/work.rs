@@ -94,6 +94,9 @@ mod tests7;
 #[cfg(test)]
 #[path = "work_tests8.rs"]
 mod tests8;
+#[cfg(test)]
+#[path = "work_tests9.rs"]
+mod tests9;
 
 /// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume
 /// (m³) a head of hardness `hardness_pa` (Pa) loses to a blow of
