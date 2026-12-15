@@ -214,16 +214,18 @@ fn has_split_face(w: &ServerWorld, id: EntityId) -> bool {
 }
 
 #[test]
-fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches() {
+fn yawing_the_held_axe_a_quarter_turn_cleaves_where_the_unyawed_blow_notches() {
     // GS-3 (audit row 11, ADR-0071 D2b): no blade mode — the blow's edge is
     // the held axe's own edge axis in its pose at the blow. The edge runs
     // along the haft. Haft across the log's grain: the blow notches —
     // CutWood only, "the groove deepens". Haft turned a quarter about up
     // onto the grain (the Turn action; measured: the natural carry sits
-    // diagonal here, so staging names the target haft direction): the
-    // same edge cleaves (ADR-0048) — Split faces, a long split run out
-    // where the notch took a V.
-    let run = |rolled: bool| -> (f64, Vec<String>, bool) {
+    // diagonal here, so staging names the target haft direction via
+    // `steer_haft_along` — a yaw staging, not the Roll action about the
+    // haft, which leaves the haft-parallel edge invariant): the same
+    // edge cleaves (ADR-0048) — Split faces, a long split run out where
+    // the notch took a V.
+    let run = |yawed: bool| -> (f64, Vec<String>, bool) {
         let (mut w, ada, id, _at, _way) = log_and_ada();
         steel_axe(&mut w, ada);
         wait(&mut w, ada, 30);
@@ -231,7 +233,7 @@ fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches()
         let before = w.solids.bodies[&id].volume();
         let grain = grain_world(&w, id);
         let up = w.world.bodies[w.index(ada).unwrap()].structure.position[0].normalize();
-        let turn = if rolled {
+        let turn = if yawed {
             steer_haft_along(&mut w, ada, grain)
         } else {
             steer_haft_along(&mut w, ada, grain.cross(up))
@@ -264,18 +266,18 @@ fn rolling_the_held_axe_a_quarter_turn_cleaves_where_the_unrolled_blow_notches()
     let (notch_vol, notch_notes, notch_split) = run(false);
     let (cleave_vol, cleave_notes, cleave_split) = run(true);
     println!(
-        "unrolled removed {notch_vol:.3e} m3 notes {notch_notes:?}; \
-         rolled removed {cleave_vol:.3e} m3 notes {cleave_notes:?}"
+        "unyawed removed {notch_vol:.3e} m3 notes {notch_notes:?}; \
+         yawed removed {cleave_vol:.3e} m3 notes {cleave_notes:?}"
     );
-    assert!(notch_vol > 0.0, "the unrolled blow bit nothing");
+    assert!(notch_vol > 0.0, "the unyawed blow bit nothing");
     assert!(
         !notch_split && notch_notes.iter().any(|n| n.contains("groove")),
-        "unrolled must notch, not cleave: split {notch_split}, notes {notch_notes:?}"
+        "unyawed must notch, not cleave: split {notch_split}, notes {notch_notes:?}"
     );
-    assert!(cleave_vol > 0.0, "the rolled blow bit nothing");
+    assert!(cleave_vol > 0.0, "the yawed blow bit nothing");
     assert!(
         cleave_split && cleave_notes.iter().any(|n| n.contains("split")),
-        "rolled must cleave along the grain: split {cleave_split}, notes {cleave_notes:?}"
+        "yawed must cleave along the grain: split {cleave_split}, notes {cleave_notes:?}"
     );
     // Measured on this staging (deterministic): the cleave out-removes the
     // notch ~60x. First principles (ADR-0048 integrals): the wedge pays
