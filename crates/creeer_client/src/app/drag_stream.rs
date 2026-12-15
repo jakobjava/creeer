@@ -266,3 +266,24 @@ mod wiring_tests {
         assert!(!target_on_solid(c, None), "ground never streams");
     }
 }
+
+#[cfg(test)]
+mod fly_drain_tests {
+    /// Round 3 item 2: a mech stop queued while flying drains without
+    /// first walking (the fly branch's own drain, restored from g3).
+    #[test]
+    fn a_mech_stop_queued_while_flying_drains_without_walking() {
+        let mut view =
+            crate::planet_view::PlanetView::singleplayer(true).expect("a game");
+        view.mech
+            .queue
+            .push(creeer_net::message::Command::Mech(
+                creeer_net::message::MechCommand::ToggleBrake(3),
+            ));
+        crate::app::planet::drain_fly_queue(&mut view);
+        assert!(
+            view.mech.queue.is_empty(),
+            "the fly drain sent the queued stop without walking"
+        );
+    }
+}
