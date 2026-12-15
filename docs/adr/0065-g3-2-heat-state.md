@@ -1508,7 +1508,7 @@ New `enclosure/wall.rs` + `enclosure/hollow.rs`;
 | Gradient episode rigs (fix round blocker 3, three rigs) | **Steady hold** (planar clay L 0.20 m at a 732 K steady gradient > shock 350 K, held 7 days at dt 60 s): damage **0.03788 at day 1 and 0.03788 at day 7** (growth 0 ≤ 0.01, total < 0.5). **Planar fast vs slow** (one-face WallIsland, L 0.10 m stated rig — the §2.4 thin-brick row; cavity step to 1473 K vs 72 h ramp, same 1400 K hot-face peak): fast **0.08293**, slow **0.03860** (ratio 0.465 ≤ ½). **Lump block** (uniform heating to the same 900 K core peak, retained additional rig): fast **0.01121** (max gradient 612 K) vs slow 72 h ramp **0.00000** (max 17 K) |
 | Crack → leak → sag (step-4 pile + clay wall; wall driven past its 1050 °C service limit standalone to damage 0.0912) | Rebuild books leak **0.182 m²** (control 0.0000); final bed **125 °C vs control 213 °C (−88 K**, band ≥50 K stated in the test) and final gas 31 °C vs 269 °C; combined solid+gas+wall energy ledger rel **3.4e-13** |
 | No regression | Step-4 enclosure sweep, hearth sweep/strata, fuel and heat suites green unchanged (74 tests in the targeted run); step-4 golden values pinned (above) plus a bit-identical-rebuild determinism assert |
-| Perf (minor 9) | 60-node wall island (30 solids): **≤0.5 ms/step asserted**, worst-of-5-reps × 200 steps measured **33 µs/step** unloaded (0.66 % of the 5 ms tick) and **108 µs/step** under parallel load (2.2 %; reviewer measured 139 µs) — node count asserted == 60, the §5.4 bound |
+| Perf (minor 9) | 60-node wall island (30 solids): **≤0.5 ms/step asserted** (was `<` the whole 5 ms tick pre-fix; reviewer measured 139 µs/step worst-of-5 under load). Estimator corrected to the step-3b window form after the plain rep-mean worst-of-5 proved preemption-dominated on this machine (CPU 100% from parallel agents; rep means swung 227 µs–1.47 ms at identical code): each of 5 reps searches up to 40 windows of 50 steps for a clean window (every step ≤0.5 ms), genuine cost fails every window. Measured worst clean-window max 55–495 µs/step across runs (0.4–9.9 % of the tick; unloaded rep means ~33 µs) — node count asserted == 60, the §5.4 bound |
 
 ### Measured and rejected
 
@@ -1555,13 +1555,13 @@ New `enclosure/wall.rs` + `enclosure/hollow.rs`;
 
 No tick work added (no production caller yet, by design — the
 registry remains rig-driven). Wall island step measured above:
-≤0.5 ms/step asserted, 33 µs/step worst-rep (108 µs under load)
-for the full 60-node bound at dt 0.1 s (0.7–2.2 % of the 5 ms
-worst tick); the enclosure step's cavity book is
-O(lumps + wall units) arithmetic on top of the unchanged hearth
-step, and bond severing runs only on damage increases (never
-O(bonds) per step unconditionally). Rebuild adds one face-area
-pass per stated wall solid.
+≤0.5 ms/step asserted (window estimator, minor 9 correction),
+clean-window maxima 55–495 µs/step for the full 60-node bound
+at dt 0.1 s under 100 % machine load; the enclosure step's
+cavity book is O(lumps + wall units) arithmetic on top of the
+unchanged hearth step, and bond severing runs only on damage
+increases (never O(bonds) per step unconditionally). Rebuild
+adds one face-area pass per stated wall solid.
 
 ### Fix round 1 dispositions (2026-12-13, REVIEW.md 03:19 FIX FIRST @ `5c9675a2`)
 
