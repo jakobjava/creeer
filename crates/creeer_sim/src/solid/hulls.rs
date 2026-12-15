@@ -2,7 +2,7 @@
 //! [`super::MAX_PHYSICS_HULLS`] hulls, excess cells merged by least
 //! volume bloat. Derived data, rebuilt per commit (rule d).
 
-use super::{MAX_PHYSICS_HULLS, SolidBody};
+use super::{ConvexCell, MAX_PHYSICS_HULLS, SolidBody};
 use creeer_math::glam::DVec3;
 use creeer_physics::world::hull::Hull;
 use std::cell::RefCell;
@@ -92,7 +92,7 @@ impl SolidBody {
             groups.insert(
                 id,
                 Group {
-                    verts: c.vertices.clone(),
+                    members: vec![id],
                     vol: c.volume,
                     lo,
                     hi,
@@ -125,7 +125,7 @@ impl SolidBody {
             }
             let mut gb = groups.remove(&key.j).expect("priced group");
             let ga = groups.get_mut(&key.i).expect("priced group");
-            ga.verts.append(&mut gb.verts);
+            ga.members.append(&mut gb.members);
             ga.vol += gb.vol;
             ga.lo = ga.lo.min(gb.lo);
             ga.hi = ga.hi.max(gb.hi);
@@ -152,18 +152,62 @@ impl SolidBody {
             .into_iter()
             .filter_map(|id| groups.remove(&id))
             .filter_map(|g| {
-                let (hull, centroid) = hull_cached(&g.verts)?;
+                let pts = boundary_verts(&cells, &g.members);
+                let (hull, centroid) = hull_cached(&pts)?;
                 Some(hull.about(about - centroid))
             })
             .collect()
     }
 }
 
-/// One greedy-merge group: its cells' vertices (for the final hull),
-/// summed volume, bounding box (the bloat arithmetic) and a version
-/// stamping its heap entries.
+/// Vertices on the union's boundary faces (every hull vertex of the
+/// union lies on one): a face is interior when another member cell
+/// carries the opposite coplanar face. Exact-duplicate corners are
+/// dropped (first occurrence kept). The hull of this set is the hull
+/// of all member vertices — interior corners cannot be extreme.
+fn boundary_verts(cells: &[ConvexCell], members: &[u32]) -> Vec<DVec3> {
+    type Key = (i64, i64, i64, i64);
+    let key = |n: DVec3, off: f64| -> Key {
+        (
+            (n.x * 1e6).round() as i64,
+            (n.y * 1e6).round() as i64,
+            (n.z * 1e6).round() as i64,
+            (off * 1e6).round() as i64,
+        )
+    };
+    let mut first: HashMap<Key, u32> = HashMap::new();
+    for &ci in members {
+        for f in &cells[ci as usize].faces {
+            first.entry(key(f.normal, f.offset)).or_insert(ci);
+        }
+    }
+    let mut seen: std::collections::HashSet<(u64, u64, u64)> = std::collections::HashSet::new();
+    let mut pts = Vec::new();
+    for &ci in members {
+        let cell = &cells[ci as usize];
+        for f in &cell.faces {
+            let interior = first
+                .get(&key(-f.normal, -f.offset))
+                .is_some_and(|&other| other != ci);
+            if interior {
+                continue;
+            }
+            for &vi in &f.ring {
+                let p = cell.vertices[vi];
+                if seen.insert((p.x.to_bits(), p.y.to_bits(), p.z.to_bits())) {
+                    pts.push(p);
+                }
+            }
+        }
+    }
+    pts
+}
+
+/// One greedy-merge group: its member cell indices (for the final
+/// boundary hull), summed volume, bounding box (the bloat
+/// arithmetic) and a version stamping its heap entries.
 struct Group {
-    verts: Vec<DVec3>,
+    members: Vec<u32>,
     vol: f64,
     lo: DVec3,
     hi: DVec3,
