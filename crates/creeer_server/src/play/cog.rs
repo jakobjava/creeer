@@ -349,16 +349,22 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
     // The bench structure keeps the root's id (the last part fastened in).
     let bench_id = root;
 
-    // The holdfast: forged bars as one made item, tapped into the dog slot past
-    // the blank's east edge, its tip down the blank's east face to the bench top,
-    // shank angled in the slot. A made item's body is one convex hull about its
-    // bars, so its diagonal face (shank foot to tip) is real geometry the jam must
-    // reckon with: the bend is placed (at the chosen lean) so the tip's end
-    // reaches the bench top (west face flush the blank's east face, the east
-    // stop) and the shank passes through the slot's middle at the bench top —
-    // diagonal on the slot's west corner, shank wedged across the slot: the jam
-    // (measured, ADR-00XX). Through solid top slab instead, the hull explodes.
-    let hf = jam_holdfast(&mut w, &sc);
+    // Bench and blank settle first, unaided: the jam's wedge is tapped
+    // home afterwards on the settled bench (round 3, ANSWERS 09:26 shared
+    // with `fix-audit-fasteners-side`), because jamming before the settle
+    // loses its bite as the blank creeps east during it (measured at the
+    // prescribed C24 bearing: east held 0 N). The holdfast itself — forged
+    // bars as one made item, tapped into the dog slot past the blank's east
+    // edge, its tip down the blank's east face to the bench top, shank
+    // angled in the slot — is `jam_home` (`cog_jam.rs`): the bend is
+    // placed so the tip's end reaches the bench top (west face flush the
+    // blank's east face, the east stop) and the shank passes through the
+    // slot's middle at the bench top, diagonal on the slot's corners, then
+    // hammerstone drops drive the wedge tight.
+    for _ in 0..150 {
+        w.step();
+    }
+    let hf = jam::jam_home(&mut w, &sc);
 
     let site = CogSite {
         bench: bench_id,
@@ -368,8 +374,29 @@ pub fn cog_world(terrain: Arc<Terrain>) -> (ServerWorld, CogSite) {
         east,
         north,
     };
-    // Settled: the jam takes its bite and everything rests.
-    for _ in 0..150 {
+    // Sustained load through the final settle (round-2 bounded attempt,
+    // ANSWERS 11:38(a)): one hammerstone lump dropped a hand's breadth
+    // onto the stub's top end and left resting there, so the wedge takes
+    // its bite under a sustained contact load — the order a player's
+    // hold-and-tap works in, contact-driven only.
+    let basalt = creeer_sim::items::kit::Densities::from_data(&w.data)
+        .expect("densities")
+        .of("basalt")
+        .expect("basalt in the packs");
+    let stone = creeer_sim::items::Piece::solid(
+        "basalt",
+        basalt,
+        creeer_sim::items::Form::Lump {
+            size: DVec3::new(0.10, 0.08, 0.06),
+        },
+    );
+    w.add_item(
+        creeer_sim::items::Item::Piece(stone, Vec::new()),
+        site.at(0.178, 1.30, CogSite::SLAB_Z),
+        false,
+    );
+    // Settled: the jam's bite taken under the load, everything rests.
+    for _ in 0..30 {
         w.step();
     }
     (w, site)
