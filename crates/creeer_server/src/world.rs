@@ -55,8 +55,7 @@ pub struct ServerWorld {
     next_id: u32,
     /// Where avatars first appear: on land, on the ground.
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2: their players'
-    /// machines predict them in the same).
+    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player (F7.2, `creeer_sim::lod`).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -100,12 +99,11 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed or rig-registered.
+    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): players drop/dig freely within 500 m; others, only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2, `hot_site.rs`): crucible charges heating in built
-    /// hearths, derived and stepped at 10 Hz; derived state — saves hold the matter.
+    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
 }
 

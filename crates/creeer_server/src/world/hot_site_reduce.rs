@@ -125,7 +125,10 @@ impl HotSite {
         self
     }
 
-    /// The cumulative conversion books (see [`ReductionBook`]).
+    /// The cumulative conversion books (see [`ReductionBook`]). No
+    /// production reader yet (the rig tests are the consumer); the
+    /// allowance is deliberate, like `set_airflow_m3_s`.
+    #[allow(dead_code)]
     pub fn reduction_book(&self) -> &ReductionBook {
         &self.book
     }

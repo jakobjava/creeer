@@ -12,6 +12,7 @@ use creeer_sim::items::pool::LiquidPool;
 use std::time::Instant;
 
 #[test]
+#[allow(clippy::cast_possible_truncation)] // exact multiple (1800 s at 0.1 s)
 fn tin_oxide_charge_yields_a_tin_pool_through_the_same_path() {
     // 1 kg cassiterite (SnO2(cr)) + charge carbon + flux on the same
     // stratified rig (2 kg bed, 300 L/min): metallic tin accumulates in

@@ -216,10 +216,13 @@ pub(super) struct ReductionTable {
 
 impl ReductionTable {
     /// Parses one pack file's rows against the shipped species table.
+    /// Test-facing (the made-up-material arm); the allowance at each
+    /// item below marks that deliberate test-only surface.
     ///
     /// # Errors
     /// If a row does not parse, a species it names is unknown, or a
     /// species repeats.
+    #[allow(dead_code)]
     pub(super) fn parse(text: &str) -> Result<Self, String> {
         let defs: Vec<RowDef> = ron_list(text).map_err(|e| format!("hearth: {e}"))?;
         Self::from_defs(defs, SpeciesTable::reference())
@@ -263,6 +266,7 @@ impl ReductionTable {
         Ok(table)
     }
 
+    #[allow(dead_code)] // only via `parse`, above
     fn from_defs(defs: Vec<RowDef>, species: SpeciesTable) -> Result<Self, String> {
         let mut rows = Vec::new();
         for def in defs {
@@ -373,11 +377,13 @@ impl ReductionTable {
     }
 
     /// Row count (the validation tests pin the shipped set).
+    #[allow(dead_code)]
     pub(super) fn len(&self) -> usize {
         self.rows.len()
     }
 
     /// A row's crystal density (kg/m3) by species name.
+    #[allow(dead_code)]
     pub(super) fn density_of(&self, species: &str) -> Option<f64> {
         self.row(species).map(|r| r.particle().0)
     }
@@ -385,11 +391,5 @@ impl ReductionTable {
     /// Species `name` in the resolved species table.
     pub(super) fn species(&self, name: &str) -> Option<&Species> {
         self.species.get(name)
-    }
-
-    /// The resolved species table (heat-capacity lookups for charge
-    /// constituents the step must price).
-    pub(super) fn species_table(&self) -> &SpeciesTable {
-        &self.species
     }
 }

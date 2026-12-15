@@ -174,7 +174,7 @@ pub(super) struct MalRun {
     pub(super) max_converts: usize,
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub(super) fn run_malachite(airflow_l_min: f64, n_lumps: usize, seconds: f64) -> MalRun {
     let charge = malachite_charge(0.44);
     let mal_molar = species_table()
