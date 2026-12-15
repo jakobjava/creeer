@@ -1,12 +1,11 @@
-//! Drag-stroke bounds, scribe drag, scratch and the perf gate (the
-//! player-action half is `drag_tests.rs`; bands in
-//! `docs/adr/00XX-hand-strokes-streamed-aim.md`).
+//! Drag-stroke bounds, scribe drag and scratch (submodule of
+//! `drag_tests` for the 400-line gate; bands in ADR-00XX).
 
-use super::drag_tests::{
+use super::super::drag_tests::{
     depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
     world_at,
 };
-use super::*;
+use super::super::*;
 use creeer_math::glam::DVec3;
 
 #[test]

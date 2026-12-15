@@ -156,7 +156,7 @@ mod tests {
 mod wiring_tests {
     use super::{DragPacer, HeldUse, carried_head_engages, held_use_action, target_on_solid};
     use creeer_math::glam::DVec3;
-    use creeer_net::entity::{Carried, EntityId, Kind, Look};
+    use creeer_net::entity::{Carried, EntityId, Frame, Kind, Look, Matter, Shape};
     use creeer_net::message::Target;
 
     fn target(body: Option<EntityId>) -> Target {
@@ -263,6 +263,41 @@ mod wiring_tests {
             }),
         );
         assert!(target_on_solid(c, Some(solid_body)), "solid kind streams");
+        // Built structures and rigid bodies are struck, never streamed to.
+        let structure_body = EntityId(902);
+        c.kinds.insert(
+            structure_body,
+            Kind::Structure(Frame {
+                nodes: vec![DVec3::ZERO, DVec3::X],
+                members: vec![[0, 1]],
+                radius: 0.05,
+                radii: vec![0.05],
+                boxes: vec![None],
+            }),
+        );
+        assert!(
+            !target_on_solid(c, Some(structure_body)),
+            "structure kind never engages a stream"
+        );
+        let rigid_body = EntityId(903);
+        c.kinds.insert(
+            rigid_body,
+            Kind::Body(
+                Shape::Box(DVec3::splat(0.5)),
+                Matter {
+                    mass: 1.0,
+                    friction: 0.5,
+                    restitution: 0.1,
+                    surface: [1e9, 0.3, 0.002],
+                    predicted: false,
+                    colour: None,
+                },
+            ),
+        );
+        assert!(
+            !target_on_solid(c, Some(rigid_body)),
+            "rigid body kind never engages a stream"
+        );
         assert!(!target_on_solid(c, None), "ground never streams");
     }
 }

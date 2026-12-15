@@ -3,12 +3,12 @@
 //! 1, 4, 6). Player-action level throughout: streamed aims and strikes
 //! a client sends, physical outcomes checked.
 
-use super::drag_tests::{
+use super::super::drag_tests::{
     hold, recipe_item, slab_world_t, stream_release, stream_tick, top_path, world_at,
 };
-use super::trees_tests::{axehand, wait};
-use super::trees_tests_d::{down_directly, stage_at, surface_point, wait_for_rest};
-use super::*;
+use super::super::trees_tests::{axehand, wait};
+use super::super::trees_tests_d::{down_directly, stage_at, surface_point, wait_for_rest};
+use super::super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
 
@@ -209,7 +209,7 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
         let aim0 = surface_point(&w, root, axis, up0);
         let side = (ada_pos - aim0).reject_from(up0).normalize_or(DVec3::X);
         let feet = w.ground_under(aim0 + side * 0.55);
-        super::trees_tests::put(&mut w, ada, feet);
+        super::super::trees_tests::put(&mut w, ada, feet);
         wait(&mut w, ada, 25);
     }
     // One root aim (travel zero: engages the entry frame, cuts
@@ -262,11 +262,11 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
 }
 
 #[test]
-fn a_saw_stream_on_a_built_member_never_engages_but_strikes_still_sever() {
+fn a_saw_stream_on_a_built_member_never_engages_but_strikes_still_land() {
     // Round 2 item 3: a built FEA member is not a drag target — the
     // stream engages nothing there, and ordinary strikes still sever
     // it at the ordinary cadence (no dead suppression).
-    use super::building_cut_tests::{board, mid_face};
+    use super::super::building_cut_tests::{board, mid_face};
     let (mut w, ada, id) = board();
     hold(&mut w, ada, recipe_item("bow_saw"));
     for _ in 0..5 {
@@ -302,7 +302,7 @@ fn a_saw_stream_on_a_built_member_never_engages_but_strikes_still_sever() {
     for _ in 0..3 {
         let (at, _way) = mid_face(&w, id);
         assert!(
-            super::trees_tests_d::strike_at(&mut w, ada, axe, id, at, 0.8),
+            super::super::trees_tests_d::strike_at(&mut w, ada, axe, id, at, 0.8),
             "the strike was accepted"
         );
         for _ in 0..80 {
@@ -332,12 +332,12 @@ fn a_saw_stream_on_a_container_never_engages() {
     // Round 2 item 3: a hollow container (wall > 0) is unworkable
     // matter for strikes and drags alike — the stream engages
     // nothing, moves nothing, and the swing still falls.
-    use super::trees_tests::axehand;
+    use super::super::trees_tests::axehand;
     use creeer_sim::items::{Form, Item, Piece};
     let (mut w, ada, _t, _tree, east) = axehand();
     let feet = w.ground_under(w.spawn());
     let up = feet.normalize();
-    super::trees_tests::put(&mut w, ada, feet);
+    super::super::trees_tests::put(&mut w, ada, feet);
     wait(&mut w, ada, 10);
     let mut piece = Piece::solid(
         "spruce_c24",
@@ -351,7 +351,7 @@ fn a_saw_stream_on_a_container_never_engages() {
     let id = w.add_item(Item::Piece(piece, Vec::new()), spot + up * 0.2, true);
     wait(&mut w, ada, 60);
     let beside = w.ground_under(spot - east * 0.45);
-    super::trees_tests::put(&mut w, ada, beside);
+    super::super::trees_tests::put(&mut w, ada, beside);
     wait(&mut w, ada, 10);
     let before = w.items.bodies[&id].mass();
     hold(&mut w, ada, recipe_item("bow_saw"));

@@ -244,12 +244,6 @@ mod digging;
 mod drag;
 #[cfg(test)]
 mod drag_tests;
-#[cfg(test)]
-mod drag_tests2;
-#[cfg(test)]
-mod drag_tests3;
-#[cfg(test)]
-mod drag_tests4;
 mod felling;
 mod grip_told;
 #[cfg(test)]

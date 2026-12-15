@@ -1,10 +1,6 @@
-//! Hand-work drag strokes played through the player's stream (research
-//! `g3-drafting-jig` §4 step 6): holding Use with a made saw/wedge/
-//! scribe engaged, the client streams aim (`Command::DragAim`) and the
-//! kerf/groove/mark emerges from travel through the one `apply_contact`
-//! path. Bands are derived in `docs/adr/00XX-hand-strokes-streamed-aim.md`
-//! from pack data before this code existed (spruce C24 `u_saw` 83 MJ/m³,
-//! bow-saw kerf 2.2 mm, hands' 575 N).
+//! Hand-work drag strokes through the player's stream (research
+//! `g3-drafting-jig` §4 step 6; bands in ADR-00XX from pack data:
+//! spruce C24 `u_saw` 83 MJ/m³, bow-saw kerf 2.2 mm, hands' 575 N).
 
 use super::trees_tests::{axehand, put, wait};
 use super::*;
@@ -366,12 +362,9 @@ fn a_saw_drag_off_the_scribed_line_cuts_where_aimed() {
     }
     stream_release(&mut w, ada);
     hold(&mut w, ada, recipe_item("bow_saw"));
-    // Five ticks only: the kerf patch already spans the slab's length,
-    // and stopping well short of the ligament severance a deep slot
-    // eventually loads keeps the line's fragment the root.
-    // Two ticks only (one cutting tick): an eccentric slot loads the
-    // clamped blank's ligament and it load-severs on the third
-    // (measured) — one tick already kerfs ≈5 mm at the aim.
+    // Two ticks only (one cutting tick): an eccentric slot load-severs
+    // the clamped blank's ligament on the third (measured); one tick
+    // already kerfs ≈5 mm at the aim.
     let off = top_path(pose, 0.026, 0.020, -0.15, 0.15, 0.008);
     for at in &off[..2] {
         stream_tick(&mut w, ada, slab, *at);
@@ -396,3 +389,10 @@ fn a_saw_drag_off_the_scribed_line_cuts_where_aimed() {
     });
     assert!(near, "the scribed line still stands: {:?}", solid.marks);
 }
+
+#[path = "drag_tests2.rs"]
+mod drag_tests2;
+#[path = "drag_tests3.rs"]
+mod drag_tests3;
+#[path = "drag_tests4.rs"]
+mod drag_tests4;
