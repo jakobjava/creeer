@@ -68,8 +68,7 @@ pub struct DraftPad {
     /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
-    /// Set by the Carve strip's Print link: the pattern to print as a
-    /// paper sheet in the world (research §4 step 5).
+    /// Set by the Carve strip's Print link: the pattern to print in the world.
     pub request_print: Option<RadialPattern>,
 }
 impl Default for DraftPad {
@@ -157,11 +156,8 @@ impl DraftPad {
     pub(super) fn effective_pattern(&self) -> &RadialPattern {
         self.pattern().unwrap_or(&self.starter_pattern)
     }
-    /// Takes a queued print (the Carve strip's Print link) as the wire
-    /// fields for the server to make the sheet at `at` (m, world). With
-    /// no aim point (`None`: the crosshair met no world) the queued
-    /// print is consumed and nothing is built — no mid-air sheet, and
-    /// no stale print firing at a later aim.
+    /// The queued print as wire fields at aim `at` (m, world); no aim
+    /// (`None`) consumes it and builds nothing (no mid-air sheet).
     pub fn print_at(&mut self, at: Option<DVec3>) -> Option<PatternPrint> {
         let p = self.request_print.take()?;
         let at = at?;
