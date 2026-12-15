@@ -1,12 +1,10 @@
-//! GS-6 staged-compound proofs (ADR-0071 addendum): a compound of ordinary
-//! stick solids bonded in the server registry — no tree anywhere — must
-//! move, collide and sleep as one body with exact summed mass/inertia,
-//! rebuild in place when one piece is worked, split by its bonds when a
-//! piece parts (the severed piece its own root, its carried load laid by
-//! wood-mass share), and resolve a player's blow aimed at the root onto
-//! the piece actually struck. Staging mirrors the fall's own registry
-//! writes (`felling.rs`): bodies, `piece_pose`, one bond per non-root
-//! piece, one physics body from `body_for_compound`.
+//! GS-6 staged-compound proofs (ADR-0071 addendum): ordinary stick solids
+//! bonded in the server registry — no tree anywhere — move/collide/sleep
+//! as one body with exact summed mass/inertia and rebuild in place when a
+//! piece is worked. Staging mirrors the fall's registry writes
+//! (`felling.rs`): bodies, `piece_pose`, one bond per non-root piece, one
+//! physics body from `body_for_compound`. Split/aim proofs live in
+//! `compound_commit_tests`.
 
 use super::solids::{NodeBond, PIECE_HULLS, body_for_compound};
 use super::tests::world;
@@ -135,7 +133,11 @@ pub(super) fn stage_compound(
 /// A two-piece staged compound lying along `east`: a 2 m root stick and a
 /// 1.2 m side stick bonded 0.35 m from the root's centre along its axis,
 /// centred 0.6 m out sideways in the root frame, carrying `carried_kg`.
-pub(super) fn two_piece(w: &mut ServerWorld, carried_kg: f64, drop: f64) -> (EntityId, Vec<EntityId>, DVec3) {
+pub(super) fn two_piece(
+    w: &mut ServerWorld,
+    carried_kg: f64,
+    drop: f64,
+) -> (EntityId, Vec<EntityId>, DVec3) {
     let (feet, east, _north, up) = flat_spot(w);
     let turn = turn_z_to_east(east, up);
     // The side stick's axis (+Z local) along the root frame's +Y.
@@ -200,13 +202,15 @@ fn a_compound_moves_collides_and_sleeps_as_one_body() {
     terms.push((carried, branch_centre, creeer_math::glam::DMat3::ZERO));
     let total: f64 = terms.iter().map(|(m, _, _)| *m).sum();
     let centre = terms.iter().map(|(m, c, _)| *c * *m).sum::<DVec3>() / total;
-    let inertia = terms.iter().fold(creeer_math::glam::DMat3::ZERO, |acc, (m, c, own)| {
-        let u = *c - centre;
-        acc + *own
-            + (creeer_math::glam::DMat3::IDENTITY * u.length_squared()
-                - creeer_math::glam::DMat3::from_cols(u * u.x, u * u.y, u * u.z))
-                * *m
-    });
+    let inertia = terms
+        .iter()
+        .fold(creeer_math::glam::DMat3::ZERO, |acc, (m, c, own)| {
+            let u = *c - centre;
+            acc + *own
+                + (creeer_math::glam::DMat3::IDENTITY * u.length_squared()
+                    - creeer_math::glam::DMat3::from_cols(u * u.x, u * u.y, u * u.z))
+                    * *m
+        });
     let s = &w.world.bodies[idx].structure;
     let (body_mass, body_inertia) = (s.total_mass(), s.inertia_of(0));
     assert!(
@@ -249,7 +253,11 @@ fn a_compound_moves_collides_and_sleeps_as_one_body() {
     // every cell vertex of every piece stands on or above the surface.
     let idx = w.index(root).unwrap();
     let s = &w.world.bodies[idx].structure;
-    assert!(s.velocity[0].length() < 1e-3, "still moving: {}", s.velocity[0]);
+    assert!(
+        s.velocity[0].length() < 1e-3,
+        "still moving: {}",
+        s.velocity[0]
+    );
     for pid in &ids {
         let (pos, turn) = w.piece_world_pose(*pid).expect("a piece posed");
         for vertex in w.solids.bodies[pid]
@@ -302,7 +310,10 @@ fn cutting_one_piece_rebuilds_the_compound_without_moving_it() {
         half_width: 0.25,
         surface: FaceSurface::CutWood,
     });
-    assert!(applied.changed && applied.removed_volume > 0.0, "the wedge bites");
+    assert!(
+        applied.changed && applied.removed_volume > 0.0,
+        "the wedge bites"
+    );
     let removed_kg = applied.removed_volume * worked.density;
     // The worked piece's material up to the cut: its remaining wood's
     // centroid in the old piece frame. A commit recentres the piece
@@ -310,7 +321,11 @@ fn cutting_one_piece_rebuilds_the_compound_without_moving_it() {
     // material may not: this centroid's world point is the invariant.
     let (_, worked_cen, _) = worked.mass_properties();
     let material_before = branch_pose.0 + branch_pose.1 * worked_cen;
-    assert_eq!(w.commit_solid(branch, worked, None), 1, "one compound, rebuilt");
+    assert_eq!(
+        w.commit_solid(branch, worked, None),
+        1,
+        "one compound, rebuilt"
+    );
     // Poses: planet-frame coordinates are ~1e5..1e6 m, so f64 spacing
     // there is ~1e-10..1e-9 m; 1e-6 m is still a thousandth of a
     // millimetre of drift.
@@ -355,11 +370,19 @@ fn cutting_one_piece_rebuilds_the_compound_without_moving_it() {
         "wood ledger: before {wood_before}, after {wood_after}, wedge {removed_kg}"
     );
     assert_eq!(
-        w.solids.bonds.iter().find(|b| b.branch == branch).unwrap().foliage_kg,
+        w.solids
+            .bonds
+            .iter()
+            .find(|b| b.branch == branch)
+            .unwrap()
+            .foliage_kg,
         carried,
         "the carried load still rides untouched"
     );
-    assert!(w.compound_cache_fresh(root), "cache fresh after the rebuild");
+    assert!(
+        w.compound_cache_fresh(root),
+        "cache fresh after the rebuild"
+    );
     let cache = &w.solids.compound_cache[&root];
     assert!(
         (cache.total_mass - (wood_after + carried)).abs() <= 1e-9 * wood_after,
@@ -375,4 +398,3 @@ fn cutting_one_piece_rebuilds_the_compound_without_moving_it() {
         "compound carries {shapes} hulls"
     );
 }
-

@@ -128,13 +128,8 @@ fn staged_compound_tick_measure() {
     }
     let started = std::time::Instant::now();
     let drop_at = w.ground_under(feet + east * 20.0);
-    let (root100, _ids100) = stage_compound(
-        &mut w,
-        stick(3.0, 0.18),
-        drop_at + up * 0.48,
-        turn,
-        extras,
-    );
+    let (root100, _ids100) =
+        stage_compound(&mut w, stick(3.0, 0.18), drop_at + up * 0.48, turn, extras);
     println!(
         "100-PIECE build (hulls for 100 pieces): {:.1} ms",
         started.elapsed().as_secs_f64() * 1e3

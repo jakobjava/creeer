@@ -38,11 +38,19 @@ fn a_severed_piece_becomes_its_own_compound_and_lays_its_carried_load() {
         .iter()
         .map(SolidBody::mass)
         .collect();
-    assert_eq!(frag_masses.len(), 2, "two fragments: stub and severed piece");
+    assert_eq!(
+        frag_masses.len(),
+        2,
+        "two fragments: stub and severed piece"
+    );
     let bodies_before: std::collections::BTreeSet<EntityId> =
         w.solids.bodies.keys().copied().collect();
     let laid_before = laid_kg(&w);
-    assert_eq!(w.commit_solid(branch, worked, None), 2, "stub rebuilt, piece freed");
+    assert_eq!(
+        w.commit_solid(branch, worked, None),
+        2,
+        "stub rebuilt, piece freed"
+    );
     // The severed piece stands as its own single-solid compound under a
     // fresh id, with the smaller-or-larger fragment's exact wood mass.
     let fresh: Vec<EntityId> = w
@@ -56,7 +64,10 @@ fn a_severed_piece_becomes_its_own_compound_and_lays_its_carried_load() {
     let freed = fresh[0];
     assert_eq!(w.compound_root_of(freed), freed, "its own compound root");
     assert!(
-        !w.solids.bonds.iter().any(|b| b.branch == freed || b.stem == freed),
+        !w.solids
+            .bonds
+            .iter()
+            .any(|b| b.branch == freed || b.stem == freed),
         "no bond rides the freed piece"
     );
     let stub_mass = w.solids.bodies[&branch].mass();
@@ -87,12 +98,21 @@ fn a_severed_piece_becomes_its_own_compound_and_lays_its_carried_load() {
         (laid - share).abs() <= 1e-9 * carried.max(1.0),
         "laid carried load {laid} kg vs wood-mass share {share} kg"
     );
-    let remaining = w.solids.bonds.iter().find(|b| b.branch == branch).unwrap().foliage_kg;
+    let remaining = w
+        .solids
+        .bonds
+        .iter()
+        .find(|b| b.branch == branch)
+        .unwrap()
+        .foliage_kg;
     assert!(
         (remaining + laid - carried).abs() <= 1e-9 * carried,
         "stub keeps {remaining} kg, laid {laid} kg, bond carried {carried} kg"
     );
-    assert!(w.compound_cache_fresh(root), "the stub compound's cache is fresh");
+    assert!(
+        w.compound_cache_fresh(root),
+        "the stub compound's cache is fresh"
+    );
 }
 
 /// Working the root piece through (a plane across it) splits the compound
@@ -139,23 +159,46 @@ fn a_root_split_sends_each_piece_with_the_fragment_holding_its_node() {
     assert!(kerf_kg > 0.0, "the sever plane takes its kerf slab");
     let built = w.commit_solid(root, worked, None);
     assert!(built >= 2, "two fragment compounds stand, built {built}");
-    let bond_a = w.solids.bonds.iter().find(|b| b.branch == branch_a).unwrap();
-    let bond_b = w.solids.bonds.iter().find(|b| b.branch == branch_b).unwrap();
+    let bond_a = w
+        .solids
+        .bonds
+        .iter()
+        .find(|b| b.branch == branch_a)
+        .unwrap();
+    let bond_b = w
+        .solids
+        .bonds
+        .iter()
+        .find(|b| b.branch == branch_b)
+        .unwrap();
     assert_ne!(
         bond_a.stem, bond_b.stem,
         "the two pieces ride different fragments"
     );
     for (branch, bond) in [(branch_a, bond_a), (branch_b, bond_b)] {
-        assert_eq!(w.compound_root_of(branch), bond.stem, "piece_pose follows its bond");
+        assert_eq!(
+            w.compound_root_of(branch),
+            bond.stem,
+            "piece_pose follows its bond"
+        );
         assert_eq!(
             w.solids.piece_pose[&branch].0, bond.stem,
             "registry root follows its bond"
         );
         assert!(w.index(bond.stem).is_some(), "the fragment has a body");
-        assert!(w.compound_cache_fresh(bond.stem), "each fragment cache fresh");
+        assert!(
+            w.compound_cache_fresh(bond.stem),
+            "each fragment cache fresh"
+        );
     }
-    assert!((bond_a.foliage_kg - 1.25).abs() < 1e-12, "carried load A conserved");
-    assert!((bond_b.foliage_kg - 2.75).abs() < 1e-12, "carried load B conserved");
+    assert!(
+        (bond_a.foliage_kg - 1.25).abs() < 1e-12,
+        "carried load A conserved"
+    );
+    assert!(
+        (bond_b.foliage_kg - 2.75).abs() < 1e-12,
+        "carried load B conserved"
+    );
     let wood_after: f64 = w.solids.bodies.values().map(SolidBody::mass).sum();
     assert!(
         (wood_before - wood_after - kerf_kg).abs() <= 1e-9 * wood_before,
@@ -190,9 +233,15 @@ fn a_blow_on_a_staged_compounds_piece_works_that_piece_only() {
         let prefer = (me - axis_point)
             .reject_from(axis_point.normalize())
             .normalize_or(DVec3::X);
-        let outward = super::trees_tests_d::stage_at(&mut w, ada, &mut axe, branch, at_local, prefer);
-        let at =
-            super::trees_tests_d::surface_point(&w, branch, w.piece_world_pose(branch).unwrap().0 + w.piece_world_pose(branch).unwrap().1 * at_local, outward);
+        let outward =
+            super::trees_tests_d::stage_at(&mut w, ada, &mut axe, branch, at_local, prefer);
+        let at = super::trees_tests_d::surface_point(
+            &w,
+            branch,
+            w.piece_world_pose(branch).unwrap().0
+                + w.piece_world_pose(branch).unwrap().1 * at_local,
+            outward,
+        );
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let res = w.apply(

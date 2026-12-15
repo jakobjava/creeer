@@ -231,6 +231,12 @@ mod chamber_tests;
 #[cfg(test)]
 mod chamber_tests2;
 mod commands;
+#[cfg(test)]
+mod compound_bench_tests;
+#[cfg(test)]
+mod compound_commit_tests;
+#[cfg(test)]
+mod compound_registry_tests;
 mod contact_standing;
 mod contact_work;
 #[cfg(test)]
@@ -331,12 +337,6 @@ mod solids;
 mod solids_sever;
 #[cfg(test)]
 mod solids_sever_tests;
-#[cfg(test)]
-mod compound_registry_tests;
-#[cfg(test)]
-mod compound_commit_tests;
-#[cfg(test)]
-mod compound_bench_tests;
 mod spawn;
 mod step;
 #[cfg(test)]
