@@ -1,9 +1,9 @@
 # ADR-00XX: `fasteners::side()` must refuse unstated across-grain data (audit M8)
 
-- **Status:** STOPPED at the brief's decision-4 gate (2026-12-15). The refusal is
-  specified and test-pinned on this branch, but not implemented: shipped woods
-  it would refuse are missing the pack field the brief names as the source, and
-  pack edits are outside this branch's whitelist. Lead decision needed (below).
+- **Status:** Implemented 2026-12-15 under the round-1 lead decision (addendum
+  below). Round 0 stopped at the brief's decision-4 gate: shipped woods
+  missing the named source field existed and pack edits were out of whitelist.
+  The lead picked option 2 from "Decision needed" below; see the addendum.
 - **Context:** `docs/audits/audit-building-terrain.md` M8 (the `fasteners::side()`
   half only; the `soil.rs` half belongs to a pending building branch).
 - **Builds on:** ADR-0033 (fastened joints: Eurocode 5 dowel laws from the two
@@ -146,3 +146,68 @@ unimplemented. Any of these unblocks it:
 - `shipped_woods_all_carry_across_grain_data`
 
 No production code, pack data, save (VERSION 30) or protocol (53) change.
+
+---
+
+## Round-1 addendum (2026-12-15): option 2 implemented
+
+REVIEW.md 01:06 verdict FIX FIRST; the lead's round-1 brief picks option 2
+above and amends decision 1. Implemented in `fasteners::side()`
+(commit `f6a7a0a1`; tests reworked first in `b60d3721`):
+
+- `across` (Pa): `wood.across` if stated, else `wood.law.f_c_perp` validated
+  finite and > 0, else the named `Err` ("{id} has no grain to fasten into").
+  The compressive/10 fallback is deleted.
+- `across_stiffness` (Pa): `wood.law.e_perp` if stated, else the named `Err`.
+  The E/30 invention is deleted.
+- Signature unchanged; no pack-data edit; no save/protocol change.
+  `Material.across` is **not** retired (materials crate out of whitelist).
+
+Rejected round-1 options:
+
+| Option | Reason rejected |
+|---|---|
+| 1: state `across` on the missing pack rows, refuse otherwise | Needs `engineering.ron` rows owned by a pending bellows branch, and refuses `spruce_c24` (the shipped member wood) in the meantime — the round-0 STOP |
+| 3: scope the probe to member woods only | Still needs option 1 or 2 for `spruce_c24`; and with option 2 every `Kind::Wood` row states its across-grain law data, so no exclusion is needed |
+
+Open sync question (recorded only, not acted on): `Material.across` and
+`MatterLaw.f_c_perp` document the same quantity ("a wood's `across`") and are
+equal on the four rows stating both, but nothing checks they cannot drift.
+A follow-up (materials crate) should either retire `Material.across` in favour
+of the law or refuse a row whose two stated values disagree at load.
+
+### Moved numbers
+
+`Side` inputs per shipped wood, before (invented) → after (stated). Greens'
+`across` is unchanged (row field wins, equal to the law's); their stiffness
+roughly triples. Spruce C24's stiffness barely moves (EN 338's stated
+E₉₀,mean 0.37 GPa happens to sit at E₀/30), its strength moves 2.1 → 2.5 MPa
+to the stated `f_c_perp`. Bast rows and charcoal were refused/invented before;
+they now read their stated law values.
+
+| Wood | `across` Pa before → after | `across_stiffness` Pa before → after |
+|---|---|---|
+| spruce_c24 | 2,100,000 (21 MPa/10) → 2,500,000 | 366,666,667 (11 GPa/30) → 370,000,000 |
+| spruce_bast | refused → 1,000,000 | 50,000,000 → 150,000,000 |
+| pine_bast | refused → 800,000 | 40,000,000 → 120,000,000 |
+| birch_bast | refused → 1,200,000 | 60,000,000 → 180,000,000 |
+| oak_bast | refused → 1,000,000 | 33,333,333 → 100,000,000 |
+| spruce_green | 1,800,000 → 1,800,000 | 306,666,667 → 900,000,000 |
+| pine_green | 1,800,000 → 1,800,000 | 293,333,333 → 880,000,000 |
+| birch_green | 1,900,000 → 1,900,000 | 270,000,000 → 800,000,000 |
+| oak_green | 3,400,000 → 3,400,000 | 300,000,000 → 900,000,000 |
+| charcoal_wood | 300,000 (3 MPa/10) → 1,000,000 | 33,333,333 → 300,000,000 |
+
+Test expectations moved: **none**. `cargo test -p creeer_building --release`
+55/55, server `building` 25/25 and `tree_joints` 7/7 pass unedited. The
+asserted joint numbers downstream (EN 1995 slip modulus 708.7 kN/m, the
+long-nail yield/withdrawal) are density-driven in `law.rs`; `across` feeds
+the bearing strength (`law.rs:102`) and `across_stiffness` the embedment
+harmonic stiffness (`law.rs:104`), neither pinned to a moved expectation by
+the existing tests. The four reworked scenarios are green:
+`side_refuses_a_wood_with_no_across_grain_data` (now `across = None` *and*
+`f_c_perp = 0`),
+`side_uses_the_laws_stated_across_values_exactly` (2.5 MPa from the law, not
+2.1 MPa from compressive/10; sentinel `e_perp` exact),
+`side_refuses_a_wood_with_no_across_grain_modulus`,
+`shipped_woods_all_carry_across_grain_data` (all 10 woods).
