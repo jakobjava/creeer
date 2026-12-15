@@ -252,7 +252,7 @@ impl ServerWorld {
         // The emission cast runs along the engaged entry normal from
         // the aim point itself (over the kerf mouth), so its hit is
         // the slot floor — never a grazed wall from the diagonal aim ray.
-        let Some(emitted) = self.emit_contact(
+        let emitted = match self.emit_contact(
             piece,
             Ray::Past {
                 at_w: at,
@@ -265,8 +265,9 @@ impl ServerWorld {
             energy / travel * DT,
             Dust::Scatter,
             0.0,
-        ) else {
-            return true;
+        ) {
+            Ok(e) if e.changed => e,
+            _ => return true,
         };
         if let Some(entity) = drag.locked.entity {
             self.wear_head(entity, emitted.wear_m3);

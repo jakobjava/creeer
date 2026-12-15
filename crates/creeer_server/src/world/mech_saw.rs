@@ -20,6 +20,9 @@ const HEAD_STEEL: &str = "steel_hardened";
 pub(super) enum Dust {
     HeapAt(DVec3),
     Scatter,
+    /// Lay nothing here: the caller lays the removed matter itself
+    /// (the hand strike path's flake/bark/bulk switch, item 5).
+    None,
 }
 
 /// How the contact's ray reaches the solid (disc feed, or past the point).
@@ -42,6 +45,9 @@ pub(super) struct Emitted {
     pub removed_m3: f64,
     pub wear_m3: f64,
     pub cut: SolidCut,
+    /// Whether the cut changed the solid (false: presented but refused
+    /// by the clip — nothing committed, the solid was restored).
+    pub changed: bool,
 }
 
 impl ServerWorld {
@@ -49,7 +55,8 @@ impl ServerWorld {
     /// per `ray`, `apply_contact` at `energy_j`/`impulse_n_s` with the
     /// `head_material` head, removed matter laid per `dust` past
     /// `dust_min_kg` (bark on a peel cut, GS-2), a changed cut commits.
-    /// `None` when nothing was presented or the material refused.
+    /// `Err(reason)` when nothing was presented or the material
+    /// refused (the sizing's own words, for the striker's note).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_contact(
         &mut self,
@@ -62,7 +69,7 @@ impl ServerWorld {
         impulse_n_s: f64,
         dust: Dust,
         dust_min_kg: f64,
-    ) -> Option<Emitted> {
+    ) -> Result<Emitted, &'static str> {
         // Take ownership of an existing solid instead of cloning it per
         // contact; a first promotion returns the clone `ensure_solid` keeps
         // staged. The staged frame alignment (`align`, audit C6/ADR-0052)
@@ -79,7 +86,7 @@ impl ServerWorld {
         let was_owned = owned.is_some();
         let (mut solid, align) = match owned {
             Some(s) => (s, DQuat::IDENTITY),
-            None => self.ensure_solid(id)?,
+            None => self.ensure_solid(id).ok_or("nothing presented")?,
         };
         let restore = |w: &mut Self, solid: SolidBody| {
             if was_owned {
@@ -95,14 +102,14 @@ impl ServerWorld {
         };
         let Some((pos, turn)) = pose else {
             restore(self, solid);
-            return None;
+            return Err("nothing presented");
         };
         let (Some(work_law), Some(head_law)) = (
             self.workpiece_law(&solid.material),
             self.workpiece_law(head_material),
         ) else {
             restore(self, solid);
-            return None;
+            return Err("no material data");
         };
         let friction = self.tool_friction(head_material, &solid.material);
         let inv = turn.conjugate();
@@ -117,7 +124,7 @@ impl ServerWorld {
                 let into_l = (inv * into_w).normalize_or_zero();
                 if into_l == DVec3::ZERO {
                     restore(self, solid);
-                    return None;
+                    return Err("nothing presented");
                 }
                 let diag = solid.bounds().map_or(radius, |(lo, hi)| (hi - lo).length());
                 let reach = radius + diag;
@@ -133,7 +140,7 @@ impl ServerWorld {
                 let dir_l = (inv * dir_w).normalize_or_zero();
                 if dir_l == DVec3::ZERO {
                     restore(self, solid);
-                    return None;
+                    return Err("nothing presented");
                 }
                 (at_l - dir_l * 0.45, dir_l, 1.5, None)
             }
@@ -144,7 +151,7 @@ impl ServerWorld {
         }
         let Some(hit) = hit else {
             restore(self, solid);
-            return None;
+            return Err("nothing presented");
         };
         if let Some((centre_l, radius)) = disc
             && (hit.point - centre_l).length() > radius + 1e-9
@@ -152,7 +159,7 @@ impl ServerWorld {
             // The feed line meets the workpiece outside the disc: the
             // blade's rim never reaches it this tick.
             restore(self, solid);
-            return None;
+            return Err("nothing presented");
         }
         let contact = Contact {
             profile,
@@ -165,18 +172,27 @@ impl ServerWorld {
         };
         let outcome = match apply_contact(&mut solid, &work_law, hit, &contact) {
             Ok(o) => o,
-            Err(_) => {
+            Err(why) => {
                 restore(self, solid);
-                return None;
+                return Err(why);
             }
         };
         if !outcome.changed {
+            let unchanged = Emitted {
+                count: 0,
+                removed_m3: outcome.removed_m3,
+                wear_m3: outcome.wear_m3,
+                cut: outcome.cut,
+                changed: false,
+            };
             restore(self, solid);
-            return None;
+            return Ok(unchanged);
         }
         let (mat, density) = (solid.material.clone(), solid.density);
         let removed_mass = outcome.removed_m3 * density;
-        if removed_mass > dust_min_kg
+        if matches!(dust, Dust::None) {
+            // The caller lays the removed matter itself (item 5).
+        } else if removed_mass > dust_min_kg
             && let SolidCut::Peel { radius, .. } = &outcome.cut
         {
             let hit_world = pos + turn * hit.point;
@@ -184,6 +200,7 @@ impl ServerWorld {
         } else if removed_mass > dust_min_kg {
             match dust {
                 Dust::HeapAt(at) => self.lay_sawdust(&mat, density, removed_mass, at),
+                Dust::None => {}
                 Dust::Scatter => {
                     let hit_world = pos + turn * hit.point;
                     self.lay_bulk(
@@ -204,11 +221,12 @@ impl ServerWorld {
         let (cut, removed_m3, wear_m3) = (outcome.cut.clone(), outcome.removed_m3, outcome.wear_m3);
         let told = outcome.chips.is_empty().then_some(outcome.cut);
         let count = self.commit_solid(id, solid, told);
-        Some(Emitted {
+        Ok(Emitted {
             count,
             removed_m3,
             wear_m3,
             cut,
+            changed: true,
         })
     }
 
@@ -226,18 +244,10 @@ impl ServerWorld {
         impulse_n_s: f64,
         dust: Dust,
     ) -> Option<usize> {
-        self.emit_contact(
-            id,
-            ray,
-            profile,
-            HEAD_STEEL,
-            edge_w,
-            energy_j,
-            impulse_n_s,
-            dust,
-            1e-4,
-        )
-        .map(|e| e.count)
+        match self.emit_contact(id, ray, profile, HEAD_STEEL, edge_w, energy_j, impulse_n_s, dust, 1e-4) {
+            Ok(e) if e.changed => Some(e.count),
+            _ => None,
+        }
     }
 
     /// World velocity of a part's centre (host point velocity, or rest).

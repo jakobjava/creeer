@@ -15,7 +15,7 @@ use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
-use creeer_sim::solid::work::{Contact, apply_contact};
+use creeer_sim::solid::work::Contact;
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod lay;
 mod mark;
@@ -163,7 +163,7 @@ impl ServerWorld {
 
         // The piece struck and its world pose (the one aim-hit resolution
         // `aim_hit` below shares with a dragged stroke's contact).
-        let (mut solid, piece_id, pos, turn, hit) = self.aim_hit(id, at, way)?;
+        let (solid, piece_id, pos, turn, hit) = self.aim_hit(id, at, way)?;
         // The struck body's velocity at the piece's origin (a flake split
         // off below inherits its parent's motion there, LAWS 3).
         let (vel, spin) = match self.index(id) {
@@ -174,9 +174,6 @@ impl ServerWorld {
             }
             None => (DVec3::ZERO, DVec3::ZERO),
         };
-        let inv = turn.conjugate();
-        let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-
         // A marker point's contact lays a mark and works no matter:
         // before the workpiece law (a mark needs a surface, not a
         // fracture law) and before any cut sizing (`contact_work/mark.rs`).
@@ -198,16 +195,29 @@ impl ServerWorld {
             }
             return Some(0.0);
         };
-        let contact = self.locked_contact(
-            locked,
+        // One emission path for hand, powered and dragged contacts
+        // (item 5): the shared `emit_contact` sizes, commits and tells
+        // the cut; this handler keeps only what is hand-specific —
+        // the locked head's wear, the flake/grit laying switch below
+        // (`Dust::None`: removed matter is laid whole by cut here).
+        let material_name = solid.material.clone();
+        let density = solid.density;
+        let parent_heat = solid.heat;
+        let emitted = match self.emit_contact(
+            piece_id,
+            super::mech_saw::Ray::Past {
+                at_w: at,
+                dir_w: way,
+            },
+            locked.profile,
+            &locked.material,
+            turn * edge_local,
             energy,
             impulse,
-            &solid.material,
-            aim_local,
-            edge_local,
-        );
-        let outcome = match apply_contact(&mut solid, &law, hit, &contact) {
-            Ok(o) => o,
+            super::mech_saw::Dust::None,
+            0.0,
+        ) {
+            Ok(e) => e,
             Err(why) => {
                 if let Some(by) = by {
                     self.note(by, why.into());
@@ -215,17 +225,21 @@ impl ServerWorld {
                 return Some(0.0);
             }
         };
-        if !outcome.changed {
+        if !emitted.changed {
             return Some(0.0);
         }
-        let cut_msg = outcome.cut.clone();
-        let material_name = solid.material.clone();
-        let density = solid.density;
-        let removed_mass = outcome.removed_m3 * density;
+        let super::mech_saw::Emitted {
+            count,
+            removed_m3,
+            wear_m3,
+            cut,
+            changed: _,
+        } = emitted;
+        let removed_mass = removed_m3 * density;
 
         // Archard wear on the working head (sized in `apply_contact`).
         if let Some(entity) = locked.entity {
-            self.wear_head(entity, outcome.wear_m3);
+            self.wear_head(entity, wear_m3);
         }
 
         // What came off, conserved whole, keyed on the applied cut and
@@ -234,7 +248,7 @@ impl ServerWorld {
         // lays a flake solid or grit, anything else lays bulk chips.
         let hit_world = pos + turn * hit.point;
         let mut chip_note: Option<String> = None;
-        if let SolidCut::Peel { radius, .. } = &outcome.cut {
+        if let SolidCut::Peel { radius, .. } = &cut {
             self.lay_bark_strips(
                 &material_name,
                 removed_mass,
@@ -243,7 +257,7 @@ impl ServerWorld {
                 Some(density),
             );
         } else if matches!(
-            outcome.cut,
+            cut,
             SolidCut::Plane {
                 surface: FaceSurface::Flaked,
                 ..
@@ -263,9 +277,9 @@ impl ServerWorld {
             // ellipsoid's volume, so a lump of these proportions has
             // exactly the removed mass.
             let flake_len =
-                creeer_math::det::cbrt(outcome.removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
-            let crumbles = grain > 0.1 * 0.2 * flake_len
-                || outcome.removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
+                creeer_math::det::cbrt(removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
+            let crumbles =
+                grain > 0.1 * 0.2 * flake_len || removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
             let mut note = None;
             if !crumbles {
                 let half = DVec3::new(flake_len * 0.5, flake_len * 0.4, flake_len * 0.1);
@@ -284,7 +298,7 @@ impl ServerWorld {
                 // the carried enthalpy by the flake's mass share exactly
                 // as `heat_state::enthalpy_joules` books severed matter
                 // (G3.2 step 2; a cold-born flake invented the removal).
-                flake.heat = solid.heat;
+                flake.heat = parent_heat;
                 let spot = hit_world + n_w * (flake_len * 0.1 + 0.01) + a_w * 0.05;
                 let fturn = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(e_w, a_w, n_w))
                     .normalize();
@@ -334,11 +348,9 @@ impl ServerWorld {
             );
         }
 
-        // A chip split off after the cut: told as the whole shape (one cut message follows one
-        // revision). A compound piece's commit re-tells its whole kind instead.
-        // A stone chip's own note (a flake/grit laid above) takes precedence.
-        let told = outcome.chips.is_empty().then_some(cut_msg);
-        let count = self.commit_solid(piece_id, solid, told);
+        // The emission already committed (chip splits told whole-shape
+        // inside it, as here before). A stone chip's own note (a
+        // flake/grit laid above) takes precedence over the seen note.
         // The note tells what is seen — the pieces lying apart, the
         // groove/split/kerf/hole there, the strip that came off — from
         // the applied cut's variant and surface and the piece count,
@@ -346,7 +358,7 @@ impl ServerWorld {
         // flake/grit branch above always sets `chip_note`, which takes
         // precedence; sizing never returns `Sever`, so the wildcard
         // covers any remaining variant with the same seen note.
-        let msg = chip_note.unwrap_or_else(|| match (&outcome.cut, count) {
+        let msg = chip_note.unwrap_or_else(|| match (&cut, count) {
             (SolidCut::Peel { .. }, _) => "a bark strip came off".into(),
             (_, n) if n >= 2 => format!("{n} pieces lie apart"),
             (SolidCut::Wedge { .. }, _) => "the groove deepens".into(),
@@ -364,6 +376,6 @@ impl ServerWorld {
         if let Some(by) = by {
             self.note(by, msg);
         }
-        Some(outcome.removed_m3)
+        Some(removed_m3)
     }
 }
