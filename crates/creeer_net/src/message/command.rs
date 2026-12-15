@@ -53,15 +53,9 @@ pub enum Command {
     /// Pick up loose thing `loose` from the ground (G1.6c: a stone or a branch the scatter put
     /// there, by its id): into the hands, or into the first pocket it fits.
     Pick { loose: u64, pocket: bool },
-    /// Strip bark from the branch in the hands (G1.6d): the strip into a pocket.
-    Strip,
-    /// Bind the head the player reaches for to the haft in the hands, with a strip from a pocket.
-    Bind(Target),
     /// Strike loose thing `loose` on the ground (G1.6: a stone lying there, by its id) with what
     /// the hands hold, the swing begun at the player's own tick `started`.
     StrikeLoose { loose: u64, started: f64 },
-    /// Bind the thing lying on the ground at `loose` (by its id) to the haft in the hands.
-    BindLying(u64),
     /// Strike standing tree `tree` (G1.7: by its id) at the aimed `target` point on its
     /// stem, along the player's look `look` (unit, the world's frame), with what the hands
     /// hold, the swing begun at the player's own tick `started`: the blow lands where the
@@ -256,19 +250,10 @@ impl Encode for Command {
                 w.u64(*loose);
                 w.put(pocket);
             }
-            Self::Strip => w.u8(20),
-            Self::Bind(target) => {
-                w.u8(21);
-                w.put(target);
-            }
             Self::StrikeLoose { loose, started } => {
                 w.u8(22);
                 w.u64(*loose);
                 w.f64(*started);
-            }
-            Self::BindLying(id) => {
-                w.u8(23);
-                w.u64(*id);
             }
             Self::StrikeTree {
                 tree,
@@ -353,13 +338,10 @@ impl Decode for Command {
                 loose: r.u64()?,
                 pocket: r.get()?,
             },
-            20 => Command::Strip,
-            21 => Command::Bind(r.get()?),
             22 => Command::StrikeLoose {
                 loose: r.u64()?,
                 started: r.f64()?,
             },
-            23 => Command::BindLying(r.u64()?),
             24 => Self::StrikeTree {
                 tree: r.u64()?,
                 target: r.get()?,
