@@ -1,4 +1,4 @@
-# ADR-00XX: Machine saves restore cannot index are refused at decode
+# ADR-0099: Machine saves restore cannot index are refused at decode
 
 - **Status:** Proposed (fix-audit-save-net-b1 branch; renumber at merge). Fixes B1 of
   `docs/audits/audit-save-net.md` §B1 at merge base `c6b5171a`. Decode-time validation
