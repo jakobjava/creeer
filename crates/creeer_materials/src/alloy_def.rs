@@ -4,6 +4,7 @@
 
 use super::{AlloyFamily, PorosityCurves};
 use crate::curve::Curve;
+use crate::law::check_bite_flake;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -121,6 +122,13 @@ pub(crate) struct FamilyDef {
     pub(crate) latent: Vec<(f64, f64)>,
     pub(crate) shrinkage: Vec<(f64, f64)>,
     pub(crate) restitution: f64,
+    pub(crate) bite_across: f64,
+    pub(crate) bite_with_grain: f64,
+    pub(crate) flake_thick_share: f64,
+    pub(crate) flake_aspect: f64,
+    pub(crate) flake_plane_tilt: f64,
+    pub(crate) flake_extent_cap: f64,
+    pub(crate) flake_patch_factor: f64,
     pub(crate) misrun_fraction: f64,
     pub(crate) das: Vec<(f64, f64)>,
     pub(crate) grain: Vec<(f64, f64)>,
@@ -150,6 +158,17 @@ impl FamilyDef {
         {
             return Err("family: id/base/solute must be non-empty and distinct".into());
         }
+        check_bite_flake(
+            [self.bite_across, self.bite_with_grain],
+            [
+                self.flake_thick_share,
+                self.flake_aspect,
+                self.flake_plane_tilt,
+                self.flake_extent_cap,
+                self.flake_patch_factor,
+            ],
+        )
+        .map_err(|e| format!("family: {e}"))?;
         if !(0.0..=1.0).contains(&self.restitution) {
             return Err("family: restitution outside [0, 1]".into());
         }
@@ -184,6 +203,13 @@ impl FamilyDef {
             latent: curve_of(self.latent, "latent", 0.0, 2.0e6)?,
             shrinkage: curve_of(self.shrinkage, "shrinkage", 0.0, 0.1)?,
             restitution: self.restitution,
+            bite_across: self.bite_across,
+            bite_with_grain: self.bite_with_grain,
+            flake_thick_share: self.flake_thick_share,
+            flake_aspect: self.flake_aspect,
+            flake_plane_tilt: self.flake_plane_tilt,
+            flake_extent_cap: self.flake_extent_cap,
+            flake_patch_factor: self.flake_patch_factor,
             misrun_fraction: self.misrun_fraction,
             das: curve_of(self.das, "das", 0.0, 0.01)?,
             grain: curve_of(self.grain, "grain", 0.0, 0.01)?,

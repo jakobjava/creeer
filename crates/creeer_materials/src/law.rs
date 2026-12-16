@@ -85,6 +85,27 @@ pub struct MatterLaw {
     /// slipping stem; frozen bark costs an order more (season is not
     /// simulated, research `g3-hand-lumber.md` §1.1).
     pub bark_separation: Option<f64>,
+    /// Tangential bite (dimensionless, added to the pair friction) when a blow
+    /// glances across the grain: fit to a measured glance angle, bite = tan θ − μ.
+    /// Spruce fits 1.84. A new material: fit it to its own glance angle.
+    pub bite_across: f64,
+    /// The same bite (dimensionless) for a blow along the grain; the blow's bite
+    /// lerps between the two by its grain alignment squared. Spruce fits 2.45.
+    pub bite_with_grain: f64,
+    /// A brittle chip's thickness as a share of its flake length (dimensionless,
+    /// in (0, 1)). Chert fits 0.2. A new material: fit it to measured chip thickness.
+    pub flake_thick_share: f64,
+    /// A chip's width share (dimensionless, in (0, 2]): its swept span divides
+    /// by `2 × flake_aspect`. Chert fits 0.8.
+    pub flake_aspect: f64,
+    /// How far a chip's plane tilts toward the blow's across-edge direction
+    /// (dimensionless, in [0, 2]). Chert fits 0.55.
+    pub flake_plane_tilt: f64,
+    /// A chip's extent cap as a share of the workpiece's largest extent
+    /// (dimensionless, in (0, 1]). Chert fits 0.6.
+    pub flake_extent_cap: f64,
+    /// A chip's patch span factor (dimensionless, in (0, 2]). Chert fits 0.79.
+    pub flake_patch_factor: f64,
     // The bast material this wood's bark is laid as lives on the `Material`
     // row (`Material::bark_material`), not here: a law stays `Copy` handing
     // out of its row for every contact, and an id is identity, not a number.
@@ -143,6 +164,15 @@ pub(crate) struct LawDef {
     bark_thickness: Option<String>,
     #[serde(default)]
     bark_separation: Option<String>,
+    /// The bite and flake fields are required: a row that omits one fails to load,
+    /// naming the field (serde's `missing field`).
+    bite_across: f64,
+    bite_with_grain: f64,
+    flake_thick_share: f64,
+    flake_aspect: f64,
+    flake_plane_tilt: f64,
+    flake_extent_cap: f64,
+    flake_patch_factor: f64,
 }
 
 /// A row's curve-derived values its law is completed with (density, the
@@ -229,6 +259,13 @@ impl LawDef {
                 .map(|s| parse_as(&s, Dimension::LENGTH).map_err(|e| format!("{s:?}: {e}")))
                 .transpose()?,
             bark_separation: self.bark_separation.map(|s| fracture(&s)).transpose()?,
+            bite_across: self.bite_across,
+            bite_with_grain: self.bite_with_grain,
+            flake_thick_share: self.flake_thick_share,
+            flake_aspect: self.flake_aspect,
+            flake_plane_tilt: self.flake_plane_tilt,
+            flake_extent_cap: self.flake_extent_cap,
+            flake_patch_factor: self.flake_patch_factor,
         })
     }
 }
@@ -281,6 +318,17 @@ impl MatterLaw {
         if !(self.saw_rip_factor > 0.0 && self.saw_rip_factor <= 1.0) {
             return Err("law: saw rip factor outside (0, 1]".into());
         }
+        check_bite_flake(
+            [self.bite_across, self.bite_with_grain],
+            [
+                self.flake_thick_share,
+                self.flake_aspect,
+                self.flake_plane_tilt,
+                self.flake_extent_cap,
+                self.flake_patch_factor,
+            ],
+        )
+        .map_err(|e| format!("law: {e}"))?;
         // Bark: thickness and separation stated together or not at all (the
         // row's bast id joins them in `engineering::check`). The thickness ceiling (50 mm) is more than double the thickest
         // pack row (oak, 20 mm) and still below the smallest stem radius the
@@ -325,3 +373,11 @@ pub(crate) const ROOM: f64 = 20.0 + 273.15;
 #[path = "rocklaw.rs"]
 mod rocklaw_impl;
 pub use rocklaw_impl::RockLaw;
+
+#[path = "law_flake.rs"]
+mod law_flake;
+pub(crate) use law_flake::check_bite_flake;
+
+#[cfg(test)]
+#[path = "law_flake_tests.rs"]
+mod law_flake_tests;
