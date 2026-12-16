@@ -172,14 +172,18 @@ impl TgsContact {
             }
             _ => self.roll_patch,
         };
-        for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
-            let ka = u.dot(tb[self.a].inv_inertia_world * u);
-            let kb = self.b.map_or(0.0, |b| u.dot(tb[b].inv_inertia_world * u));
-            self.k_roll[j] = if ka + kb > 1e-18 {
-                1.0 / (ka + kb)
-            } else {
-                0.0
-            };
+        // The rolling inertias are read only under a nonzero lever (`solve_friction`):
+        // a contact with none never pays for them, and keeps its last values unused.
+        if self.roll_e > 0.0 {
+            for (j, u) in [self.t1, self.t2].into_iter().enumerate() {
+                let ka = u.dot(tb[self.a].inv_inertia_world * u);
+                let kb = self.b.map_or(0.0, |b| u.dot(tb[b].inv_inertia_world * u));
+                self.k_roll[j] = if ka + kb > 1e-18 {
+                    1.0 / (ka + kb)
+                } else {
+                    0.0
+                };
+            }
         }
 
         // Exact two-stage impact restitution from CLEAN pre-warm-start velocities.
