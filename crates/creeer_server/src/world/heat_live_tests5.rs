@@ -209,11 +209,14 @@ fn shaft_chamber_forms_from_crank_matter_and_routes() {
     // Connecting rod: kit rail dropped, grabbed, laid pin-to-grip.
     let pin_now = axle_pos + u * 0.07;
     let grip = f.hinge + (f.frame * DVec3::X) * w.chambers[0].chamber.geom.grip_lever_m;
-    let rail_idx = creeer_sim::items::kit::kit(&creeer_data::Data::base())
-        .expect("kit")
-        .iter()
-        .position(|k| k.name == "rail")
-        .expect("rail in kit") as u8;
+    let rail_idx = u8::try_from(
+        creeer_sim::items::kit::kit(&creeer_data::Data::base())
+            .expect("kit")
+            .iter()
+            .position(|k| k.name == "rail")
+            .expect("rail in kit"),
+    )
+    .expect("rail index fits u8");
     let before: std::collections::BTreeSet<EntityId> = w.items.bodies.keys().copied().collect();
     w.apply(
         &Command::Kit {

@@ -268,10 +268,7 @@ fn clusters_isolate_house_timber_from_the_clamp() {
     }
     settle(&mut w, f.ada, 120);
     settle(&mut w, f.ada, 60);
-    fn cluster_of<'a>(
-        w: &'a ServerWorld,
-        member: EntityId,
-    ) -> &'a super::heat_live_enclosure::Cluster {
+    fn cluster_of(w: &ServerWorld, member: EntityId) -> &super::heat_live_enclosure::Cluster {
         w.heat_live
             .clusters
             .iter()
