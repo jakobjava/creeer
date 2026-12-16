@@ -1,14 +1,15 @@
 //! Live-hook hosted tests, part 5: reservoir dedup under two pumps
 //! and the hosted tick gate (split from part 4 for the 400-line gate).
 
-use super::heat_live_tests::{settle, stage_forge};
-use super::heat_live_tests2::pump_for;
+use super::heat_live_tests::{CYCLE_S, OPEN_FRAC, THETA_PLAN, settle, stage_forge};
+use super::heat_live_tests2::{grab_board, steer_theta};
 use super::tests3::stage_clamp_pile;
 use super::tests4::stage_forge_reservoir;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{Command, Hold, MechCommand, MechSpec, Target};
 use creeer_sim::mech_world::MechKind;
+use std::f64::consts::PI;
 use std::time::Instant;
 
 /// R-M6a: two pumps linked to one reservoir step it once per tick.
@@ -52,8 +53,14 @@ fn two_pumps_step_one_reservoir_once_per_tick() {
     );
 }
 
-/// Perf (brief test 6): worst hosted tick with formation, routing
-/// (pumping) and the live enclosure all live, clean-window gate.
+/// Perf (R-B4, brief test 6): the gate runs the FULL hosted path —
+/// avatar body alive and gripping for the whole timed window, real
+/// Law-6 pumping ticks (grab/hold at the plan cadence), formation
+/// scan + routing + live enclosure inside every timed tick. Same
+/// unified clean-window estimator and budgets as the scene gate
+/// (worst <= 5 ms, p99 <= 2 ms over a 600-tick window); the
+/// formation-scan cost is additionally gated per scan in the
+/// larger reservoir-rig world below.
 #[test]
 fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
     let (mut w, f) = stage_forge(true);
@@ -68,50 +75,77 @@ fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
         w.chambers.iter().filter(|a| a.formed).count() >= 1,
         "chamber formed"
     );
-    // Evidence print: hand-pumping tick cost with hooks live
-    // (base avatar/group physics dominates; profiled separately,
-    // ADR addendum) — then the gate itself runs in the scene
-    // forest form (no avatar body): formation scan per tick,
-    // routing at each hot call, enclosure rebuild-check + 1 Hz
-    // steps all live, avatar physics absent.
-    let t_pump = Instant::now();
-    let _ = pump_for(&mut w, &f, 2.0);
-    println!(
-        "pumping ticks: {:.2} ms/tick average over the run (avatar + hooks live)",
-        t_pump.elapsed().as_secs_f64() * 1e3 / 216.0
-    );
-    let map = w.world.retain_bodies(|i, _| w.ids[i] != f.ada);
-    w.surroundings.retain(&map);
-    (w.ids, w.players) = (
-        map.iter()
-            .zip(&w.ids)
-            .filter_map(|(m, id)| m.map(|_| *id))
-            .collect(),
-        map.iter()
-            .zip(&w.players)
-            .filter_map(|(m, p)| m.map(|_| p.clone()))
-            .collect(),
-    );
-    w.reindex();
-    for _ in 0..120 {
-        w.step();
-    }
+    grab_board(&mut w, &f);
+    assert_eq!(w.carried(f.ada), Some(f.upper), "board gripped");
+    let routed_of = |w: &ServerWorld| {
+        w.chambers
+            .iter()
+            .find(|a| a.free_board == f.upper)
+            .map_or(0.0, |a| a.routed_mol)
+    };
+    let routed_before = routed_of(&w);
+    let ease = |x: f64| 0.5 - 0.5 * creeer_math::det::cos(PI * x);
+    let open_s = CYCLE_S * OPEN_FRAC;
     let mut samples: Vec<f64> = Vec::with_capacity(7200);
-    for _ in 0..7200 {
+    for i in 0..7200 {
+        #[allow(clippy::cast_precision_loss)]
+        let t = i as f64 * DT;
+        let phase = t.rem_euclid(CYCLE_S);
+        let theta = if phase < open_s {
+            THETA_PLAN * ease(phase / open_s)
+        } else {
+            THETA_PLAN * (1.0 - ease((phase - open_s) / (CYCLE_S - open_s)))
+        };
+        steer_theta(&mut w, &f, theta);
         let t0 = Instant::now();
         w.step();
         samples.push(t0.elapsed().as_secs_f64() * 1e3);
     }
+    // The window was really pumping with the avatar alive in it.
+    assert!(
+        w.people.contains_key(&f.ada) && !people::Person::fallen(&w.people[&f.ada]),
+        "avatar alive at window end"
+    );
+    assert_eq!(w.carried(f.ada), Some(f.upper), "board still gripped");
+    let routed = routed_of(&w) - routed_before;
     println!(
-        "hosted ticks: p50 {:.3} ms p99 {:.3} ms max {:.3} ms clean60={}",
+        "pumping ticks (avatar live): p50 {:.3} ms p99 {:.3} ms max {:.3} ms routed {routed:.3} mol",
         crate::world::heat_scene::percentile(&samples, 50.0),
         crate::world::heat_scene::percentile(&samples, 99.0),
-        samples.iter().copied().fold(0.0, f64::max),
-        crate::world::heat_scene::tick_gates_pass(&samples, 60)
+        samples.iter().copied().fold(0.0, f64::max)
+    );
+    assert!(routed > 0.5, "timed window pumped for real: {routed}");
+    assert!(
+        crate::world::heat_scene::tick_gates_pass(
+            &samples,
+            crate::world::heat_scene::SCENE_TICK_WINDOW
+        ),
+        "some 600-tick pumping window inside both gates (worst <=5 ms, p99 <=2 ms)"
+    );
+    // Formation-scan cost, gated per scan in the stated larger
+    // world: the reservoir rig (pump + reservoir + flap + stone,
+    // two formed chambers, more bodies/joints than the forge rig).
+    let (mut big, bf) = stage_forge_reservoir();
+    settle(&mut big, bf.ada, 120);
+    assert_eq!(
+        big.chambers.iter().filter(|a| a.formed).count(),
+        2,
+        "larger world: pump + reservoir formed"
+    );
+    let mut scan_ms: Vec<f64> = Vec::with_capacity(240);
+    for _ in 0..240 {
+        let t0 = Instant::now();
+        big.refresh_formations();
+        scan_ms.push(t0.elapsed().as_secs_f64() * 1e3);
+    }
+    let scan_p99 = crate::world::heat_scene::percentile(&scan_ms, 99.0);
+    println!(
+        "formation scan in reservoir rig: p99 {scan_p99:.3} ms worst {:.3} ms",
+        scan_ms.iter().copied().fold(0.0, f64::max)
     );
     assert!(
-        crate::world::heat_scene::tick_gates_pass(&samples, 60),
-        "some 60-tick window inside both gates (worst <=5 ms, p99 <=2 ms)"
+        scan_p99 <= 5.0,
+        "per-scan cost inside the worst-tick budget: p99 {scan_p99}"
     );
 }
 /// Shaft formation (R-M7): production mounts (MechCommands), a kit

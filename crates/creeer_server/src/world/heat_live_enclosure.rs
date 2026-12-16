@@ -108,9 +108,23 @@ impl ServerWorld {
     /// cluster: a distant timber house neither excludes nor
     /// rebuilds a charcoal clamp (round-1 R-B3).
     fn enclosure_rebuild_clusters(&mut self, densities: &Densities) {
+        // Formed-chamber boards are machine matter in motion, not
+        // pile fuel/cover: as candidates their moving centres churn
+        // the cluster key every second (measured: a full registry
+        // rebuild ~30 ms per churn, R-B4 perf gate). They re-enter
+        // candidacy the tick their assembly drops.
+        let boards: std::collections::BTreeSet<EntityId> = self
+            .chambers
+            .iter()
+            .filter(|a| a.formed)
+            .flat_map(|a| [a.free_board, a.fixed_board])
+            .collect();
         // Candidates: fuel (reaction solids) + cover (non-fuel near fuel).
         let mut fuel: Vec<(EntityId, String, DVec3, f64)> = Vec::new();
         for (eid, solid) in &self.solids.bodies {
+            if boards.contains(eid) {
+                continue;
+            }
             let Some(row) = densities.material(&solid.material) else {
                 continue;
             };
@@ -132,7 +146,7 @@ impl ServerWorld {
         }
         let mut cover: Vec<(EntityId, DVec3, DVec3, f64)> = Vec::new();
         for (eid, solid) in &self.solids.bodies {
-            if fuel.iter().any(|(f, ..)| f == eid) {
+            if boards.contains(eid) || fuel.iter().any(|(f, ..)| f == eid) {
                 continue;
             }
             let Some(row) = densities.material(&solid.material) else {

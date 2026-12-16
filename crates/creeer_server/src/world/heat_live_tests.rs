@@ -329,7 +329,10 @@ pub(super) fn stage_forge_sized(joined: bool, nozzle_size: DVec3) -> (ServerWorl
     let nozzle_at = if joined {
         slab_top + f0.east * 0.07 + f0.up * (nozzle_size.y / 2.0)
     } else {
-        hinge + f0.east * 0.045
+        // Same tube placement as the joined arm (centre 0.02 m east
+        // of the hinge, west face overlapping the board end so the
+        // tube bears on the fixed board and bag in contact).
+        hinge + f0.east * 0.02
     };
     let (lower, upper, bag, nozzle) = build_bellows(&mut w, &f0, hinge, nozzle_size, nozzle_at);
     settle(&mut w, f0.ada, 120);
