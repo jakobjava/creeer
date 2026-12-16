@@ -341,8 +341,15 @@ Repo verification (read from branch g3, head fa060a2d):
 2. No bought hardware (no prebuilt parts): a hinge is player-made — a leather strap nailed
    across the joint (historic bellows) or a wooden pin through bored holes. The fastener
    Kind describes the joint; the matter is what the player fitted.
-3. Char cloth from the player's own clothes: proposed yes; asked the user.
+3. Char cloth from clothes: REJECTED by the user (2026-12-16, "seems silly"). Tinder comes from
+   plant matter instead (dry grass, bark fibre, punk wood, charred plant fibre) — see the
+   other-plants placeholder in docs/future-improvements.md.
 4. Deterministic spark yield per blow (law 10): yes.
 5. Ember time: target the commonly reported 30 s – 2 min for a bow drill, checked in one
    test scene; tuned numbers live in data and are recorded in the ADR.
 6. Order: hinge tasks 1–4 first; solid temperature (task 5) is allowed next.
+
+**Correction (2026-12-16, lead):** §0's "solids have no temperature" is wrong on g3. `SolidBody`
+carries `heat: SolidHeat` (crates/creeer_sim/src/heat_state.rs, ADR-0065 step 1), and material
+reaction rows already carry `ignition_surface` (crates/creeer_materials/src/reaction.rs). Task 5
+is done; task 7 is partly done (check char-cloth/tinder rows only). Next real gap: task 6.
