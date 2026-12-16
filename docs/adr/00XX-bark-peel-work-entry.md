@@ -27,21 +27,19 @@ branch admitted only `|aim · normal| < 0.42`, then computed the work
 fraction inside. A graze one degree past the seam fell through to the
 wedge rules however much tangential work it carried.
 
-After: the fraction is computed first. `fraction = clamp(E·(1−cos²θ) /
-(bark_separation·πr²), 0, 1)` with `cosθ = aim·normal`; depth =
-`bark_thickness × fraction` as before. The peel takes the contact when
-the tangential work pays some separation (`fraction > 0`) **and** at
-least matches the normal share pressing/biting the surface
-(`W_tangential ≥ E − W_tangential` — the stroke's two shares compete;
-a press-dominated blow bruises blunt-side or bites wedge-side, the
-bark going with the wood). The patch radius bound is unchanged. A law
-stating no separation (unreachable for validated packs — the validator
-pairs thickness with separation) prices the tangential share itself.
-The zero-aim guard stays: no travel direction, no tangential work to
-price (pinned test). Depth shrinks continuously to 0 as the tangential
-work or its fraction does; there is no fitted angle constant anywhere
-(the equal-work point is the energy partition's own, not a material
-number).
+After (round-1 B1, lead decision): the fraction is computed first from
+the EXCESS tangential work over the normal share:
+`fraction = clamp((W_tang − W_norm) / (bark_separation·πr²), 0, 1)`,
+`W_tang = E·(1−cos²θ)`, `W_norm = E − W_tang`, `cosθ = aim·normal`
+(unstated-separation fallback: `clamp(2·share−1, 0, 1)`). Peel iff
+`fraction > 0`; depth = `bark_thickness × fraction`, shrinking
+continuously to 0 at the equal-work boundary and square-on. The patch
+radius bound is unchanged. A law stating no separation (unreachable
+for validated packs — the validator pairs thickness with separation)
+prices the excess share itself. The zero-aim guard stays: no travel
+direction, no tangential work to price (pinned test). There is no
+fitted angle constant anywhere (the equal-work point is the energy
+partition's own, not a material number).
 
 Measured against the literal `fraction > 0` reading first (branch
 report has the run): it failed 14 sim tests and 1 server test,
@@ -49,15 +47,23 @@ including brief-pinned behaviour — square blunt bruises and square
 wedge notches on barked stems peeled instead, because a stem facet's
 normal sits ~15° off the square aim (tangential share ≈0.07) while
 separation over the patch costs only ~0.3 J against 50–241 J blows, so
-the fraction saturates at 1. The work-competition condition above is
-what keeps every pinned test green while still removing 0.42.
+the fraction saturates at 1. The round-0 competition gate
+(`W_tang ≥ W_norm` as a separate condition, raw-share fraction) kept
+those tests green but jumped 0→full thickness at the boundary at high
+energy; pricing from the excess (round-1 B1) keeps every pinned test
+green and is continuous. The landed tangential-pat test's expected
+value was re-derived to the excess formula (its assertions/bands
+unchanged); square-blunt, notch-depth and law2 pins are unedited.
 
 Evidence: `a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work`
-(work_tests6): 1 J wide-patch oak graze beyond the old seam
-(`|aim·normal| > 0.42`, shear-dominated) peels to exactly the formula's
-partial depth (fraction < 1), and the tangential graze at the same
-energy peels deeper in exact ratio of tangential shares — no jump at
-the old seam. On base the 0.42 gate refused the steep case outright.
+(work_tests6): 1 J wide-patch oak graze past the boundary peels to
+exactly the excess formula's partial depth, tangential graze deeper in
+exact excess ratio. `peel_depth_shrinks_continuously_to_zero_at_the_equal_work_boundary`:
+241 J sweep 44–46° off the normal matches the excess formula at every
+0.1° step (max step change 5.7 mm by formula, no 0→20 mm jump; at
+45.02° depth is a 1.1 mm whisker). On base the 0.42 gate refused the
+steep case outright; on round-0 code the sweep read full thickness
+from 45.0° up.
 
 ## Remainder 2 — laid strips are the size the stem law says
 
@@ -133,7 +139,7 @@ it came from), not claims about the law thickness.
 | Proposal | Verdict | Reason |
 |---|---|---|
 | Keep 0.42 gate, meter depth only inside it | Rejected (this ADR) | The cliff is the brief's remainder 1: a work-paying graze just past the seam bruised/notched instead of peeling partially. |
-| Literal `fraction > 0` entry (no competition condition) | Measured and rejected | Sim lib: 549 passed, 14 failed — square wedge/blunt on bark peeled (facet normal ~15° off square aim; ~0.3 J separation cost saturates at ordinary blow energies), breaking brief-pinned square-blunt-bruise and notch/cleave/felling pins. Server: 1 J square tap peeled 1.9e-4 m³ instead of the pinned whisker notch. The shipped rule adds the equal-work competition (`W_tang ≥ W_norm`), which keeps all pinned tests and the new below-seam test. |
+| Literal `fraction > 0` entry (no competition condition) | Measured and rejected | Sim lib: 549 passed, 14 failed — square wedge/blunt on bark peeled (facet normal ~15° off square aim; ~0.3 J separation cost saturates at ordinary blow energies), breaking brief-pinned square-blunt-bruise and notch/cleave/felling pins. Server: 1 J square tap peeled 1.9e-4 m³ instead of the pinned whisker notch. Round-0 shipped a separate competition gate; round-1 B1 (lead decision) prices the excess instead — see Round 1 addendum. |
 | Strip width = patch diameter (0.20 m) | Measured and rejected | Refuses every pocket (largest pack pocket 0.18 m): `made_tools_tests2` ("fits no pocket (20 × 7 × 1 cm)") failed. |
 | Strip width = patch radius (0.10 m) | Measured and rejected | Pocketable, but winds ~0.21 m per stick peel at law thickness vs 0.29–0.30 m for two turns: hand toolmaking failed on binding length. Ribbon width (radius/4) shipped; length bound stays the diameter. |
 | Keep 450 kg/m³ fallback for unknown woods | Rejected | An invented density in production code (LAWS 2). Density-less laying now errors by name; density-full callers (every real peel) still never drop mass. |
@@ -146,3 +152,66 @@ per the brief). No save or protocol change and no new pack fields
 (base save 37 / protocol 62): `SolidCut::Peel` is unchanged on the
 wire/save, and every number consumed (`bark_thickness`,
 `bark_separation`, bast ids/densities) already landed.
+
+## Round 1 addendum (review FIX FIRST — lead decisions binding)
+
+Lead decisions (recorded, not re-litigated): literal `fraction > 0`
+stays rejected; competition ratified with excess pricing (B1 below);
+standing peels take the outcome radius (B2); strip width re-measured
+with shipped station-walking, widest derived width that passes, else
+the measured fallback stays documented (B3 — outcome below).
+
+**B1 — excess pricing.** Remainder 1 above is amended in place: depth
+now prices excess tangential work over the normal share, continuous
+at the boundary (evidence there). The landed tangential-pat test's
+expected value moved to the excess formula (0.92× raw at its aim;
+bands unchanged); square-blunt, notch-depth and law2 pins unedited
+and green.
+
+**B2 — standing radius.** `contact_standing.rs` peel call now passes
+`SolidCut::Peel.radius` from the outcome to `lay_bark_strips` (was the
+wrapper's fixed 0.10 m floor), thickness/density as before. Test:
+`laid_strip_size_follows_the_outcome_patch_radius` (width scales
+2.8× from floor to cap, lengths ≤ patch diameter).
+
+**B3 — width re-measurement** (targeted: peel suite, made-tools, play;
+play windows extended once for the /1.6 trial, then reverted):
+
+| Width derivation | Peel suite | Made-tools | Play toolmaking |
+|---|---|---|---|
+| `radius` (0.10 m) | 4/5 (width pin only) | FAIL winds 0.21 m < 0.30 m | FAIL 0 tools |
+| `radius / 1.6` (0.0625 m, face-derived; at the clamp floor an upper bound on face width) | 4/5 (width pin only) | PASS | FAIL 2/4 tools (also at extended window) |
+| `radius / 4.0` (shipped fallback) | 5/5 | PASS | PASS 4 tools |
+
+Neither derived width passes all three, so per the brief's step 3 the
+shipped width stays `radius / 4.0`, documented here as a measured
+binding-economy fallback (round-0 single-station numbers for diameter
+and radius widths are superseded by this table; the pocket refusal at
+diameter width stands). No new divisor was invented in round 1.
+
+**Minor 4.** Scope ratified by the lead (below). `graze_strike_at`
+returns bool only for the station-walking caller; the fixed-station
+`graze_strike` now asserts success loudly.
+
+**Minor 5.** Play bast recognition by pack law: the set of ids some
+row states as `bark_material` (cached from the base packs the play
+world is built from — hosted densities are not reachable from the
+client-view side, so the set is built from `Densities::materials()`
+of the same base data). Pin:
+`bast_is_recognised_by_pack_law_not_by_name_suffix` (invented id
+"sallow" stated as `bark_material` counts; shipped packs: it does not).
+
+**Minor 6.** Stale seam comments updated (`calibration.rs`, both
+`tangential()` helpers). Layability guard: `check_peel_layable`
+(associated fn over the densities, in `contact_work.rs`) runs BEFORE
+`apply_contact_hot` at both peel-capable call sites (loose handler in
+`contact_work/entity.rs` — one hunk outside the round-1 whitelist,
+the clean seam; standing handler) — a refusal notes by name and
+leaves the mass in place. Test:
+`a_peel_that_cannot_be_laid_refuses_and_keeps_the_mass` (pre-check
+names; density-less strike removes 0 m³, volume unchanged).
+
+**Cost/save/protocol (round 1).** Entry-condition and call-site
+arithmetic only; no new per-tick work (LAWS 11). No save/protocol
+bump, no new pack fields (base 37/62); `SolidCut::Peel` shape
+unchanged.
