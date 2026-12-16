@@ -389,3 +389,6 @@ mod tests3;
 #[cfg(test)]
 #[path = "heat_live_tests4.rs"]
 mod tests4;
+#[cfg(test)]
+#[path = "heat_live_tests5.rs"]
+mod tests5;

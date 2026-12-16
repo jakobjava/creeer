@@ -65,8 +65,8 @@ impl ServerWorld {
     }
 
     /// One 1 Hz live-enclosure step (credit accumulated from the
-    /// 10 Hz hot calls): rebuild if the matter moved, step the
-    /// registry, sync lump heat back into the fuel solids.
+    /// 10 Hz hot calls): rebuild moved clusters, step each cluster
+    /// registry, sync lump heat back into its fuel solids.
     pub(super) fn enclosure_live_step(&mut self, dt: f64) {
         self.heat_live.enclosure_credit_s += dt;
         if self.heat_live.enclosure_credit_s < 1.0 - 1e-9 {
@@ -77,25 +77,21 @@ impl ServerWorld {
         let Some(densities) = self.items.densities.clone() else {
             return;
         };
-        self.enclosure_rebuild_if_moved(&densities);
-        if self.heat_live.enclosures.is_empty() {
-            return;
-        }
-        let _ = self.heat_live.enclosures.step(step_dt);
-        // Heat sync-back by rebuild centre (exact f64 equality):
-        // each enclosure's centres parallel its hearth lumps.
-        let lookup: Vec<(DVec3, EntityId)> = self
-            .heat_live
-            .enclosure_centres
-            .iter()
-            .map(|(e, c)| (*c, *e))
-            .collect();
+        self.enclosure_rebuild_clusters(&densities);
         let mut syncs: Vec<(EntityId, creeer_sim::heat_state::SolidHeat)> = Vec::new();
-        for enc in self.heat_live.enclosures.enclosures() {
-            let h = enc.hearth();
-            for (centre, hl) in enc.centres().iter().zip(&h.lumps) {
-                if let Some(&(_, entity)) = lookup.iter().find(|(c, _)| c == centre) {
-                    syncs.push((entity, hl.lump.heat_state()));
+        for cluster in &mut self.heat_live.clusters {
+            if cluster.registry.is_empty() {
+                continue;
+            }
+            let _ = cluster.registry.step(step_dt);
+            let lookup: Vec<(DVec3, EntityId)> =
+                cluster.centres.iter().map(|(e, c)| (*c, *e)).collect();
+            for enc in cluster.registry.enclosures() {
+                let h = enc.hearth();
+                for (centre, hl) in enc.centres().iter().zip(&h.lumps) {
+                    if let Some(&(_, entity)) = lookup.iter().find(|(c, _)| c == centre) {
+                        syncs.push((entity, hl.lump.heat_state()));
+                    }
                 }
             }
         }
@@ -106,11 +102,14 @@ impl ServerWorld {
         }
     }
 
-    /// Rebuilds the registry from live matter when its key moved.
-    fn enclosure_rebuild_if_moved(&mut self, densities: &Densities) {
-        // Fuel candidates: reaction-row solids (entity order).
+    /// Partitions fuel+cover candidates into contact clusters and
+    /// rebuilds only clusters whose matter key moved. Dominant
+    /// material, cover candidates, key and heat sync are per
+    /// cluster: a distant timber house neither excludes nor
+    /// rebuilds a charcoal clamp (round-1 R-B3).
+    fn enclosure_rebuild_clusters(&mut self, densities: &Densities) {
+        // Candidates: fuel (reaction solids) + cover (non-fuel near fuel).
         let mut fuel: Vec<(EntityId, String, DVec3, f64)> = Vec::new();
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for (eid, solid) in &self.solids.bodies {
             let Some(row) = densities.material(&solid.material) else {
                 continue;
@@ -123,38 +122,17 @@ impl ServerWorld {
             };
             let centre = pos + turn * solid.mass_properties().1;
             let radius = equiv_radius(solid.mass_properties().0, row.density);
-            if !(radius.is_finite() && radius > 0.0) {
-                continue;
+            if radius.is_finite() && radius > 0.0 {
+                fuel.push((*eid, solid.material.clone(), centre, radius));
             }
-            *counts.entry(solid.material.clone()).or_default() += 1;
-            fuel.push((*eid, solid.material.clone(), centre, radius));
         }
         if fuel.is_empty() {
-            if !self.heat_live.enclosures.is_empty() {
-                self.heat_live.enclosures = EnclosureRegistry::default();
-                self.heat_live.enclosure_key.clear();
-                self.heat_live.enclosure_centres.clear();
-            }
+            self.heat_live.clusters.clear();
             return;
         }
-        // Dominant fuel material (most lumps; ties by name order).
-        let fuel_material = counts
-            .iter()
-            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-            .expect("fuel exists")
-            .0
-            .clone();
-        let Some(fuel_row) = densities.material(&fuel_material) else {
-            return;
-        };
-        let reaction = fuel_row.reaction.clone().expect("fuel reacts");
-        // Cover candidates: non-fuel solids near any fuel centre.
-        let mut cover_pieces: Vec<CoverPiece> = Vec::new();
-        let mut cover_key: Vec<(EntityId, u32, i64, i64, i64, u8)> = Vec::new();
-        let mut cover_thickness = f64::INFINITY;
-        let mut cover_k: Option<f64> = None;
+        let mut cover: Vec<(EntityId, DVec3, DVec3, f64)> = Vec::new();
         for (eid, solid) in &self.solids.bodies {
-            if solid.material == fuel_material {
+            if fuel.iter().any(|(f, ..)| f == eid) {
                 continue;
             }
             let Some(row) = densities.material(&solid.material) else {
@@ -170,79 +148,161 @@ impl ServerWorld {
             let near = fuel.iter().any(|(_, _, fc, fr)| {
                 (centre - *fc).length() <= self.heat_live.defaults.cover_reach_m + fr
             });
-            if !near {
-                continue;
-            }
             let Some((blo, bhi)) = solid.bounds() else {
                 continue;
             };
-            let extent = bhi - blo;
-            let radius = extent.length() * 0.5;
-            cover_pieces.push(CoverPiece {
-                centre,
-                radius_m: radius,
-            });
-            cover_thickness = cover_thickness.min(extent.x.min(extent.y).min(extent.z));
-            if cover_k.is_none() {
-                cover_k = Some(row.conductivity.at(AMBIENT_K));
+            if near {
+                cover.push((*eid, centre, bhi - blo, row.conductivity.at(AMBIENT_K)));
             }
-            let (qx, qy, qz) = key_centre(centre);
-            cover_key.push((*eid, solid.revision, qx, qy, qz, 1));
         }
-        // Rebuild key first (cheap rows only): lump construction
-        // (enthalpy curves, support raycasts) runs only on a move.
-        let mut key: Vec<(EntityId, u32, i64, i64, i64, u8)> = Vec::new();
-        for (eid, material, centre, _) in &fuel {
-            if *material != fuel_material {
+        // Contact graph over candidates (touching sets computed once).
+        let mut nodes: Vec<EntityId> = fuel
+            .iter()
+            .map(|f| f.0)
+            .chain(cover.iter().map(|c| c.0))
+            .collect();
+        nodes.sort_unstable();
+        nodes.dedup();
+        let sets: BTreeMap<EntityId, Vec<EntityId>> =
+            nodes.iter().map(|&e| (e, self.touch_set(e))).collect();
+        let mut seen: BTreeMap<EntityId, usize> = BTreeMap::new();
+        let mut comps: Vec<Vec<EntityId>> = Vec::new();
+        for &start in &nodes {
+            if seen.contains_key(&start) {
                 continue;
             }
-            let solid = &self.solids.bodies[eid];
-            let (qx, qy, qz) = key_centre(*centre);
-            key.push((*eid, solid.revision, qx, qy, qz, 0));
+            let id = comps.len();
+            let mut members = vec![start];
+            seen.insert(start, id);
+            let mut head = 0;
+            while head < members.len() {
+                let a = members[head];
+                head += 1;
+                for &b in &nodes {
+                    if !seen.contains_key(&b) && (sets[&a].contains(&b) || sets[&b].contains(&a)) {
+                        seen.insert(b, id);
+                        members.push(b);
+                    }
+                }
+            }
+            comps.push(members);
         }
-        key.extend(cover_key.iter().copied());
-        key.sort();
-        if key == self.heat_live.enclosure_key && !self.heat_live.enclosures.is_empty() {
-            return;
-        }
-        let mut lumps: Vec<StackLump> = Vec::new();
-        let mut centres: BTreeMap<EntityId, DVec3> = BTreeMap::new();
-        for (eid, material, centre, radius) in &fuel {
-            if *material != fuel_material {
+        // Per component: rebuild only when its key moved.
+        let mut clusters: Vec<Cluster> = Vec::new();
+        let mut old = std::mem::take(&mut self.heat_live.clusters);
+        for members in comps {
+            let comp_fuel: Vec<&(EntityId, String, DVec3, f64)> =
+                fuel.iter().filter(|f| members.contains(&f.0)).collect();
+            if comp_fuel.is_empty() {
                 continue;
             }
-            let solid = &self.solids.bodies[eid];
-            centres.insert(*eid, *centre);
-            lumps.push(StackLump {
-                centre: *centre,
-                lump: FuelLump::from_solid(solid, fuel_row, *radius),
-                radius_m: *radius,
-                on_nonfuel_support: self.lump_supported(*centre, *radius, *eid),
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for f in &comp_fuel {
+                *counts.entry(f.1.clone()).or_default() += 1;
+            }
+            let fuel_material = counts
+                .iter()
+                .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+                .expect("component fuel exists")
+                .0
+                .clone();
+            let mut key: Vec<(EntityId, u32, i64, i64, i64, u8)> = Vec::new();
+            for f in &comp_fuel {
+                if f.1 != fuel_material {
+                    continue;
+                }
+                let (qx, qy, qz) = key_centre(f.2);
+                key.push((f.0, self.solids.bodies[&f.0].revision, qx, qy, qz, 0));
+            }
+            for c in cover.iter().filter(|c| members.contains(&c.0)) {
+                let (qx, qy, qz) = key_centre(c.1);
+                key.push((c.0, self.solids.bodies[&c.0].revision, qx, qy, qz, 1));
+            }
+            key.sort();
+            let mut sorted_members = members.clone();
+            sorted_members.sort_unstable();
+            let kept = old.iter().position(|cl| cl.members == sorted_members);
+            if let Some(pos) = kept.filter(|&pos| old[pos].key == key) {
+                clusters.push(old.remove(pos));
+                continue;
+            }
+            let prev_rebuilds = kept.map_or(0, |pos| old.remove(pos).rebuilds);
+            let Some(fuel_row) = densities.material(&fuel_material) else {
+                continue;
+            };
+            let reaction = fuel_row.reaction.clone().expect("fuel reacts");
+            let mut centres: BTreeMap<EntityId, DVec3> = BTreeMap::new();
+            let mut lumps: Vec<StackLump> = Vec::new();
+            for f in &comp_fuel {
+                if f.1 != fuel_material {
+                    continue;
+                }
+                centres.insert(f.0, f.2);
+                lumps.push(StackLump {
+                    centre: f.2,
+                    lump: FuelLump::from_solid(&self.solids.bodies[&f.0], fuel_row, f.3),
+                    radius_m: f.3,
+                    on_nonfuel_support: self.lump_supported(f.2, f.3, f.0),
+                });
+            }
+            let comp_cover: Vec<&(EntityId, DVec3, DVec3, f64)> =
+                cover.iter().filter(|c| members.contains(&c.0)).collect();
+            let cover_pieces: Vec<CoverPiece> = comp_cover
+                .iter()
+                .map(|c| CoverPiece {
+                    centre: c.1,
+                    radius_m: c.2.length() * 0.5,
+                })
+                .collect();
+            let cover_thickness = comp_cover
+                .iter()
+                .map(|c| c.2.x.min(c.2.y).min(c.2.z))
+                .fold(f64::INFINITY, f64::min);
+            let spec = EnclosureSpec {
+                lumps,
+                cover: cover_pieces,
+                inlet_vents: Vec::new(),
+                outlet_vents: Vec::new(),
+                cover_thickness_m: if cover_thickness.is_finite() && cover_thickness > 0.0 {
+                    cover_thickness
+                } else {
+                    self.heat_live.defaults.cover_thickness_m
+                },
+                cover_conductivity_w_per_m_k: comp_cover
+                    .first()
+                    .map_or(self.heat_live.defaults.cover_conductivity_w_per_m_k, |c| {
+                        c.3
+                    }),
+                ambient_k: AMBIENT_K,
+                pressure_pa: AMBIENT_PA,
+                oxygen_mole_fraction: 0.21,
+                reaction,
+                emissivity: fuel_row.emissivity,
+                walls: Vec::new(),
+            };
+            let mut registry = EnclosureRegistry::default();
+            registry.rebuild(spec);
+            clusters.push(Cluster {
+                members: sorted_members,
+                key,
+                centres,
+                registry,
+                rebuilds: prev_rebuilds + 1,
             });
         }
-        let spec = EnclosureSpec {
-            lumps,
-            cover: cover_pieces,
-            inlet_vents: Vec::new(),
-            outlet_vents: Vec::new(),
-            cover_thickness_m: if cover_thickness.is_finite() && cover_thickness > 0.0 {
-                cover_thickness
-            } else {
-                self.heat_live.defaults.cover_thickness_m
-            },
-            cover_conductivity_w_per_m_k: cover_k
-                .unwrap_or(self.heat_live.defaults.cover_conductivity_w_per_m_k),
-            ambient_k: AMBIENT_K,
-            pressure_pa: AMBIENT_PA,
-            oxygen_mole_fraction: 0.21,
-            reaction,
-            emissivity: fuel_row.emissivity,
-            walls: Vec::new(),
-        };
-        self.heat_live.enclosures.rebuild(spec);
-        self.heat_live.enclosure_key = key;
-        self.heat_live.enclosure_centres = centres;
+        self.heat_live.clusters = clusters;
     }
+}
+
+/// One contact cluster's live enclosure state (per-pile registry,
+/// matter key and heat-sync centres; rebuilds counted for tests).
+#[derive(Debug)]
+pub(super) struct Cluster {
+    pub(super) members: Vec<EntityId>,
+    pub(super) key: Vec<(EntityId, u32, i64, i64, i64, u8)>,
+    pub(super) centres: BTreeMap<EntityId, DVec3>,
+    pub(super) registry: EnclosureRegistry,
+    pub(super) rebuilds: u64,
 }
 /// Heat-live modelling bounds from `data/heat.ron` (LAWS 2: no
 /// physical literal in heat code; a missing/broken row refuses at

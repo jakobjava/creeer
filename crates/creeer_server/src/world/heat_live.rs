@@ -13,7 +13,6 @@
 use super::hot_site_parked::PARKED_DT_S;
 use super::*;
 use creeer_net::entity::EntityId;
-use creeer_sim::enclosure::EnclosureRegistry;
 use creeer_sim::mech_world::ChamberFlow;
 use std::collections::BTreeMap;
 
@@ -46,13 +45,8 @@ pub(super) struct HeatLive {
     /// Cumulative shaft backflow moles (negative windows, mol ≥0).
     pub(super) shaft_backflow_mol: f64,
     pub(super) reservoir_steps: u64, // reservoir stage-steps booked (dedup gauge)
-    /// The live enclosure registry (rebuilt from matter on change).
-    pub(super) enclosures: EnclosureRegistry,
-    /// Matter-change key of the last enclosure rebuild (entity,
-    /// revision, quantised centre, kind flag 0=fuel 1=cover).
-    pub(super) enclosure_key: Vec<(EntityId, u32, i64, i64, i64, u8)>,
-    /// Fuel entity -> centre at rebuild (heat sync-back matching).
-    pub(super) enclosure_centres: BTreeMap<EntityId, creeer_math::glam::DVec3>,
+    /// Per-cluster live enclosure registries (rebuilt on matter change).
+    pub(super) clusters: Vec<super::heat_live_enclosure::Cluster>,
     /// Parked-style credit (s) toward the next 1 s enclosure step.
     pub(super) enclosure_credit_s: f64,
 }
@@ -67,9 +61,7 @@ impl HeatLive {
             shaft_vented_mol: 0.0,
             shaft_backflow_mol: 0.0,
             reservoir_steps: 0,
-            enclosures: EnclosureRegistry::default(),
-            enclosure_key: Vec::new(),
-            enclosure_centres: BTreeMap::new(),
+            clusters: Vec::new(),
             enclosure_credit_s: 0.0,
         }
     }

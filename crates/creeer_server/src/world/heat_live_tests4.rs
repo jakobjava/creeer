@@ -4,11 +4,18 @@
 //! states an airflow.
 
 use super::super::heat_live_enclosure::HeatDefaults;
-use super::heat_live_tests::{settle, stage_forge, stage_forge_reservoir};
+use super::heat_live_tests::{
+    Forge, PUMP_NOZZLE_SIZE, RES_NOZZLE_SIZE, box_solid, build_bellows, build_hearth, clamp_body,
+    forge_of, frame0, settle, stage_forge,
+};
 use super::heat_live_tests2::pump_for;
 use super::item_bodies::body_of;
+use super::tests::world;
+use super::tests3::stage_clamp_pile;
+use super::*;
 use creeer_net::message::Command;
 use creeer_sim::items::{Form, Item, Piece};
+use std::time::Instant;
 
 /// R-M8: every heat-live modelling literal lives in the data row;
 /// the shipped file parses to the round-0 values, and broken rows
@@ -42,7 +49,10 @@ fn a_hovering_nozzle_routes_nothing() {
         .structure
         .set_support(0, creeer_physics::structure::Support::Clamped);
     settle(&mut w, f.ada, 30);
-    assert!(!w.bodies_contact(f.nozzle, f.bed), "hovering nozzle touches no bed");
+    assert!(
+        !w.bodies_contact(f.nozzle, f.bed),
+        "hovering nozzle touches no bed"
+    );
     let routed0 = w.chambers[0].routed_mol;
     let books = pump_for(&mut w, &f, super::heat_live_tests::CYCLE_S * 4.0);
     println!(
@@ -50,7 +60,10 @@ fn a_hovering_nozzle_routes_nothing() {
         books.routed_mol, books.vented_mol, books.nozzle_out_mol
     );
     assert!(books.nozzle_out_mol > 0.01, "the chamber pumped");
-    assert_eq!(books.routed_mol, routed0, "hovering nozzle routed nothing since the lift");
+    assert_eq!(
+        books.routed_mol, routed0,
+        "hovering nozzle routed nothing since the lift"
+    );
     assert!(books.vented_mol > 0.01, "flow vented instead");
 }
 
@@ -153,47 +166,6 @@ fn backflow_windows_book_delivered_minus_backflow() {
         (net - books.last_routed_out_mol).abs() <= 1e-9 * books.last_routed_out_mol.abs().max(1.0),
         "delivered - backflow + vented {net} == consumed {}",
         books.last_routed_out_mol
-    );
-}
-
-/// R-M6a: two pumps linked to one reservoir step it once per tick.
-#[test]
-fn two_pumps_step_one_reservoir_once_per_tick() {
-    let (mut w, f) = stage_forge_reservoir();
-    settle(&mut w, f.ada, 30);
-    assert_eq!(
-        w.chambers.iter().filter(|a| a.formed).count(),
-        2,
-        "pump + reservoir"
-    );
-    // Second pump bellows north of the first, its long nozzle pipe
-    // reaching the same reservoir bag (unit staging under the
-    // production-build tests in part 2's successor file).
-    let f0 = super::heat_live_tests::frame0(&mut w);
-    let hinge2 = f.hinge + f.north * 0.18;
-    let pipe_at = hinge2 - f0.x_dir * 0.28;
-    let _second = super::heat_live_tests::build_bellows(
-        &mut w,
-        &f0,
-        hinge2,
-        super::heat_live_tests::PUMP_NOZZLE_SIZE,
-        pipe_at,
-    );
-    settle(&mut w, f.ada, 120);
-    let formed: Vec<_> = w.chambers.iter().filter(|a| a.formed).collect();
-    assert_eq!(formed.len(), 3, "two pumps + reservoir formed: {formed:?}");
-    let targets: Vec<_> = formed.iter().filter_map(|a| a.transfer_target).collect();
-    assert_eq!(targets.len(), 2, "both pumps linked: {targets:?}");
-    assert_eq!(targets[0], targets[1], "both into the one reservoir");
-    let before = w.heat_live.reservoir_steps;
-    for _ in 0..120 {
-        settle(&mut w, f.ada, 1);
-    }
-    let stepped = w.heat_live.reservoir_steps - before;
-    println!("reservoir steps over 120 ticks with two pumps linked: {stepped}");
-    assert_eq!(
-        stepped, 120,
-        "one reservoir step per tick (aggregated, not per pump)"
     );
 }
 
@@ -311,4 +283,63 @@ fn a_hand_pumped_forge_melts_its_crucible_charge() {
         "bed reached the liquidus band (peak {:.0} C)",
         books.peak_bed_c
     );
+}
+/// Pump bellows feeding a weighted reservoir bellows feeding the hearth.
+pub(super) fn stage_forge_reservoir() -> (ServerWorld, Forge) {
+    stage_forge_reservoir_sized(RES_NOZZLE_SIZE)
+}
+
+pub(super) fn stage_forge_reservoir_sized(res_nozzle_size: DVec3) -> (ServerWorld, Forge) {
+    let mut w = world();
+    let f0 = frame0(&mut w);
+    let feet = w.ground_under(f0.centre + f0.east * 1.9);
+    let (slab, crucible, bed, slab_top) = build_hearth(&mut w, &f0, feet);
+    let hinge_res = slab_top + f0.east * 0.05 + f0.up * 0.39;
+    let res_nozzle_at = slab_top + f0.east * 0.07 + f0.up * (res_nozzle_size.y / 2.0);
+    let (res_lower, res_upper, res_bag, res_nozzle) =
+        build_bellows(&mut w, &f0, hinge_res, res_nozzle_size, res_nozzle_at);
+    let _ = res_lower;
+    let _ = res_bag;
+    // Stone weighting the reservoir board at its centre station.
+    let stone_c = hinge_res + f0.x_dir * (BOARD_L / 2.0) + f0.up * (BOARD_THICK + 0.055 - 0.002);
+    let stone = box_solid(
+        &mut w,
+        DVec3::new(0.14, 0.055, 0.14),
+        "oak_green",
+        f0.oak_density,
+        stone_c,
+        f0.frame,
+    );
+    clamp_body(&mut w, stone); // lashed weight: stays on the board
+    let hinge_pump = hinge_res + f0.x_dir * 0.78;
+    let pump_nozzle_at = hinge_pump - f0.x_dir * 0.28;
+    let (lower, upper, bag, nozzle) =
+        build_bellows(&mut w, &f0, hinge_pump, PUMP_NOZZLE_SIZE, pump_nozzle_at);
+    // Leather inlet flap at the pump/reservoir junction (clamped).
+    let flap_piece = Piece::solid(
+        "leather",
+        900.0,
+        Form::Block {
+            size: DVec3::new(0.08, 0.004, 0.08),
+        },
+    );
+    let flap_item = Item::Piece(flap_piece, vec![]);
+    let mut flap_body = body_of(
+        &flap_item,
+        hinge_pump - f0.x_dir * 0.56 + f0.up * 0.005,
+        w.items.densities.as_ref(),
+    );
+    flap_body.structure.orientation[0] = f0.frame;
+    let flap = w.add_unlifted(flap_body);
+    clamp_body(&mut w, flap);
+    w.items.bodies.insert(flap, flap_item);
+    settle(&mut w, f0.ada, 120);
+    let mut f = forge_of(
+        &f0, slab, crucible, bed, lower, upper, bag, nozzle, hinge_pump,
+    );
+    f.res_upper = Some(res_upper);
+    f.res_nozzle = Some(res_nozzle);
+    f.stone = Some(stone);
+    f.flap = Some(flap);
+    (w, f)
 }
