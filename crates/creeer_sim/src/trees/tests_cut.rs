@@ -138,7 +138,7 @@ fn stone_axe() -> (f64, Option<Edge>) {
             size: DVec3::new(0.9, 0.0628, making::BARK),
         },
     );
-    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6).unwrap();
+    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6, 0.4).unwrap();
     let w = made.swinging();
     let s = strike::swing_of(w.mass, w.gyration, w.carry, w.strike);
     let edge = made.parts[w.head].piece.edge;
