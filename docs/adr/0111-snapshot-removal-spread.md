@@ -1,8 +1,9 @@
-# ADR-00XX: Snapshot removals are spread to fit the byte budget
+# ADR-0111: Snapshot removals are spread to fit the byte budget
 
-- **Status:** Proposed (fix-audit-save-net-m5 branch; renumber at merge). Fixes M5 of
+- **Status:** Accepted (fix-audit-save-net-m5 branch; renumbered at merge). Fixes M5 of
   `docs/audits/audit-save-net.md` §M5 at merge base `651d205d`. Sender-internal queue
-  only: no save or protocol change (save `VERSION` 33 / `PROTOCOL_VERSION` 57 untouched).
+  only: no save or protocol change (save `VERSION` 33 / `PROTOCOL_VERSION` 57 at branch
+  base; at merge g3 stood at save 37 / protocol 62, and this change takes neither).
 
 ## Prior work
 
