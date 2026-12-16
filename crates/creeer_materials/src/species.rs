@@ -1,18 +1,13 @@
-//! Chemical species and their thermodynamics (F6.5): NASA-9 polynomials for each species'
-//! heat capacity, enthalpy and entropy in its standard state (1 bar), from NASA Glenn's
-//! database (`data/chemistry/species.ron`: the CEA program's thermo.inp; McBride, Zehe &
-//! Gordon, NASA/TP-2002-211556), 200 K to 6000 K (20,000 K for many gases).
-//! c_p/R = a₁T⁻² + a₂T⁻¹ + a₃ + a₄T + a₅T² + a₆T³ + a₇T⁴,
-//! H/RT = −a₁T⁻² + a₂T⁻¹ ln T + a₃ + a₄T/2 + a₅T²/3 + a₆T³/4 + a₇T⁴/5 + b₁/T,
-//! S/R = −a₁T⁻²/2 − a₂T⁻¹ + a₃ ln T + a₄T + a₅T²/2 + a₆T³/3 + a₇T⁴/4 + b₂.
-//! H at 298.15 K is the heat of formation (zero for elements), so enthalpies add up across
-//! reactions. A condensed phase is its own species, valid over its range only.
+//! Chemical species and their thermodynamics (F6.5): NASA-9 polynomials (NASA Glenn,
+//! `data/chemistry/species.ron`, 200 K to 6000 K) for c_p/R, H/RT, S/R at 1 bar;
+//! H at 298.15 K is the heat of formation. A condensed phase is its own species.
 
 use crate::elements::atomic_number;
 use crate::formula::Formula;
 use creeer_math::units::{Dimension, parse_as};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 /// The gas constant (J/(mol·K)), exact in the SI since 2019.
 pub const R: f64 = 8.314_462_618;
@@ -368,21 +363,27 @@ impl SpeciesTable {
         Ok(table)
     }
 
-    /// The species the game ships with.
+    /// The species the game ships with. Parsed once and cloned
+    /// thereafter (the parse costs ~10 ms; never pay it per tick).
     ///
     /// # Panics
     /// If the shipped data is broken (a test keeps it whole).
     pub fn reference() -> Self {
-        let mut table = Self::parse(REFERENCE).expect("the shipped species parse");
-        let rows: Vec<RealDef> = ron::from_str(REAL_REFERENCE).expect("sidecar parses");
-        let rows = rows
-            .into_iter()
-            .map(|r| (r, "real.ron".to_owned()))
-            .collect();
-        table
-            .merge_real(rows)
-            .expect("sidecar fits the shipped species");
-        table
+        static REFERENCE_CACHE: OnceLock<SpeciesTable> = OnceLock::new();
+        REFERENCE_CACHE
+            .get_or_init(|| {
+                let mut table = Self::parse(REFERENCE).expect("the shipped species parse");
+                let rows: Vec<RealDef> = ron::from_str(REAL_REFERENCE).expect("sidecar parses");
+                let rows = rows
+                    .into_iter()
+                    .map(|r| (r, "real.ron".to_owned()))
+                    .collect();
+                table
+                    .merge_real(rows)
+                    .expect("sidecar fits the shipped species");
+                table
+            })
+            .clone()
     }
 
     pub fn get(&self, name: &str) -> Option<&Species> {

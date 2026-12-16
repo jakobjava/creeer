@@ -32,31 +32,22 @@ pub struct ServerWorld {
     pub world: World,
     pub planet: String,
     pub tick: u64,
-    /// Per body: its id, and the player whose avatar it is.
-    ids: Vec<EntityId>,
+    ids: Vec<EntityId>, // per body: its id
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
-    /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
     returning: std::collections::VecDeque<(Body, regions::Tag)>,
-    /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// Legs' reactions this step, and the players' characters as people.
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
-    /// Every entity's age (G1.3c, `ageing.rs`).
-    ages: ageing::Ages,
-    /// How each player's character looks, by name (G1.3e, `looks.rs`).
+    ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
-    /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
     /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
@@ -81,6 +72,7 @@ pub struct ServerWorld {
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    heat_live: heat_live::HeatLive,
 }
 impl ServerWorld {
     fn reindex(&mut self) {
@@ -239,6 +231,14 @@ mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
 mod hands;
+mod heat_live;
+mod heat_live_enclosure;
+mod heat_live_form;
+mod heat_live_shaft;
+#[cfg(test)]
+mod heat_live_tests;
+#[cfg(test)]
+mod heat_live_tests2;
 pub mod heat_scene;
 mod holes;
 #[cfg(test)]

@@ -2133,3 +2133,339 @@ crossings lose no real time.
 
 **Minor 6 — charge bulk.** The server continuation test now also
 asserts `charge_bulk()` bit-equality at load and after continuation.
+
+## Addendum — Live hook: chamber formation, nozzle routing, enclosure feed (2026-12-16, agent/g3-heat-live-hook, save 36 / protocol 60 stand)
+
+Research §8 steps 5, 8, 9 + metal §4 S2/S3, closing the step-8
+scene's recorded bypass (ANSWERS 2026-12-15 14:35 condition). In the
+hosted `ServerWorld` a bellows built from matter (oak boards,
+leather bag, hollow nozzle piece) forms live, pumps through
+grab/hold only, and the booked flow drives a live hot site through
+a weighted reservoir until the crucible charge melts; a clamp pile
+built in the world feeds the live enclosure registry. The step-8
+scene stays the rig-composed bench. **No save/protocol change**:
+formation and routing are derived per tick from matter; the
+persisted airflow (`HOTS`, step 9) remains the unjoined default.
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Research §6.1/6.2 (this milestone's survey) | Bellows matter: two board solids hinged at the nozzle end, leather bag (seam conductance from the skin row), hollow clay/metal nozzle (bore = port area), inlet flap; volume from board poses at ≤5 stations | **Taken as the formation rule** (below). Bag geometry is staged sewn under the fixed board (a rigid clamped block between the boards blocks the sweep and launches the free board — measured, rejected table) |
+| Step 5 server rig (`world/chamber.rs`) | Gripped board + hinge Drive (implicit air spring) + measured-volume book; assemblies rig-registered with stated geometry | **Taken verbatim as the formed path's machinery**; formation now supplies the registration from matter on the relink cadence |
+| Step 6 shaft chamber (`mech_world/work_chamber.rs`) | Crank-rocker assembly lays `Δp·dV/dθ`, emits `ChamberFlow`, reservoir stage steps under weight bias with the pump's nozzle book transferred in (operator split) | **Taken for the hand reservoir + shaft consumption**: the same transfer/weight-step form, server-side; `ChamberFlow` records consumed per tick in `mech_before` |
+| Measured gears (`measure_gear` + `relink_measured_gears`) | Numbers derived from a solid's own cells in its bore frame; server re-links from persisted matter by proximity + fit bands, refuses on mismatch | **Pattern taken, code not reused**: `chamber::form::measure_board` derives stations/spans/axes from solid cells; the scan binds by hinge+touch+mouth position, refuses (no chamber) on insufficient matter |
+| Step 9 parked sites + clean-window estimator (step 8 fix round 1) | Same step at dt = 1 s (measured 0.04 % over 12 h); tick gate = some window with max ≤5 ms and p99 ≤2 ms | **Taken for the enclosure cadence** (1 Hz credit steps) and the perf gate form (`heat_scene::tick_gates_pass`, unchanged) |
+
+### Decision
+
+**Formation** (`creeer_sim::chamber::form` + `world/heat_live_form.rs`,
+re-run every hands tick, the measured-gear cadence): a hinge joint
+between two board solids (slab-measured: thin against width, span
+≥0.20 m, width ≥0.10 m; spans matched ±10%; along-axes aligned)
+whose free/fixed boards are bridged by a membrane-row hollow bag
+piece (touch = actual solver shape contact, `World::touching` sets;
+round-1 R-B2 replaced the round-0 bounding-radii band) and a hollow nozzle piece touching the
+fixed board *at the hinge end* (centre along-board position from
+the hinge ≤ its radius + band inside the span) and the bag.
+Geometry measured from the matter: stations from cell vertices,
+nozzle bore = hollow piece inner cross-section (Cd 0.62, research
+2.5), inlet = bag mouth section, dead volume = bag skin volume,
+seam = leather row × outline seam length, grip lever = 0.9·span
+(the handle convention; the actual grip station is measured for
+drive strength in `chambers_before`). Solids resting on the free
+board's outer face are weighed as its load (a reservoir stone is
+the same physics). A formed assembly whose matter stops measuring
+is dropped (hinge drive cleared); rig-registered assemblies are
+never displaced. Formed nozzle/bag/load/flap pieces are protected
+from `lay_resting` while formed (the hot-site matter precedent).
+
+**Routing** (`world/heat_live.rs`): hand assemblies book through
+the hands path; shaft assemblies' `ChamberFlow` records are
+consumed in `mech_before` (reservoir stage's nozzle book when a
+reservoir record is present, else the pump's) into pending moles.
+At each 10 Hz hot call, each source's delta since its last
+consumption converts at ambient (101325 Pa / 293.15 K, the world's
+stated air) over the entry's actual stepped duration (parked
+credit mirrored) and *replaces* that site's airflow for that step
+only; the persisted default is restored after (save round-trips
+the default, never a routed value — step 9 bit-exactness intact).
+**Join rule**: the nozzle piece body is in actual shape contact
+with the site's bed bulk body (proximity alone is not a join;
+R-B2). One chamber reaches at most one site per step; unjoined
+flow vents (booked, signed). Negative window flows (intake
+backflow) deliver nothing to the site and book the sucked-back
+moles to `backflow_mol`, so the signed nozzle book telescopes as
+delivered - backflow exactly (R-M5; ledger test <=1e-9).
+
+**Reservoir**: a formed pump whose nozzle touches another formed
+assembly's bag transfers its per-tick nozzle delta into that
+chamber (`book_transfer_mol`, step 6's composition); the reservoir
+steps the force-balance law under board+load weight bias (no
+hinge drive, no measured-volume step — its board pose is not
+air-driven in v1, Limits). An inlet flap (membrane piece touching
+pump nozzle and reservoir bag, detected at link time) gates the
+transfer one-way: backflow deltas are taken back out of the pump
+book (the flap seals; the pump draws its intake through its own
+mouth instead). The pump books against the reservoir's booked
+pressure (one-tick operator split, as step 6).
+
+**Enclosure feed** (`world/heat_live_enclosure.rs`): fuel lumps are
+reaction-row solids (centre/radius from the solid, lump born from
+its heat state, support by ground/solid contact band); cover
+pieces are non-fuel solids near the pile (bounding spheres);
+ports come from coverage alone (vents are uncovered patches,
+research 7.2 — no vent entities stated). Rebuilt only when the
+matter key moves (entities, revisions, 2 cm-quantised centres;
+key computed before any lump construction); stepped at 1 Hz
+(dt = 1 s credit, step 9's measured rate); lump heat syncs back
+into the solids each step. One fuel material per rebuild *per contact cluster* (round-1
+R-B3: fuel+cover candidates partitioned by the contact graph;
+dominant material, key, rebuilds and heat sync are per cluster,
+so a distant timber house neither excludes nor rebuilds a
+charcoal clamp).
+
+**Shaft formation** (round-1 R-M7): `form_shaft_chambers` runs on
+the formation path — production `MechCommand`s mount axle/crank
+pin/crank, a kit rail hand-laid as the connecting rod (touching
+the free board, its axis within the data `rod_place_tolerance_m`
+of the pin) mounts via `mount_shaft_chamber` and binds its nozzle
+(`bind_shaft_nozzle`) with no test-only caller.
+
+### Measured (hosted tests, release)
+
+| Rig | Result |
+|---|---|
+| Formation (brief 1) | Geom exact from parts: L 0.750, stations 0.35x5, nozzle 0.001000 m2 (40x25 mm bore), inlet 0.002016 m2, dead 0.000562 m3 (skin), V(0.20 m tip) 0.0268 m3, shut 0.0018 m3; bag away -> unformed, back -> re-formed; solid nozzle (wall 0) -> refuses |
+| Direct hand routing (brief 2 first attempt) | Ledger exact (routed+vented == consumed, ≤1e-9 rel; vented 0.00e0) at 296 L/min mean — but peak-window flow 1370 L/min slam pulses **quench the bed** (661 °C, never lights; see rejected) |
+| Reservoir forge (brief 2+4) | Pump net -20.588 mol + flap-held 75.770 = transfer 55.182 mol (ledger exact <=1e-9); routed 46.184 mol = 278 L/min mean, **peak window 273 L/min** (smooth); bed peak **1113 C @240 s** (band 1050-1350); charge **melt at 118 s** (min solid fraction 0.000); reservoir pressure 563 Pa, drive 1.447 m, inventory 7.96 mol at load 8.6 kg (stone) + board |
+| Live enclosure (brief 3, 300 s arms) | Sealed: char **5.24 kg**, virgin **0.00 kg**, leak **0.000 m2**; vented: char 0.00 kg, virgin **17.06 kg**, leak **0.735 m2** — step-4 sweep bands held (sealed 5.22/0.00 at 300 s in the sim experiment; vented brands dominate) |
+| Save (brief 5, R-M10 restated) | Mid-burn save->load: BOTH pump and reservoir geometry **identical** after re-formation; hosted continuation with the joined override active is bit-exact between two restores driven identically (snapshot, charge bulk and routed moles equal; routed 4.844 mol in 23 s). Uninterrupted-vs-loaded hosted pumping is not claimed bit-exact (grips are not save state; see fix-round addendum) |
+| Shaft (interface 2, R-M7 production formation) | Production mounts (MechCommands) + kit rail rod form and bind the shaft chamber: routed **13.871 mol in 60 s** (~334 L/min), vented 0, pending drained; crank-off coast +0.899 mol in the first 10 s, +0.001 mol in the next 10 s (decayed) |
+| Perf (brief 6, R-B4 restated) | FULL hosted path: avatar alive and gripping, real Law-6 pumping ticks with formation scan + routing + enclosure live in every timed tick; unified estimator (worst <=5 ms, p99 <=2 ms, clean 60-tick windows, the hosted-world gate form) over 7200 pumping samples passes (unloaded isolated run: p50 0.694 ms / p99 1.237 ms / max 2.100 ms; routed 23.962 mol in the window). Formation-scan cost gated separately in the larger reservoir rig: p99 0.945 ms, worst 0.992 ms over 240 scans (budget unchanged) |
+
+### Measured and rejected
+
+| Experiment | Measurement | Verdict |
+|---|---|---|
+| Direct hand routing to the bed (any plan shape) | Peak 0.1 s-window flow 1370 L/min (θ0.28) / 830–1157 L/min (θ0.16–0.22, open fractions 0.2–0.5, bores 25–40 mm) — the board slams the last degrees shut (gravity + air-spring escape past the hand's restraining torque); bed peaks 659–679 °C (never lights) at every shape | **Rejected as the shipped path.** The reservoir (weighted, flap-gated) smooths the same pump to peak window 273 L/min and lights the bed. Direct routing remains for shaft/reservoir stages whose delivery is smooth |
+| Square-wave pulse theory (direct HotSite rig) | Stepped site at mean 300 L/min: square 50 %-duty pulses (600 on / 0 off) quench even the scene geometry (677 °C); cosine-shaped delivery over 80 % of cycle lights it (1134 °C scene, 1112 °C slab.15) | **Pulse shape, not gas volume, is the binding constraint** (slab vol 0.00225 lights identically when shaped). Recorded so direct-routing retries shape the squeeze, not the hearth |
+| Spruce one-hand board (2.76 kg) | Grab is one-handed (wrist torque m·g·lever 8.1 ≤ wrist): grip at the 287 N cap, board creeps to 0.057 rad against the air spring at cadence (opener stalemate: hand torque = spring cap) | **Rejected build.** Oak boards (6.6 kg, wrist torque 19 N·m) are two-handed (575 N) and track the plan to ~75 % at cadence — the shipped staging. A player light board behaves as measured, not as wished |
+| Low hinge (reach ratchet) | Hinge 1.58 m from the avatar: board tracks plan for one cycle, then ratchets open to 0.84 rad and stays (grip point dragged toward the hands' reach sphere) | **Rejected staging geometry.** Shipped hinge sits at hand height ~0.5 m, plan centre ~0.85 m from the avatar (the step-5 rig's reach) |
+| Bag clamped between the boards | Rigid bag block in the sweep launches the free board (max actual θ 0.84 rad at every plan) | **Rejected staging.** Bag skin sewn under the fixed board in staging; the flexing-skin-between-boards representation is future work (Limits) |
+| Reservoir bore oversize (first sizing) | Outflow at weight pressure 433 L/min > inflow 205: reservoir drains to shut, then books outflow beyond inventory (routed 129 mol vs transferred 51 mol — minting caught by the ledger assert) | **Rejected sizing.** Bore sized to balance at weight pressure (outflow ≈ inflow, slowly accumulating instead — drive growth is the recorded v1 limit below) |
+| Two piles in one world (enclosure arms) | Registry v1 shares global coverage leaks across components: both piles booked identical leak 0.238 m² and identical outcomes (char 0.49/0.26 kg) | **Rejected rig form.** Arms run in separate worlds (each pile's rebuild is then its own); per-component ports are the recorded remainder |
+| Grain-lumped small bed under pulses (0.2 kg, grain 0.03) | Quenches without lighting even at steady 300 L/min in the direct rig (peak = 950 K start); 0.35 kg lights (1200 °C) | Recorded sizing bound for hosted beds; shipped bed is 1 kg at graded 50 g lumps (the step-3 construction) |
+
+### Limits (also in docs/future-improvements.md, Heat)
+
+- **Shaft formation from crank matter shipped** (R-M7, production
+  mounts + hand-laid rod on the scan path). Shaft snapshot torque
+  still excludes chamber load (carried minor 2, new row).
+- **Reservoir abstraction**: no board end-stops (drive coordinate
+  grew to 1.447 m over 240 s at the shipped sizing — inflow slightly
+  exceeds outflow at weight pressure; bore sized to accumulate,
+  never to mint); board pose is not air-driven (boards rest shut
+  under the stone; the reservoir volume is internal book state,
+  as in step 6's rig). Pump downstream pressure is the reservoir's
+  previous-tick booked pressure (operator split).
+- **Formation tolerances**: span match ±10%, board axes aligned,
+  grip lever = 0.9·span convention, dead volume = bag skin volume,
+  bag staged under the fixed board (no flexing skin model),
+  load referral assumes the load at the board's centre station.
+- **Enclosure feed**: one fuel material per rebuild *per contact
+  cluster* (R-B3); rebuild resets ash/peak books (heat-only
+  sync-back); cover thickness/conductivity from the first cover
+  solid's row; wall solids not fed (step-7 path stays rig-stated);
+  formed-chamber boards are excluded from candidacy (machine
+  matter in motion; R-B4 measured rebuild churn).
+- **Perf gate form** (R-B4): timed ticks are real pumping ticks
+  with the avatar alive and gripping; the unified clean-window
+  estimator and budgets are unchanged. The gate is load-sensitive
+  like the scene forest gate (isolated PASS; under heavy parallel
+  load any timing gate can fail on scheduler noise).
+
+### Cost
+
+Formation scan per tick: hinge joints (2 in staging) × board
+measures (1-cell solids) + piece touches — µs-scale, bounded by
+joint count. Routing: O(assemblies × entries) per hot call.
+Enclosure: key gather per 1 s step (solids' poses/revisions),
+lump construction only on rebuilds. Site step unchanged.
+Measured in the perf test above (clean 60-tick windows over
+7200 pumping samples under shared-machine load). No tick-path work
+when nothing is formed beyond the scan's joint loop.
+
+## Addendum — Fix round 1 (R-B1..R-B4, R-M5..R-M10; REVIEW.md FIX FIRST at d4ce3d13)
+
+Round-0 numbers above are restated from final HEAD (R-M9); where
+round-0 prose still describes the bounding-radius touch rule or a
+world-wide enclosure, this addendum supersedes it.
+
+**R-B1 — player-buildable formation: STOP-report (not shipped).**
+Formation still keys on a physics `Hinge` joint between two board
+solids (`heat_live_form.rs` scan), and no production command creates
+one between boards — measured, not asserted:
+
+- Fasteners are `Nail`/`Peg`/`Lashing` only (`creeer_building`
+  `fasteners::Kind`, `data/fasteners.ron`); `Command::Fasten`
+  *merges* the two parts into one structure body with an internal
+  joint law (`building_parts.rs::fasten`) — a hinged pair of bodies
+  is the opposite shape, so a hinge fastener needs a new `Kind`, a
+  `Fasten` special case that keeps both bodies, a physics-joint
+  creation with a derived axis, and cross-entity hinge persistence
+  in save. That is fastener + law + server fasten path + save, not
+  fastener+data+scan.
+- Production board *solids* (`solids.bodies`, what the scan
+  measures) come only from felling (stems/branches): a round stem
+  refuses `measure_board` (thickness ~ width, gate in
+  `chamber/form.rs`). Kit boards ("deck board" etc.) are item
+  pieces; made built they leave `solids.bodies` for
+  `building.part_solids` (`building_parts.rs::make_built` removes
+  the solid record), which the scan does not read. The contact-edge
+  alternative (form from touching boards, no joint) has the same
+  missing input: there is no production source of board solids to
+  touch. Rejected alternative recorded: contact-edge formation
+  alone changes nothing reachable in play.
+- No kindling path exists to stop-report either: there is no
+  kindle/ignite `Command` (`crates/creeer_net/src/message/command.rs`
+  searched; friction/casting work books energy but no tested
+  player ignition deposits it into a bed), and `data/kit.ron` has
+  no leather bag, clay nozzle tube or charcoal bed rows (materials
+  exist in `data/materials/engineering.ron`).
+
+So the headline formation/forge tests remain *unit staging* (the
+staging helpers place solids/joints directly); they demonstrate
+formation/routing/enclosure mechanics from matter, not a
+player-actions build. The round-0 "a player now builds" claim is
+withdrawn above. What *is* production-reached this round: shaft
+formation (R-M7, `MechCommand`s + kit rail) and all pumping
+(grab/hold steering only). Unblocking R-B1 needs, in order: kit
+rows for bag/nozzle/bed matter, a production board-solid source
+(sawn boards or hinge-fastened built parts the scan can measure),
+and a hinge fastener command path with save support.
+
+**R-B2 — contact joins.** Bounding-radius proximity deleted from
+bag persistence, nozzle join, transfer/flap links and load
+detection. Touch is actual solver shape contact
+(`World::touching` at the data `contact_margin_m`, cached per
+scan). Tests: a hovering nozzle routes nothing, a hovering bag
+never binds, removing nozzle contact stops routing the next tick.
+
+**R-B3 — per-cluster enclosures.** Candidates partition by the
+contact graph into clusters; dominant material, cover, key,
+rebuild count and heat sync are per cluster. Test: an oak house
+(25 posts) beside the charcoal clamp — the clamp keeps its key,
+rebuilds and heat untouched when house timber moves (asserted by
+rebuild counters).
+
+**R-B4 — perf gate on the full hosted path.** The timed window is
+7200 real pumping ticks (avatar alive, board gripped, cadence
+plan steered through grab/hold) with scan+routing+enclosure live;
+unified estimator and budgets unchanged (worst <=5 ms, p99 <=2 ms,
+clean 600-tick window). Formation-scan cost is gated per scan in
+the larger reservoir rig (p99 <=5 ms over 240 scans; measured
+0.945 ms). Fix found by the gate: the 1 Hz enclosure step spiked
+26-84 ms whenever a cluster rebuilt (`EnclosureRegistry::rebuild`
+measured 26-41 ms for a 1-enclosure spec), and the moving pump
+board — an oak fuel candidate — churned its cluster key every
+second. Formed-chamber boards are now excluded from enclosure
+candidacy (machine matter in motion; they re-enter when unformed).
+
+**R-M5 — backflow books.** Negative windows deliver 0 to the site
+and book the sucked-back moles to `backflow_mol` (hand and shaft);
+delivered - backflow telescopes the signed book (ledger test
+<=1e-9). No delivered/booked clamp mismatch remains.
+
+**R-M6 — reservoir dedup + snapshot.** Transferred moles aggregate
+per reservoir per tick (`reservoir_steps` counts one step per tick
+with two pumps linked; test asserts 120 steps / 120 ticks). Links
+snapshot at tick start (`linked_this_tick`): unlinking mid-tick
+routes nothing extra that tick.
+
+**R-M7 — shaft formation production path.** `form_shaft_chambers`
+on the refresh path mounts crank matter (production
+`MechCommand::MountAxle`/`Attach` + kit rail rod laid by
+grab/hold) and binds the nozzle; the test reaches routing only
+through formation. Measured: routed 13.871 mol/60 s, vented 0.
+
+**R-M8 — modelling bounds in data.** `data/heat.ron` carries
+cover thickness/conductivity (0.15 m / 0.6 W/mK), support slack
+(0.09 m), cover reach (2.0 m), contact margin, bag-nozzle contact
+band and rod placement tolerance (0.35 m, measured hand-placement
+precision of a held 1.6 m rail), each sourced in the file header;
+`HeatDefaults` refuses loudly on a missing/broken row. The load
+referral x0.5 is gone: `load_bias` derives the generalized force
+from the load solid's own centre by virtual work.
+
+**R-M10 — save test (both assemblies, hosted continuation).**
+Both pump and reservoir geometry are asserted identical after
+load. Continuation pumps through hosted ticks with the joined
+override active and is bit-exact between two restores of the same
+bytes driven identically. Measured gap, recorded rather than
+hidden: uninterrupted-vs-loaded hosted pumping is *not*
+bit-exact (nominally identical 23 s pumps routed 6.7 vs 19.1 mol
+in the probe) because avatar grips and steer inputs are not save
+state (`persist.rs` saves no carrying/grips; mech grips are a
+separate saved system). Bit-exactness is therefore claimed
+restore-vs-restore, where it is exact.
+
+## Addendum — Fix round 2: landing-tick perf regression at the merge gate (2026-12-16)
+
+Merged onto current g3 (`70f629b5`, merge `3926d76b`, conflict-free).
+`pricking_through_a_sheet_stays_in_the_tick_budget_with_marks_toward_the_cap`
+failed isolated on the merged tree: clean-window worst **23,653 us**
+(budget 5,000 us), press worsts ~67 ms on 14 of 16 presses, medians
+normal (~324 us). The same test passes on g3 alone, so the branch added
+the cost on its new base.
+
+**Measured culprit** (per-phase scratch profiling of `ServerWorld::step`,
+removed after): the `enclosure` phase — `enclosure_live_step` on every
+6th tick — cost 22-275 ms on affected ticks, entirely inside
+`EnclosureRegistry::rebuild` calls at **21-79 ms each**. Two stacked
+causes, both generic:
+
+1. `Hearth::new` (sim) calls `SpeciesTable::reference()` twice, and
+   `reference()` re-parsed the shipped RON species tables on every call
+   (~10 ms per parse) — a fixed ~22 ms tax on every registry rebuild,
+   in any world, regardless of lump count (1-lump rebuilds measured
+   21-26 ms).
+2. The live feed keyed rebuilds on bare solid `revision`: every
+   prick-through/spec commit bumps the slab's revision, so the next
+   1 Hz enclosure step rebuilt every affected cluster (and, in the
+   staged scene, several clusters per step: 275 ms ticks measured).
+
+Other suspects measured and eliminated: `chambers_reservoir_after`,
+`consume_chamber_flows`, `chambers_before` scan and the `laid.rs`
+`chamber_matter` filter contribute no >5 ms ticks in this scene;
+post-fix landing-tick spikes are `world_step` physics (4-14 ms on the
+swing landing tick itself, pre-existing on g3, absorbed by the
+clean-window estimator's per-press windows).
+
+**Fix** (generic; no budget/estimator/test changes):
+
+- `creeer_materials::species::SpeciesTable::reference` parses once
+  (`OnceLock`) and clones thereafter. Rebuild cost after: **1.5-2.2 ms**
+  per 1-lump cluster (species parse now paid once per process; the
+  first-ever rebuild in a fresh world still pays it — during staging
+  waits, absorbed by the prick test's unmeasured warmup).
+- The enclosure matter key drops bare `revision` for a quantised
+  radius (cm): mark/spec commits that move neither centre nor radius
+  no longer rebuild; geometry-affecting mass changes still do.
+  Per-cluster isolation (R-B3) unchanged — the isolation test's house
+  mutation now moves the post's centre instead of poking a revision
+  (assertions unchanged).
+
+**After**: prick test green isolated x3 consecutive (clean-window
+worst 3,715 us / 3,987 us on recorded runs; press medians ~390 us
+unchanged). `heat_live` 15/15, `chamber_form` 5/5, enclosure
+isolation green; `--play-bench heat --gate` PASS (1113 C, hash
+`3ecfdaf9a8ebd430` unchanged — the bench rig does not construct
+enclosures through this path per tick). Save/protocol: none
+(37/62 stand).
+
+Perf claim corrected: round 1 measured registry rebuilds at
+26-41 ms and attributed the spike solely to key churn from the
+moving pump board; the fixed ~22 ms species-parse cost inside every
+rebuild — the larger term, paid by any rebuild in any world — is
+now measured and removed. The round-1 perf gate numbers stand.

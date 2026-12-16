@@ -39,6 +39,8 @@ impl ServerWorld {
         );
         // S4: shaft parameters likewise, once at construction.
         hot.attempt_shaft(&data, items.densities.as_ref().map(|d| d.materials()));
+        let heat_defaults = heat_live_enclosure::HeatDefaults::from_data(&data)
+            .expect("the heat defaults row loads");
         Self {
             data,
             terrain,
@@ -79,6 +81,7 @@ impl ServerWorld {
             creative: false,
             hot,
             casts: hot_site_cast::Castings::default(),
+            heat_live: heat_live::HeatLive::new(heat_defaults),
         }
     }
 }
