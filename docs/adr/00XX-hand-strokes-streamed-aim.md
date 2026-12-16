@@ -342,6 +342,7 @@ message tests. Stream size measured in the perf test (36 bytes/tick).
 | Median/skipped-tick perf assert (round-0 test) | Rejected (round 1, item 2): brief/LAWS 11 gate is worst tick incl. first. Restored as a worst-tick assert on a drag-carved ≥150-cell blank; it still **fails** after the engine hull fix merged (round 8: 31.6 ms worst, 10.7 ms median, isolated+serial, assert unchanged) — escalated with profile above, not weakened. |
 | Vertex dedupe before `Hull::new` (exact/quantised, round-1 experiment on the superseded pre-merge hull code) | Measured slower then (sorted input degrades the incremental hull) and reverted; the exact boundary-face vertex filter kept instead (identical hull geometry; 21.9 → 18.8 ms on that superseded code — not this tree's hull numbers, which are the engine-cut kernel's, ADR-0071 addendum). |
 | HashMap group order in hull merging | Replaced with `BTreeMap` (round 1, item 8): merge order explicit and deterministic by construction, not heap accident. |
+| Outward fallback in the plain handler cast (round 10, minor 4) | Measured and rejected: with `cast_past` (0.45 m → outward → 0.8 m) in `cast_hit` for handler strikes too, the wedge-groove slab severed in `a_pushed_wedge_groove_follows_travel_along_and_across_grain` (passed before, failed with, passed once the fallback moved to the aim resolution only — `resolve_aim`). The fallback belongs where the hand aims; handler casts stay g3's two aim casts. |
 
 ## Limits / deferrals (also in `docs/future-improvements.md`)
 
@@ -359,11 +360,15 @@ message tests. Stream size measured in the perf test (36 bytes/tick).
   `MIN_CELL_VOL` before a ≤0.1 mm groove can materialise.
 - **Worst-tick gate at ≥150 cells (escalated, item 2):** the
   physics-hull derivation half is fixed (engine-incremental-hull,
-  merged; sim bench clean worst 1.894 ms). What remains is the rest
-  of a contact tick on a many-cell solid — clip over the blade
-  patch, commit/fragment derivation at severance, laid-dust body,
-  tick severance sweep — measured round 8 at 31.6 ms worst /
-  10.7 ms median over this scene's drag ticks, on any contact path.
+  then engine-cut-tick-perf, then engine-fragment-step-perf merged;
+  sim bench clean worst 1.894 ms at the hull step). What remains is
+  the rest of a contact tick on a many-cell solid — measured
+  round 10 at 18.672 ms worst / 4.553 ms median isolated+serial
+  over this scene's 31 drag ticks (round-8 figures 31.6/10.7 and
+  round-9's 51.420/11.498 on the same assert are dated history in
+  the addenda), dominated by physics stepping of freshly severed
+  fragment islands (13–20 ms spikes), handler 0–4.3 ms — on any
+  contact path.
 
 ## Consequences
 
@@ -525,3 +530,71 @@ a caller, not a pipeline.
   filter), so in-gate figures are contention-inflated (see agent
   report). Escalation is to the physics-step/fragment-island
   owners, per the brief — no engine redesign in this branch.
+
+## Round-10 addendum (fresh session: merge engine-fragment-step-perf, close REVIEW minors, re-prove ≤5 ms)
+
+- **Prerequisite verified first:** `2efd3edc`
+  (engine-fragment-step-perf tip) is an ancestor of `g3`. Merged
+  `g3` once (`70f629b5`: engine-fragment-step-perf + flora forms +
+  interp/decode resilience + tick-budget clean-window estimator) —
+  clean, no conflicts. No protocol or save collision: the merges
+  brought no new protocol, so DragAim stays at **protocol 63 /
+  tag 35** over g3's 62 and save stays g3's **37** (no new save
+  fields; roundtrip pins unchanged, still 63).
+- **Minor 4 (aim_hit outward fallback):** `aim_hit` no longer
+  duplicates any cast. It is a thin adapter over `resolve_aim`
+  (new in `contact_work/resolve.rs`): the one strike resolution
+  (`resolve_struck` selection/frame/compound-scoring, refactored
+  into `resolve_inner`) with the outward fallback threaded through
+  `cast_past` — the cast sequence the built handler already used.
+  Built targets map to `None` (streams stay deferred there,
+  ADR-0089; strikes still land). Test-first:
+  `a_drag_aim_only_the_outward_cast_resolves_engages_as_a_strike`
+  (`drag_tests2`) proves an aim beside the slab end (both aim casts
+  miss, asserted directly on the solid) engages and lays its mark
+  at the outward hit in the strike frame; it failed on the old
+  `aim_hit` (`None`) before the fix. **Measured and rejected:**
+  putting the outward fallback in the plain handler cast itself
+  (`cast_hit` for strikes too) severed the wedge-groove slab in
+  `a_pushed_wedge_groove_follows_travel_along_and_across_grain`
+  (passes before, fails with, passes again when only the aim
+  resolution carries the fallback) — the fallback belongs to where
+  the hand aims, not to where the sized cut lands, so handler
+  casts are byte-identical to g3's.
+- **Minor 2 (comment folds vs g3 — complete inventory, all
+  comment-only, all necessary):** g3's `world.rs` and
+  `client app/mod.rs` are both exactly 400 lines, so each wiring
+  line needs a comment line back. `world.rs` (400 after):
+  `chambers` and `hot` field docs folded to trailing comments;
+  `add_unlifted`/`alloc_id` docs folded to trailing comments
+  (disclosed round 9). `app/mod.rs` (399 after, disclosed here
+  for the first time): the F6-benches field doc, the
+  player's-settings field doc, and the m5 occluded-frame comment
+  each shortened to one line. Everything else in both diffs vs
+  g3 is drag wiring (`drag_sessions` field, `mod drag`/
+  `drag_tests`; `mod drag_stream`, `drag_pacer` field/init).
+  Lead acceptance at merge, per REVIEW.
+- **Minor 3 (stale rows):** `docs/future-improvements.md` Pattern
+  → slab transfer row corrected to shipped (ADR-0105
+  `PrintPattern`, protocol 61/tag 34); the contact-tick
+  escalation row refreshed with round-10 figures below; this
+  ADR's Limits bullet refreshed (round-8 figures dated).
+- **Perf, this run (the point of the round):** engine-fragment
+  halved the round-9 figures but did not close the gate.
+  Isolated+serial (`--test-threads=1`, assert/154-cell blank/
+  31 ticks unchanged; the test is renamed `tick_budget_…` so
+  xtask's serial lane runs it uncontended): cleanest run worst
+  **18.672 ms**, median **4.553 ms**; second clean run worst
+  19.015 ms, median 5.136 ms (shared machine). **Still above the
+  5 ms LAWS-11 budget — blocker remains**, not weakened.
+  Phase profile (temporary step-segment timers in `step.rs`,
+  reverted; instrumented run 19.959/5.265): physics
+  `world.step()` 13–20 ms on post-severance ticks (ticks 9, 14–17,
+  21, 22, 24, 30 — freshly severed fragment islands, many awake
+  bodies against the 154-cell hull); drag handler segment
+  0–4.3 ms (1.2–2.9 ms typical cutting ticks, ~0.02 ms when the
+  aim does not cut); pre/mid/post segments ≤0.8 ms total
+  (severance sweep inside post never dominates). Escalation
+  stays with the physics-step owners (many-awake-fragment
+  stepping), per the brief — no engine redesign in this branch,
+  and `creeer_physics` untouched.
