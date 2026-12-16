@@ -68,7 +68,7 @@ pub(super) fn put(w: &mut ServerWorld, ada: EntityId, feet: DVec3) {
         held.solver.reset_history(&held.structure);
         held.wake();
     }
-    w.lay_trunks_now();
+    w.materialise_now();
 }
 
 pub(super) fn wait(w: &mut ServerWorld, ada: EntityId, n: u64) {
@@ -120,6 +120,18 @@ pub(super) fn tree_is_down(w: &ServerWorld, id: u64) -> bool {
     w.trees.down.contains_key(&id)
 }
 
+/// The falling stem entity of tree `tree` (its severed butt compound; the
+/// stump keeps the rooted root's tag too, so it is excluded here).
+pub(super) fn falling_stem(w: &ServerWorld, tree: u64) -> EntityId {
+    let rooted = w.rooted_of(tree);
+    w.solids
+        .stems
+        .iter()
+        .find(|(id, tid)| **tid == tree && Some(**id) != rooted)
+        .map(|(id, _)| *id)
+        .expect("its falling stem a born solid body")
+}
+
 /// Pushes a hung-up stem over towards `toward` (a feller's shove, as
 /// `tree_joints_tests` does): with a colliding crown a tree can hang in its
 /// neighbours short of the hinge's release angle, which is real physics but
@@ -129,7 +141,7 @@ pub(super) fn push_stem_down(w: &mut ServerWorld, tree_id: u64, toward: DVec3) {
         .solids
         .stems
         .iter()
-        .find(|(_, id)| **id == tree_id)
+        .find(|(id, tid)| **tid == tree_id && Some(**id) != w.rooted_of(tree_id))
         .map(|(id, _)| *id)
     else {
         return;
@@ -182,29 +194,26 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
     let (notch, _) = strike_until(&mut w, ada, &t, 400, half);
-    // The mass accounted before the back cut: the played standing solid, the stem
-    // extension above its promoted top (the same constructor the fall spawns), the
-    // crown allocation above the cut height, and the chips already lying.
+    // The mass accounted before the back cut: the played rooted stem piece
+    // (full height from materialisation — no extension above a promoted top
+    // any more), the whole crown allocation (every branch piece is born at
+    // materialisation, GS-9), and the chips already lying.
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
-        let solid = w.solids.standing.get(&t.id).expect("the played solid");
-        let top_z = solid
-            .bounds()
-            .map_or(tree.height, |(_, hi)| hi.z)
-            .min(tree.height);
-        let wood = w.forest().unwrap().species[usize::from(t.species)]
-            .wood
-            .clone();
-        let extension = tree.stem_solid(top_z, tree.height, &wood).mass();
+        let solid = w
+            .solids
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
+            .expect("the played solid");
+        let extension = 0.0; // full-height from birth: nothing above a promoted top
         let crown: f64 = tree
             .nodes
             .iter()
-            .filter(|n| n.z > 0.7)
             .flat_map(|n| n.branches.iter())
             .map(|b| b.wood + b.foliage)
             .sum();
@@ -215,18 +224,10 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
     wait(&mut w, ada, 90);
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
     let (back, worst) = strike_until(&mut w, ada, &t, 400, is_down);
-    let id = *w
-        .solids
-        .stems
-        .iter()
-        .find(|(_, tree_id)| **tree_id == t.id)
-        .map(|(id, _)| id)
-        .expect("its stem a born solid body");
+    let id = falling_stem(&w, t.id);
     // No mass lost at the fall: stump solid + stem and branch solids + foliage on the
-    // node bonds + the chips every blow laid = the standing solid, its extension above
-    // the promoted top, the crown allocation above the cut, and those chips. (The old
-    // assert against `Tree::above` pinned the analytic stem integral; the falling stem
-    // is now the played solid's own frustums, measured 0.97–1.07× that integral.)
+    // node bonds + the chips every blow laid = the rooted stem piece (full
+    // height), the whole crown allocation, and those chips.
     let ledger = tree_ledger(&w, t.id);
     let expected = standing_mass + extension_mass + crown_alloc + laid_at_capture;
     assert!(
@@ -279,6 +280,9 @@ fn a_save_keeps_what_was_done_to_the_trees() {
     strike_until(&mut w, ada, &t, 3, |_| {
         false.then_some(()).is_some() || true
     });
+    // Let the blow actually fall (the done closure above returns on the
+    // first step, before the swing lands): the tree is touched matter now.
+    wait(&mut w, ada, 120);
     let save = w.to_save();
     let back = ServerWorld::from_save(
         creeer_data::Data::base(),
@@ -286,7 +290,18 @@ fn a_save_keeps_what_was_done_to_the_trees() {
         super::tests::terrain(),
     );
     assert_eq!(back.trees.cuts, w.trees.cuts);
-    assert_eq!(back.trees.trunks, w.trees.trunks);
+    // The struck tree's rooted compound survives the save (same entity);
+    // the untouched rooted trees about her dematerialised for it (GS-9).
+    assert_eq!(
+        back.trees.rooted.get(&t.id),
+        w.trees.rooted.get(&t.id),
+        "the struck tree's rooted compound survives"
+    );
+    assert_eq!(
+        back.trees.rooted.len(),
+        1,
+        "untouched rooted trees dematerialised for save"
+    );
     assert_eq!(back.to_save().to_bytes(), save.to_bytes());
     assert_eq!(back.trees_since(0).0, w.trees_since(0).0);
 }

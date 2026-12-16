@@ -121,13 +121,19 @@ fn in_typical_play_a_client_is_sent_less_than_its_budget() {
         .world
         .bodies
         .iter()
-        .filter(|b| (b.structure.position[0] - centre).length() < 550.0)
+        .zip(world.ids())
+        .filter(|(b, id)| {
+            (b.structure.position[0] - centre).length() < 550.0 && !world.is_rooted_root(**id)
+        })
         .count();
     assert_eq!(client.kinds.len(), in_view);
     let poses = client.poses();
     let mut stale = 0;
     for (id, body) in world.ids().iter().zip(&world.world.bodies) {
-        if body.sleep.asleep && (poses[id].position - body.structure.position[0]).length() > 0.01 {
+        if body.sleep.asleep
+            && !world.is_rooted_root(*id)
+            && (poses[id].position - body.structure.position[0]).length() > 0.01
+        {
             stale += 1;
         }
     }

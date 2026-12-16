@@ -2,15 +2,12 @@
 //! 100% data-driven whole-tree instanced variants with Bayer dithered LOD cross-fades,
 //! visible 3D directional felling notches, seamless stumps, and progressive debarked sapwood.
 
-use crate::part_view::{Form, Made, Thing};
-use crate::physics_sandbox::PhysicsSnapshot;
-pub(crate) use crate::tree_canopy::{branches, stem_things};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
+use creeer_sim::trees::Species;
 use creeer_sim::trees::species::{LeafShape, Outline};
-use creeer_sim::trees::{Species, Tree};
 
 /// A mass of foliage's shape on felled branches: the standing builder's cluster layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,20 +61,6 @@ pub struct TreeInstance {
     pub tone: f32,
     pub fade: f32,
     pub variation: f32,
-}
-
-/// How a felled/notched tree is placed in world space.
-#[derive(Clone, Copy)]
-pub(crate) struct Placing<F: Fn(DVec3) -> DVec3> {
-    pub place: F,
-    pub turn: DQuat,
-    pub species: u16,
-    pub key: u64,
-}
-
-/// Turns a mesh's +Y onto the tree frame's +z.
-pub(crate) fn up_the_stem(turn: DQuat) -> DQuat {
-    turn * DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2)
 }
 
 /// Deterministic small pseudo-random value in `[-1, 1]` from a seed.
@@ -208,111 +191,6 @@ pub(crate) fn variant_skeleton(
             .collect(),
     };
     (skeleton::variant_seed(&s.name, variant), data)
-}
-
-/// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.
-pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
-    out: &mut Vec<Thing>,
-    at: &Placing<F>,
-    (a, b): (DVec3, DVec3),
-    (ra, rb): (f64, f64),
-    made: Made,
-    key: u64,
-) {
-    let (wa, wb) = ((at.place)(a), (at.place)(b));
-    let along = wb - wa;
-    let length = along.length();
-    if length < 1e-6 || ra <= 0.0 {
-        return;
-    }
-    out.push(Thing {
-        centre: 0.5 * (wa + wb),
-        turn: DQuat::from_rotation_arc(DVec3::X, along / length),
-        form: Form::Rod {
-            radius: ra,
-            length,
-            taper: (rb / ra).clamp(0.0, 1.0),
-        },
-        made,
-        key,
-        age: (0.0, 0.0),
-        mass: 0.0,
-    });
-}
-
-/// Draws the upper trunk + canopy above `cut_top` for an actively notched standing tree whose
-/// lower stem is rendered as a concave `SolidBody` by `SolidView`.
-pub(crate) fn notched_tree_upper(
-    out: &mut PhysicsSnapshot,
-    t: &creeer_sim::trees::Standing,
-    tree: &Tree,
-    species: &Species,
-    cz: f64,
-    eye: DVec3,
-) {
-    let cut_top = creeer_sim::trees::chop::struck_stem_top(cz, tree.height);
-    if cut_top >= tree.height - 0.05 {
-        return;
-    }
-    let lean_turn =
-        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
-    let at = Placing {
-        place: |p: DVec3| t.base + lean_turn * p,
-        turn: lean_turn,
-        species: t.species,
-        key: t.id,
-    };
-    felled_stem(out, tree, (cut_top, tree.height), &at, 0.0);
-    branches(
-        out,
-        tree,
-        (cut_top, tree.height, t.seed),
-        &at,
-        species,
-        true,
-        eye,
-    );
-}
-
-/// Felled log stem, progressively revealing clean peeled sapwood (`Made::Built`) along
-/// `debarked` (`0.0..=1.0`). Uses one continuous rod per span so no spurious mid-log ring appears.
-pub(crate) fn felled_stem<F: Fn(DVec3) -> DVec3>(
-    out: &mut PhysicsSnapshot,
-    tree: &Tree,
-    (from, to): (f64, f64),
-    at: &Placing<F>,
-    debarked: f64,
-) {
-    let frac = debarked.clamp(0.0, 1.0);
-    let split = from + (to - from) * frac;
-    // Above a crown split the stem is its leader tubes (`tree_canopy::branches` draws
-    // them); the centreline pole ends at the trunk limb's top.
-    let top_z = match &tree.skeleton {
-        Some(skel) if !skel.leader_azimuths.is_empty() => skel
-            .branches
-            .first()
-            .and_then(|trunk| trunk.nodes.last())
-            .map_or(to, |n| {
-                n.pos.z * (tree.height / skel.height.max(1.0)).clamp(0.70, 1.45)
-            })
-            .min(to),
-        _ => to,
-    };
-    // On the centreline at surface radii (the skeleton stem), segments per ring height.
-    let draw_span = |out: &mut PhysicsSnapshot, a: f64, b: f64, made: Made, salt: u64| {
-        let b = b.min(top_z);
-        if b - a < 0.02 {
-            return;
-        }
-        let r_scale = if made == Made::Built { 0.94 } else { 1.0 };
-        stem_things(&mut out.things, tree, (a, b), at, made, salt, r_scale);
-    };
-    if frac > 0.01 {
-        draw_span(out, from, split, Made::Built, 0);
-    }
-    if frac < 0.99 {
-        draw_span(out, split, to, Made::Log(at.species), 32);
-    }
 }
 
 /// Draws procedural whole-tree instances (fluted wood + botanical leaf-spray cards).

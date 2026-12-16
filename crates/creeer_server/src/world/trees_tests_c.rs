@@ -21,8 +21,8 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -61,8 +61,9 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
     // point (30-80% of arc) that has a clear standing side beside the intact
     // crown, re-aimed each blow from its current pose. Success is the branch
     // parting there: its original body is replaced by stub + outer piece.
-    let mut candidates: Vec<(f64, EntityId, EntityId, DVec3)> = Vec::new();
-    for bond in &w.solids.bonds {
+    let mut candidates: Vec<(f64, EntityId, EntityId, DVec3, f64)> = Vec::new();
+    let falling = super::trees_tests::falling_stem(&w, t.id);
+    for bond in w.solids.bonds.iter().filter(|b| b.stem == falling) {
         let Some(solid) = w.solids.bodies.get(&bond.branch) else {
             continue;
         };
@@ -70,7 +71,7 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             continue;
         };
         let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
-        let (mut best_h, mut best_p, mut acc) = (f64::INFINITY, None, 0.0);
+        let (mut best_h, mut best_p, mut best_frac, mut acc) = (f64::INFINITY, None, 0.0, 0.0);
         for p in solid.pith.windows(2) {
             acc += (p[1] - p[0]).length();
             let frac = acc / arc;
@@ -82,17 +83,18 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
             if height < best_h {
                 best_h = height;
                 best_p = Some(p[1]);
+                best_frac = frac;
             }
         }
         if let Some(local) = best_p {
-            candidates.push((best_h, bond.branch, bond.stem, local));
+            candidates.push((best_h, bond.branch, bond.stem, local, best_frac));
         }
     }
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
     print_ledger("before branch blows", &w, t.id);
-    let (branch_id, branch_root, at_local, outward) = candidates
+    let (branch_id, branch_root, at_local, outward, aim_frac) = candidates
         .into_iter()
-        .find_map(|(_, id, root, local)| {
+        .find_map(|(_, id, root, local, frac)| {
             let (pos, turn) = w.piece_world_pose(id)?;
             let axis_point = pos + turn * local;
             let me = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
@@ -100,9 +102,10 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
                 .reject_from(axis_point.normalize())
                 .normalize_or(DVec3::X);
             let dir = super::trees_tests_d::try_stage_at(&mut w, ada, &mut axe, id, local, prefer)?;
-            Some((id, root, local, dir))
+            Some((id, root, local, dir, frac))
         })
         .expect("a bonded branch with an unobstructed standing side");
+    let _ = at_local;
     let branch_keys_before: std::collections::BTreeSet<EntityId> =
         w.solids.bodies.keys().copied().collect();
     let orig_branch_mass = w.solids.bodies[&branch_id].mass();
@@ -111,6 +114,24 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         axe = retake_axe(&mut w, ada, axe);
         let Some((pos, turn)) = w.piece_world_pose(branch_id) else {
             break;
+        };
+        // Re-aim from the stub's current pith at the same arc fraction: a
+        // bite recentres the piece, so the picked local point goes stale
+        // (and past the stub's tip once it parts near there).
+        let at_local = {
+            let solid = &w.solids.bodies[&branch_id];
+            let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
+            let mut left = aim_frac * arc;
+            let mut point = solid.pith[0];
+            for p in solid.pith.windows(2) {
+                let seg = (p[1] - p[0]).length();
+                if left <= seg {
+                    point = p[0].lerp(p[1], left / seg.max(1e-12));
+                    break;
+                }
+                left -= seg;
+            }
+            point
         };
         let axis_point = pos + turn * at_local;
         let at = surface_point(&w, branch_id, axis_point, outward);
@@ -143,11 +164,17 @@ fn a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass() {
         // id and its bond; the ledger assert below closes over the whole
         // tree regardless of what else the landing shed.
         let stub_mass = w.solids.bodies.get(&branch_id).map_or(0.0, |s| s.mass());
-        if stub_mass < 0.85 * orig_branch_mass
+        // Parted detection (staging only): the stub lost wood, a new solid
+        // exists, and either the loss is large or the blow itself told the
+        // pieces lie apart. (A sever near the tip leaves ~85% of the mass
+        // in the stub — measured 85.5% on the GS-9 born stem, GS-9 probe.)
+        if stub_mass < orig_branch_mass
             && w.solids
                 .bodies
                 .keys()
                 .any(|id| !branch_keys_before.contains(id))
+            && (stub_mass < 0.85 * orig_branch_mass
+                || notes.iter().any(|(_, n)| n.contains("pieces lie apart")))
         {
             parted = true;
             break;

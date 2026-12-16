@@ -70,8 +70,8 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -115,15 +115,7 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         if landed >= 20 {
             break;
         }
-        let Some(stem_id) = w
-            .solids
-            .stems
-            .iter()
-            .find(|(_, tree_id)| **tree_id == t.id)
-            .map(|(id, _)| *id)
-        else {
-            break;
-        };
+        let stem_id = super::trees_tests::falling_stem(&w, t.id);
         let solid = w.solids.bodies[&stem_id].clone();
         let (pos, turn) = w.piece_world_pose(stem_id).expect("the stem a piece pose");
         // The lowest stem point at least a metre from the butt end (a hanging stem's

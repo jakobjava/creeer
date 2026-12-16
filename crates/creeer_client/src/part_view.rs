@@ -22,7 +22,6 @@ pub enum Form {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Made {
     Colour([u8; 3]),
-    Log(u16),
     Deadwood,
     /// Built structure piece broken free (drawn as timber).
     Built,
@@ -231,7 +230,6 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
         ) => {
             let mesh = match made {
                 Made::Colour(c) => meshes.round_of(c)?,
-                Made::Log(k) => meshes.log(usize::from(k))?,
                 Made::Deadwood => meshes.deadwood?,
                 Made::Built | Made::Member => meshes.built?,
             };
@@ -305,8 +303,7 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
         };
         // Trees and dead wood are an overlay's surroundings, left as they are; parts and items
         // without data recede (`art-style.md` §3.7; G2.11 L2).
-        let heat = matches!(thing.made, Made::Log(_) | Made::Deadwood)
-            .then_some(creeer_render::SURROUNDINGS);
+        let heat = matches!(thing.made, Made::Deadwood).then_some(creeer_render::SURROUNDINGS);
         scene.add(
             mesh,
             Instance {

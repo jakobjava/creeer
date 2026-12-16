@@ -3,7 +3,7 @@
 //! for, sized by the sizing patch (`reach` deep along the feed, the rod's
 //! chord across, the blade's kerf through), however fast the work is fed.
 
-use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity, solids_mass};
+use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity};
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
@@ -261,8 +261,8 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &super::ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -299,7 +299,14 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             .map(|(item, ..)| item.mass())
             .sum::<f64>()
     };
-    let before = solids_mass(&w) + laid(&w);
+    // The matter apart from the standing trees (GS-9: neighbours materialise
+    // paced into the solids as she stands there; they are not this crown).
+    let apart = |w: &ServerWorld| {
+        (w.solids.bodies.iter())
+            .filter(|(pid, _)| !w.is_rooted_root(w.compound_root_of(**pid)))
+            .map(|(_, s)| s.mass_properties().0)
+            .sum::<f64>()
+    };
     // A cranked blade at the trunk, spun up, then the trunk fed down
     // through it on the bench (nodes carried rigidly, as the built-board
     // bench carries its board).
@@ -336,6 +343,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
         carry(&mut w, 0.0, 0.0);
         w.step();
     }
+    let before = apart(&w) + laid(&w);
     let mut fed = 0.0;
     for _ in 0..240 {
         fed += 0.05 * DT;
@@ -356,7 +364,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             "branch piece {branch:?} still stands whole after the sawing"
         );
     }
-    let after = solids_mass(&w) + laid_after;
+    let after = apart(&w) + laid_after;
     // Tolerance 2e-3 rel, as on the fed-rod bench: the shared commit
     // rebuild re-derives fragment cells at the first splits (~0.1% once,
     // measured +0.526 kg on 615.7 kg in the direct-hit twin).

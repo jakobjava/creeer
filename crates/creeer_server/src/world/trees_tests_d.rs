@@ -6,7 +6,6 @@ use super::trees_tests::{push_stem_down, put, stand, strike_until, tree_is_down,
 use super::*;
 use creeer_math::glam::DVec2;
 use creeer_net::message::Target;
-use creeer_sim::trees::Cut;
 
 /// Hand-to-target distance (m) as the reach law measures it (hands from her centre).
 pub(super) fn hands_dist(w: &ServerWorld, ada: EntityId, at: DVec3) -> f64 {
@@ -14,12 +13,63 @@ pub(super) fn hands_dist(w: &ServerWorld, ada: EntityId, at: DVec3) -> f64 {
     (at - creeer_sim::reach::hands(centre, centre.normalize())).length()
 }
 
-/// The ledger's parts (stump, solid bodies, bond foliage, laid loose), kg.
+/// Every solid id carrying this tree's matter (GS-9: the world holds every
+/// materialised neighbour's pieces too, so the ledger scopes to this tree):
+/// its rooted stump, its tagged stems/fragments, pieces carrying its foliage
+/// seed (severed branch pieces inherit it), and compound pieces of those.
+pub(super) fn tree_matter_ids(
+    w: &ServerWorld,
+    tree_id: u64,
+) -> std::collections::BTreeSet<EntityId> {
+    let mut ids = std::collections::BTreeSet::new();
+    if let Some(root) = w.rooted_of(tree_id) {
+        ids.insert(root);
+    }
+    for (id, tid) in &w.solids.stems {
+        if *tid == tree_id {
+            ids.insert(*id);
+        }
+    }
+    if let Some(forest) = w.forest()
+        && let Some(standing) = forest.find(&w.terrain, tree_id)
+    {
+        for (id, seed) in &w.solids.foliage {
+            if *seed == standing.seed {
+                ids.insert(*id);
+            }
+        }
+    }
+    let roots: Vec<EntityId> = ids.iter().copied().collect();
+    for (pid, (root, _, _)) in &w.solids.piece_pose {
+        if roots.contains(root) {
+            ids.insert(*pid);
+        }
+    }
+    ids
+}
+
+/// The ledger's parts (stump, solid bodies, bond foliage, laid loose), kg,
+/// scoped to this tree's matter (`tree_matter_ids`).
 pub(super) fn ledger_parts(w: &ServerWorld, tree_id: u64) -> [f64; 4] {
+    let stump_id = w.rooted_of(tree_id);
+    let ids = tree_matter_ids(w, tree_id);
     [
-        w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass()),
-        w.solids.bodies.values().map(|s| s.mass()).sum(),
-        w.solids.bonds.iter().map(|b| b.foliage_kg).sum(),
+        w.solids
+            .bodies
+            .get(&w.rooted_of(tree_id).expect("rooted"))
+            .map_or(0.0, |s| s.mass()),
+        w.solids
+            .bodies
+            .iter()
+            .filter(|(id, _)| ids.contains(id) && Some(**id) != stump_id)
+            .map(|(_, s)| s.mass())
+            .sum(),
+        w.solids
+            .bonds
+            .iter()
+            .filter(|b| ids.contains(&b.stem))
+            .map(|b| b.foliage_kg)
+            .sum(),
         w.items.laid.values().map(|(item, ..)| item.mass()).sum(),
     ]
 }
@@ -163,11 +213,7 @@ pub(super) fn retake_axe(w: &mut ServerWorld, ada: EntityId, axe: EntityId) -> E
 }
 
 pub(super) fn tree_ledger(w: &ServerWorld, tree_id: u64) -> f64 {
-    let stump = w.solids.standing.get(&tree_id).map_or(0.0, |s| s.mass());
-    let bodies: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
-    let foliage: f64 = w.solids.bonds.iter().map(|b| b.foliage_kg).sum();
-    let laid: f64 = w.items.laid.values().map(|(item, ..)| item.mass()).sum();
-    stump + bodies + foliage + laid
+    ledger_parts(w, tree_id).iter().sum()
 }
 
 /// Everything laid loose in the world (kg of items on the ground).
@@ -250,8 +296,8 @@ pub(super) fn down_by_blows(
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -271,17 +317,10 @@ pub(super) fn down_directly(
     t: &creeer_sim::trees::Standing,
     tree: &creeer_sim::trees::Tree,
 ) -> EntityId {
-    let cut = Cut {
-        z: 0.7,
-        notches: Vec::new(),
-    };
-    let forest = w.forest().expect("the packs have trees").clone();
-    let wood = forest.species[usize::from(t.species)].wood.clone();
-    let solid = super::spawn::standing_stem_solid(tree, &wood, cut.z, Some(&cut));
-    w.solids.standing.insert(t.id, solid);
-    let pivot2 = tree.centreline_at(cut.z).truncate();
-    w.go_over(t.id, (t, tree), &cut, Some((pivot2, DVec2::X)));
-    w.tree_parts()[0]
+    w.ensure_rooted(t.id).expect("the rooted tree");
+    let pivot2 = tree.centreline_at(0.7).truncate();
+    w.go_over(t.id, (t, tree), 0.7, Some((pivot2, DVec2::X)));
+    super::trees_tests::falling_stem(w, t.id)
 }
 
 /// A spruce with a clear fall corridor to its east (no neighbour trunk

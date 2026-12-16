@@ -18,7 +18,7 @@ fn ada_by_a_tree() -> (ServerWorld, EntityId, Standing, Tree, DVec3) {
 
 /// The stem's cross-section area (m²) at `z` m up tree `tree`'s stem solid.
 fn area_at(w: &ServerWorld, tree: u64, z: f64) -> f64 {
-    w.solids.standing[&tree]
+    w.solids.bodies[&w.rooted_of(tree).expect("rooted")]
         .slice_section(DVec3::new(0.0, 0.0, z), DVec3::Z)
         .expect("a section")
         .area
@@ -74,14 +74,26 @@ fn blows_a_few_centimetres_apart_leave_no_slices_between_them() {
         strike_at(&mut w, ada, &t, &tree, height, 1);
     }
     assert!(w.standing(t.id).is_some(), "it still stands");
-    // The surface's distance from the stem's axis up the stem, on the notch's side.
-    let azimuth = w.trees.cuts[&t.id].notches[0].0;
+    // The surface's distance from the stem's axis up the stem, on the notch's side:
+    // the azimuth from the stem axis toward where Ada stood (her blows' side).
+    let (forest, leaned) = {
+        let forest = Arc::clone(w.forest().expect("the packs have trees"));
+        let species = &forest.species[usize::from(t.species)];
+        let leaned =
+            creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+        (forest, leaned)
+    };
+    let _ = &forest;
+    let ada_pos = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+    let local = leaned.conjugate() * (ada_pos - t.base);
+    let from_side = (local - tree.centreline_at(0.7)).reject_from(DVec3::Z);
+    let azimuth = creeer_math::det::atan2(from_side.y, from_side.x);
     let from = DVec3::new(
         creeer_math::det::cos(azimuth),
         creeer_math::det::sin(azimuth),
         0.0,
     );
-    let solid = &w.solids.standing[&t.id];
+    let solid = &w.solids.bodies[&w.rooted_of(t.id).expect("rooted")];
     let out = |z: f64| {
         let origin = DVec3::new(0.0, 0.0, z) + from * (r + 0.3);
         let hit = solid.raycast(origin, -from, 1.0).expect("the stem");

@@ -218,11 +218,13 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
         );
         // Its flake cuts (its haft's blunt end struck, bruising the bark, G2.8): the cut
         // itself, not a note totalling it (ADR-0053), holds wood taken out of the stem.
-        let cut = w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0);
+        let stem_revision = w
+            .rooted_of(t.id)
+            .and_then(|r| w.solids.bodies.get(&r))
+            .map_or(0, |s| s.revision);
         assert!(
-            cut,
-            "it cut nothing: cuts {:?}, notes {notes:?}",
-            w.trees.cuts.get(&t.id)
+            stem_revision > 1,
+            "it cut nothing: stem revision {stem_revision}, notes {notes:?}"
         );
     }
 }

@@ -77,6 +77,7 @@ impl ServerWorld {
         let stem_tree = self.solids.stems.remove(&id);
         let hinge = self.trees.hinged_pivots.remove(&id);
         let hinge_strength = self.trees.hinged_strength.remove(&id);
+        let rooted_anchor = self.trees.rooted_anchors.remove(&id);
 
         // Components read bonds (ADR-0059); without pack data the same
         // derivation runs topology-only (no invented strengths, LAWS 2).
@@ -129,6 +130,10 @@ impl ServerWorld {
                     {
                         self.world.joint_mut(k).at_a -= shift;
                     }
+                }
+                if let Some(anchor) = rooted_anchor {
+                    self.trees.rooted_anchors.insert(id, anchor - shift);
+                    self.clamp_rooted_body(id);
                 }
                 self.world.wake_near(new_pos, 1.2);
                 return 1;
@@ -230,6 +235,27 @@ impl ServerWorld {
                         JointKind::Hinge { range: None },
                     );
                     self.world.join(joint);
+                }
+            }
+        }
+        if let Some(anchor) = rooted_anchor {
+            let fi = containing(anchor);
+            match spawned.get(fi) {
+                Some(Some((fid, shift, _, _))) => {
+                    self.trees.rooted_anchors.insert(*fid, anchor - shift);
+                    if let Some(tid) = stem_tree
+                        && self.trees.rooted.get(&tid) == Some(&id)
+                    {
+                        self.trees.rooted.insert(tid, *fid);
+                    }
+                    self.clamp_rooted_body(*fid);
+                }
+                _ => {
+                    if let Some(tid) = stem_tree
+                        && self.trees.rooted.get(&tid) == Some(&id)
+                    {
+                        self.trees.rooted.remove(&tid);
+                    }
                 }
             }
         }

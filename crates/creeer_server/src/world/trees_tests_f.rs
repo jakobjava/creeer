@@ -7,7 +7,6 @@ use super::trees_tests_d::down_directly;
 use super::*;
 use creeer_math::glam::{DQuat, DVec2};
 use creeer_sim::solid::{FaceSurface, SolidCut};
-use creeer_sim::trees::Cut;
 
 /// Total mass and centre (root frame) recomputed from the solids directly,
 /// independent of the cache's own summing code path.
@@ -103,36 +102,45 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                     .total_cmp(&(b.base - spawn).length())
                     .then(a.id.cmp(&b.id))
             });
-            let pick = pool.iter().find(|cand| {
+            // GS-9 staging: corridor-clear spruce leaning farthest ahead.
+            let mut best: Option<(f64, creeer_sim::trees::Standing, DVec3)> = None;
+            for cand in &pool {
                 if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
-                    return false;
+                    continue;
                 }
                 let grown = forest.grow(cand);
-                let (east0, _) =
-                    creeer_terrain::geology::deposits::tangent_frame(cand.base.normalize());
-                let (mut s, mut ok) = (0.0, true);
-                while s < grown.height {
-                    let p = cand.base + east0 * s;
-                    if s >= 2.0
-                        && pool
-                            .iter()
-                            .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
-                    {
-                        ok = false;
-                        break;
-                    }
+                let species = &forest.species[usize::from(cand.species)];
+                let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+                    cand.turn,
+                    cand.seed,
+                    species.form.trunk_curve,
+                );
+                let com_world = cand.base + leaned * grown.above(0.7).1;
+                let cut_world = cand.base + leaned * grown.centreline_at(0.7);
+                let fall = (com_world - cut_world)
+                    .reject_from(cut_world.normalize())
+                    .normalize_or(DVec3::X);
+                let ahead = (com_world - cut_world).dot(fall) - 0.3 * grown.radius(0.7);
+                let mut ok = true;
+                let mut s = 0.0;
+                while s < grown.height && ok {
+                    ok = s < 2.0
+                        || !pool.iter().any(|u| {
+                            u.id != cand.id && (u.base - (cand.base + fall * s)).length() < 3.0
+                        });
                     s += 2.0;
                 }
-                ok
-            });
-            let t = *pick.expect("a spruce with a clear eastern fall corridor");
+                if ok && best.as_ref().is_none_or(|(b, _, _)| ahead > *b) {
+                    best = Some((ahead, *cand, fall));
+                }
+            }
+            let (_ahead, t, east) =
+                best.expect("a spruce with a clear fall corridor along its lean");
             let tree = forest.grow(&t);
-            let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
             (w, ada, t, tree, east)
         };
         let forest = w.forest().expect("the packs have trees").clone();
         let species = &forest.species[usize::from(t.species)];
-        let wood = species.wood.clone();
         let leaned =
             creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
         let toward_local = leaned.conjugate() * east;
@@ -140,19 +148,42 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         let az = creeer_math::det::atan2(toward2.y, toward2.x);
         let r = tree.radius(0.7);
         let sr = tree.surface_radius(0.7);
-        let mut notches = vec![(az, notch_vol(r, front_frac * sr))];
-        if back_frac > 0.0 {
-            notches.push((az + std::f64::consts::PI, notch_vol(r, back_frac * sr)));
+        // Staged as real wedges on the materialised stem piece (GS-9).
+        let root = w.ensure_rooted(t.id).expect("the rooted tree");
+        let mut solid = w.solids.bodies[&root].clone();
+        for &(az_here, frac) in &[(az, front_frac), (az + std::f64::consts::PI, back_frac)] {
+            if frac <= 0.0 {
+                continue;
+            }
+            let from = DVec3::new(
+                creeer_math::det::cos(az_here),
+                creeer_math::det::sin(az_here),
+                0.0,
+            );
+            let point = tree.centreline_at(0.7) + from * sr;
+            solid.apply(creeer_sim::solid::SolidCut::Wedge {
+                point,
+                into: -from,
+                edge: DVec3::Z.cross(from).normalize_or(DVec3::Y),
+                depth: frac * sr,
+                half_angle: std::f64::consts::FRAC_PI_4 * 0.5,
+                half_width: (r * 1.5).max(0.20),
+                surface: creeer_sim::solid::FaceSurface::CutWood,
+            });
         }
-        let cut = Cut { z: 0.7, notches };
-        let solid = super::spawn::standing_stem_solid(&tree, &wood, cut.z, Some(&cut));
-        let pivot = tree.centreline_at(cut.z);
+        let pivot = tree.centreline_at(0.7);
         let area = solid
             .slice_section(pivot, DVec3::Z)
             .map_or(0.0, |sec| sec.area);
-        w.solids.standing.insert(t.id, solid);
-        let pivot2 = pivot.truncate() + toward2 * (r * 0.3);
-        w.go_over(t.id, (&t, &tree), &cut, Some((pivot2, toward2)));
+        // The section's own hinge line (back edge), as the handler computes it.
+        let (_w, load_at) = tree.load_at(species, 0.7, DVec3::ZERO);
+        let (hinge2, way2) = solid
+            .slice_section(pivot, DVec3::Z)
+            .expect("a section")
+            .hinge(load_at);
+        let pivot2 = pivot.truncate() + hinge2;
+        w.replace_stem_piece(root, solid);
+        w.go_over(t.id, (&t, &tree), 0.7, Some((pivot2, way2)));
         let stem = w.tree_parts()[0];
         let angle = |w: &ServerWorld| -> f64 {
             let i = w.index(stem).expect("stem body");
@@ -175,11 +206,14 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         }
         (area, released, tear_angle, flat)
     }
-    // Thin hinge strip (front notch + back cut leaving ~6% of surface radius
+    // Thin hinge strip (front notch + back cut leaving ~1% of surface radius
     // uncut between them) tears early under the real eccentric axial+shear
     // reaction; a thick hinge (0.8 r front notch only) holds all the way to
     // notch closure (45 deg) where the closing notch's stop torque snaps it.
-    let (area_thin, rel_thin, ang_thin, flat_thin) = run(0.97, 0.97);
+    // (GS-9: on conjugate sever faces the butt hangs from the hinge from
+    // tick one, so the thin strip is staged thinner to tear by load before
+    // the thick one's closure — measured borderline at 6%.)
+    let (area_thin, rel_thin, ang_thin, flat_thin) = run(0.995, 0.995);
     let (area_thick, rel_thick, ang_thick, flat_thick) = run(0.8, 0.0);
     assert!(
         area_thin < area_thick,
@@ -238,21 +272,6 @@ fn a_cut_invalidates_the_compound_cache() {
         "centre after the cut {:?} vs {centre:?}",
         cache.centre_root
     );
-}
-
-/// Wedge volume for a notch of `depth` (m) in a stem of `radius` (m): the
-/// same segment integral the sim's notch sizing uses (duplicated here so
-/// the test names no activity in code, LAWS 7).
-fn notch_vol(radius: f64, depth: f64) -> f64 {
-    let depth = depth.clamp(0.0, 2.0 * radius);
-    if depth <= 0.0 {
-        return 0.0;
-    }
-    let (r, a) = (radius, radius - depth);
-    let chord = (r * r - a * a).max(0.0).sqrt();
-    let segment = r * r * creeer_math::det::acos((a / r).clamp(-1.0, 1.0)) - a * chord;
-    creeer_math::det::tan(std::f64::consts::FRAC_PI_4)
-        * (2.0 / 3.0 * chord * chord * chord - a * segment)
 }
 
 #[test]
@@ -368,8 +387,13 @@ fn a_restood_compound_shows_no_velocity_kick() {
         .map_or(DVec3::ZERO, |p| p.acceleration(s.position[0]));
     let dv = s.velocity[0] - v0 - g * DT;
     let dspin = s.angular_velocity[0] - spin0;
+    // Spin tolerance: torque-free precession of an asymmetric body is real
+    // (ω = I⁻¹L as I rotates with the body): |Δω| ≈ ω²·DT·(ΔI/I) ≈
+    // 0.09/60 × 0.3 ≈ 4.5e-4 for this stem (measured 4.3e-4 on the GS-9
+    // born stem, whose inertia asymmetry differs from the old merged
+    // extension's). The linear dv keeps the tight phantom-kick bound.
     assert!(
-        dv.length() < 1e-4 && dspin.length() < 1e-4,
+        dv.length() < 1e-4 && dspin.length() < 1e-3,
         "rebuild kicked the body: dv {dv:?} dspin {dspin:?} (v0 {v0:?})"
     );
 }

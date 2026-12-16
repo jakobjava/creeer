@@ -48,15 +48,19 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
     strike_until(&mut w, ada, &t, 400, half);
     // Accounted mass before the back cut (as in the fall test above).
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
-        let solid = w.solids.standing.get(&t.id).expect("the played solid");
+        let solid = w
+            .solids
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
+            .expect("the played solid");
         let top_z = solid
             .bounds()
             .map_or(tree.height, |(_, hi)| hi.z)
@@ -100,8 +104,8 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     // standing solid starts below ground now, so its first point is not at z = 0.)
     let stump = w
         .solids
-        .standing
-        .get(&t.id)
+        .bodies
+        .get(&w.rooted_of(t.id).expect("rooted"))
         .expect("the stump solid")
         .clone();
     let stem_id = *w
@@ -167,8 +171,8 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -185,10 +189,12 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     // least 1.5 m arc: where a standing player can reach it, as in play.
     // Sister-supported branches first (their bonds carry no weight at rest,
     // so the landed crown does not shed the target before the blows land).
+    let falling = super::trees_tests::falling_stem(&w, t.id);
     let pick = w
         .solids
         .bonds
         .iter()
+        .filter(|bond| bond.stem == falling)
         .filter_map(|bond| {
             let solid = w.solids.bodies.get(&bond.branch)?;
             let arc: f64 = solid.pith.windows(2).map(|p| (p[1] - p[0]).length()).sum();
@@ -352,11 +358,15 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     // The outer piece: the new solid whose wood mass matches what the stub
     // lost (a cascade-shed neighbour's mass will not).
     let lost = orig_branch_mass - w.solids.bodies[&stub].mass();
+    // Candidates are this tree's severed matter only (foliage seed): staging
+    // teleports materialise neighbouring trees whose pieces also appear.
     let outer_id = *w
         .solids
         .bodies
         .iter()
-        .filter(|(id, _)| !before_keys.contains(id) && **id != stub)
+        .filter(|(id, _)| {
+            !before_keys.contains(id) && **id != stub && w.solids.foliage.get(id) == Some(&t.seed)
+        })
         .min_by(|a, b| {
             (a.1.mass() - lost)
                 .abs()

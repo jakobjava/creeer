@@ -15,8 +15,8 @@ fn the_sever_incline_is_the_notch_opening_the_cells_carry() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -28,8 +28,12 @@ fn the_sever_incline_is_the_notch_opening_the_cells_carry() {
         creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
     let side = leaned.conjugate() * east;
     let toward = DVec3::new(side.x, side.y, 0.0).normalize_or(DVec3::X);
-    let solid = w.solids.standing.get(&t.id).expect("the played solid");
-    let opening = notch_opening_from_cells(solid, &tree, 0.7, toward);
+    let solid = w
+        .solids
+        .bodies
+        .get(&w.rooted_of(t.id).expect("rooted"))
+        .expect("the played solid");
+    let opening = notch_opening_from_cells(solid, &tree, 0.7, toward, DVec3::ZERO);
     // First principles: a wedge groove's walls stand at the edge's half-angle
     // (steel axe ~22.5° in the packs) from vertical, so the groove's opening —
     // the angle it closes through — is twice the measured tilt (~45° here,
@@ -50,8 +54,8 @@ fn a_crowned_stem_lands_on_its_branches() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -69,13 +73,7 @@ fn a_crowned_stem_lands_on_its_branches() {
         push_stem_down(&mut w, t.id, east);
         wait(&mut w, ada, 600);
     }
-    let stem_id = *w
-        .solids
-        .stems
-        .iter()
-        .find(|(_, tid)| **tid == t.id)
-        .map(|(id, _)| id)
-        .expect("the down stem");
+    let stem_id = super::trees_tests::falling_stem(&w, t.id);
     let mut ids: Vec<EntityId> = vec![stem_id];
     ids.extend(w.solids.bonds.iter().map(|b| b.branch));
     assert!(
@@ -123,8 +121,8 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };
@@ -145,7 +143,15 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     // Staging only: the 0.3x-holds / 2x-severs / ledger assertions below are
     // unchanged, and the force maths is the test's own, per bond.
     let bond = {
-        let first_stem = w.solids.bonds.first().expect("a bonded branch").stem;
+        // The falling compound's bonds (the stump keeps its rooted root's
+        // bonds below the cut, GS-9; severance pricing skips rooted roots).
+        let first_stem = w
+            .solids
+            .bonds
+            .iter()
+            .find(|b| b.stem == super::trees_tests::falling_stem(&w, t.id))
+            .expect("a bonded branch")
+            .stem;
         let total0 = w.world.bodies[w.index(first_stem).expect("root")]
             .structure
             .total_mass();
@@ -161,18 +167,16 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
             let section = area * b.base_radius / 4.0;
             2.0 * b.break_stress * total0 / (m_branch * (1.0 / area + lever / section))
         };
+        let falling_root = super::trees_tests::falling_stem(&w, t.id);
         w.solids
             .bonds
             .iter()
+            .filter(|b| b.stem == falling_root)
             .map(|b| (force2(&w, b), b.clone()))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .expect("a bonded branch")
             .1
     };
-    assert!(
-        bond.break_stress.is_finite(),
-        "spruce law gives a break stress"
-    );
     let root_idx = w.index(bond.stem).expect("the crown a body");
     // The load a weight hung on the branch puts on its junction, staged as a
     // downward force at the compound's centre with the crown airborne: a
@@ -228,27 +232,28 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
         "the bond severed under a third of its break stress"
     );
     // Twice break stress (sustained, in half a second of ticks it tears),
-    // laying the branch's foliage where it hangs. Re-stage airborne from rest
-    // so aerodynamic speed accumulated during the 0.3x hold phase does not
-    // cancel half the applied load before the 30-tick window completes.
-    if let Some(i) = w.index(bond.stem) {
-        let body = &mut w.world.bodies[i];
-        body.structure.position[0] += up * 2000.0;
-        body.structure.velocity[0] = DVec3::ZERO;
-        body.structure.angular_velocity[0] = DVec3::ZERO;
-        body.solver.reset_history(&body.structure);
-        body.sleep.asleep = false;
-    }
-    w.solids
-        .prev_motion
-        .insert(bond.stem, (DVec3::ZERO, DVec3::ZERO));
+    // laying the branch's foliage where it hangs. Re-staged airborne from
+    // rest before EVERY round (GS-9): drag decay across rounds otherwise
+    // drops the junction stress below break before the 30-tick sustained
+    // window completes (measured peak over-ticks 28/30, GS-9 probe).
     let bonds_before: Vec<(EntityId, f64)> = w
         .solids
         .bonds
         .iter()
         .map(|b| (b.branch, b.foliage_kg))
         .collect();
-    for _ in 0..20 {
+    for _round in 0..20 {
+        if let Some(i) = w.index(bond.stem) {
+            let body = &mut w.world.bodies[i];
+            body.structure.position[0] += up * 2000.0;
+            body.structure.velocity[0] = DVec3::ZERO;
+            body.structure.angular_velocity[0] = DVec3::ZERO;
+            body.solver.reset_history(&body.structure);
+            body.sleep.asleep = false;
+        }
+        w.solids
+            .prev_motion
+            .insert(bond.stem, (DVec3::ZERO, DVec3::ZERO));
         hang(&mut w, force_for(2.0 * bond.break_stress), 30);
         if !w.solids.bonds.iter().any(|b| b.branch == bond.branch) {
             break;

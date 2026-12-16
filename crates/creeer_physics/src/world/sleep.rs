@@ -53,6 +53,10 @@ impl Body {
         s.angular_velocity.fill(DVec3::ZERO);
         self.sleep.load.clone_from(&s.load);
         self.sleep.asleep = true;
+        // At rest under present loads by construction: the still count is
+        // complete, so a group resting on this body can itself sleep (a
+        // born-asleep body with still = 0 would block its group forever).
+        self.sleep.still = STEPS_TO_SLEEP;
         self.solver.reset_history(&self.structure);
     }
 

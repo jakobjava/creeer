@@ -2,7 +2,6 @@
 
 use creeer_math::det;
 use creeer_math::glam::DVec3;
-use creeer_sim::solid::{STEM_GEN, STEM_SIDES, SolidBase, SolidBody};
 use creeer_terrain::Terrain;
 
 /// A point on the ground of `terrain`: on land between 300 and 1500 m, at a temperate latitude
@@ -61,24 +60,64 @@ impl super::ServerWorld {
 
     /// Standing tree `tree` notched at `z` m up its stem on its side `azimuth` (rad, in its own
     /// frame) to its axis, as blows would have notched it; false if it does not stand.
+    /// Staging only (play scenes/tests, GS-9): the tree materialises as its rooted
+    /// compound and real wedge cuts are played into its stem piece in steps — the
+    /// removed wood lies as chips, mass conserved, exactly as blows leave it.
     pub fn notch_tree(&mut self, tree: u64, z: f64, azimuth: f64) -> bool {
+        let Some(root) = self.ensure_rooted(tree) else {
+            return false;
+        };
         let Some((standing, grown)) = self.standing(tree) else {
             return false;
         };
-        let wood = self
-            .trees
-            .forest
-            .as_ref()
-            .map(|f| f.species[usize::from(standing.species)].wood.clone())
-            .unwrap_or_else(|| "spruce_green".into());
-        let r = grown.radius(z);
-        let cut = (self.trees.cuts.entry(tree)).or_insert_with(|| creeer_sim::trees::Cut::at(z));
-        while cut.notches(r).iter().all(|n| n.depth < r) {
-            cut.chop(azimuth, 1e-4 * r * r);
+        let Some(forest) = self.trees.forest.clone() else {
+            return false;
+        };
+        let species = &forest.species[usize::from(standing.species)];
+        let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+            standing.turn,
+            standing.seed,
+            species.form.trunk_curve,
+        );
+        let Some((porigin, pturn)) = self.piece_world_pose(root) else {
+            return false;
+        };
+        let r_surf = grown.surface_radius(z);
+        let from = DVec3::new(det::cos(azimuth), det::sin(azimuth), 0.0);
+        let stem_pt = grown.centreline_at(z) + from * r_surf;
+        let point = pturn.conjugate() * ((standing.base + leaned * stem_pt) - porigin);
+        let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
+        let mut solid = self.solids.bodies[&root].clone();
+        let mut removed = 0.0;
+        let mut depth = 0.0;
+        while depth < r_surf {
+            depth = (depth + r_surf * 0.1).min(r_surf);
+            let out = solid.apply(creeer_sim::solid::SolidCut::Wedge {
+                point,
+                into: -from,
+                edge,
+                depth,
+                // The legacy notch opening, pinned for staging (a played
+                // notch's own angle is read from its cells at the fall).
+                half_angle: std::f64::consts::FRAC_PI_4 * 0.5,
+                half_width: (r_surf * 1.5).max(0.20),
+                surface: creeer_sim::solid::FaceSurface::CutWood,
+            });
+            removed += out.removed_volume;
+            if !out.changed {
+                break;
+            }
         }
-        let cut_snap = cut.clone();
-        let solid = standing_stem_solid(&grown, &wood, z, Some(&cut_snap));
-        self.solids.standing.insert(tree, solid);
+        if removed > 0.0 {
+            self.lay_wood_chips(
+                &species.wood.clone(),
+                grown.density,
+                removed * grown.density,
+                standing.base + leaned * stem_pt,
+            );
+        }
+        self.replace_stem_piece(root, solid);
+        self.trees.rooted_cut.insert(tree, z);
         self.trees.log.push(tree);
         true
     }
@@ -89,8 +128,17 @@ impl super::ServerWorld {
     }
 
     /// The stem entities of down trees (born solids; fragments keep the tag).
+    /// A down tree's stump keeps its rooted root's tag too, but it is not a
+    /// part (it never fell): only the falling stem and its fragments count.
     pub fn tree_parts(&self) -> Vec<creeer_net::entity::EntityId> {
-        self.solids.stems.keys().copied().collect()
+        self.solids
+            .stems
+            .iter()
+            .filter(|(id, tree)| {
+                self.trees.down.contains_key(tree) && self.trees.rooted.get(tree) != Some(id)
+            })
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// `volume` m³ dug at `at` and not yet cut (as a while of digging there leaves it).
@@ -135,100 +183,5 @@ impl super::ServerWorld {
             }
             body.solver.reset_history(&body.structure);
         }
-    }
-}
-
-/// Builds the lower curved-stem [`SolidBody`] for a standing tree, replaying any pre-existing
-/// notches from `existing` (e.g. `notch_tree`) so the 3D geometry matches: the grown
-/// skeleton's rings and pith axis (see the body). Save restore of carved stems comes from
-/// their saved specs; only pre-v18 migration replays the legacy summary (`save/solids.rs`).
-pub(super) fn standing_stem_solid(
-    grown: &creeer_sim::trees::Tree,
-    wood: &str,
-    cut_z: f64,
-    existing: Option<&creeer_sim::trees::Cut>,
-) -> SolidBody {
-    let cut_top = creeer_sim::trees::chop::struck_stem_top(cut_z, grown.height);
-    // The skeleton's own centreline and mean surface radii (bow, gnarl, root flare): the
-    // promoted stem is the drawn trunk, cut by the notch — the first strike changes nothing
-    // visible but the notch (LAWS law 4, deviation tested in creeer_sim::trees::tests).
-    // (The save migration in `save/solids.rs` keeps its own pinned legacy replay for
-    // pre-v18 saves; runtime stems are the grown skeleton's, pith axis included.)
-    // From the skeleton's first ring, below ground, as the drawn trunk starts there
-    // (its nodes are buried): a foot at z = 0 put the end cap on the surface, where
-    // on a slope its downhill half showed at the tree's foot (2026-12-11). The cap
-    // then sits under terrain like the uncut mesh's buried foot.
-    let from = grown.stem_rings.first().map_or(0.0, |r| r.centre.z);
-    let rings = grown.stem_solid_rings(from, cut_top, DVec3::ZERO);
-    let pith = grown.stem_pith_points(from, cut_top, DVec3::ZERO);
-    let mut solid = SolidBody::from_base(
-        SolidBase::CurvedStem {
-            rings,
-            sides: STEM_SIDES,
-            bark: true,
-            r#gen: STEM_GEN,
-        },
-        wood.to_string(),
-        grown.density,
-        Some(DVec3::Z),
-    );
-    solid.pith = pith;
-    if let Some(cut) = existing {
-        let r = grown.radius(cut.z);
-        for notch in cut.notches(r) {
-            if notch.depth <= 1e-4 {
-                continue;
-            }
-            let from = DVec3::new(det::cos(notch.azimuth), det::sin(notch.azimuth), 0.0);
-            // The wedge starts at the true (centreline, surface-radius) surface: replayed
-            // depth is the played gained depth, bottom for bottom.
-            let point = grown.centreline_at(cut.z) + from * grown.surface_radius(cut.z);
-            let edge = DVec3::Z.cross(from).normalize_or(DVec3::Y);
-            let half_angle = (0.5 * creeer_sim::trees::chop::OPENING).clamp(0.15, 0.6);
-            solid.apply(creeer_sim::solid::SolidCut::Wedge {
-                point,
-                into: -from,
-                edge,
-                depth: notch.depth,
-                half_angle,
-                half_width: (r * 1.5).max(0.20),
-                surface: creeer_sim::solid::FaceSurface::CutWood,
-            });
-        }
-    }
-    solid
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The promoted stem starts at the skeleton's first (buried) ring, as the
-    /// drawn trunk does (its nodes begin below ground): starting at z = 0 put
-    /// the foot's end cap on the surface, where on a slope its downhill half
-    /// showed as a cut-wood disc at the tree's foot (2026-12-11).
-    #[test]
-    fn the_standing_stem_solid_starts_below_ground() {
-        let species =
-            creeer_sim::trees::species::load(&creeer_data::Data::base()).expect("species");
-        let sp = &species[0];
-        let tree = creeer_sim::trees::Tree::grow(sp, 7, 0.3);
-        let first = tree.stem_rings.first().expect("stem rings").centre;
-        assert!(first.z < 0.0, "skeleton buries its first ring: {}", first.z);
-        let solid = standing_stem_solid(&tree, &sp.wood, 0.7, None);
-        let min_z = solid
-            .cells()
-            .iter()
-            .flat_map(|c| c.vertices.iter().map(|v| v.z))
-            .fold(f64::INFINITY, f64::min);
-        assert!(
-            min_z < -0.2,
-            "the solid's foot is buried below ground: min z {min_z}"
-        );
-        assert!(
-            (min_z - first.z).abs() < 1e-9,
-            "foot on the first ring: {min_z} vs {}",
-            first.z
-        );
     }
 }

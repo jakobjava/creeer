@@ -113,16 +113,11 @@ impl TreeView {
             let species = &self.forest.species[usize::from(t.species)];
             let cut_info = c.trees.get(&t.id);
             let down = cut_info.filter(|cut| cut.down).map(|cut| cut.z);
-            let has_solid_notch = cut_info.is_some_and(|cut| !cut.down && !cut.solid.is_empty());
-            if down.is_none() && !has_solid_notch {
+            // A standing tree draws procedurally whole (GS-9: its rooted stem
+            // is server-side collision/aim until GS-10's wire replicates it;
+            // no solid mesh is emitted for it, so nothing double-draws).
+            if down.is_none() {
                 emit_standing_tree(out, t, species, d);
-                continue;
-            }
-            if has_solid_notch {
-                let stem = Tree::stem_only(species, t.dbh);
-                let tree = self.grown.get(&t.id).unwrap_or(&stem);
-                let cz = cut_info.map_or(0.8, |cut| cut.z);
-                crate::tree_draw::notched_tree_upper(out, t, tree, species, cz, eye);
                 continue;
             }
 
@@ -251,7 +246,8 @@ impl TreeView {
         format!("tree, {:.0} cm thick", t.dbh * 100.0)
     }
 
-    /// The trunks within `radius` of `p` as boxes, the down ones' stumps.
+    /// Prediction statics within `radius` of `p`: round segments on the drawn
+    /// centreline in the leaned frame (GS-10's wire replaces these).
     pub fn trunks(&self, c: &creeer_server::Connection, p: DVec3, radius: f64) -> Vec<StaticShape> {
         let down: BTreeMap<u64, f64> = (c.trees.values())
             .filter(|t| t.down)
@@ -263,7 +259,64 @@ impl TreeView {
             .filter(|t| (t.base - p).length() <= radius + 1.0)
             .map(|t| (t.id, t))
             .collect();
-        creeer_server::world::trees::trunk_shapes(&self.forest, near.into_values(), &down)
+        let mut out = Vec::new();
+        for t in near.into_values() {
+            let species = &self.forest.species[usize::from(t.species)];
+            let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+                t.turn,
+                t.seed,
+                species.form.trunk_curve,
+            );
+            let grown;
+            let stem = match self.grown.get(&t.id) {
+                Some(g) => g,
+                None => {
+                    grown = self.forest.grow(t);
+                    &grown
+                }
+            };
+            let top = down
+                .get(&t.id)
+                .copied()
+                .unwrap_or(stem.height)
+                .min(stem.height);
+            let on = |z: f64| t.base + leaned * stem.centreline_at(z);
+            let mut z = 0.0;
+            while z < top {
+                let r_here = stem.surface_radius(z);
+                if r_here < 0.03 {
+                    break;
+                }
+                // Segments sized like the old server statics (taper ≤ 4 mm,
+                // chord sagitta ≤ ~1.4 mm, halving to 0.2 m): prediction
+                // tolerance, stated here.
+                let mut step = 1.0f64.min(top - z);
+                loop {
+                    let next = z + step;
+                    let sagitta = (on(0.5 * (z + next)) - 0.5 * (on(z) + on(next))).length();
+                    let taper = (stem.surface_radius(next) - r_here).abs();
+                    if step <= 0.2 || (sagitta <= 0.0014 && taper <= 0.004) {
+                        break;
+                    }
+                    step = (0.5 * step).max(0.2).min(top - z);
+                }
+                let next = (z + step).min(top);
+                let (a, b) = (on(z), on(next));
+                let axis = b - a;
+                let length = axis.length();
+                if length <= 1e-12 {
+                    break;
+                }
+                out.push(StaticShape::Cylinder {
+                    center: 0.5 * (a + b),
+                    rotation: DQuat::from_rotation_arc(DVec3::Z, axis / length),
+                    radius: stem.surface_radius(0.5 * (z + next)).max(0.01),
+                    length,
+                });
+                z = next;
+            }
+        }
+        out
     }
 }
 
@@ -319,7 +372,7 @@ fn emit_standing_tree(
 
 impl crate::planet_view::PlanetView {
     /// The trees about the camera at `camera`, and the trunks about the avatar for its
-    /// prediction, as the server lays them (`world::trees::TRUNKS_NEAR_PLAYER`).
+    /// prediction, as the server materialises them (`world::trees::MATERIALISE_NEAR_PLAYER`).
     pub fn update_trees(&mut self, camera: DVec3) {
         let Some(trees) = self.trees.as_mut() else {
             return;
@@ -334,7 +387,7 @@ impl crate::planet_view::PlanetView {
             let felled_count = c.trees.values().filter(|t| t.down).count();
             let moved = (avatar.position - trees.trunks_at.0).length_squared() > 4.0;
             if !trees.trunks_at.0.is_finite() || moved || trees.trunks_at.1 != felled_count {
-                let near = creeer_server::world::trees::TRUNKS_NEAR_PLAYER;
+                let near = creeer_server::world::trees::MATERIALISE_NEAR_PLAYER;
                 let trunks = trees.trunks(c, avatar.position, near);
                 self.session.connection.set_statics(trunks);
                 if let Some(trees) = self.trees.as_mut() {

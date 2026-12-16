@@ -50,27 +50,47 @@ pub(super) fn bonds_from_saved(
 }
 
 impl ServerWorld {
+    /// Expires no-hinge severed pairs (GS-9) after 90 ticks; hinged pairs
+    /// collide at hinge tear in `release_hinges`.
+    pub(super) fn release_separated_pairs(&mut self) {
+        let pairs: Vec<((EntityId, EntityId), u64)> = self
+            .trees
+            .severed_pairs
+            .iter()
+            .map(|(k, v)| (*k, *v))
+            .collect();
+        for ((stem, stump), since) in pairs {
+            let (Some(bi), Some(si)) = (self.index(stem), self.index(stump)) else {
+                self.trees.severed_pairs.remove(&(stem, stump));
+                continue;
+            };
+            if self.trees.hinged.contains(&stem) {
+                continue;
+            }
+            if self.tick.saturating_sub(since) > 90 {
+                self.world.let_collide(si, bi);
+                self.trees.severed_pairs.remove(&(stem, stump));
+            }
+        }
+    }
+
     /// Node bonds overloaded by the load they actually carry: a bonded branch's
     /// inertia and the contacts on its own hulls, against gravity, moment
-    /// about its base. The free body of the branch piece,
-    /// `m·a = m·g + F_bond + F_contacts`, gives the bond force as
-    /// `m·(a − g) − F_contacts` with `a` the rigid-body acceleration at the
-    /// branch's centre (the body's velocity/spin change over the tick,
-    /// angular terms included) and `F_contacts` the normal forces the world
-    /// reports on the compound attributed to this piece's cells. Junction
-    /// stress `σ = |F|/A + |M|/W` at the base section must hold above the
-    /// break stress for half a second of ticks: sustained overload tears
-    /// fibres; a landing spike (energy going into flex the rigid model
-    /// lacks) does not — measured: instant severance stripped 97% of bonds on
-    /// landing (ADR-0046 addendum). Severance splits the compound: the branch
-    /// becomes its own solid, its foliage is laid where it hangs, and both
-    /// bodies keep the rigid motion (mass and momentum conserved).
+    /// about its base: junction stress `σ = |F|/A + |M|/W` sustained half a
+    /// second tears fibres (a landing spike does not — ADR-0046 addendum).
     pub(super) fn sever_overloaded_bonds(&mut self) {
         // Half a second of sustained overload tears fibres; a single-tick rigid
         // landing impact resets once load settles below strength.
         const OVER_TICKS: u32 = 30;
         let roots: Vec<EntityId> = {
-            let mut roots: Vec<EntityId> = self.solids.bonds.iter().map(|b| b.stem).collect();
+            // Rooted compounds skipped: GS-10's tick owns their pricing.
+            let mut roots: Vec<EntityId> = self
+                .solids
+                .bonds
+                .iter()
+                .map(|b| b.stem)
+                .filter(|root| !self.is_rooted_root(*root))
+                .collect();
             roots.dedup();
             roots
         };
@@ -321,14 +341,6 @@ impl ServerWorld {
         }
     }
 
-    /// The trunks laid with every cell they need made now (a test's world, set up).
-    #[cfg(test)]
-    pub(super) fn lay_trunks_now(&mut self) {
-        self.lay_trunks();
-        self.make_cells(usize::MAX);
-        self.lay_trunks();
-    }
-
     /// Takes body `id` out of the world (a tree's part replaced by its pieces).
     /// When `id` is a compound root its pieces' solids, poses and foliage go
     /// with it (their bonds drop with it); a non-root piece has no body and
@@ -348,6 +360,28 @@ impl ServerWorld {
         self.trees.hinged.remove(&id);
         self.trees.hinged_pivots.remove(&id);
         self.trees.hinged_strength.remove(&id);
+        self.trees.rooted_anchors.remove(&id);
+        self.trees.rooted.retain(|_, root| *root != id);
+        let dead_cuts: Vec<u64> = self
+            .trees
+            .rooted_cut
+            .keys()
+            .filter(|tree| !self.trees.rooted.contains_key(tree))
+            .copied()
+            .collect();
+        for tree in dead_cuts {
+            self.trees.rooted_cut.remove(&tree);
+        }
+        let dead_pending: Vec<u64> = self
+            .trees
+            .rooted_pending
+            .keys()
+            .filter(|tree| !self.trees.rooted.contains_key(tree))
+            .copied()
+            .collect();
+        for tree in dead_pending {
+            self.trees.rooted_pending.remove(&tree);
+        }
         for pid in pieces {
             self.solids.piece_pose.remove(&pid);
             self.solids.piece_hulls.remove(&pid);

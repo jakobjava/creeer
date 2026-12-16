@@ -115,6 +115,15 @@ impl ServerWorld {
             if let Some(k) = joint {
                 self.world.remove_joint(k);
             }
+            // The severed pair collides again from here (GS-9 let-pass at
+            // the fall; whoever loads a world re-lets hinged pairs pass).
+            if let Some(tree) = self.solids.stems.get(&id).copied()
+                && let Some(stump) = self.rooted_of(tree)
+                && let Some(si) = self.index(stump)
+            {
+                self.world.let_collide(i, si);
+                self.trees.severed_pairs.remove(&(id, stump));
+            }
             self.trees.hinged.remove(&id);
             self.trees.hinged_pivots.remove(&id);
             self.trees.hinged_strength.remove(&id);
@@ -171,6 +180,7 @@ pub(in crate::world) fn notch_opening_from_cells(
     grown: &creeer_sim::trees::Tree,
     cut_z: f64,
     toward: DVec3,
+    origin: DVec3,
 ) -> f64 {
     let radius = grown.surface_radius(cut_z).max(0.02);
     let across = DVec3::Z.cross(toward);
@@ -182,7 +192,8 @@ pub(in crate::world) fn notch_opening_from_cells(
             }
             #[allow(clippy::cast_precision_loss)]
             let cen = face.ring.iter().map(|&vi| cell.vertices[vi]).sum::<DVec3>()
-                / face.ring.len() as f64;
+                / face.ring.len() as f64
+                + origin;
             if (cen.z - cut_z).abs() > 1.5 * radius + 0.05 {
                 continue;
             }

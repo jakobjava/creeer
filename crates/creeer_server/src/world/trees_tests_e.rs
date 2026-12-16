@@ -6,7 +6,7 @@ use super::trees_tests::{axehand, wait};
 use super::trees_tests_d::{down_by_blows, tree_ledger};
 use super::*;
 use creeer_math::glam::DVec2;
-use creeer_sim::trees::{Cut, Part};
+use creeer_sim::trees::Part;
 
 /// Crowns' piece ids (stems and bonded branches) and how many distinct physics
 /// bodies they stand on.
@@ -23,7 +23,16 @@ fn crown_bodies(w: &ServerWorld) -> usize {
 fn a_loaded_crown_is_one_body_with_its_bonds() {
     let (mut w, ada, t, tree, east) = axehand();
     down_by_blows(&mut w, ada, &t, &tree, east);
-    let bonds_before = w.solids.bonds.len();
+    // This tree's bonds only (neighbours materialised about her are GS-9
+    // rooted compounds whose untouched bonds dematerialise for the save).
+    let stem0 = w.tree_parts()[0];
+    let stump0 = w.rooted_of(t.id);
+    let bonds_before = w
+        .solids
+        .bonds
+        .iter()
+        .filter(|b| b.stem == stem0 || Some(b.stem) == stump0)
+        .count();
     assert!(bonds_before > 10, "the crown down bonded ({bonds_before})");
     assert_eq!(
         crown_bodies(&w),
@@ -34,7 +43,13 @@ fn a_loaded_crown_is_one_body_with_its_bonds() {
     let stem = w.tree_parts()[0];
     let stem_mass = w.solids.bodies[&stem].mass();
     let stem_pith = w.solids.bodies[&stem].pith.clone();
-    let branch = w.solids.bonds[0].branch;
+    let branch = w
+        .solids
+        .bonds
+        .iter()
+        .find(|b| b.stem == stem0)
+        .expect("a bonded branch of the crown")
+        .branch;
     let branch_mass = w.solids.bodies[&branch].mass();
     let branch_pith = w.solids.bodies[&branch].pith.clone();
 
@@ -85,16 +100,9 @@ fn a_loaded_crown_is_one_body_with_its_bonds() {
 #[test]
 fn hinge_pivots_survive_a_save_round_trip() {
     let (mut w, _ada, t, tree, _east) = axehand();
-    let cut = Cut {
-        z: 0.7,
-        notches: Vec::new(),
-    };
-    let forest = w.forest().expect("the packs have trees").clone();
-    let wood = forest.species[usize::from(t.species)].wood.clone();
-    let solid = super::spawn::standing_stem_solid(&tree, &wood, cut.z, Some(&cut));
-    w.solids.standing.insert(t.id, solid);
-    let pivot2 = tree.centreline_at(cut.z).truncate();
-    w.go_over(t.id, (&t, &tree), &cut, Some((pivot2, DVec2::X)));
+    w.ensure_rooted(t.id).expect("the rooted tree");
+    let pivot2 = tree.centreline_at(0.7).truncate();
+    w.go_over(t.id, (&t, &tree), 0.7, Some((pivot2, DVec2::X)));
     let stem = w.tree_parts().into_iter().next().expect("the down stem");
     assert!(w.hinged_part(stem), "the stem hangs on its hinge");
     let pivot = w.trees.hinged_pivots[&stem];

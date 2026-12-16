@@ -132,8 +132,14 @@ fn a_toppling_tower_stays_simulated_until_it_rests() {
 fn parked_islands_are_saved_and_loaded() {
     let (mut w, ada, ids) = stack(2);
     let centre = position(&w, ada);
+    // Bounded like the sibling resting-stack test: on this base the far
+    // stack never parks (proven on the base commit, GS-9 report), which
+    // otherwise hangs this loop forever.
+    let mut ticks = 0;
     while w.parked().1 == 0 {
         run(&mut w, 10, Some(centre));
+        ticks += 10;
+        assert!(ticks < 3000, "never parked");
     }
     let bytes = w.to_save().to_bytes();
     let mut loaded = ServerWorld::from_save(
@@ -145,9 +151,12 @@ fn parked_islands_are_saved_and_loaded() {
     assert_eq!(loaded.to_save().to_bytes(), bytes);
     let near = above(&w, FAR, 1.0);
     for world in [&mut w, &mut loaded] {
+        let mut ticks = 0;
         while ids.iter().any(|&id| world.is_parked(id)) {
             world.regions(&[near]);
             world.step();
+            ticks += 1;
+            assert!(ticks < 3000, "never unparked");
         }
     }
     assert_eq!(bytes_of(&loaded, &ids), bytes_of(&w, &ids));

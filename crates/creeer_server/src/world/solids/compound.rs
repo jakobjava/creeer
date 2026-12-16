@@ -216,6 +216,11 @@ impl ServerWorld {
         {
             self.world.joint_mut(k).at_a = pivot - centre;
         }
+        // A rooted compound's clamp rides its rebuilt body (the node support
+        // is part of the body; reapply it where the compound stays rooted).
+        if self.trees.rooted_anchors.contains_key(&root) {
+            self.clamp_rooted_body(root);
+        }
         self.changed.push(root);
         self.refresh_compound_cache(root);
         true

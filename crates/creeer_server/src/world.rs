@@ -17,9 +17,8 @@ use std::{collections::HashMap, sync::Arc};
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 pub const REACH: f64 = 500.0; // how far from a player's avatar a command may act (m)
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
-/// The longest tunnel an edit may bore (m) (likewise the log's limit).
-pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`); errors if invalid.
+pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH; // longest tunnel an edit may bore (m)
+/// A planet's terrain from its file `planet` in the packs `data`; errors if invalid.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
@@ -58,18 +57,15 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5) and built (G2.3).
-    trees: trees::Trees,
+    trees: trees::Trees, // its trees (G1.7); then editable solids (ADR-0046), dug (G1.5), built (G2.3)
     solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
@@ -89,7 +85,6 @@ impl ServerWorld {
         self.lift_clear(index);
         id
     }
-    /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
     }
@@ -315,6 +310,7 @@ mod mech_tests2;
 mod nailing;
 pub mod people;
 mod persist;
+mod persist_save;
 mod posts;
 #[cfg(test)]
 mod raising_tests;
@@ -331,6 +327,7 @@ mod solids_sever;
 #[cfg(test)]
 mod solids_sever_tests;
 mod spawn;
+mod stem_sever;
 mod step;
 #[cfg(test)]
 mod strike_aim_tests;
@@ -363,6 +360,10 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_rooted;
+mod trees_rooted_body;
+#[cfg(test)]
+mod trees_rooted_tests;
 mod trees_save;
 mod trees_sever;
 #[cfg(test)]

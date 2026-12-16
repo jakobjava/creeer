@@ -49,12 +49,10 @@ pub struct Session {
     spawned: HashSet<EntityId>,
     /// What it will be, once the queue lets the spawn out.
     pending: HashSet<EntityId>,
-    /// Spawned entities whose kind changed: stay in `spawned` (snapshots keep their pose)
-    /// while a fresh `Spawn` replaces their kind in place.
+    /// Spawned entities whose kind changed (fresh Spawn replaces in place).
     refresh: HashSet<EntityId>,
     edits_told: usize,
-    /// The replacement sequence it has been told of: edits replaced in their place
-    /// since (a dig spot grown, G2.9) are resent, each once.
+    /// Replacement sequence told: replaced edits resent, each once.
     replaced_told: u64,
     /// How many of the loose things picked up it has been told (G1.6c).
     taken_told: usize,
@@ -158,10 +156,13 @@ impl Session {
         tick: u32,
     ) {
         let centre = self.centre(world);
-        // One search for both: what may stay, and of that what is near enough to come.
+        // One search for both: what may stay, and of that what is near enough to come (rooted stems never spawn: GS-9).
         let around = grid.around(centre, VIEW * LEAVE);
-        let near: HashSet<EntityId> = (around.iter())
-            .filter(|(_, p)| (*p - centre).length_squared() <= VIEW * VIEW)
+        let near: HashSet<EntityId> = around
+            .iter()
+            .filter(|(id, p)| {
+                (*p - centre).length_squared() <= VIEW * VIEW && !world.is_rooted_root(*id)
+            })
             .map(|e| e.0)
             .collect();
         let kept: HashSet<EntityId> = around.into_iter().map(|e| e.0).collect();
@@ -183,7 +184,11 @@ impl Session {
         }
         // Came (new in view, or already spawned and needing a fresh kind): oldest id first.
         let mut came: Vec<EntityId> = near.into_iter().filter(|id| !self.has(*id)).collect();
-        came.extend(self.refresh.drain().filter(|id| kept.contains(id)));
+        came.extend(
+            self.refresh
+                .drain()
+                .filter(|id| kept.contains(id) && !world.is_rooted_root(*id)),
+        );
         came.sort_unstable();
         came.dedup();
         for id in came {
