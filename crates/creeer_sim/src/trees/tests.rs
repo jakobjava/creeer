@@ -356,3 +356,27 @@ fn species_load_rejects_leader_counts_that_break_the_split_rule() {
         .expect_err("mixed zero/non-zero");
     assert!(err.contains("leader_count"), "{err}");
 }
+
+#[test]
+fn species_load_rejects_missing_trunk_top_fields_and_bad_ranges() {
+    // The trunk-top clamp and jitter are pack data (LAWS 2): omitting any one fails the
+    // parse, naming it.
+    for field in ["trunk_top_min", "trunk_top_max", "trunk_top_jitter"] {
+        let err = load_with_trees(&|t| {
+            t.lines()
+                .filter(|l| !l.trim_start().starts_with(&format!("{field}:")))
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n"
+        })
+        .expect_err("a missing trunk-top field, no load");
+        assert!(err.contains(field), "{err}");
+    }
+    // A reversed clamp would panic in `clamp`: refused by name, not at generation.
+    let err = load_with_trees(&|t| t.replace("trunk_top_min: 0.45", "trunk_top_min: 0.9"))
+        .expect_err("min above max");
+    assert!(err.contains("trunk_top"), "{err}");
+    let err = load_with_trees(&|t| t.replace("trunk_top_jitter: 0.05", "trunk_top_jitter: 0.6"))
+        .expect_err("jitter above 0.5");
+    assert!(err.contains("trunk_top_jitter"), "{err}");
+}

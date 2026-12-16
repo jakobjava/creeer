@@ -246,6 +246,19 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
                  crown_split >= 0.94, otherwise both counts >= 1",
             ));
         }
+        // Trunk-top clamp at the crown split: 0 <= min <= max <= 1 (a reversed or NaN
+        // range would panic in `clamp`), jitter 0..=0.5.
+        let f = &s.form;
+        if !(0.0 <= f.trunk_top_min
+            && f.trunk_top_min <= f.trunk_top_max
+            && f.trunk_top_max <= 1.0
+            && (0.0..=0.5).contains(&f.trunk_top_jitter))
+        {
+            return Err(bad(
+                "trunk_top out of its range: 0 <= trunk_top_min <= trunk_top_max <= 1, \
+                 trunk_top_jitter 0..=0.5",
+            ));
+        }
         let ok = positive(s.per_m2)
             && positive(s.dbh.0)
             && s.dbh.1 >= s.dbh.0

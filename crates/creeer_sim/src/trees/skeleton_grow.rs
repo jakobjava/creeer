@@ -45,7 +45,8 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
     let gnarl_amp = form.gnarl * (0.10 + 0.22 * maturity) * dbh * 2.2;
     let gnarl_phase = rng.unit() * TAU;
     let trunk_top_u = if form.crown_split < 0.94 {
-        (form.crown_split + signed(&mut rng) * 0.05).clamp(0.45, 0.88)
+        (form.crown_split + signed(&mut rng) * form.trunk_top_jitter)
+            .clamp(form.trunk_top_min, form.trunk_top_max)
     } else {
         1.0
     };

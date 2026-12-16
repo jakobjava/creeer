@@ -38,6 +38,14 @@ pub struct TreeForm {
     /// Height fraction where the stem forks into spreading crown leaders (`1.0` = single
     /// central leader like spruce; `0.5..0.78` = decurrent spreading crown like oak/pine).
     pub crown_split: f64,
+    /// Lowest trunk-top height fraction the generator may use at the split (the clamp's
+    /// floor). Today `0.45` for every shipped species; content authors: `0 <= min <= max <= 1`.
+    pub trunk_top_min: f64,
+    /// Highest trunk-top height fraction at the split (the clamp's ceiling). Today `0.88`.
+    pub trunk_top_max: f64,
+    /// Random jitter (± this, in height fraction) added to `crown_split` before the clamp.
+    /// Today `0.05`; content authors: `0.0..=0.5`.
+    pub trunk_top_jitter: f64,
     /// Crown-split leaders by girth band: (count in band 0, count in band >= 1), each
     /// `0..=4`. `(0, 0)` exactly when `crown_split >= 0.94` (the single-leader early
     /// return, where the counts are unused); otherwise both counts are >= 1.
