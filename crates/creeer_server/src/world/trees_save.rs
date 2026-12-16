@@ -300,10 +300,7 @@ impl ServerWorld {
                 }
                 continue;
             }
-            let top_z = solid
-                .bounds()
-                .map_or(0.0, |(_, hi)| hi.z)
-                .min(grown.height);
+            let top_z = solid.bounds().map_or(0.0, |(_, hi)| hi.z).min(grown.height);
             let stem = if top_z < grown.height - 1e-9 {
                 let ext = grown.stem_solid(top_z.max(0.0), grown.height, &species.wood);
                 let mut cells: Vec<creeer_sim::solid::ConvexCell> =

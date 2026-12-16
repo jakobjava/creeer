@@ -19,7 +19,7 @@ pub const REACH: f64 = 500.0; // how far from a player's avatar a command may ac
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
 /// The longest tunnel an edit may bore (m) (likewise the log's limit).
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
-/// A planet's terrain from its file `planet` in the packs `data` (`"planets/home.ron"`); errors if invalid.
+/// A planet's terrain from its file `planet` in the packs `data`; errors if invalid.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
     Ok(Arc::new(Terrain::new(planet)))
@@ -38,7 +38,6 @@ pub struct ServerWorld {
     index: HashMap<EntityId, usize>,
     next_id: u32,
     spawn: DVec3,
-    /// The planet's air and sea on its bodies (F6.6), characters too (G1.2).
     surroundings: Surroundings,
     /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
@@ -50,13 +49,10 @@ pub struct ServerWorld {
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
-    /// Every entity's age (G1.3c, `ageing.rs`).
     ages: ageing::Ages,
     /// How each player's character looks, by name (G1.3e, `looks.rs`).
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
-    /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
     /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
@@ -74,11 +70,9 @@ pub struct ServerWorld {
     building: building::Building,
     mech: mech::MechState,
     watch: site::Watch,
-    /// Chamber assemblies (`world/chamber.rs`); empty until formed.
     chambers: Vec<chamber::Assembly>,
     /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
-    /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
 }
@@ -236,6 +230,7 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
+mod felling_sever;
 mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
@@ -315,6 +310,7 @@ mod mech_tests2;
 mod nailing;
 pub mod people;
 mod persist;
+mod persist_save;
 mod posts;
 #[cfg(test)]
 mod raising_tests;
@@ -361,11 +357,12 @@ mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
 pub mod trees;
-mod trees_rooted;
-#[cfg(test)]
-mod trees_rooted_tests;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_rooted;
+mod trees_rooted_body;
+#[cfg(test)]
+mod trees_rooted_tests;
 mod trees_save;
 mod trees_sever;
 #[cfg(test)]

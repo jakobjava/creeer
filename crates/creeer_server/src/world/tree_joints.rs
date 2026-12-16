@@ -10,9 +10,9 @@
 
 use super::building::{NEAR, TOUCHING};
 use super::*;
-use creeer_math::glam::DQuat;
 use creeer_building::fasteners::{Fastener, side};
 use creeer_building::law::Placement;
+use creeer_math::glam::DQuat;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_sim::trees::{Forest, Standing, Tree};
 
@@ -133,7 +133,8 @@ impl ServerWorld {
         let mut trees: Vec<(Standing, Tree)> = Vec::new();
         for t in self.world.touching(i, TOUCHING).iter().filter(|t| {
             // Fixed geometry, or the rooted compound body the trunk is now (GS-9).
-            t.other.is_none_or(|(o, _)| self.is_rooted_root(self.ids[o]))
+            t.other
+                .is_none_or(|(o, _)| self.is_rooted_root(self.ids[o]))
         }) {
             if let Some((tree, stem)) = self.trunk_at(t.point)
                 && t.normal.dot(tree.turn * DVec3::Z).abs() < ACROSS

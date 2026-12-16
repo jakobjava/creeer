@@ -102,12 +102,8 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                     .total_cmp(&(b.base - spawn).length())
                     .then(a.id.cmp(&b.id))
             });
-            // GS-9 staging: the severed butt rests on its conjugate stump
-            // face (not the old flat statics top), so it tips only if its
-            // mass centre stands ahead of the hinge pivot — among corridor-
-            // clear spruces pick the one whose mass centre stands farthest
-            // ahead of its cut, and fall along that lean (the thin/thick
-            // comparison itself is unchanged).
+            // GS-9 staging: pick the corridor-clear spruce whose mass centre
+            // stands farthest ahead of its cut, falling along its lean.
             let mut best: Option<(f64, creeer_sim::trees::Standing, DVec3)> = None;
             for cand in &pool {
                 if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
@@ -125,19 +121,14 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                 let fall = (com_world - cut_world)
                     .reject_from(cut_world.normalize())
                     .normalize_or(DVec3::X);
-                let ahead =
-                    (com_world - cut_world).dot(fall) - 0.3 * grown.radius(0.7);
-                let (mut s, mut ok) = (0.0, true);
-                while s < grown.height {
-                    let p = cand.base + fall * s;
-                    if s >= 2.0
-                        && pool
-                            .iter()
-                            .any(|u| u.id != cand.id && (u.base - p).length() < 3.0)
-                    {
-                        ok = false;
-                        break;
-                    }
+                let ahead = (com_world - cut_world).dot(fall) - 0.3 * grown.radius(0.7);
+                let mut ok = true;
+                let mut s = 0.0;
+                while s < grown.height && ok {
+                    ok = s < 2.0
+                        || !pool.iter().any(|u| {
+                            u.id != cand.id && (u.base - (cand.base + fall * s)).length() < 3.0
+                        });
                     s += 2.0;
                 }
                 if ok && best.as_ref().is_none_or(|(b, _, _)| ahead > *b) {
@@ -158,13 +149,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         let az = creeer_math::det::atan2(toward2.y, toward2.x);
         let r = tree.radius(0.7);
         let sr = tree.surface_radius(0.7);
-        let mut notches = vec![(az, notch_vol(r, front_frac * sr))];
-        if back_frac > 0.0 {
-            notches.push((az + std::f64::consts::PI, notch_vol(r, back_frac * sr)));
-        }
-        let _ = &notches;
-        // Staged as real wedges on the materialised stem piece (GS-9), at
-        // the depths the old cut summary named.
+        // Staged as real wedges on the materialised stem piece (GS-9).
         let root = w.ensure_rooted(t.id).expect("the rooted tree");
         let mut solid = w.solids.bodies[&root].clone();
         for &(az_here, frac) in &[(az, front_frac), (az + std::f64::consts::PI, back_frac)] {
@@ -203,11 +188,8 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                 .to_degrees()
         };
         let (mut released, mut flat, mut tear_angle) = (u64::MAX, u64::MAX, 0.0f64);
-        // A feller's push after the back cut (GS-9 staging): on conjugate
-        // sever faces the butt can creep-balance on face friction for
-        // minutes (measured ~2° in 2400 ticks), where the old flat statics
-        // top tipped it at once. The push starts the fall the hinge then
-        // governs — thin tears under the load, thick at notch closure.
+        // A feller's push (GS-9 staging): conjugate sever faces can
+        // creep-balance on friction; the push starts the fall.
         {
             let idx = w.index(stem).expect("stem body");
             let body = &mut w.world.bodies[idx];
@@ -291,21 +273,6 @@ fn a_cut_invalidates_the_compound_cache() {
         "centre after the cut {:?} vs {centre:?}",
         cache.centre_root
     );
-}
-
-/// Wedge volume for a notch of `depth` (m) in a stem of `radius` (m): the
-/// same segment integral the sim's notch sizing uses (duplicated here so
-/// the test names no activity in code, LAWS 7).
-fn notch_vol(radius: f64, depth: f64) -> f64 {
-    let depth = depth.clamp(0.0, 2.0 * radius);
-    if depth <= 0.0 {
-        return 0.0;
-    }
-    let (r, a) = (radius, radius - depth);
-    let chord = (r * r - a * a).max(0.0).sqrt();
-    let segment = r * r * creeer_math::det::acos((a / r).clamp(-1.0, 1.0)) - a * chord;
-    creeer_math::det::tan(std::f64::consts::FRAC_PI_4)
-        * (2.0 / 3.0 * chord * chord * chord - a * segment)
 }
 
 #[test]

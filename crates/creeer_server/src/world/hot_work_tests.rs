@@ -266,7 +266,11 @@ fn a_standing_stem_never_hot_works_on_the_standing_path() {
         .expect("densities")
         .of(&wood)
         .expect("species density");
-    let played = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("played stem solid");
+    let played = w
+        .solids
+        .bodies
+        .get(&w.rooted_of(t.id).expect("rooted"))
+        .expect("played stem solid");
     assert_eq!(
         played.density, species_density,
         "standing solid never densifies"

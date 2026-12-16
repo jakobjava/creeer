@@ -141,9 +141,7 @@ pub(super) fn push_stem_down(w: &mut ServerWorld, tree_id: u64, toward: DVec3) {
         .solids
         .stems
         .iter()
-        .find(|(id, tid)| {
-            **tid == tree_id && Some(**id) != w.rooted_of(tree_id)
-        })
+        .find(|(id, tid)| **tid == tree_id && Some(**id) != w.rooted_of(tree_id))
         .map(|(id, _)| *id)
     else {
         return;
@@ -207,7 +205,11 @@ fn notched_on_one_side_and_cut_from_the_other_it_goes_down_away_from_the_cutter(
     // any more), the whole crown allocation (every branch piece is born at
     // materialisation, GS-9), and the chips already lying.
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
-        let solid = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("the played solid");
+        let solid = w
+            .solids
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
+            .expect("the played solid");
         let extension = 0.0; // full-height from birth: nothing above a promoted top
         let crown: f64 = tree
             .nodes

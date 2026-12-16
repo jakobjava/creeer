@@ -49,12 +49,10 @@ pub struct Session {
     spawned: HashSet<EntityId>,
     /// What it will be, once the queue lets the spawn out.
     pending: HashSet<EntityId>,
-    /// Spawned entities whose kind changed: stay in `spawned` (snapshots keep their pose)
-    /// while a fresh `Spawn` replaces their kind in place.
+    /// Spawned entities whose kind changed (fresh Spawn replaces in place).
     refresh: HashSet<EntityId>,
     edits_told: usize,
-    /// The replacement sequence it has been told of: edits replaced in their place
-    /// since (a dig spot grown, G2.9) are resent, each once.
+    /// Replacement sequence told: replaced edits resent, each once.
     replaced_told: u64,
     /// How many of the loose things picked up it has been told (G1.6c).
     taken_told: usize,
@@ -160,9 +158,9 @@ impl Session {
         let centre = self.centre(world);
         // One search for both: what may stay, and of that what is near enough to come.
         let around = grid.around(centre, VIEW * LEAVE);
-        // Rooted standing stems are collision/aim-only server-side until
-        // GS-10's wire (GS-9): never spawned to a client as solid entities.
-        let near: HashSet<EntityId> = (around.iter())
+        // Rooted stems never spawn as solids (GS-9, until GS-10's wire).
+        let near: HashSet<EntityId> = around
+            .iter()
             .filter(|(id, p)| {
                 (*p - centre).length_squared() <= VIEW * VIEW && !world.is_rooted_root(*id)
             })

@@ -17,7 +17,10 @@ pub(super) fn hands_dist(w: &ServerWorld, ada: EntityId, at: DVec3) -> f64 {
 /// materialised neighbour's pieces too, so the ledger scopes to this tree):
 /// its rooted stump, its tagged stems/fragments, pieces carrying its foliage
 /// seed (severed branch pieces inherit it), and compound pieces of those.
-pub(super) fn tree_matter_ids(w: &ServerWorld, tree_id: u64) -> std::collections::BTreeSet<EntityId> {
+pub(super) fn tree_matter_ids(
+    w: &ServerWorld,
+    tree_id: u64,
+) -> std::collections::BTreeSet<EntityId> {
     let mut ids = std::collections::BTreeSet::new();
     if let Some(root) = w.rooted_of(tree_id) {
         ids.insert(root);
@@ -51,7 +54,10 @@ pub(super) fn ledger_parts(w: &ServerWorld, tree_id: u64) -> [f64; 4] {
     let stump_id = w.rooted_of(tree_id);
     let ids = tree_matter_ids(w, tree_id);
     [
-        w.solids.bodies.get(&w.rooted_of(tree_id).expect("rooted")).map_or(0.0, |s| s.mass()),
+        w.solids
+            .bodies
+            .get(&w.rooted_of(tree_id).expect("rooted"))
+            .map_or(0.0, |s| s.mass()),
         w.solids
             .bodies
             .iter()

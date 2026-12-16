@@ -56,7 +56,11 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     strike_until(&mut w, ada, &t, 400, half);
     // Accounted mass before the back cut (as in the fall test above).
     let (standing_mass, extension_mass, crown_alloc, laid_at_capture) = {
-        let solid = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("the played solid");
+        let solid = w
+            .solids
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
+            .expect("the played solid");
         let top_z = solid
             .bounds()
             .map_or(tree.height, |(_, hi)| hi.z)
@@ -361,9 +365,7 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         .bodies
         .iter()
         .filter(|(id, _)| {
-            !before_keys.contains(id)
-                && **id != stub
-                && w.solids.foliage.get(id) == Some(&t.seed)
+            !before_keys.contains(id) && **id != stub && w.solids.foliage.get(id) == Some(&t.seed)
         })
         .min_by(|a, b| {
             (a.1.mass() - lost)

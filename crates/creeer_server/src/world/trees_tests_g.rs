@@ -28,7 +28,11 @@ fn the_sever_incline_is_the_notch_opening_the_cells_carry() {
         creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
     let side = leaned.conjugate() * east;
     let toward = DVec3::new(side.x, side.y, 0.0).normalize_or(DVec3::X);
-    let solid = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("the played solid");
+    let solid = w
+        .solids
+        .bodies
+        .get(&w.rooted_of(t.id).expect("rooted"))
+        .expect("the played solid");
     let opening = notch_opening_from_cells(solid, &tree, 0.7, toward, DVec3::ZERO);
     // First principles: a wedge groove's walls stand at the edge's half-angle
     // (steel axe ~22.5° in the packs) from vertical, so the groove's opening —

@@ -7,8 +7,8 @@ use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
-use creeer_sim::trees::species::{LeafShape, Outline};
 use creeer_sim::trees::Species;
+use creeer_sim::trees::species::{LeafShape, Outline};
 
 /// A mass of foliage's shape on felled branches: the standing builder's cluster layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

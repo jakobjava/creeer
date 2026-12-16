@@ -264,8 +264,11 @@ impl TreeView {
         let mut out = Vec::new();
         for t in near.into_values() {
             let species = &self.forest.species[usize::from(t.species)];
-            let leaned =
-                creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+            let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+                t.turn,
+                t.seed,
+                species.form.trunk_curve,
+            );
             let grown;
             let stem = match self.grown.get(&t.id) {
                 Some(g) => g,

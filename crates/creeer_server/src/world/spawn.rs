@@ -74,8 +74,11 @@ impl super::ServerWorld {
             return false;
         };
         let species = &forest.species[usize::from(standing.species)];
-        let leaned =
-            creeer_sim::trees::spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
+        let leaned = creeer_sim::trees::spine::leaned_stem_turn(
+            standing.turn,
+            standing.seed,
+            species.form.trunk_curve,
+        );
         let Some((porigin, pturn)) = self.piece_world_pose(root) else {
             return false;
         };
@@ -182,4 +185,3 @@ impl super::ServerWorld {
         }
     }
 }
-

@@ -41,7 +41,8 @@ impl ServerWorld {
         let inv_piece = pturn.conjugate();
         // Stem-frame <-> stem-piece conversions (the piece frame is the stem
         // frame carried by its world pose; commits may have recentred it).
-        let to_piece = |stem_pt: DVec3| inv_piece * ((standing.base + leaned_turn * stem_pt) - porigin);
+        let to_piece =
+            |stem_pt: DVec3| inv_piece * ((standing.base + leaned_turn * stem_pt) - porigin);
         let to_stem = |piece_pt: DVec3| {
             leaned_turn.conjugate() * ((porigin + pturn * piece_pt) - standing.base)
         };

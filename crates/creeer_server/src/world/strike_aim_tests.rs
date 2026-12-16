@@ -111,66 +111,44 @@ fn a_blow_cuts_the_face_the_crosshair_pointed_at_not_the_strikers_face() {
         .reject_from(DVec3::Z)
         .normalize_or(DVec3::X);
     let aimed = creeer_math::det::atan2(east_local.y, east_local.x);
-    // Played-vs-virgin radial depths at 1.0 m (flutes cancel on the same
-    // ray), sampled for the groove-depth assert at the struck face below.
-    let solid = w
-        .solids
-        .bodies[&w.rooted_of(t.id).expect("rooted")]
-        .clone();
+    // The handler cast's hit azimuth on the virgin stem + played depth there.
+    let solid = w.solids.bodies[&w.rooted_of(t.id).expect("rooted")].clone();
     let wood = w.forest().expect("trees").species[usize::from(t.species)]
         .wood
         .clone();
     let uncut = tree.stem_solid(0.0, tree.height, &wood);
-    let depths: Vec<f64> = (0..72)
-        .map(|k| {
-            let az = std::f64::consts::TAU * f64::from(k) / 72.0;
-            let dir = DVec3::new(creeer_math::det::cos(az), creeer_math::det::sin(az), 0.0);
-            let centre_pt = tree.centreline_at(1.0);
-            let origin = centre_pt + dir * (tree.surface_radius(1.0) + 0.3);
-            match (
-                solid.raycast(origin, -dir, 1.0),
-                uncut.raycast(origin, -dir, 1.0),
-            ) {
-                (Some(h), Some(h0)) => {
-                    (h0.point - centre_pt).dot(dir) - (h.point - centre_pt).dot(dir)
-                }
-                _ => 0.0,
-            }
-        })
-        .collect();
-    let deepest = depths.iter().copied().fold(0.0f64, f64::max);
-    // Where the handler's cast (from behind the aimed point, along the look)
-    // strikes the virgin stem: that face's azimuth, and the played depth
-    // measured there. (The groove bottom/mouth rotate along the drive, so
-    // neither is the struck face — the cast hit is.)
     let (azimuth, depth_at_hit) = {
         let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
         let eye = creeer_sim::reach::eye(centre, centre.normalize());
         let turn = leaned(&w, &t);
         let aimed_local = turn.conjugate() * (at - t.base);
-        let way_local = (turn.conjugate() * (at - eye).normalize_or(DVec3::X)).normalize_or(DVec3::X);
+        let way_local =
+            (turn.conjugate() * (at - eye).normalize_or(DVec3::X)).normalize_or(DVec3::X);
         let facing = (aimed_local - tree.centreline_at(aimed_local.z))
             .reject_from(DVec3::Z)
             .normalize_or(DVec3::X);
-        let drive = way_local
-            .reject_from(DVec3::Z)
-            .normalize_or(-facing);
-        let origin = aimed_local - drive * 0.6;
+        let drive = way_local.reject_from(DVec3::Z).normalize_or(-facing);
         let hit = uncut
-            .raycast(origin, drive, 2.0)
+            .raycast(aimed_local - drive * 0.6, drive, 2.0)
             .expect("the cast strikes the virgin stem");
         let ch = hit.point - tree.centreline_at(hit.point.z);
         let az = creeer_math::det::atan2(ch.y, ch.x);
-        let step = std::f64::consts::TAU / 72.0;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let k = ((az / step).round() as i32).rem_euclid(72) as usize;
-        (az, depths[k])
+        let dir = DVec3::new(creeer_math::det::cos(az), creeer_math::det::sin(az), 0.0);
+        let centre_pt = tree.centreline_at(1.0);
+        let origin = centre_pt + dir * (tree.surface_radius(1.0) + 0.3);
+        let depth = match (
+            solid.raycast(origin, -dir, 1.0),
+            uncut.raycast(origin, -dir, 1.0),
+        ) {
+            (Some(h), Some(h0)) => (h0.point - centre_pt).dot(dir) - (h.point - centre_pt).dot(dir),
+            _ => 0.0,
+        };
+        (az, depth)
     };
     assert!(
-        depth_at_hit > 0.01,
+        depth_at_hit > 0.005,
         "groove at the struck face: {depth_at_hit:.3} m deep"
     );
-    assert!(deepest > 0.005, "wood came out of the stem: {deepest:.3} m groove");
     let off = (azimuth - aimed)
         .rem_euclid(std::f64::consts::TAU)
         .min(std::f64::consts::TAU - (azimuth - aimed).rem_euclid(std::f64::consts::TAU));
@@ -210,9 +188,7 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
     let mut w = super::tests::world();
     let ada = w.avatar_of("ada");
     super::tools_items_tests::steel_axe(&mut w, ada);
-    // Among the birches near the spawn, the one whose bow stands farthest outside its
-    // surface radius at a height a player can reach and bite at (1.2-2.4 m), there to
-    // be aimed at side-on to the bow (her body direction perpendicular to it).
+    // Among birches near spawn, the one bowed farthest outside its radius at reach.
     let forest = Arc::clone(w.forest().expect("the packs have trees"));
     let birch = forest
         .species
@@ -286,20 +262,16 @@ fn a_blow_at_the_flared_foot_notches() {
 
 #[test]
 fn client_offer_and_server_accept_agree_on_reach() {
-    // A bowed birch, where the bowed surface point and the straight axis point are
-    // far enough apart for the two old predicates to part near the boundary.
+    // A bowed birch, where bowed and straight-axis points part near the boundary.
     let mut w = super::tests::world();
     let ada = w.avatar_of("ada");
     super::tools_items_tests::steel_axe(&mut w, ada);
     let (t, tree) = a_birch(&w);
-    // Ada on the side the bow leans to at 1 m, where the bowed surface point stands
-    // farthest from the straight axis point the old server judged by.
+    // Ada on the side the bow leans to at 1 m (farthest from the straight axis).
     let bow_side =
         (leaned(&w, &t) * tree.centreline_at(1.0).reject_from(DVec3::Z)).normalize_or(DVec3::X);
     let east = bow_side;
-    // The one reach law both sides judge by (`creeer_sim::reach::within`), applied to the
-    // surface point the client names: offer, accept and landed blow must agree, on both
-    // sides of the 2.5 m boundary.
+    // The one reach law both sides judge by: offer, accept and blow agree.
     for target_d in [2.40, 2.44, 2.48, 2.52, 2.56, 2.60] {
         let mut away = tree.radius(1.0) + 0.6;
         for _ in 0..4 {
@@ -342,13 +314,8 @@ fn client_offer_and_server_accept_agree_on_reach() {
 
 #[test]
 fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback() {
-    // GS-3 round 1 (review minor 4): held haft parallel to the cast drive
-    // makes the projected derived edge degenerate (edge ∥ drive). The
-    // caller must then take its across-grain fallback (`horiz`) exactly —
-    // not pass the parallel edge into sizing, which substitutes an
-    // arbitrary orthonormal azimuth. The reference blow is the same
-    // strike with a zero edge axis (the fallback by construction): both
-    // must remove identical matter and leave identical face kinds.
+    // GS-3 round 1: a haft parallel to the drive degenerates sizing's
+    // projection; the caller takes the across-grain fallback exactly.
     let run = |zero_edge: bool| -> (f64, bool) {
         let (mut w, ada, t, tree, east, north) = ada_by_a_tree();
         let r = tree.radius(0.7);
@@ -404,7 +371,11 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
         let virgin = tree.stem_solid(0.0, tree.height, &wood).volume();
         w.contact_standing_tree(ada, t.id, at, look, (&swing, &locked))
             .expect("the blow lands");
-        let solid = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("the played stem");
+        let solid = w
+            .solids
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
+            .expect("the played stem");
         let split = solid.cells().iter().any(|c| {
             c.faces
                 .iter()

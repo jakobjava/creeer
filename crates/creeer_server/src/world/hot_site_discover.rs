@@ -42,17 +42,13 @@ pub(super) struct HotSites {
     pub(super) entries: Vec<Entry>,
     /// Membership cache of the last 10 Hz pass (laying never re-discovers).
     pub(super) members: std::collections::BTreeSet<EntityId>,
-    /// Test-only discovery counter: proves the per-tick path runs none.
     #[cfg(test)]
     discoveries: std::cell::Cell<u64>,
     /// Reduction table (S3): built once, cached (inner `None` = load failure).
     pub(super) reduction: Option<Option<super::hot_site_data::ReductionTable>>,
-    /// Test-only counter of reduction-table build attempts (B1).
     #[cfg(test)]
     pub(super) reduction_builds: std::cell::Cell<u64>,
-    /// Discovered shaft sites (S4), cached between calls like `entries`.
     pub(super) shaft_entries: Vec<ShaftEntry>,
-    /// Shaft pack parameters (S4): built once like `reduction`.
     pub(super) shaft_params: Option<Option<super::hot_site_shaft_data::ShaftParams>>,
     #[cfg(test)]
     pub(super) shaft_builds: std::cell::Cell<u64>,
@@ -147,10 +143,7 @@ impl ServerWorld {
         };
         let mut out = Vec::new();
         for (sid, solid) in &self.solids.bodies {
-            // Rooted standing pieces are never hearth matter while rooted
-            // (GS-9): a forest's worth of pieces in this registry must not
-            // be geometry-scanned every hot step (measured ~19 ms a step
-            // for a 42-tree stand before this filter).
+            // GS-9: rooted pieces are never hearths (42-tree stand: ~19 ms/step unfiltered).
             if self.is_rooted_root(self.compound_root_of(*sid)) {
                 continue;
             }

@@ -25,8 +25,8 @@ fn a_leaned_tree(w: &ServerWorld) -> (Standing, creeer_sim::trees::Tree) {
                 t.seed,
                 species.form.trunk_curve,
             );
-            let disp = (leaned * grown.centreline_at(1.0) - t.turn * grown.centreline_at(1.0))
-                .length();
+            let disp =
+                (leaned * grown.centreline_at(1.0) - t.turn * grown.centreline_at(1.0)).length();
             if best.as_ref().is_none_or(|(d, _, _)| disp > *d) {
                 best = Some((disp, t, grown));
             }
@@ -84,7 +84,10 @@ fn a_character_walks_into_a_rooted_stem_and_stops() {
     // No solid mesh is emitted for the rooted stem (GS-9 client guard).
     assert!(w.solid_drawn(root).is_none(), "rooted stem draws no mesh");
     assert!(
-        !matches!(w.drawn(w.index(root).unwrap()), super::looks::Drawn::Solid { .. }),
+        !matches!(
+            w.drawn(w.index(root).unwrap()),
+            super::looks::Drawn::Solid { .. }
+        ),
         "rooted stem is no drawn solid"
     );
     let pose_before = w.piece_world_pose(root).expect("root pose");
@@ -102,9 +105,7 @@ fn a_character_walks_into_a_rooted_stem_and_stops() {
         let local = leaned.conjugate() * (at - t.base);
         let z = local.z.clamp(0.0, tree.height);
         let axis_pt = t.base + leaned * tree.centreline_at(z);
-        let across = (at - axis_pt)
-            .reject_from(axis_pt.normalize())
-            .length();
+        let across = (at - axis_pt).reject_from(axis_pt.normalize()).length();
         let gap = across - tree.surface_radius(z);
         min_gap = min_gap.min(gap);
         assert!(
@@ -119,8 +120,8 @@ fn a_character_walks_into_a_rooted_stem_and_stops() {
     // She may slide a little around the round stem while steering into it
     // (contact physics), but she does not advance into it: the gap at the
     // end is no smaller than a minute of walking earlier.
-    let local = leaned.conjugate()
-        * (w.world.bodies[w.index(ada).unwrap()].structure.position[0] - t.base);
+    let local =
+        leaned.conjugate() * (w.world.bodies[w.index(ada).unwrap()].structure.position[0] - t.base);
     let z_end = local.z.clamp(0.0, tree.height);
     let axis_end = t.base + leaned * tree.centreline_at(z_end);
     let gap_end = (w.world.bodies[w.index(ada).unwrap()].structure.position[0] - axis_end)
@@ -152,7 +153,10 @@ fn materialisation_payload_is_bounded() {
     let root = w.ensure_rooted(t.id).expect("materialises");
     let bytes = w.rooted_spec_bytes(root);
     let pieces = super::solids::compound_pieces(&w.solids, root).len();
-    println!("payload {bytes} spec bytes over {pieces} pieces for tree {}", t.id);
+    println!(
+        "payload {bytes} spec bytes over {pieces} pieces for tree {}",
+        t.id
+    );
     assert!(bytes > 0);
     // Bound: one tree's specs are its stem cells plus one cell set per primary
     // branch. Measured on the shipped pack (2026-12-16): 1,171,095 bytes for

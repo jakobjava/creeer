@@ -281,11 +281,8 @@ fn c6_and_h8_committed_rod_cut_aligns_the_stem_and_keeps_the_mass() {
 
 #[test]
 fn a_saved_notch_replays_at_the_depth_it_was_played() {
-    // LAWS 4/10 (ADR-0048): the depth a player chops into a standing tree
-    // must be the depth a save keeps and a load rebuilds. The played depth
-    // is measured on the live solid along the notch's azimuth; the
-    // replayed depth the same way on the solid rebuilt from the
-    // loaded Cut summary, exactly as the next strike would build it.
+    // LAWS 4/10 (ADR-0048): the played notch depth is the depth a save keeps
+    // and a load rebuilds, measured on the live solid along its azimuth.
     let (mut w, ada, t, tree, east) = axehand();
     let r = tree.radius(0.7);
     stand(&mut w, ada, &t, east, r + 0.6);
@@ -294,12 +291,8 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         w.apply(&strike, Some(ada)).unwrap();
         wait(&mut w, ada, 120);
     }
-    // Measure along the notch's own azimuth in stem-local space (the tree's
-    // yaw is arbitrary, so world east is not local +X), from the uncut solid's
-    // own surface on the same ray (the stem's true surface is its centreline
-    // radius, flare included — deeper than the analytic radius `r`). The
-    // rooted stem piece is in stem frame (blows commit in place), so both
-    // solids measure in the same coordinates.
+    // Measure along the notch's azimuth in stem-local space, from the uncut
+    // solid's own surface on the same ray (flare included, deeper than `r`).
     let uncut = tree.stem_solid(0.0, tree.height, "spruce_green");
     let measure = |solid: &creeer_sim::solid::SolidBody, azimuth: f64| -> f64 {
         let dir = DVec3::new(
@@ -340,7 +333,10 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         creeer_sim::save::Save::from_bytes(&save.to_bytes()).unwrap(),
         super::tests::terrain(),
     );
-    assert!(back.trees.cuts.is_empty(), "no cut summary is kept any more");
+    assert!(
+        back.trees.cuts.is_empty(),
+        "no cut summary is kept any more"
+    );
     let loaded_solid = back
         .solids
         .bodies
@@ -349,9 +345,7 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         .clone();
     let replayed = measure(&loaded_solid, azimuth);
     println!("loaded depth {replayed:.3} m");
-    // The loaded stem is the played solid itself (its spec rides the save):
-    // the notch measures the same within the facet tolerance of the raycast,
-    // and the mass is identical — no replay approximation (GS-9).
+    // Loaded stem = played solid (its spec rides the save): same depth/mass.
     assert!(
         (replayed - played).abs() <= 0.02_f64.max(0.3 * played),
         "loaded {replayed} vs played {played}"
