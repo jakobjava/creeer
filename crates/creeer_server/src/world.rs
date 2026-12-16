@@ -230,7 +230,6 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
-mod stem_sever;
 mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
@@ -327,6 +326,7 @@ mod solids_sever;
 #[cfg(test)]
 mod solids_sever_tests;
 mod spawn;
+mod stem_sever;
 mod step;
 #[cfg(test)]
 mod strike_aim_tests;
