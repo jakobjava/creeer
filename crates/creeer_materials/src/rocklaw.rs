@@ -34,6 +34,15 @@ pub struct RockLaw {
     pub restitution: f64,
     /// Soil's rebound against fixed ground (0..1).
     pub ground_restitution: f64,
+    /// Bite and brittle-chip fields, the same as an engineering law's (see
+    /// `MatterLaw`): a synthesised rock states them in `rocklaw.ron`.
+    pub bite_across: f64,
+    pub bite_with_grain: f64,
+    pub flake_thick_share: f64,
+    pub flake_aspect: f64,
+    pub flake_plane_tilt: f64,
+    pub flake_extent_cap: f64,
+    pub flake_patch_factor: f64,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +59,13 @@ struct RockLawDef {
     saw_rip_factor: f64,
     restitution: f64,
     ground_restitution: f64,
+    bite_across: f64,
+    bite_with_grain: f64,
+    flake_thick_share: f64,
+    flake_aspect: f64,
+    flake_plane_tilt: f64,
+    flake_extent_cap: f64,
+    flake_patch_factor: f64,
     #[serde(rename = "sources")]
     _sources: String,
 }
@@ -89,6 +105,13 @@ impl RockLaw {
                     saw_rip_factor: def.saw_rip_factor,
                     restitution: def.restitution,
                     ground_restitution: def.ground_restitution,
+                    bite_across: def.bite_across,
+                    bite_with_grain: def.bite_with_grain,
+                    flake_thick_share: def.flake_thick_share,
+                    flake_aspect: def.flake_aspect,
+                    flake_plane_tilt: def.flake_plane_tilt,
+                    flake_extent_cap: def.flake_extent_cap,
+                    flake_patch_factor: def.flake_patch_factor,
                 };
                 let ratios = [
                     ("tensile_divisor", law.tensile_divisor),
@@ -131,6 +154,17 @@ impl RockLaw {
                         "{origin}: rocklaw ground restitution outside [0, 1]"
                     ));
                 }
+                crate::law::check_bite_flake(
+                    [law.bite_across, law.bite_with_grain],
+                    [
+                        law.flake_thick_share,
+                        law.flake_aspect,
+                        law.flake_plane_tilt,
+                        law.flake_extent_cap,
+                        law.flake_patch_factor,
+                    ],
+                )
+                .map_err(|e| format!("{origin}: rocklaw {e}"))?;
                 found = Some(law);
             }
         }

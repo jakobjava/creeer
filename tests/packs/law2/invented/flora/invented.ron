@@ -22,6 +22,10 @@
             trunk_curve: 0.016,
             gnarl: 0.35,
             crown_split: 0.66,
+            // Trunk top at the split: clamp to [trunk_top_min, trunk_top_max] after ± trunk_top_jitter.
+            trunk_top_min: 0.45,
+            trunk_top_max: 0.88,
+            trunk_top_jitter: 0.05,
             leader_count: (2, 3),
             fork_spread: 0.52,
             branch_droop: 0.10,

@@ -208,7 +208,7 @@ fn ore_site_at(airflow_l_min: f64, n_lumps: usize, charge: Bulk, bed_k: f64) -> 
 }
 
 #[test]
-fn conversion_step_runs_one_convert_per_species_inside_budget() {
+fn conversion_step_runs_one_convert_per_species_inside_tick_budget() {
     // Perf (research section 4 budget: <=0.3 ms/site, <=1.2 ms for four
     // at 10 Hz; LAWS 11 worst tick 5 ms): one `Particle::convert` per
     // distinct (species, grain-class) per site-step — the malachite rig

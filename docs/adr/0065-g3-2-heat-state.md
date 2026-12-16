@@ -2345,6 +2345,14 @@ rows for bag/nozzle/bed matter, a production board-solid source
 (sawn boards or hinge-fastened built parts the scan can measure),
 and a hinge fastener command path with save support.
 
+*Dated note, 2026-12-16:* the kit matter now exists. `data/kit.ron` carries three raw-matter
+rows and no made part: "charcoal lump" (`charcoal`, a 0.05 kg ellipsoid for a fire bed), "clay
+lump" (`clay_unfired`, about 1.0 kg, to be worked by hand) and "leather hide" (`leather`, a 3 mm
+sheet of about 2.2 kg, to be cut and sewn into a bag). Their densities come from the pack's
+engineering rows, and `kit_matter_tests.rs` proves they load, take those densities and pass the
+kit law. This closes the first of the three named gaps only: the board-solid source and the
+hinge fastener path are still open, so R-B1 stays unshipped.
+
 **R-B2 — contact joins.** Bounding-radius proximity deleted from
 bag persistence, nozzle join, transfer/flap links and load
 detection. Touch is actual solver shape contact
