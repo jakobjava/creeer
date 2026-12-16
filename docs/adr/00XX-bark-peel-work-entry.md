@@ -97,6 +97,15 @@ with no supplied density, and no densities loaded at all, both error by
 name and lay nothing). Red on base (1.5 mm global thickness), green
 after.
 
+Known downstream cost (STOP item for the lead, branch report has the
+numbers): at law thickness one stick peel winds ~0.13 m where a joint
+takes 0.30 m for two turns, so `made_tools_tests2` and play toolmaking
+fail (both pass on base). The old 1.5 mm was inner-bast *split*
+thickness, an area multiplier over the bark peeled; laying binding
+stock at outer-bark thickness starves the winding. Resolution (a
+split-bast laying model, or script/peel-yield changes) is outside this
+task's whitelist and is left to the lead; no test was edited to hide it.
+
 ## Remainder 3 — `making::BARK` deleted; where the hand strip lives at HEAD
 
 Re-baseline finding: at HEAD there is no sim `strip()` — peeling and
