@@ -50,6 +50,33 @@ pub(super) fn bonds_from_saved(
 }
 
 impl ServerWorld {
+    /// Expires severed stump/butt let-pass pairs (GS-9) from no-hinge
+    /// falls: after 90 ticks the butt has fallen clear (or is balanced on
+    /// the stump face, where renewed contact resolves the overlap gently),
+    /// so the pair collides again. Hinged pairs collide at hinge tear in
+    /// `release_hinges`; pairs whose bodies are gone are dropped.
+    pub(super) fn release_separated_pairs(&mut self) {
+        let pairs: Vec<((EntityId, EntityId), u64)> = self
+            .trees
+            .severed_pairs
+            .iter()
+            .map(|(k, v)| (*k, *v))
+            .collect();
+        for ((stem, stump), since) in pairs {
+            let (Some(bi), Some(si)) = (self.index(stem), self.index(stump)) else {
+                self.trees.severed_pairs.remove(&(stem, stump));
+                continue;
+            };
+            if self.trees.hinged.contains(&stem) {
+                continue;
+            }
+            if self.tick.saturating_sub(since) > 90 {
+                self.world.let_collide(si, bi);
+                self.trees.severed_pairs.remove(&(stem, stump));
+            }
+        }
+    }
+
     /// Node bonds overloaded by the load they actually carry: a bonded branch's
     /// inertia and the contacts on its own hulls, against gravity, moment
     /// about its base. The free body of the branch piece,

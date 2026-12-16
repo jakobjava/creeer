@@ -224,6 +224,7 @@ impl ServerWorld {
         // severed branch piece gets (`spawn_severed_piece`).
         if let (Some(a), Some(b)) = (self.index(stem_id), self.index(root)) {
             self.world.let_pass(a, b);
+            self.trees.severed_pairs.insert((stem_id, root), self.tick);
         }
         if hinge.is_some() {
             let across_stem = DVec3::new(-toward2.y, toward2.x, 0.0);

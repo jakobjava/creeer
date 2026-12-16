@@ -56,6 +56,11 @@ pub(crate) struct Trees {
     /// what `TreeCut.z` tells clients for a notched standing tree until GS-10's
     /// wire draws the stem itself. Runtime only until saved in `TREE` roots.
     pub(super) rooted_cut: BTreeMap<u64, f64>,
+    /// Severed stump/butt pairs let pass at the fall (GS-9), keyed
+    /// (falling stem, stump root) → tick let pass. Non-hinged pairs expire
+    /// back to colliding after 90 ticks in `release_separated_pairs`;
+    /// hinged pairs collide at hinge tear (`release_hinges`).
+    pub(super) severed_pairs: BTreeMap<(EntityId, EntityId), u64>,
     /// Branch pieces a paced materialisation has yet to attach, per tree:
     /// (kept (node, branch) pairs still to come, next index). The stem body
     /// stands from the first scan; branches bond in paced batches after it
@@ -100,6 +105,7 @@ impl ServerWorld {
     pub(super) fn trees_after_step(&mut self) {
         self.sever_overloaded_bonds();
         self.release_hinges();
+        self.release_separated_pairs();
         self.remake_edited_cells();
         self.make_cells(CELLS_PER_TICK);
         if self.tick.is_multiple_of(MATERIALISE_EVERY) {

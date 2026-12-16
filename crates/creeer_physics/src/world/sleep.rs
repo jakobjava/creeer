@@ -53,6 +53,10 @@ impl Body {
         s.angular_velocity.fill(DVec3::ZERO);
         self.sleep.load.clone_from(&s.load);
         self.sleep.asleep = true;
+        // At rest under present loads by construction: the still count is
+        // complete, so a group resting on this body can itself sleep (a
+        // born-asleep body with still = 0 would block its group forever).
+        self.sleep.still = STEPS_TO_SLEEP;
         self.solver.reset_history(&self.structure);
     }
 
@@ -111,12 +115,10 @@ impl World {
             }
         }
         for group in groups {
-            // Already-asleep members count as settled: a body resting on a
-            // permanently asleep clamped stem (GS-9 rooted compounds are
-            // asleep obstacles everywhere) must still be able to sleep.
-            if group.iter().all(|&b| {
-                self.bodies[b].sleep.asleep || self.bodies[b].sleep.still >= STEPS_TO_SLEEP
-            }) {
+            if group
+                .iter()
+                .all(|&b| self.bodies[b].sleep.still >= STEPS_TO_SLEEP)
+            {
                 for &b in group {
                     let body = &mut self.bodies[b];
                     body.sleep.asleep = true;

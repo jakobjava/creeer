@@ -115,6 +115,15 @@ impl ServerWorld {
             if let Some(k) = joint {
                 self.world.remove_joint(k);
             }
+            // The severed pair collides again from here (GS-9 let-pass at
+            // the fall; whoever loads a world re-lets hinged pairs pass).
+            if let Some(tree) = self.solids.stems.get(&id).copied()
+                && let Some(stump) = self.rooted_of(tree)
+                && let Some(si) = self.index(stump)
+            {
+                self.world.let_collide(i, si);
+                self.trees.severed_pairs.remove(&(id, stump));
+            }
             self.trees.hinged.remove(&id);
             self.trees.hinged_pivots.remove(&id);
             self.trees.hinged_strength.remove(&id);

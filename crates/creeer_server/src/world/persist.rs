@@ -106,6 +106,22 @@ impl ServerWorld {
         this.migrate_saved_parts(legacy_parts, legacy_hinged);
         // Bonded crowns come back as one compound body each (24+; 25 verified).
         this.rebuild_compounds_after_load();
+        // Let-pass pairs are not saved (physics save.rs): re-let hinged
+        // severed pairs pass (GS-9 go_over), whose faces may still rest
+        // interpenetrated on their conjugate stump faces.
+        {
+            let hinged: Vec<EntityId> = this.trees.hinged.iter().copied().collect();
+            for stem in hinged {
+                if let (Some(tree), Some(si)) =
+                    (this.solids.stems.get(&stem).copied(), this.index(stem))
+                    && let Some(stump) = this.rooted_of(tree)
+                    && let Some(ri) = this.index(stump)
+                {
+                    this.world.let_pass(si, ri);
+                    this.trees.severed_pairs.insert((stem, stump), this.tick);
+                }
+            }
+        }
         for (id, items, woods) in save.built {
             (this.building.built).insert(EntityId(id), super::building::Built { items, woods });
         }
