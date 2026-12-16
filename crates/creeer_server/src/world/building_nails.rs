@@ -56,7 +56,7 @@ impl ServerWorld {
     fn nail_offset(c: &Crossing, f: &Fastener, at: DVec3) -> DVec3 {
         let d = match f.kind {
             Kind::Nail { diameter, .. } | Kind::Peg { diameter, .. } => diameter,
-            Kind::Lashing { .. } => return DVec3::ZERO,
+            Kind::Lashing { .. } | Kind::Hinge { .. } => return DVec3::ZERO,
         };
         let middle = c.touch;
         let mut r = (at - middle).reject_from(c.way);
@@ -179,7 +179,9 @@ impl ServerWorld {
         };
         let d = match f.kind {
             Kind::Nail { diameter, .. } | Kind::Peg { diameter, .. } => diameter,
-            Kind::Lashing { .. } => return Err("it is lashed there already".into()),
+            Kind::Lashing { .. } | Kind::Hinge { .. } => {
+                return Err("it is lashed there already".into());
+            }
         };
         // (Within 15 %: the parts settle by a millimetre or so between nails, and a nail that
         // just reaches 12 diameters into the part behind loses a share of its grip by it; the
@@ -205,7 +207,7 @@ impl ServerWorld {
 pub(in crate::world) fn plain_refusal(why: &str, f: &Fastener, through: f64) -> String {
     let length = match f.kind {
         Kind::Nail { length, .. } | Kind::Peg { length, .. } => length,
-        Kind::Lashing { .. } => return why.to_owned(),
+        Kind::Lashing { .. } | Kind::Hinge { .. } => return why.to_owned(),
     };
     let mm = |m: f64| (m * 1000.0).round();
     let Some(reached) = why

@@ -197,7 +197,8 @@ impl ServerWorld {
         let whole = &self.building.fasteners[k];
         // A nail that would not hold there is refused now, in the player's words, not after its
         // blows (the parts' thicknesses along it: `crossing.rs`).
-        if work == Work::Fasten {
+        // (A hinge is no nail: its refusals come with its strip, when it is made.)
+        if work == Work::Fasten && !whole.is_hinge() {
             self.would_nail(by, part, at, k)?;
         }
         let (seconds, doing) = match work {
@@ -260,7 +261,8 @@ impl ServerWorld {
             return Ok(None);
         }
         match self.building.fasteners[k].kind {
-            Kind::Lashing { .. } => (self.find_pocket_strip(by))
+            // A hinge's strap is bast too: the same strip from the pockets.
+            Kind::Lashing { .. } | Kind::Hinge { .. } => (self.find_pocket_strip(by))
                 .map(Some)
                 .ok_or_else(|| "a lashing needs a strip of bast in your pockets".into()),
             Kind::Nail { .. } => Err("you have no nails: they need iron (G3)".into()),
@@ -334,6 +336,14 @@ impl ServerWorld {
             .carried(by)
             .is_some_and(|h| h == u.part || matches!(other, Against::Part(id) if id == h));
         match other {
+            // A hinge joins two parts along their strip, held or not (`building_hinge.rs`).
+            Against::Part(id) if fastener.is_hinge() => {
+                self.fasten(u.part, id, point, &fastener)?;
+                self.hands_off(&[u.part, id]);
+            }
+            _ if fastener.is_hinge() => {
+                return Err("a hinge joins two parts touching along a strip".into());
+            }
             Against::Part(_) | Against::Itself(..) if held => {
                 self.drive_held(by, (u.part, other, point), &fastener, at)?;
             }

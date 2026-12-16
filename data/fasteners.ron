@@ -45,4 +45,10 @@
     // tack it, one hand holding the part (G2.10: as a lone builder starts a square lashing;
     // made at the same pace, no timing of one-handed turns being found).
     (name: "bast_lashing", kind: Lashing(width: 0.012, thickness: 0.002, wraps: 4, tack: 2, pretension: 0.25, friction: 0.4), material: "spruce_bast", strength: None, peak_slip: 0.010, failure_slip: 0.030, seconds: Some(8.0)),
+    // A bast strap across the joint of two boards that touch along a strip: the parts stay two
+    // bodies and turn about that strip (G3, ADR-0070; ruling 1: the range is what the contact
+    // allows, so there is no stop here). Friction 2 N·m and damping 0.5 N·m·s/rad are estimates
+    // for a bast-strapped hinge of boards about 1 kg; `strip` 4: the contact must be four times
+    // as long as it is wide. Its peak_slip and failure_slip are not used by a hinge.
+    (name: "bast_hinge", kind: Hinge(friction: 2.0, damping: 0.5, strip: 4.0), material: "spruce_bast", strength: None, peak_slip: 0.010, failure_slip: 0.030, seconds: Some(20.0)),
 ]

@@ -13,6 +13,15 @@ use creeer_physics::structure::{ImplicitSolver, Scheme, statics};
 use creeer_physics::world::surface::Surface;
 use creeer_sim::items::{Item, Piece};
 
+#[path = "building_hinge.rs"]
+mod hinge;
+#[cfg(test)]
+#[path = "building_hinge_save_tests.rs"]
+mod hinge_save_tests;
+#[cfg(test)]
+#[path = "building_hinge_tests.rs"]
+mod hinge_tests;
+
 /// Room temperature (K): the woods' strengths a member is made with.
 const ROOM: f64 = 293.15;
 /// A joint this close to a member's node is made at the node (m).
@@ -206,6 +215,10 @@ impl ServerWorld {
         point: DVec3,
         fastener: &Fastener,
     ) -> Result<(), String> {
+        // A hinge keeps the two parts two bodies (`building_hinge.rs`): no merge, no joint law.
+        if fastener.is_hinge() {
+            return self.hinge(x, y, point, fastener);
+        }
         self.make_built(x)?;
         self.make_built(y)?;
         // Whether the joint would hold, the parts still apart: refused after they were made one,

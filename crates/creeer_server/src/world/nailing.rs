@@ -148,8 +148,10 @@ impl ServerWorld {
             }
             Kind::Peg { length, .. } => (2, length),
             Kind::Lashing { .. } => (3, 0.0),
+            // A hinge is never reached for: it is named, and built as a hinge.
+            Kind::Hinge { .. } => (4, 0.0),
         };
-        let mut ks: Vec<usize> = (0..fs.len()).collect();
+        let mut ks: Vec<usize> = (0..fs.len()).filter(|&k| !fs[k].is_hinge()).collect();
         ks.sort_by(|x, y| {
             order(*x)
                 .partial_cmp(&order(*y))

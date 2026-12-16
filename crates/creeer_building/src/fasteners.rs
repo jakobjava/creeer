@@ -32,6 +32,14 @@ pub enum Kind {
         pretension: f64,
         friction: f64,
     },
+    /// A hinge: two parts stay two bodies and turn about their contact strip (G3, ADR-0070).
+    /// `friction` (N·m) and `damping` (N·m·s/rad) are its turn's; `strip` is the least ratio of
+    /// the contact's length to its width along which it hinges.
+    Hinge {
+        friction: f64,
+        damping: f64,
+        strip: f64,
+    },
 }
 
 /// A catalogue entry.
@@ -140,7 +148,13 @@ impl Fastener {
                 at,
                 between,
             ),
+            Kind::Hinge { .. } => Err(format!("fastener {}: a hinge has no slip law", self.name)),
         }
+    }
+
+    /// Whether this is a hinge: two parts turning about their contact's line (`building_hinge.rs`).
+    pub fn is_hinge(&self) -> bool {
+        matches!(self.kind, Kind::Hinge { .. })
     }
 
     /// This fastener tacked (G2.10): a lashing's first turns, made by one hand while the other
@@ -243,6 +257,15 @@ pub fn problems(fasteners: &[Fastener], materials: &MaterialTable) -> Vec<String
                     && tack < wraps
                     && (0.0..=1.0).contains(&pretension)
                     && (0.0..=1.5).contains(&friction)
+            }
+            Kind::Hinge {
+                friction,
+                damping,
+                strip,
+            } => {
+                (0.0..=100.0).contains(&friction)
+                    && (0.0..=100.0).contains(&damping)
+                    && (1.0..=1000.0).contains(&strip)
             }
         };
         if !sizes_ok {
