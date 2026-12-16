@@ -1,4 +1,4 @@
-# Bark peel: work-driven entry, law-sized laid strips (T02 remainders)
+# ADR-0116 — Bark peel: work-driven entry, law-sized laid strips (T02 remainders)
 
 Addendum to ADR-0046 (round 1: bounded strips, energy-metered peel) and
 ADR-0071. Scope: `docs/plans/material-data-tasks.md` row 32 remainders
