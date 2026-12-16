@@ -289,3 +289,69 @@ fn above_split_boughs_base_on_their_own_leader() {
         "{wrong} of {checked} above-split boughs based on the wrong leader"
     );
 }
+
+#[test]
+fn leader_counts_match_the_packs_band_counts() {
+    // Bit-identical encoding of the old gnarl/band rule: the pack's leader_count
+    // (band 0, band >= 1) must reproduce today's counts at every size.
+    let (forest, _) = forest();
+    let by_name = |n: &str| {
+        forest
+            .species
+            .iter()
+            .find(|s| s.name == n)
+            .expect("shipped species")
+    };
+    // Birch (gnarl 0.35) straddles the band threshold at dbh 0.266 m
+    // (0.14 + 0.30 * (0.56 - 0.14)): 2 leaders below it, 3 above.
+    let birch = by_name("birch");
+    assert_eq!(
+        super::skeleton::grow(birch, 42, 0.20).leader_azimuths.len(),
+        2,
+        "birch at 0.20 m"
+    );
+    assert_eq!(
+        super::skeleton::grow(birch, 42, 0.40).leader_azimuths.len(),
+        3,
+        "birch at 0.40 m"
+    );
+    // Pine (gnarl 0.55) took 3 at every size under the old rule: (3, 3) now.
+    let pine = by_name("pine");
+    for dbh in [0.20, 0.40] {
+        assert_eq!(
+            super::skeleton::grow(pine, 42, dbh).leader_azimuths.len(),
+            3,
+            "pine at {dbh} m"
+        );
+    }
+    // Spruce (crown_split 1.0) never splits: the early return at every size, so
+    // no leaders and the three vertical trunk anchors at the top, first in `anchors`.
+    // Oak (gnarl 0.80) likewise took 3 at every size: (3, 3).
+    let oak = by_name("oak");
+    for dbh in [0.30, 0.60] {
+        assert_eq!(
+            super::skeleton::grow(oak, 42, dbh).leader_azimuths.len(),
+            3,
+            "oak at {dbh} m"
+        );
+    }
+    let spruce = by_name("spruce");
+    for dbh in [0.16, 0.40, 0.72] {
+        let skel = super::skeleton::grow(spruce, 42, dbh);
+        assert!(
+            skel.leader_azimuths.is_empty() && skel.leader_anchors == 0,
+            "spruce at {dbh} m has no leaders"
+        );
+        let trunk = &skel.anchors[..3];
+        assert!(
+            trunk.iter().all(|a| a.dir == DVec3::Z),
+            "spruce at {dbh} m: three vertical trunk anchors"
+        );
+        assert!(
+            trunk[0].pos.z > 0.89 * skel.height
+                && trunk[0].pos.z < trunk[1].pos.z
+                && trunk[1].pos.z < trunk[2].pos.z,
+            "spruce at {dbh} m: trunk anchors climb the top"
+        );
+    }
+}

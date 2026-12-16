@@ -67,7 +67,19 @@ impl<T: Encode> Encode for Vec<T> {
 impl<T: Decode> Decode for Vec<T> {
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let n = r.count(1)?;
-        (0..n).map(|_| T::decode(r)).collect()
+        // The count bounds how many elements there are, never how much memory
+        // the decode may ask for first: the initial capacity in elements is
+        // capped so the reservation in bytes (elements times `size_of::<T>()`) cannot
+        // exceed the bytes actually left to read, however large a crafted count
+        // claims. Elements smaller on the wire than in memory then grow the
+        // vector geometrically as they decode; an honest fixed-size element
+        // (wire size = memory size) still reserves exactly its count up front.
+        let capacity = n.min(r.remaining() / core::mem::size_of::<T>().max(1));
+        let mut values = Vec::with_capacity(capacity);
+        for _ in 0..n {
+            values.push(T::decode(r)?);
+        }
+        Ok(values)
     }
 }
 
