@@ -22,19 +22,19 @@ pub(super) const CYCLE_S: f64 = 60.0 / 26.0;
 /// Open fraction of the cycle (a quick lift, then a slow squeeze).
 pub(super) const OPEN_FRAC: f64 = 0.2;
 /// Bag piece: flattened hollow leather block (m), skin wall 3 mm.
-pub(super) const BAG_SIZE: DVec3 = DVec3::new(0.65, 0.018, 0.30);
-pub(super) const BAG_WALL: f64 = 0.003;
+pub(super) const BAG_SIZE: DVec3 = DVec3::new(0.40, 0.010, 0.34);
+pub(super) const BAG_WALL: f64 = 0.002;
 /// Nozzle piece on the single-bellows rig: hollow block tube
 /// standing on the hearth (m), wall 5 mm, bore 40 x 25 mm.
-pub(super) const NOZZLE_SIZE: DVec3 = DVec3::new(0.05, 0.30, 0.035);
+pub(super) const NOZZLE_SIZE: DVec3 = DVec3::new(0.05, 0.40, 0.035);
 pub(super) const NOZZLE_WALL: f64 = 0.005;
 /// Pump nozzle piece on the reservoir rig: horizontal tube (m),
 /// bore 25 x 25 mm (sized against backflow loss on the intake stroke).
-pub(super) const PUMP_NOZZLE_SIZE: DVec3 = DVec3::new(0.09, 0.035, 0.035);
+pub(super) const PUMP_NOZZLE_SIZE: DVec3 = DVec3::new(0.60, 0.035, 0.035);
 /// Reservoir nozzle piece: standing tube, bore 23 x 11 mm — its
 /// outflow at the reservoir weight pressure balances the pump's
 /// mean delivery (sized in the tuning runs, ADR addendum).
-pub(super) const RES_NOZZLE_SIZE: DVec3 = DVec3::new(0.033, 0.30, 0.021);
+pub(super) const RES_NOZZLE_SIZE: DVec3 = DVec3::new(0.05, 0.40, 0.016);
 
 #[derive(Clone)]
 #[allow(dead_code)] // staging ids read selectively by tests
@@ -176,9 +176,9 @@ fn build_hearth(
     (slab, crucible, bed, slab_top)
 }
 
-/// One bellows build at `hinge` (bag sewn under the fixed board).
-/// Returns (lower, upper, bag, nozzle).
-fn build_bellows(
+/// One bellows build at `hinge` (bag between boards at the hinge).
+/// returns (lower, upper, bag, nozzle).
+pub(super) fn build_bellows(
     w: &mut ServerWorld,
     f0: &Frame0,
     hinge: DVec3,
@@ -209,12 +209,12 @@ fn build_bellows(
     let bag_item = Item::Piece(bag_piece, vec![]);
     let mut bag_body = body_of(
         &bag_item,
-        hinge + x_dir * 0.35 - up * (BOARD_THICK / 2.0 + BAG_SIZE.y / 2.0),
+        hinge + x_dir * 0.10 + up * 0.005,
         w.items.densities.as_ref(),
     );
     bag_body.structure.orientation[0] = frame;
     let bag = w.add_unlifted(bag_body);
-    clamp_body(w, bag);
+    clamp_body(w, bag); // sewn at the hinge end
     w.items.bodies.insert(bag, bag_item);
     let mut nozzle_piece = Piece::solid("fired_clay", 1900.0, Form::Block { size: nozzle_size });
     nozzle_piece.wall = NOZZLE_WALL;
@@ -238,19 +238,19 @@ fn build_bellows(
     (lower, upper, bag, nozzle)
 }
 
-struct Frame0 {
-    ada: EntityId,
-    centre: DVec3,
-    up: DVec3,
-    east: DVec3,
-    north: DVec3,
-    x_dir: DVec3,
-    z: DVec3,
-    frame: DQuat,
-    oak_density: f64,
+pub(super) struct Frame0 {
+    pub(super) ada: EntityId,
+    pub(super) centre: DVec3,
+    pub(super) up: DVec3,
+    pub(super) east: DVec3,
+    pub(super) north: DVec3,
+    pub(super) x_dir: DVec3,
+    pub(super) z: DVec3,
+    pub(super) frame: DQuat,
+    pub(super) oak_density: f64,
 }
 
-fn frame0(w: &mut ServerWorld) -> Frame0 {
+pub(super) fn frame0(w: &mut ServerWorld) -> Frame0 {
     let ada = w.avatar_of("ada");
     settle(w, ada, 60);
     let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
@@ -327,7 +327,7 @@ pub(super) fn stage_forge_sized(joined: bool, nozzle_size: DVec3) -> (ServerWorl
         w.ground_under(f0.centre + f0.east * 1.15) + f0.up * 0.42
     };
     let nozzle_at = if joined {
-        slab_top + f0.east * 0.095 + f0.up * (nozzle_size.y / 2.0)
+        slab_top + f0.east * 0.07 + f0.up * (nozzle_size.y / 2.0)
     } else {
         hinge + f0.east * 0.045
     };
@@ -348,7 +348,7 @@ pub(super) fn stage_forge_reservoir_sized(res_nozzle_size: DVec3) -> (ServerWorl
     let feet = w.ground_under(f0.centre + f0.east * 1.9);
     let (slab, crucible, bed, slab_top) = build_hearth(&mut w, &f0, feet);
     let hinge_res = slab_top + f0.east * 0.05 + f0.up * 0.39;
-    let res_nozzle_at = slab_top + f0.east * 0.095 + f0.up * (res_nozzle_size.y / 2.0);
+    let res_nozzle_at = slab_top + f0.east * 0.07 + f0.up * (res_nozzle_size.y / 2.0);
     let (res_lower, res_upper, res_bag, res_nozzle) =
         build_bellows(&mut w, &f0, hinge_res, res_nozzle_size, res_nozzle_at);
     let _ = res_lower;
@@ -363,8 +363,9 @@ pub(super) fn stage_forge_reservoir_sized(res_nozzle_size: DVec3) -> (ServerWorl
         stone_c,
         f0.frame,
     );
-    let hinge_pump = hinge_res + f0.x_dir * 0.85;
-    let pump_nozzle_at = hinge_pump - f0.x_dir * 0.045;
+    clamp_body(&mut w, stone); // lashed weight: stays on the board
+    let hinge_pump = hinge_res + f0.x_dir * 0.78;
+    let pump_nozzle_at = hinge_pump - f0.x_dir * 0.28;
     let (lower, upper, bag, nozzle) =
         build_bellows(&mut w, &f0, hinge_pump, PUMP_NOZZLE_SIZE, pump_nozzle_at);
     // Leather inlet flap at the pump/reservoir junction (clamped).
@@ -378,7 +379,7 @@ pub(super) fn stage_forge_reservoir_sized(res_nozzle_size: DVec3) -> (ServerWorl
     let flap_item = Item::Piece(flap_piece, vec![]);
     let mut flap_body = body_of(
         &flap_item,
-        hinge_pump - f0.x_dir * 0.13 - f0.up * 0.0215,
+        hinge_pump - f0.x_dir * 0.56 + f0.up * 0.005,
         w.items.densities.as_ref(),
     );
     flap_body.structure.orientation[0] = f0.frame;

@@ -1,6 +1,6 @@
 //! Live chamber formation from matter (research 6.1): hinge + board
 //! slabs + bag + hollow nozzle measure a chamber, re-scanned each
-//! hands tick; dropped matter unforms. Touch: bounding radii + 0.03 m.
+//! hands tick; dropped matter unforms. Touch: shape contact sets.
 
 use super::heat_live::{AMBIENT_K, AMBIENT_PA, CONTACT_BAND_M};
 use super::*;
@@ -38,8 +38,7 @@ fn axis_unit(axis: usize, sign: f64) -> DVec3 {
 }
 
 impl ServerWorld {
-    /// Bounding radius of `entity`'s body shapes above `floor`
-    /// (0.1 probe floor for touch; exact 0.0 for the mouth rule).
+    /// Bounding radius of `entity`'s body shapes above `floor`.
     fn body_radius(&self, entity: EntityId, floor: f64) -> Option<f64> {
         let b = &self.world.bodies[self.index(entity)?];
         Some(
@@ -50,19 +49,20 @@ impl ServerWorld {
         )
     }
 
-    /// The stated touch rule: centres within bounding radii + band.
-    pub(super) fn bodies_touch(&self, a: EntityId, b: EntityId) -> bool {
-        let (Some((pa, _)), Some((pb, _))) = (self.pose(a), self.pose(b)) else {
-            return false;
-        };
-        let (Some(ra), Some(rb)) = (self.body_radius(a, 0.1), self.body_radius(b, 0.1)) else {
-            return false;
-        };
-        (pa - pb).length() <= ra + rb + CONTACT_BAND_M
+    /// Cached shape-contact check for one scan.
+    pub(super) fn touches(
+        &self,
+        cache: &mut std::collections::HashMap<EntityId, Vec<EntityId>>,
+        a: EntityId,
+        b: EntityId,
+    ) -> bool {
+        cache
+            .entry(a)
+            .or_insert_with(|| self.touch_set(a))
+            .contains(&b)
     }
 
-    /// Board axis sign pointing from the hinge toward the board tip,
-    /// in the board's local frame (the assembly's `along` sense).
+    /// Board axis sign pointing from the hinge toward the board tip.
     fn tip_sign(turn: DQuat, pos: DVec3, hinge: DVec3, centroid_local: DVec3, axis: usize) -> f64 {
         let hinge_local = turn.conjugate() * (hinge - pos);
         if axis_coord(hinge_local, axis) < axis_coord(centroid_local, axis) {
@@ -77,6 +77,14 @@ impl ServerWorld {
         let Some(densities) = self.items.densities.as_ref() else {
             return Vec::new();
         };
+        let mut touch_cache: std::collections::HashMap<EntityId, Vec<EntityId>> =
+            std::collections::HashMap::new();
+        let prior: Vec<(EntityId, EntityId)> = self
+            .chambers
+            .iter()
+            .filter(|a| a.formed)
+            .map(|a| (a.free_board, a.fixed_board))
+            .collect();
         let mut out = Vec::new();
         for joint in self.world.joints() {
             if !matches!(joint.kind, JointKind::Hinge { .. }) {
@@ -107,7 +115,6 @@ impl ServerWorld {
             let tb0 = body_b.structure.orientation[0];
             let centre_a = wa + ta0 * ca;
             let centre_b = wb + tb0 * cb;
-            // Fixed board: anchored, else lower.
             let aa = body_a.structure.is_anchored();
             let ab = body_b.structure.is_anchored();
             let up = (centre_a + centre_b).normalize_or(DVec3::Y);
@@ -156,14 +163,18 @@ impl ServerWorld {
                 let Some(bm) = measure_bag(&p.form, p.wall) else {
                     continue;
                 };
-                if self.bodies_touch(*iid, ea) && self.bodies_touch(*iid, eb) {
+                if self.touches(&mut touch_cache, *iid, fixed_id)
+                    && (self.touches(&mut touch_cache, *iid, free_id)
+                        || prior.contains(&(free_id, fixed_id)))
+                {
                     bag = Some((*iid, bm));
                     seam_per_m = mem.seam_conductance_per_m;
                     break;
                 }
             }
-            let Some((bag_id, bag)) = bag else { continue };
-            // Nozzle: first hollow piece at the bag mouth.
+            let Some((bag_id, bag)) = bag else {
+                continue;
+            };
             let x_sign = Self::tip_sign(xturn, xpos, hinge, xcent, xm.along_axis);
             let hinge_local = axis_coord(xturn.conjugate() * (hinge - xpos), xm.along_axis);
             let mut nozzle: Option<(EntityId, f64)> = None;
@@ -187,8 +198,8 @@ impl ServerWorld {
                 let at_mouth = (n_local - hinge_local) * x_sign <= rn + CONTACT_BAND_M;
                 if near_hinge
                     && at_mouth
-                    && self.bodies_touch(*iid, fixed_id)
-                    && self.bodies_touch(*iid, bag_id)
+                    && self.touches(&mut touch_cache, *iid, fixed_id)
+                    && self.touches(&mut touch_cache, *iid, bag_id)
                 {
                     nozzle = Some((*iid, area));
                     break;
@@ -197,7 +208,6 @@ impl ServerWorld {
             let Some((nozzle_id, nozzle_area)) = nozzle else {
                 continue;
             };
-            // Weight load: solids resting on the free board's outer face.
             let free_centre = if free_is_a { centre_a } else { centre_b };
             let n_world = fturn * normal;
             let (mut load_mass, mut load_entity, mut heaviest) = (0.0f64, None, 0.0f64);
@@ -210,11 +220,10 @@ impl ServerWorld {
                 };
                 let scentre = spos + sturn * solid.mass_properties().1;
                 let offset = scentre - free_centre;
-                // Resting on the outer face: offset mostly along the normal.
                 if offset.dot(n_world) <= 0.5 * offset.length() {
                     continue;
                 }
-                if !self.bodies_touch(*eid, free_id) {
+                if !self.touches(&mut touch_cache, *eid, free_id) {
                     continue;
                 }
                 let m = solid.mass_properties().0;
@@ -320,7 +329,6 @@ impl ServerWorld {
                 None => self.register_formed(scan),
             }
         }
-        // Transfer links (recomputed every refresh).
         let formed: Vec<(usize, EntityId, EntityId, EntityId)> = self
             .chambers
             .iter()
@@ -331,8 +339,7 @@ impl ServerWorld {
         let mut links: Vec<(usize, EntityId, Option<EntityId>)> = Vec::new();
         for &(i, free_i, nozzle_i, _) in &formed {
             for &(_, free_j, _, bag_j) in &formed {
-                if free_j != free_i && self.bodies_touch(nozzle_i, bag_j) {
-                    // Inlet flap membrane piece gates transfer one-way.
+                if free_j != free_i && self.bodies_contact(nozzle_i, bag_j) {
                     let mut flap = None;
                     if let Some(densities) = self.items.densities.as_ref() {
                         for (fid, item) in &self.items.bodies {
@@ -345,8 +352,8 @@ impl ServerWorld {
                                 .and_then(|r| r.membrane.as_ref())
                                 .is_some();
                             if has_membrane
-                                && self.bodies_touch(*fid, nozzle_i)
-                                && self.bodies_touch(*fid, bag_j)
+                                && self.bodies_contact(*fid, nozzle_i)
+                                && self.bodies_contact(*fid, bag_j)
                             {
                                 flap = Some(*fid);
                                 break;

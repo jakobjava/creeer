@@ -63,6 +63,7 @@ pub(super) struct PumpBooks {
     pub(super) max_qwin_l_min: f64,
     pub(super) nozzle_out_mol: f64,
     pub(super) routed_mol: f64,
+    pub(super) backflow_mol: f64,
     pub(super) vented_mol: f64,
     pub(super) last_routed_out_mol: f64,
     pub(super) transfer_in_mol: f64,
@@ -197,6 +198,7 @@ pub(super) fn pump_for_theta(
         max_qwin_l_min: max_qwin,
         nozzle_out_mol: pump.chamber.nozzle_out_mol,
         routed_mol: feed.routed_mol,
+        backflow_mol: feed.backflow_mol,
         vented_mol: feed.vented_mol,
         last_routed_out_mol: feed.last_routed_out_mol,
         transfer_in_mol: feed.chamber.transfer_in_mol,
@@ -277,8 +279,8 @@ fn a_built_bellows_forms_a_chamber_measured_from_its_matter() {
     );
     let shut = a.chamber.volume_m3();
     assert!(
-        (0.0005..0.003).contains(&shut),
-        "shut volume {shut:.4} m3 (dead volume; bag hangs under the fixed board)"
+        (0.001..0.002).contains(&shut),
+        "shut volume {shut:.4} m3 (dead volume + bag-propped rest angle)"
     );
     // Hold the nozzle piece by hand through the unform checks (a
     // resting small piece would otherwise be laid once unformed,

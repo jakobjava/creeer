@@ -12,8 +12,6 @@
 
 use super::hot_site_parked::PARKED_DT_S;
 use super::*;
-use creeer_data::Data;
-use creeer_data::merge::{Step, ron_list};
 use creeer_net::entity::EntityId;
 use creeer_sim::enclosure::EnclosureRegistry;
 use creeer_sim::mech_world::ChamberFlow;
@@ -27,89 +25,6 @@ pub(super) const AMBIENT_PA: f64 = 101_325.0;
 /// rule's stated measurement tolerance (`hot_site_seat.rs`).
 pub(super) const CONTACT_BAND_M: f64 = 0.03;
 
-/// Heat-live modelling bounds from `data/heat.ron` (LAWS 2: no
-/// physical literal in heat code; a missing/broken row refuses at
-/// load). Sources per value in the data file header.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct HeatDefaults {
-    pub(super) cover_thickness_m: f64,
-    pub(super) cover_conductivity_w_per_m_k: f64,
-    pub(super) support_slack_m: f64,
-    pub(super) cover_reach_m: f64,
-    pub(super) contact_margin_m: f64,
-}
-
-#[derive(serde::Deserialize)]
-struct HeatDef {
-    cover_thickness_m: f64,
-    cover_conductivity_w_per_m_k: f64,
-    support_slack_m: f64,
-    cover_reach_m: f64,
-    contact_margin_m: f64,
-}
-
-impl HeatDefaults {
-    /// Parses the defaults list text (exactly one row).
-    #[allow(dead_code)] // test-facing parse (from_data is production)
-    pub(super) fn parse(text: &str) -> Result<Self, String> {
-        let defs: Vec<HeatDef> = ron_list(text).map_err(|e| format!("heat: {e}"))?;
-        let [def] = defs.as_slice() else {
-            return Err(format!(
-                "heat: expected exactly one defaults row, got {}",
-                defs.len()
-            ));
-        };
-        let out = Self::from_def(def);
-        out.check()?;
-        Ok(out)
-    }
-
-    fn from_def(def: &HeatDef) -> Self {
-        Self {
-            cover_thickness_m: def.cover_thickness_m,
-            cover_conductivity_w_per_m_k: def.cover_conductivity_w_per_m_k,
-            support_slack_m: def.support_slack_m,
-            cover_reach_m: def.cover_reach_m,
-            contact_margin_m: def.contact_margin_m,
-        }
-    }
-
-    /// The shipped defaults row of every pack (`heat` table,
-    /// `heat.ron`): later packs replace the row.
-    pub(super) fn from_data(data: &Data) -> Result<Self, String> {
-        let mut found: Option<Self> = None;
-        for step in &data.table("heat", "heat.ron").steps {
-            if let Step::File { pack, path, text } = step {
-                let origin = format!("{pack}: {path}");
-                let defs: Vec<HeatDef> = ron_list(text).map_err(|e| format!("{origin}: {e}"))?;
-                for def in &defs {
-                    found = Some(Self::from_def(def));
-                }
-            }
-        }
-        let out = found.ok_or("heat: no defaults row in any pack")?;
-        out.check()?;
-        Ok(out)
-    }
-
-    fn check(&self) -> Result<(), String> {
-        let vals = [
-            self.cover_thickness_m,
-            self.cover_conductivity_w_per_m_k,
-            self.support_slack_m,
-            self.cover_reach_m,
-            self.contact_margin_m,
-        ];
-        if vals.iter().any(|v| !v.is_finite() || *v < 0.0) {
-            return Err("heat: a default is negative or non-finite".to_owned());
-        }
-        if !(self.cover_thickness_m > 0.0 && self.cover_reach_m > 0.0) {
-            return Err("heat: cover thickness and reach must be positive".to_owned());
-        }
-        Ok(())
-    }
-}
-
 /// Live-hook derived state: shaft routing pending moles/bindings,
 /// cumulative routed/vented books, and the live enclosure registry
 /// with its matter-change key (see `heat_live_enclosure.rs`).
@@ -118,7 +33,7 @@ impl HeatDefaults {
 #[derive(Debug)]
 pub(super) struct HeatLive {
     /// Modelling bounds from pack data (loaded once; refuse loud).
-    pub(super) defaults: HeatDefaults,
+    pub(super) defaults: super::heat_live_enclosure::HeatDefaults,
     /// Shaft-chamber nozzle moles booked since the last hot step.
     pub(super) shaft_pending_mol: BTreeMap<u32, f64>,
     /// Shaft assembly id -> nozzle piece entity (bound when the
@@ -128,6 +43,9 @@ pub(super) struct HeatLive {
     pub(super) shaft_routed_mol: f64,
     /// Cumulative shaft nozzle moles vented unjoined (mol).
     pub(super) shaft_vented_mol: f64,
+    /// Cumulative shaft backflow moles (negative windows, mol ≥0).
+    pub(super) shaft_backflow_mol: f64,
+    pub(super) reservoir_steps: u64, // reservoir stage-steps booked (dedup gauge)
     /// The live enclosure registry (rebuilt from matter on change).
     pub(super) enclosures: EnclosureRegistry,
     /// Matter-change key of the last enclosure rebuild (entity,
@@ -140,13 +58,15 @@ pub(super) struct HeatLive {
 }
 
 impl HeatLive {
-    pub(super) fn new(defaults: HeatDefaults) -> Self {
+    pub(super) fn new(defaults: super::heat_live_enclosure::HeatDefaults) -> Self {
         Self {
             defaults,
             shaft_pending_mol: BTreeMap::new(),
             shaft_nozzle: BTreeMap::new(),
             shaft_routed_mol: 0.0,
             shaft_vented_mol: 0.0,
+            shaft_backflow_mol: 0.0,
+            reservoir_steps: 0,
             enclosures: EnclosureRegistry::default(),
             enclosure_key: Vec::new(),
             enclosure_centres: BTreeMap::new(),
@@ -156,6 +76,25 @@ impl HeatLive {
 }
 
 impl ServerWorld {
+    /// Entities whose shapes touch `entity`'s within the data
+    /// contact margin (solver-shape contact, `World::touching`).
+    pub(super) fn touch_set(&self, entity: EntityId) -> Vec<EntityId> {
+        let Some(i) = self.index(entity) else {
+            return Vec::new();
+        };
+        let margin = self.heat_live.defaults.contact_margin_m;
+        self.world
+            .touching(i, margin)
+            .iter()
+            .filter_map(|t| t.other.map(|(o, _)| self.ids[o]))
+            .collect()
+    }
+
+    /// Actual shape contact between two bodies (never centre distance).
+    pub(super) fn bodies_contact(&self, a: EntityId, b: EntityId) -> bool {
+        self.touch_set(a).contains(&b)
+    }
+
     /// Whether `id` is formed chamber matter (stays a body while formed).
     pub(super) fn chamber_matter(&self, id: EntityId) -> bool {
         self.chambers.iter().any(|a| {
@@ -209,7 +148,10 @@ impl ServerWorld {
     /// Reservoir boards' poses are not air-driven in v1 (the
     /// chamber state is abstract, as in step 6's rig; ADR limit).
     pub(super) fn chambers_reservoir_after(&mut self) {
-        let mut transfers: Vec<(EntityId, f64)> = Vec::new();
+        // Aggregate per reservoir (two pumps into one reservoir book
+        // once and step it once — never per pump), snapshotting each
+        // pump's linked-this-tick state for the routing books.
+        let mut transfers: BTreeMap<EntityId, f64> = BTreeMap::new();
         for slot in 0..self.chambers.len() {
             let Some(target) = self.chambers[slot].transfer_target else {
                 continue;
@@ -217,6 +159,7 @@ impl ServerWorld {
             let out = self.chambers[slot].chamber.nozzle_out_mol;
             let delta = out - self.chambers[slot].last_tick_out_mol;
             self.chambers[slot].last_tick_out_mol = out;
+            self.chambers[slot].linked_this_tick = true;
             if delta < 0.0 && self.chambers[slot].flap.is_some() {
                 // Flap sealed: the backflow the pump booked against
                 // reservoir pressure never happened (it draws through
@@ -224,7 +167,7 @@ impl ServerWorld {
                 // out of the pump book so the ledgers stay honest.
                 self.chambers[slot].chamber.book_transfer_mol(delta);
             } else {
-                transfers.push((target, delta));
+                *transfers.entry(target).or_default() += delta;
             }
         }
         for (target, mol) in transfers {
@@ -236,8 +179,11 @@ impl ServerWorld {
             .chambers
             .iter()
             .filter_map(|a| a.transfer_target)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
             .collect();
         for free in reservoirs {
+            self.heat_live.reservoir_steps += 1;
             let Some(slot) = self.chambers.iter().position(|a| a.free_board == free) else {
                 continue;
             };
@@ -301,7 +247,7 @@ impl ServerWorld {
         self.hot
             .entries
             .iter()
-            .position(|e| self.bodies_touch(nozzle, e.bed))
+            .position(|e| self.bodies_contact(nozzle, e.bed))
     }
 
     /// The step this entry will take in this hot call (mirrors
@@ -334,18 +280,27 @@ impl ServerWorld {
                 continue;
             };
             let out_mol = self.chambers[slot].chamber.nozzle_out_mol;
-            if self.chambers[slot].transfer_target.is_some() {
-                // Linked pump: its moles went to the reservoir
-                // (booked there); advance the consumption book only.
+            // Linked this tick (snapshot): moles went to the reservoir
+            // (booked there), consumed here without routing — even if
+            // the link has since broken (no transferred-window leak).
+            if self.chambers[slot].transfer_target.is_some() || self.chambers[slot].linked_this_tick
+            {
                 self.chambers[slot].last_routed_out_mol = out_mol;
+                self.chambers[slot].linked_this_tick = false;
                 continue;
             }
             let delta = out_mol - self.chambers[slot].last_routed_out_mol;
             match self.joined_entry(nozzle) {
                 Some(ei) if plans[ei].is_some() => {
                     self.chambers[slot].last_routed_out_mol = out_mol;
-                    self.chambers[slot].routed_mol += delta;
-                    *acc.entry(ei).or_default() += delta;
+                    if delta >= 0.0 {
+                        self.chambers[slot].routed_mol += delta;
+                        *acc.entry(ei).or_default() += delta;
+                    } else {
+                        // Backflow window: the site receives nothing;
+                        // the sucked-back moles book to backflow.
+                        self.chambers[slot].backflow_mol += -delta;
+                    }
                     joined[ei] = true;
                 }
                 Some(_) => {}
@@ -371,8 +326,12 @@ impl ServerWorld {
             match hit {
                 Some(ei) if plans[ei].is_some() => {
                     self.heat_live.shaft_pending_mol.remove(&asm);
-                    self.heat_live.shaft_routed_mol += mol;
-                    *acc.entry(ei).or_default() += mol;
+                    if mol >= 0.0 {
+                        self.heat_live.shaft_routed_mol += mol;
+                        *acc.entry(ei).or_default() += mol;
+                    } else {
+                        self.heat_live.shaft_backflow_mol += -mol;
+                    }
                     joined[ei] = true;
                 }
                 Some(_) => {}

@@ -3,9 +3,12 @@
 //! the 400-line gate). Pumping is grab/hold only (Law 6); no test
 //! states an airflow.
 
-use super::heat_live::HeatDefaults;
-use super::heat_live_tests::{settle, stage_forge_reservoir};
+use super::super::heat_live_enclosure::HeatDefaults;
+use super::heat_live_tests::{settle, stage_forge, stage_forge_reservoir};
 use super::heat_live_tests2::pump_for;
+use super::item_bodies::body_of;
+use creeer_net::message::Command;
+use creeer_sim::items::{Form, Item, Piece};
 
 /// R-M8: every heat-live modelling literal lives in the data row;
 /// the shipped file parses to the round-0 values, and broken rows
@@ -25,6 +28,173 @@ fn heat_defaults_live_in_data_and_refuse_when_broken() {
     assert!(HeatDefaults::parse(bad).is_err(), "negative reach refused");
     // Empty list refuses (no silent default).
     assert!(HeatDefaults::parse("[]").is_err());
+}
+
+/// R-B2: a nozzle hovering inside the old bounding-sphere radii sum
+/// but touching nothing routes nothing (contact, not proximity).
+#[test]
+fn a_hovering_nozzle_routes_nothing() {
+    let (mut w, f) = stage_forge(true);
+    settle(&mut w, f.ada, 30);
+    let inz = w.index(f.nozzle).unwrap();
+    w.world.bodies[inz].structure.position[0] += f.up * 0.18;
+    w.world.bodies[inz]
+        .structure
+        .set_support(0, creeer_physics::structure::Support::Clamped);
+    settle(&mut w, f.ada, 30);
+    assert!(!w.bodies_contact(f.nozzle, f.bed), "hovering nozzle touches no bed");
+    let routed0 = w.chambers[0].routed_mol;
+    let books = pump_for(&mut w, &f, super::heat_live_tests::CYCLE_S * 4.0);
+    println!(
+        "hover nozzle: routed {:.4} mol vented {:.3} nozzle {:.3}",
+        books.routed_mol, books.vented_mol, books.nozzle_out_mol
+    );
+    assert!(books.nozzle_out_mol > 0.01, "the chamber pumped");
+    assert_eq!(books.routed_mol, routed0, "hovering nozzle routed nothing since the lift");
+    assert!(books.vented_mol > 0.01, "flow vented instead");
+}
+
+/// R-B2: a hovering second bag (sphere-overlapping both boards,
+/// touching neither) never binds; formation needs real contact.
+#[test]
+fn a_hovering_bag_never_binds() {
+    let (mut w, f) = stage_forge(true);
+    settle(&mut w, f.ada, 30);
+    assert!(w.chambers.iter().any(|a| a.formed), "staged bellows formed");
+    let ibag = w.index(f.bag).unwrap();
+    w.world.bodies[ibag].structure.position[0] += f.north * 1.5;
+    settle(&mut w, f.ada, 2);
+    assert!(
+        w.chambers.iter().all(|a| !a.formed),
+        "real bag away: unformed"
+    );
+    let mut hover_piece = Piece::solid(
+        "leather",
+        900.0,
+        Form::Block {
+            size: super::heat_live_tests::BAG_SIZE,
+        },
+    );
+    hover_piece.wall = super::heat_live_tests::BAG_WALL;
+    let hover_item = Item::Piece(hover_piece, vec![]);
+    let mut hover_body = body_of(
+        &hover_item,
+        f.hinge - f.east * 0.15 + f.up * 0.05,
+        w.items.densities.as_ref(),
+    );
+    hover_body.structure.orientation[0] = f.frame;
+    let hover = w.add_unlifted(hover_body);
+    w.items.bodies.insert(hover, hover_item);
+    settle(&mut w, f.ada, 30);
+    assert!(
+        w.chambers.iter().all(|a| !a.formed),
+        "hovering bag (no contact) must not form a chamber"
+    );
+}
+
+/// R-B2: removing nozzle-bed contact mid-run stops routing at the
+/// next hot call (no transferred-window leakage).
+#[test]
+fn removing_nozzle_contact_stops_routing() {
+    let (mut w, f) = stage_forge(true);
+    settle(&mut w, f.ada, 30);
+    let first = pump_for(&mut w, &f, super::heat_live_tests::CYCLE_S * 4.0);
+    assert!(
+        first.routed_mol > 0.01,
+        "joined nozzle routed: {}",
+        first.routed_mol
+    );
+    w.apply(&Command::Drop, Some(f.ada))
+        .expect("let go of the board");
+    let inz = w.index(f.nozzle).unwrap();
+    w.world.bodies[inz].structure.position[0] += f.up * 0.18;
+    w.world.bodies[inz]
+        .structure
+        .set_support(0, creeer_physics::structure::Support::Clamped);
+    let second = pump_for(&mut w, &f, super::heat_live_tests::CYCLE_S * 4.0);
+    println!(
+        "contact removed: routed before {:.3} after {:.3} vented {:.3}",
+        first.routed_mol, second.routed_mol, second.vented_mol
+    );
+    assert_eq!(
+        second.routed_mol, first.routed_mol,
+        "no routing after contact removal"
+    );
+    assert!(
+        second.vented_mol > 0.01,
+        "flow vented after contact removal"
+    );
+}
+
+/// R-M5: backflow windows book explicitly — delivered (gross,
+/// applied at the site) minus backflow-from-site equals the
+/// consumed signed book, and vented stays the unjoined book.
+#[test]
+fn backflow_windows_book_delivered_minus_backflow() {
+    let (mut w, f) = stage_forge(true);
+    settle(&mut w, f.ada, 30);
+    let books = pump_for(&mut w, &f, super::heat_live_tests::CYCLE_S * 6.0);
+    println!(
+        "direct: delivered {:.3} backflow {:.3} vented {:.3} consumed {:.3} nozzle {:.3}",
+        books.routed_mol,
+        books.backflow_mol,
+        books.vented_mol,
+        books.last_routed_out_mol,
+        books.nozzle_out_mol
+    );
+    assert!(
+        books.backflow_mol > 0.01,
+        "intake backflow windows occurred: {}",
+        books.backflow_mol
+    );
+    assert!(books.routed_mol > 0.01, "delivered gross positive windows");
+    let net = books.routed_mol - books.backflow_mol + books.vented_mol;
+    assert!(
+        (net - books.last_routed_out_mol).abs() <= 1e-9 * books.last_routed_out_mol.abs().max(1.0),
+        "delivered - backflow + vented {net} == consumed {}",
+        books.last_routed_out_mol
+    );
+}
+
+/// R-M6a: two pumps linked to one reservoir step it once per tick.
+#[test]
+fn two_pumps_step_one_reservoir_once_per_tick() {
+    let (mut w, f) = stage_forge_reservoir();
+    settle(&mut w, f.ada, 30);
+    assert_eq!(
+        w.chambers.iter().filter(|a| a.formed).count(),
+        2,
+        "pump + reservoir"
+    );
+    // Second pump bellows north of the first, its long nozzle pipe
+    // reaching the same reservoir bag (unit staging under the
+    // production-build tests in part 2's successor file).
+    let f0 = super::heat_live_tests::frame0(&mut w);
+    let hinge2 = f.hinge + f.north * 0.18;
+    let pipe_at = hinge2 - f0.x_dir * 0.28;
+    let _second = super::heat_live_tests::build_bellows(
+        &mut w,
+        &f0,
+        hinge2,
+        super::heat_live_tests::PUMP_NOZZLE_SIZE,
+        pipe_at,
+    );
+    settle(&mut w, f.ada, 120);
+    let formed: Vec<_> = w.chambers.iter().filter(|a| a.formed).collect();
+    assert_eq!(formed.len(), 3, "two pumps + reservoir formed: {formed:?}");
+    let targets: Vec<_> = formed.iter().filter_map(|a| a.transfer_target).collect();
+    assert_eq!(targets.len(), 2, "both pumps linked: {targets:?}");
+    assert_eq!(targets[0], targets[1], "both into the one reservoir");
+    let before = w.heat_live.reservoir_steps;
+    for _ in 0..120 {
+        settle(&mut w, f.ada, 1);
+    }
+    let stepped = w.heat_live.reservoir_steps - before;
+    println!("reservoir steps over 120 ticks with two pumps linked: {stepped}");
+    assert_eq!(
+        stepped, 120,
+        "one reservoir step per tick (aggregated, not per pump)"
+    );
 }
 
 /// Hand-pump routing through the reservoir (brief tests 2+4):

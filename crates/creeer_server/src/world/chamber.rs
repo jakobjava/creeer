@@ -12,8 +12,7 @@ use creeer_physics::world::joint::Drive;
 use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
 #[path = "chamber/drive.rs"]
 mod drive;
-/// One chamber assembly: a free (gripped) board and the board it hinges
-/// against, in the boards' shared local frame (`along`/`normal`/`hinge_axis`).
+/// One chamber assembly in the boards' shared local frame convention.
 #[derive(Debug)]
 pub(super) struct Assembly {
     pub(super) free_board: EntityId,
@@ -36,21 +35,22 @@ pub(super) struct Assembly {
     pub(super) nozzle: Option<EntityId>,
     /// Formed from matter by the live scan (vs rig-registered).
     pub(super) formed: bool,
-    /// Bag piece entity (formed assemblies; `None` on rig registrations).
     pub(super) bag: Option<EntityId>,
     /// Routing ledgers: routed/vented moles; nozzle book at last consumption.
     pub(super) routed_mol: f64,
     pub(super) vented_mol: f64,
     pub(super) last_routed_out_mol: f64,
-    /// Weight load on the free board (kg); `load` is its heaviest entity.
+    /// Weight load (kg) + heaviest entity; `flap` gates transfer one-way.
     pub(super) load_mass_kg: f64,
     pub(super) load: Option<EntityId>,
-    /// Inlet flap piece gating this pump's transfer, when formed.
     pub(super) flap: Option<EntityId>,
-    /// Reservoir assembly this pump transfers into (free board id), if linked.
+    /// Reservoir this pump transfers into (free board id), if linked.
     pub(super) transfer_target: Option<EntityId>,
-    /// Nozzle book at the last tick's transfer (mol).
     pub(super) last_tick_out_mol: f64,
+    /// Backflow moles booked from joined negative windows (≥0).
+    pub(super) backflow_mol: f64,
+    /// Transferred this tick (snapshot for routing; cleared at hot calls).
+    pub(super) linked_this_tick: bool,
 }
 /// A board pose read for gap measurement: node-0 position and turn.
 struct Frame {
@@ -98,6 +98,8 @@ impl ServerWorld {
             flap: None,
             transfer_target: None,
             last_tick_out_mol: 0.0,
+            backflow_mol: 0.0,
+            linked_this_tick: false,
         };
         let u = self
             .assembly_volume(&assembly)
@@ -115,8 +117,7 @@ impl ServerWorld {
         }
         self.chambers.push(assembly);
     }
-    /// Before the step: implicit air-spring `Drive` on the hinge
-    /// (ADR-0065 rejects); reservoir stages take no drive.
+    /// Before the step: implicit air-spring hinge `Drive` (ADR-0065).
     pub(super) fn chambers_before(&mut self) {
         self.refresh_formations();
         let mut drives: Vec<(usize, Drive, f64)> = Vec::new();
@@ -239,8 +240,7 @@ impl ServerWorld {
             joint.damping = damping;
         }
     }
-    /// The hinge joint joining the two boards (either side order), if
-    /// the registry/rig built one.
+    /// The hinge joint joining the two boards, if one was built.
     pub(super) fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
         let free = self.index(assembly.free_board)?;
         let fixed = self.index(assembly.fixed_board)?;
