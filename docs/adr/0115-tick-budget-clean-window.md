@@ -1,4 +1,4 @@
-# ADR 00XX — Clean-window estimator for the two worst-tick perf tests
+# ADR-0115 — Clean-window estimator for the two worst-tick perf tests
 
 Status: accepted pattern, applied 2026-12-16 (`fix-tick-budget-estimator`).
 
