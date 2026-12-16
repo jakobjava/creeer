@@ -117,17 +117,26 @@ pub(super) fn strike(w: &mut ServerWorld, ada: EntityId, id: EntityId) {
     wait(w, ada, 70);
 }
 
-/// The aim point on held piece `held` whose strike grazes along it: on the
-/// piece's side where the blow's shoulder-plane way runs tangential to the
-/// bark (the way a player's swing there travels), at its radius `radius` (m)
-/// from its centre. As a player aiming at the side of the held branch and
-/// striking along it does (GS-14).
-pub(super) fn graze_target(w: &ServerWorld, ada: EntityId, held: EntityId, radius: f64) -> Target {
+/// Aim point on held `held` whose strike grazes along it, at `radius` (GS-14):
+/// station `along` (m) along the piece, facet turned `turn` about its long axis.
+pub(super) fn graze_target_along(
+    w: &ServerWorld,
+    ada: EntityId,
+    held: EntityId,
+    radius: f64,
+    along: f64,
+    turn: f64,
+) -> Target {
     let c = centre(w, held);
     let ac = centre(w, ada);
     let up = character::plumb(&w.world, c);
-    let axis =
-        (w.world.bodies[w.index(held).unwrap()].structure.orientation[0] * DVec3::X).normalize();
+    let orient = w.world.bodies[w.index(held).unwrap()].structure.orientation[0]; // rod x, solid stem z
+    let local = if w.solids.bodies.contains_key(&held) {
+        DVec3::Z
+    } else {
+        DVec3::X
+    };
+    let axis = (orient * local).normalize();
     let shoulders = creeer_sim::reach::shoulders(ac, up);
     let r0 = (c - shoulders).normalize();
     let side = r0.cross(up).normalize();
@@ -135,34 +144,49 @@ pub(super) fn graze_target(w: &ServerWorld, ada: EntityId, held: EntityId, radiu
     if way.dot(up) > 0.0 {
         way = -way;
     }
-    // The surface point whose radial is square to the way: the blow's ray
-    // enters the facet there, its normal square to the way within the
-    // facet's own angle, inside the graze seam.
-    let normal = way.cross(axis).normalize();
+    // Surface point whose radial is square to the way (turned by `turn`).
+    let turned = creeer_math::glam::DQuat::from_axis_angle(axis, turn);
+    let normal = (turned * way.cross(axis).normalize()).normalize();
     #[allow(clippy::cast_precision_loss)]
     let seen = w.tick as f64;
     Target {
         body: Some(held),
-        at: c + normal * radius,
+        at: c + normal * radius + axis * along,
         seen,
     }
 }
 
-/// Ada strikes the held piece `held` a graze along its length at its radius,
-/// and the blow falls (GS-14's peel: a Strike on the held piece).
+/// Ada graze-strikes held `held` along its length (GS-14's peel blow).
 pub(super) fn graze_strike(w: &mut ServerWorld, ada: EntityId, held: EntityId, radius: f64) {
+    assert!(
+        graze_strike_at(w, ada, held, radius, 0.0, 0.0),
+        "the fixed-station graze must strike (not be refused)"
+    );
+}
+
+/// [`graze_strike`] at station `along`, facet `turn`; false if refused.
+pub(super) fn graze_strike_at(
+    w: &mut ServerWorld,
+    ada: EntityId,
+    held: EntityId,
+    radius: f64,
+    along: f64,
+    turn: f64,
+) -> bool {
     #[allow(clippy::cast_precision_loss)]
     let now = w.tick as f64;
-    let target = graze_target(w, ada, held, radius);
-    w.apply(
-        &Command::Strike {
-            target,
-            started: now,
-        },
-        Some(ada),
-    )
-    .unwrap();
+    let target = graze_target_along(w, ada, held, radius, along, turn);
+    let struck = w
+        .apply(
+            &Command::Strike {
+                target,
+                started: now,
+            },
+            Some(ada),
+        )
+        .is_ok();
     wait(w, ada, 300);
+    struck
 }
 
 /// The bast mass (kg) of material `bast` laid on the ground.

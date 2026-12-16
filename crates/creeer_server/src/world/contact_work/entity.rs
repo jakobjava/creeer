@@ -162,6 +162,20 @@ impl ServerWorld {
             self.composition_of(&solid),
             solid.alloy.clone(),
         );
+        // A peel that cannot be laid refuses before any mass moves.
+        if law.bark_thickness.is_some()
+            && let Err(why) = Self::check_peel_layable(
+                self.items.densities.as_ref(),
+                &solid.material,
+                law.bark_thickness,
+                density_before,
+            )
+        {
+            if let Some(by) = by {
+                self.note(by, why);
+            }
+            return Some(ZERO_DONE);
+        }
         let outcome = match apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact) {
             Ok(o) => o,
             Err(why) => {

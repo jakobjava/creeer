@@ -306,3 +306,53 @@ fn an_invented_species_takes_wind_at_its_own_drag() {
         "{force} vs {want}"
     );
 }
+
+#[test]
+fn species_load_rejects_missing_growth_form_or_leader_count() {
+    // Every field is pack data (LAWS 2): omitting `growth` fails the parse, naming it.
+    let err = load_with_trees(&|t| {
+        t.replace(
+            "        growth: (ring_width: 0.0018, sapwood: 0.09, bark: 0.008),\n",
+            "",
+        )
+    })
+    .expect_err("no growth, no load");
+    assert!(err.contains("growth"), "{err}");
+    // Omitting the whole `form` block fails the parse, naming it.
+    let err = load_with_trees(&|t| {
+        let start = t.find("        form: (").expect("spruce form");
+        let end = start
+            + t[start..]
+                .find("        ),\n        branch_mass")
+                .expect("spruce form end");
+        let after = end + "        ),\n".len();
+        format!("{}{}", &t[..start], &t[after..])
+    })
+    .expect_err("no form, no load");
+    assert!(err.contains("form"), "{err}");
+    // Omitting `leader_count` from `form` fails the parse, naming it.
+    let err = load_with_trees(&|t| t.replace("            leader_count: (0, 0),\n", ""))
+        .expect_err("no leader_count, no load");
+    assert!(err.contains("leader_count"), "{err}");
+}
+
+#[test]
+fn species_load_rejects_leader_counts_that_break_the_split_rule() {
+    // (0, 0) is the single-leader species' mark: only at crown_split >= 0.94, where
+    // the generator takes its early return and the counts are never read.
+    let err = load_with_trees(&|t| t.replace("crown_split: 1.0", "crown_split: 0.8"))
+        .expect_err("(0, 0) below the split threshold");
+    assert!(
+        err.contains("spruce") && err.contains("leader_count"),
+        "{err}"
+    );
+    // No count above 4 in either band.
+    let err = load_with_trees(&|t| t.replace("leader_count: (3, 3)", "leader_count: (5, 3)"))
+        .expect_err("a count of 5");
+    assert!(err.contains("leader_count"), "{err}");
+    // A mixed zero/non-zero pair is refused: zero on the split path would end the
+    // trunk with no leader to carry the crown.
+    let err = load_with_trees(&|t| t.replace("leader_count: (2, 3)", "leader_count: (0, 3)"))
+        .expect_err("mixed zero/non-zero");
+    assert!(err.contains("leader_count"), "{err}");
+}

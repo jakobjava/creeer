@@ -1,71 +1,65 @@
-//! Chambers in the hands path (G3.2 step 5, research 6.2/6.3): a board a
-//! player grips can be the free board of a variable-volume chamber built
-//! from ordinary matter — a second board hinged at the nozzle end, a skin
-//! bag between them, a bore for a nozzle. The grip already drives the
-//! board's pose and caps its force (ADR-0036, `hands.rs`); this module is
-//! the one touchpoint where the chamber answers: the hinge joint carries
-//! a solver `Drive` to the chamber's mole-equilibrium angle (the air
-//! torsional stiffness implicit in the step, strength stall-capped at
-//! the grip's hinge torque), so a blocked nozzle stalls the grip at its
-//! cap; after the step, the swept volume measured
-//! from the two board poses and the grip pull the hands booked drive
-//! `Chamber::step_at_volume`, whose books are the delivered air. No new
-//! player action: grab, hold and steer are the whole interface (LAWS 6).
+//! Chambers in the hands path (G3.2 step 5, research 6.2/6.3): a gripped
+//! board is the free board of a chamber built from ordinary matter — a
+//! second board hinged at the nozzle end, a skin bag, a bore nozzle.
+//! The grip drives the board's pose (ADR-0036); the hinge carries an
+//! implicit air-spring `Drive`, and measured swept volume drives the air book.
 //!
-//! Assemblies are registered with their measured geometry (board outline
-//! stations from the actual board solids, seam conductance from the bag
-//! skin's material row, bore port) — the same stated-inputs pattern as
-//! step 3's `Hearth::new`. Automatic formation from matter adjacency
-//! (hinge + membrane body + bore body) belongs to step 4's registry;
-//! see `docs/future-improvements.md`.
-
+//! Assemblies register with measured geometry; live formation from
+//! matter is `heat_live_form.rs`, registering through this path.
 use super::*;
 use creeer_math::glam::DQuat;
 use creeer_physics::world::joint::Drive;
 use creeer_sim::chamber::{Chamber, ChamberGeom, MeasuredDrive};
-
 #[path = "chamber/drive.rs"]
 mod drive;
-
-/// One chamber assembly: a free (gripped) board and the board it hinges
-/// against, in the boards' shared local frame convention (length along
-/// `along`, opening normal `normal`, width `hinge_axis`).
+/// One chamber assembly in the boards' shared local frame convention.
 #[derive(Debug)]
 pub(super) struct Assembly {
     pub(super) free_board: EntityId,
     pub(super) fixed_board: EntityId,
     /// The hinge point in the fixed board's node-0 frame (m).
-    hinge_in_fixed: DVec3,
-    along: DVec3,
-    normal: DVec3,
-    hinge_axis: DVec3,
-    /// Free board's node centre last tick (world): grip-point travel
-    /// for the hand-work book is measured against it.
-    prev_centre: DVec3,
-    /// Centreline gap minus this is the bag's inner gap (m): the boards'
-    /// half-thicknesses summed, from the built solids.
-    face_offset_m: f64,
+    pub(super) hinge_in_fixed: DVec3,
+    pub(super) along: DVec3,
+    pub(super) normal: DVec3,
+    pub(super) hinge_axis: DVec3,
+    /// Free board's node centre last tick (hand-work travel book).
+    pub(super) prev_centre: DVec3,
+    /// Centreline gap minus this is the bag's inner gap (m).
+    pub(super) face_offset_m: f64,
     /// Ambient pressure the chamber books against (Pa).
-    ambient_pressure_pa: f64,
-    /// Hinge-joint side order sign: +1 when the fixed board is the
-    /// joint's side A (the rig/registry convention), -1 reversed.
-    joint_flip: f64,
+    pub(super) ambient_pressure_pa: f64,
+    /// Hinge side-order sign (+1 fixed is side A, -1 reversed).
+    pub(super) joint_flip: f64,
     pub(super) chamber: Chamber,
+    /// Nozzle piece entity (live-hook formed assemblies; `None` on rig registrations).
+    pub(super) nozzle: Option<EntityId>,
+    /// Formed from matter by the live scan (vs rig-registered).
+    pub(super) formed: bool,
+    pub(super) bag: Option<EntityId>,
+    /// Routing ledgers: routed/vented moles; nozzle book at last consumption.
+    pub(super) routed_mol: f64,
+    pub(super) vented_mol: f64,
+    pub(super) last_routed_out_mol: f64,
+    /// Weight load (kg) + heaviest entity; `flap` gates transfer one-way.
+    pub(super) load_mass_kg: f64,
+    pub(super) load: Option<EntityId>,
+    pub(super) flap: Option<EntityId>,
+    /// Reservoir this pump transfers into (free board id), if linked.
+    pub(super) transfer_target: Option<EntityId>,
+    pub(super) last_tick_out_mol: f64,
+    /// Backflow moles booked from joined negative windows (≥0).
+    pub(super) backflow_mol: f64,
+    /// Transferred this tick (snapshot for routing; cleared at hot calls).
+    pub(super) linked_this_tick: bool,
 }
-
 /// A board pose read for gap measurement: node-0 position and turn.
 struct Frame {
     index: usize,
     at: DVec3,
     turn: DQuat,
 }
-
 impl ServerWorld {
-    /// Registers a chamber assembly from measured parts: the hinge point
-    /// in the world now, the boards' frame convention, and the geometry
-    /// (`geom` built by the caller from the board solids' outline, the
-    /// bag skin row and the nozzle bore). Step 4's registry will call
-    /// this from contact-made assemblies; rigs call it directly.
+    /// Registers a chamber assembly from measured parts; scan/rigs call it.
     #[allow(dead_code, clippy::too_many_arguments)]
     pub(super) fn register_chamber(
         &mut self,
@@ -93,6 +87,19 @@ impl ServerWorld {
             ambient_pressure_pa,
             joint_flip: 1.0,
             chamber: Chamber::new(geom, 0.0, ambient_pressure_pa),
+            nozzle: None,
+            bag: None,
+            formed: false,
+            routed_mol: 0.0,
+            vented_mol: 0.0,
+            last_routed_out_mol: 0.0,
+            load_mass_kg: 0.0,
+            load: None,
+            flap: None,
+            transfer_target: None,
+            last_tick_out_mol: 0.0,
+            backflow_mol: 0.0,
+            linked_this_tick: false,
         };
         let u = self
             .assembly_volume(&assembly)
@@ -110,24 +117,22 @@ impl ServerWorld {
         }
         self.chambers.push(assembly);
     }
-
-    /// Before the step (in the hands path, after the grips are set): the
-    /// chamber's air spring rides on the hinge joint itself as a solver
-    /// `Drive` — a torsional spring to the equilibrium angle the booked
-    /// moles imply at ambient pressure, with the joint's own damping set
-    /// from the ports' flow slope. As a solver term the spring is
-    /// implicit in the step (stable at the bag's stiff near-dead-volume
-    /// stiffness where every explicit load form limit-cycled — measured
-    /// rejects in ADR-0065). Strength caps at the grip's torque about
-    /// the hinge, so a sealed nozzle stalls the grip at its cap. The
-    /// committed book after the step uses only the measured volume.
-    /// No load is written and nothing is woken here: a resting
-    /// ungripped chamber's drive sits at its equilibrium with the
-    /// board asleep in its group.
+    /// Before the step: implicit air-spring hinge `Drive` (ADR-0065).
     pub(super) fn chambers_before(&mut self) {
+        self.refresh_formations();
         let mut drives: Vec<(usize, Drive, f64)> = Vec::new();
         let mut clears: Vec<usize> = Vec::new();
         for assembly in &self.chambers {
+            if self
+                .chambers
+                .iter()
+                .any(|o| o.transfer_target == Some(assembly.free_board))
+            {
+                if let Some(j) = self.hinge_joint(assembly) {
+                    clears.push(j);
+                }
+                continue;
+            }
             let (Some(free), Some(fixed)) = (
                 self.frame(assembly.free_board),
                 self.frame(assembly.fixed_board),
@@ -142,6 +147,14 @@ impl ServerWorld {
             let Some(joint_idx) = self.hinge_joint(assembly) else {
                 continue;
             };
+            // Asleep and ungripped: no drive (a standing drive term
+            // keeps the group awake every tick for nothing; hands
+            // resume it the tick they take the board).
+            let gripped = self.world.grips().iter().any(|gr| gr.a.0 == free.index);
+            if !gripped && self.world.bodies[free.index].sleep.asleep {
+                clears.push(joint_idx);
+                continue;
+            }
             let g = &assembly.chamber.geom;
             let theta_eq = self.equilibrium_theta(assembly);
             // Drive target in joint-relative terms: the joint's own
@@ -227,10 +240,8 @@ impl ServerWorld {
             joint.damping = damping;
         }
     }
-
-    /// The hinge joint joining the two boards (either side order), if
-    /// the registry/rig built one.
-    fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
+    /// The hinge joint joining the two boards, if one was built.
+    pub(super) fn hinge_joint(&self, assembly: &Assembly) -> Option<usize> {
         let free = self.index(assembly.free_board)?;
         let fixed = self.index(assembly.fixed_board)?;
         self.world.joints().iter().position(|j| {
@@ -239,15 +250,18 @@ impl ServerWorld {
                     || (j.a.0 == free && j.b.map(|b| b.0) == Some(fixed)))
         })
     }
-
-    /// After the step (after `carry_after` booked the grip pull): measure
-    /// the swept volume from the board poses and book the air. The grip
-    /// force is the hands' booked pull projected on the opening normal
-    /// at the grip point; the bias is the free board's weight referred
-    /// to the drive coordinate through the hinge (virtual work).
+    /// After the step: measure swept volume and book the air.
     pub(super) fn chambers_after(&mut self) {
+        // Reservoir stages skip this step (weight force-balance instead).
         let assemblies: Vec<EntityId> = self.chambers.iter().map(|a| a.free_board).collect();
         for free_board in assemblies {
+            if self
+                .chambers
+                .iter()
+                .any(|o| o.transfer_target == Some(free_board))
+            {
+                continue;
+            }
             let Some(slot) = self
                 .chambers
                 .iter()
@@ -255,7 +269,7 @@ impl ServerWorld {
             else {
                 continue;
             };
-            let (volume, grip_n, hand_work_tick, bias_n, amb) = {
+            let (volume, grip_n, hand_work_tick, bias_n, amb, downstream) = {
                 let a = &self.chambers[slot];
                 let Some(volume) = self.assembly_volume(a) else {
                     continue;
@@ -279,12 +293,19 @@ impl ServerWorld {
                 };
                 let hand_work_tick = pull_vec.dot(centre_now - a.prev_centre);
                 let bias_n = self.assembly_bias(a);
+                // Downstream is the linked reservoir's booked pressure
+                // (operator split, one tick lag, as in step 6).
+                let downstream = a
+                    .transfer_target
+                    .and_then(|t| self.chambers.iter().find(|o| o.free_board == t))
+                    .map_or(0.0, |o| o.chamber.pressure_pa());
                 (
                     volume,
                     grip_n,
                     hand_work_tick,
                     bias_n,
                     a.ambient_pressure_pa,
+                    downstream,
                 )
             };
             self.chambers[slot].prev_centre = self
@@ -297,15 +318,13 @@ impl ServerWorld {
                     grip_force_n: grip_n,
                     hand_work_j: hand_work_tick,
                     bias_n,
-                    downstream_gauge_pa: 0.0,
+                    downstream_gauge_pa: downstream,
                     ambient_pressure_pa: amb,
                 },
             );
         }
     }
-
-    /// The booked pull of whoever grips `board`, projected on its
-    /// opening normal (0 when ungripped).
+    /// Booked pull of whoever grips `board`, on its opening normal.
     fn projected_pull(&self, board: EntityId) -> f64 {
         let Some(a) = self.chambers.iter().find(|a| a.free_board == board) else {
             return 0.0;
@@ -318,7 +337,6 @@ impl ServerWorld {
         };
         c.pull.dot(f.turn * a.normal)
     }
-
     /// Node-0 frame of `id`'s body, if it exists.
     fn frame(&self, id: EntityId) -> Option<Frame> {
         let index = self.index(id)?;
@@ -329,20 +347,16 @@ impl ServerWorld {
             turn: s.orientation[0],
         })
     }
-
     /// Hinge point in the world from the fixed board's frame.
     fn hinge_of(&self, a: &Assembly, fixed: &Frame) -> DVec3 {
         fixed.at + fixed.turn * a.hinge_in_fixed
     }
-
-    /// Centreline point at station `s` (m from the hinge) on a board.
+    /// Centreline point at station `s` from the hinge on a board.
     fn station_point(&self, a: &Assembly, f: &Frame, s: f64) -> DVec3 {
         let g = &a.chamber.geom;
         f.at + f.turn * (a.along * (s - g.board_length_m / 2.0))
     }
-
-    /// Bag volume from the two board poses now (m3): inner gaps at the
-    /// geometry's stations through the sim's station integral.
+    /// Bag volume from the two board poses now (m3).
     fn assembly_volume(&self, a: &Assembly) -> Option<f64> {
         let (free, fixed) = (self.frame(a.free_board)?, self.frame(a.fixed_board)?);
         let n_fixed = fixed.turn * a.normal;
@@ -360,10 +374,8 @@ impl ServerWorld {
         Some(a.chamber.geom.volume_from_gaps_m3(&gaps))
     }
 
-    /// Free-board weight generalized to the drive coordinate (N): the
-    /// weight force through the centre of mass's rise per unit drive
-    /// travel, both read off the hinge geometry (virtual work).
-    fn assembly_bias(&self, a: &Assembly) -> f64 {
+    /// Free-board weight generalized to the drive coordinate (N).
+    pub(super) fn assembly_bias(&self, a: &Assembly) -> f64 {
         let (Some(free), Some(fixed)) = (self.frame(a.free_board), self.frame(a.fixed_board))
         else {
             return 0.0;

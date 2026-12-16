@@ -317,27 +317,28 @@ fn a_dull_edge_removes_far_less_and_glances_sooner() {
     let depth_ratio = dull / sharp;
     println!("dull 1 mm vs honed: depth ratio {depth_ratio:.2}");
     assert!((0.35..=0.55).contains(&depth_ratio), "{depth_ratio}");
-    // At 45° to the normal a honed edge still bites (threshold ≈65°), but
-    // a 1 mm edge glances (its threshold falls to ≈32° as m_r rises).
-    let at45 = DVec3::new(
-        -creeer_math::det::cos(45.0_f64.to_radians()),
-        0.0,
-        creeer_math::det::sin(45.0_f64.to_radians()),
-    );
+    // At 40° to the (facet) normal a honed edge still bites (threshold
+    // ≈65°), but a 1 mm edge glances (its threshold falls to ≈32° as
+    // m_r rises). Stance is measured off the hit's own normal and kept
+    // under 45°: past the equal-work point the tangential share lifts
+    // bark ahead of the glance gate (work-driven peel entry, ADR-00XX),
+    // which is a different mechanism than the bite threshold measured here.
+    let at40 = -hit.normal * creeer_math::det::cos(40.0_f64.to_radians())
+        + DVec3::Z * creeer_math::det::sin(40.0_f64.to_radians());
     assert!(
         contact_cut(
             &log,
             &mat,
             hit,
-            at45,
+            at40,
             DVec3::Y,
             steel("spruce_green", STEEL_E)
         )
         .is_ok(),
-        "honed edge bites at 45°"
+        "honed edge bites at 40°"
     );
     assert!(
-        contact_cut(&log, &mat, hit, at45, DVec3::Y, dull_tool).is_err(),
-        "dull edge glances at 45°"
+        contact_cut(&log, &mat, hit, at40, DVec3::Y, dull_tool).is_err(),
+        "dull edge glances at 40°"
     );
 }

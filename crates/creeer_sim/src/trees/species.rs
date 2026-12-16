@@ -107,17 +107,6 @@ pub struct Growth {
     pub bark: f64,
 }
 
-impl Default for Growth {
-    /// A spruce-like default (slow rings, heartwood barely coloured) for packs that omit it.
-    fn default() -> Self {
-        Self {
-            ring_width: 0.0018,
-            sapwood: 0.09,
-            bark: 0.008,
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SpeciesDef {
@@ -131,12 +120,10 @@ struct SpeciesDef {
     taper: f64,
     crown: Crown,
     branches: Branching,
-    #[serde(default)]
     form: TreeForm,
     branch_mass: Biomass,
     foliage_mass: Biomass,
     fresh: f64,
-    #[serde(default)]
     growth: Growth,
     bark: String,
     leaves: String,
@@ -241,6 +228,23 @@ pub fn load(data: &Data) -> Result<Vec<Species>, String> {
         // offsets no wind or more than a bluff plate is a typo, not a species.
         if !(s.crown.drag > 0.0 && s.crown.drag <= 2.0) {
             return Err(bad("crown drag out of its range (0.0, 2.0]"));
+        }
+        // Leader counts by girth band, each 0..=4. The exact rule: (0, 0) if and only
+        // if crown_split >= 0.94, where the generator takes its single-leader early
+        // return and never reads the counts; on the split path both counts are >= 1,
+        // because a zero would end the trunk at the split with no leader to carry the
+        // crown (a mixed zero/non-zero pair is therefore refused, not half-applied).
+        let leaders = s.form.leader_count;
+        let single_leader = s.form.crown_split >= 0.94;
+        if leaders.0 > 4
+            || leaders.1 > 4
+            || (single_leader && leaders != (0, 0))
+            || (!single_leader && (leaders.0 == 0 || leaders.1 == 0))
+        {
+            return Err(bad(
+                "leader_count out of its range: each count 0..=4, (0, 0) only with \
+                 crown_split >= 0.94, otherwise both counts >= 1",
+            ));
         }
         let ok = positive(s.per_m2)
             && positive(s.dbh.0)

@@ -1,12 +1,10 @@
 //! Hot-site discovery, registry and tick stepping (G3.2 S2, ADR-0056): a site
-//! is derived from matter, never declared (LAWS 7). The rule (v1): a crucible
-//! candidate holds a positive-mass bulk inside its hollow piece, seated on a
-//! built solid (contact band in `hot_site_seat.rs` — labelled geometry, not a
-//! gameplay threshold); the bed is a bulk seated on the same solid whose
-//! dominant constituent names a reaction row. One bed+crucible per solid.
-//! The registry caches the evolving parcel per site key; matter is the truth
-//! — a bulk change rebuilds the site. Charges write back every awake step; save v36 also persists the parcel (`hot_site_parked.rs`). The hearth solid's own heat is untouched in v1; airflow is 0 until an air mover.
-
+//! is derived from matter, never declared (LAWS 7) — a hollow piece holding a
+//! bulk charge and a reaction-row bulk, both seated on one built solid
+//! (`hot_site_seat.rs` band). The registry caches the parcel per site; matter
+//! is the truth (a bulk change rebuilds it), charges write back every awake
+//! step, save v36 persists the parcel, and joined chamber flow replaces the
+//! stated airflow per step (`heat_live.rs`; parcel in `hot_site_parked.rs`).
 use super::hot_site_registry::{Entry, ShaftEntry};
 use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected, solid_geom};
 use super::*;
@@ -219,12 +217,12 @@ impl ServerWorld {
         }
         out
     }
-
     /// One 10 Hz hot-site step: sync, step sites, write matter back.
     pub(super) fn hot_sites_step(&mut self, dt: f64) {
         let discs = self.discover_hot_sites();
         self.hot.members = discs.iter().flat_map(|d| [d.crucible, d.bed]).collect();
-        let Some(densities) = self.items.densities.as_ref() else {
+        let densities_owned = self.items.densities.clone();
+        let Some(densities) = densities_owned.as_ref() else {
             return;
         };
         let table = densities.materials();
@@ -233,16 +231,13 @@ impl ServerWorld {
             self.hot.reduction = Some(None);
         }
         let reduction = self.hot.reduction.as_ref().and_then(|o| o.as_ref());
-        // Saved hearths ride out of the registry while entries are
-        // built (disjoint borrows), and back in below.
+        // Saved hearths ride out while entries build (disjoint borrows), back below.
         let mut pending = std::mem::take(&mut self.hot.pending);
-        // Stashes for beds whose matter is gone are dropped (ids are
-        // never reused, so a dead bed's parcel can only be waste).
+        // Stashes for beds whose matter is gone are dropped (ids are never
+        // reused, so a dead bed's parcel can only be waste).
         pending.retain(|h| self.items.bodies.contains_key(&EntityId(h.bed)));
-        // Entries discovery no longer finds (parked away, unseated)
-        // stash their parcel pending (fix round 1, minor 2): waking
-        // restores it exactly if the bulk still matches, and the
-        // stash itself persists through saves (`persist.rs`).
+        // Dropped entries stash their parcel pending (fix round 1, minor 2):
+        // waking restores it exactly if the bulk still matches (`persist.rs`).
         let mut kept: Vec<Entry> = Vec::with_capacity(self.hot.entries.len());
         for e in self.hot.entries.drain(..) {
             if discs.iter().any(|d| d.key() == e.key()) {
@@ -315,6 +310,7 @@ impl ServerWorld {
             self.hot.entries.retain(|e| !drop_keys.contains(&e.key()));
         }
         self.hot.pending = pending;
+        let routed = self.routed_airflows(dt); // live-hook routing (`heat_live.rs`)
         // Parked flags measured before the step loop's mutable borrow.
         let parked_flags: Vec<bool> = self
             .hot
@@ -333,8 +329,13 @@ impl ServerWorld {
             bed_row: String,
         }
         let mut done: Vec<Done> = Vec::new();
-        for (e, parked) in self.hot.entries.iter_mut().zip(&parked_flags) {
+        for (idx, (e, parked)) in self.hot.entries.iter_mut().zip(&parked_flags).enumerate() {
+            let default_flow = e.site.airflow_m3_s();
+            if let Some(q) = routed[idx] {
+                e.site.set_airflow_m3_s(q);
+            }
             let out = e.step_site(dt, table, *parked);
+            e.site.set_airflow_m3_s(default_flow);
             if !out.asleep {
                 done.push(Done {
                     crucible: e.crucible,

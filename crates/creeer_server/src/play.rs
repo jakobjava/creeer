@@ -17,7 +17,7 @@ mod quarry;
 pub mod record;
 pub mod scenes;
 mod steel;
-mod toolmaking;
+pub(crate) mod toolmaking;
 pub mod walking;
 mod work;
 

@@ -193,22 +193,18 @@ pub(super) fn plan(
     }
 
     // 5. Tangential work on bark lifts it (spud push, drawknife pull,
-    // grazing edge): the grazing seam `|aim · normal| < 0.42` with a real
-    // travel direction, for a wedge edge and a blunt face alike — what
-    // travels along the surface pays the cambium shear, whatever profile
-    // travels. Depth is the workpiece law's bark thickness (the species'
-    // own layer, pack data) scaled by what the tangential work pays
-    // toward separating that layer over the patch: fraction =
-    // clamp(W_tangential / (bark_separation x pi r^2), 0, 1), W_tangential
-    // the tangential share E(1-(aim.normal)^2) of the stroke (the
-    // complement of the wedge branch's E cos^2 bite below). A law stating
-    // no bark thickness never peels here and the contact falls through to
-    // the ordinary rules (a square blunt blow still only bruises at the
-    // wedge gate); a directionless contact (zero aim) likewise falls
-    // through — with nothing travelling tangentially, nothing shears.
+    // grazing edge), wedge or blunt alike — what travels along the
+    // surface pays the cambium shear. Entry and depth are work-driven
+    // (T02 remainder 1 + round-1 B1; no angle seam): fraction prices
+    // the EXCESS of tangential work over the normal share,
+    // clamp((W_tang - W_norm) / (bark_separation x pi r^2), 0, 1) with
+    // W_tang the share E(1-(aim.normal)^2) (complement of the wedge
+    // branch's E cos^2 bite) — only the shear excess over the press/
+    // bite share separates bark. Peel iff fraction > 0; depth = bark
+    // thickness x fraction, shrinking continuously to 0 at the
+    // equal-work boundary and square-on. No bark (or zero aim) falls through.
     if aim != DVec3::ZERO
         && hit.surface == FaceSurface::Bark
-        && aim.dot(hit.normal).abs() < 0.42
         && let Some(thickness) = law.bark_thickness
         && thickness > 0.0
         && thickness.is_finite()
@@ -221,23 +217,29 @@ pub(super) fn plan(
             ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
         };
         let radius = (width * 1.6).clamp(0.10, 0.28);
-        // Fraction of the layer this stroke's tangential work separates
-        // (LAWS 3: energy pays for separation; a pat cannot take the
-        // whole layer). No stated separation: the pass pays its way.
+        // Fraction of the layer the EXCESS tangential work separates
+        // (LAWS 3: only work past the normal share shears cambium; a
+        // pat cannot take the whole layer). A law stating a thickness
+        // states its separation too (validator pairs them); the
+        // unstated branch prices the excess share (2 share - 1), also
+        // 0 at the boundary and square-on.
+        let cos = aim.dot(hit.normal);
+        let share = (1.0 - cos * cos).clamp(0.0, 1.0);
+        let excess = c.energy_j * (2.0 * share - 1.0);
         let fraction = match law.bark_separation {
             Some(g) if g > 0.0 && g.is_finite() => {
-                let cos = aim.dot(hit.normal);
-                let w_tangential = c.energy_j * (1.0 - cos * cos).clamp(0.0, 1.0);
                 let area = std::f64::consts::PI * radius * radius;
-                (w_tangential / (g * area)).clamp(0.0, 1.0)
+                (excess / (g * area)).clamp(0.0, 1.0)
             }
-            _ => 1.0,
+            _ => (2.0 * share - 1.0).clamp(0.0, 1.0),
         };
-        return Ok(SolidCut::Peel {
-            point: hit.point,
-            radius,
-            depth: thickness * fraction,
-        });
+        if fraction > 0.0 {
+            return Ok(SolidCut::Peel {
+                point: hit.point,
+                radius,
+                depth: thickness * fraction,
+            });
+        }
     }
 
     // 6. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.

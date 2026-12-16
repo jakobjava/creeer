@@ -90,10 +90,6 @@ pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     piece.edge = edge_of(solid, grain_m);
     piece
 }
-/// Inner bark's thickness on a laid strip (m): the thickness a peeled bast strip
-/// is laid at (the server's bark laying), a hand-work process constant.
-pub const BARK: f64 = 0.0015;
-
 /// One turn of binding about `haft` and `head` together (m of strip): twice
 /// across haft-plus-head and twice along the head's middle extent, from the
 /// pieces' actual extents (a rod haft's diameter is its middle extent).

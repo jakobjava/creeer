@@ -137,6 +137,43 @@ impl ServerWorld {
             .and_then(|d| d.law_for_solid(solid))
     }
 
+    /// Pre-removal layability check (round-1 minor 6): a peel sized from
+    /// `thickness` can be laid whole — bast row and its density present
+    /// when the wood states one, else a usable density for chips — so a
+    /// refusal leaves the mass in place instead of dropping it post-cut.
+    pub(in crate::world) fn check_peel_layable(
+        densities: Option<&creeer_sim::items::kit::Densities>,
+        wood: &str,
+        thickness: Option<f64>,
+        density: f64,
+    ) -> Result<(), String> {
+        let bast = densities.and_then(|d| {
+            let bast = d.material(wood)?.bark_material.as_deref()?;
+            Some((bast.to_owned(), d.of(bast)?))
+        });
+        if bast.is_some() {
+            return match thickness.filter(|t| *t > 0.0 && t.is_finite()) {
+                Some(_) => Ok(()),
+                None => Err(format!(
+                    "laying bark for {wood}: its law states no bark thickness \
+                     to lay the strip at"
+                )),
+            };
+        }
+        let usable = (density > 0.0 && density.is_finite())
+            || densities
+                .and_then(|d| d.of(wood))
+                .is_some_and(|d| d > 0.0 && d.is_finite());
+        if usable {
+            Ok(())
+        } else {
+            Err(format!(
+                "laying the peel of {wood}: no density for it in the packs \
+                 (missing densities is a load bug, not a density)"
+            ))
+        }
+    }
+
     /// The one strike handler on any solid entity (GS-5): resolve the
     /// struck solid, cast in from behind `at` along `way`, size the contact
     /// (`energy` J, `impulse` N·s, head `locked`) through `apply_contact_hot`,

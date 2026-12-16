@@ -104,7 +104,8 @@ fn steel(wood: &str, energy: f64) -> Contact {
 }
 
 /// Tangential travel on the side hit: mostly along the grain (+Z), banking
-/// 0.2 into the surface, so `|aim · normal| ≈ 0.2 < 0.42` (the grazing seam).
+/// 0.2 into the surface, so `|aim · normal| ≈ 0.2` — shear-dominated,
+/// well past the equal-work boundary where excess tangential work peels.
 fn tangential() -> DVec3 {
     DVec3::new(-0.2, 0.0, 0.98).normalize()
 }
