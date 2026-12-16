@@ -251,7 +251,9 @@ impl TgsContact {
             let vb = self.b.map_or(DVec3::ZERO, |b| tb[b].point_vel(self.arm_b));
             let vrel = va - vb;
             if (vrel - self.normal * self.normal.dot(vrel)).length() > SLIP_HEAT_MIN {
-                self.friction_work_j += (-ft.dot(vrel)).max(0.0);
+                let q = (-ft.dot(vrel)).max(0.0);
+                debug_assert!(q.is_finite(), "warm-start friction work not finite: {q}");
+                self.friction_work_j += q;
             }
             tb[self.a].apply_impulse(imp, self.arm_a);
             if let Some(b) = self.b {

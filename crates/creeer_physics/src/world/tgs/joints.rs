@@ -113,8 +113,10 @@ impl TgsJoint {
             - b.map_or(self.joint.moving[1], |bi| tb[bi].rot * self.joint.moving[1]);
         let va = tb[a].point_vel(arm_a);
         let vb = b.map_or(DVec3::ZERO, |bi| tb[bi].point_vel(arm_b));
-        let cent_a = tb[a].ang.cross(tb[a].ang.cross(arm_a));
-        let cent_b = b.map_or(DVec3::ZERO, |bi| tb[bi].ang.cross(tb[bi].ang.cross(arm_b)));
+        // Capped at one radian per substep: past it the correction's gain exceeds one (omega squared).
+        let omega = |bi: usize| tb[bi].ang.clamp_length_max(1.0 / h);
+        let cent_a = omega(a).cross(omega(a).cross(arm_a));
+        let cent_b = b.map_or(DVec3::ZERO, |i| omega(i).cross(omega(i).cross(arm_b)));
         let err = va - vb + target_v + (cent_a - cent_b) * (0.5 * h);
         let mut k_mat = point_inv_mass_mat(&tb[a], arm_a);
         if let Some(bi) = b {

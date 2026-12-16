@@ -98,3 +98,17 @@ Probe findings (temporary eprintln, reverted; no fix committed):
 Not done: no fix. A `if !finite {0}` guard would hide the solver runaway (forbidden). Next step: find
 what gives body 4 its spin (the 166 rad/s before the first 20 m/s impulse), probably a hinge/joint or
 an arm lever inconsistency in the forge contacts; then a debug_assert!(q.is_finite()) at the accumulation.
+
+## Status 2026-12-16 (forge non-finite friction work: root cause and fix)
+Cause: not a solver runaway in the committed state. A wedged pump board (overlaps 5 mm / 10.7 mm
+against two static bodies) builds contact preloads of 1e4 N s; warm start gives 1e3 to 2.5e4 rad/s;
+`tgs/joints.rs` centripetal term (quadratic in omega) then diverges to inf within 8 sweeps. `World::step_turned`
+(`turn.rs`) redoes that step from saved state, which is why the test passed; the discarded trial's
+friction work stayed in `friction_heat` (q = 1e279) and reached SolidHeat and the save.
+Fix: omega capped at 1/h in the centripetal term; `turn.rs` drops a redone group's trial friction work;
+`debug_assert!(q.is_finite())` at both accumulations. Peak sweep velocity over the test: 3.3e2 (was inf).
+Reservoir forge test identical (46.184 mol, 278 L/min mean, 1113 C). Hinge plank tests on
+branch af28ca (10 hinge tests) pass with and without the fix at its HEAD 54f2eb73: no shatter seen.
+Gate: `cargo xtask fast` stops at 2 creeer_sim rocklaw tests (missing `bite_across` in RockLawDef
+test fixture RON, seam from T03, unrelated). creeer_physics 271 and creeer_server 413 lib tests pass
+(release); tick_budget alone passes (8 and 1).

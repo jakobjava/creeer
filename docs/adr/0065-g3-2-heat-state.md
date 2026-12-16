@@ -2477,3 +2477,25 @@ Perf claim corrected: round 1 measured registry rebuilds at
 moving pump board; the fixed ~22 ms species-parse cost inside every
 rebuild — the larger term, paid by any rebuild in any world — is
 now measured and removed. The round-1 perf gate numbers stand.
+
+## Addendum 2026-12-16: friction-heat accounting and a divergent trial step
+
+**Finding.** In `a_saved_forge_resumes_bit_exact_and_reforms_its_chamber` the hand-pumped pump board
+(6.6 kg, hinged, gripped) sits 5 mm and 10.7 mm into two static neighbours (lower board, nozzle
+tube), a wedge. The accumulated contact impulses ratchet up (jn 0.1 N s at tick 60 to 1e4 N s per
+substep; grip cap is only 575 N). The warm start then hands the board 1e3 to 2.5e4 rad/s at substep 0.
+That is harmless while the sweeps cancel it, but past omega*h = 1 the joint velocity block's
+centripetal term (`tgs/joints.rs`, `0.5*h*omega x (omega x arm)`) has gain above one: each sweep
+multiplied the velocities (1e6, 1e8, 1e22, 1e38, 1e71, 1e139, NaN in eight sweeps). `World::step_turned`
+then saw the turn and redid the step from the saved state, so physics was never wrong on g3 and the
+test passed. But `friction_heat` kept the thrown-away trial's work (q = 1e279, inf), which reached
+SolidHeat and the save ("not a finite number at byte 958").
+
+**Fix.** (1) `tgs/joints.rs`: the centripetal term uses omega capped at 1/h (one radian per substep);
+inert below that. Whole-run peak sweep velocity 3.3e2 (was inf). (2) `turn.rs`: friction work booked by
+a redone group's trial is dropped on redo. (3) `debug_assert!(q.is_finite())` at both friction-work
+accumulations (`tgs/contact.rs` warm start, `tgs/contact/friction.rs`).
+**Numbers.** Reservoir forge test: routed 46.184 mol, 278 L/min mean, bed 1113 C, identical before and
+after (bit for bit in the printed figures). Forge save test passes with debug assertions on.
+**Open.** The wedge preload (fixture overlap of 1.5 cm between static parts and the pump board) still
+ratchets; the redo no longer fires from divergence but preloads of 1e4 remain a doubt.

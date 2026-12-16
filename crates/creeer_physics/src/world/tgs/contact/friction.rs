@@ -55,7 +55,9 @@ impl TgsContact {
         // Dissipated work of this impulse at the contact point (J). The impulse opposes
         // the slip, so this is friction heat, never negative.
         if vt_slip > SLIP_HEAT_MIN {
-            self.friction_work_j += (-imp.dot(vrel)).max(0.0);
+            let q = (-imp.dot(vrel)).max(0.0);
+            debug_assert!(q.is_finite(), "friction work not finite: {q}");
+            self.friction_work_j += q;
         }
         if imp.length_squared() > 0.0 {
             tb[self.a].apply_impulse(imp, self.arm_a);
