@@ -117,6 +117,93 @@ fn peeled_strip_material_matches_the_stem_species() {
     );
 }
 
+/// One tangential spud pass (as `peeled_strip_material_matches_the_stem_species`)
+/// on a fresh world: the laid bast strips and the removed mass (kg).
+fn spud_peel_strips(material: &str, density: f64) -> (Vec<creeer_sim::items::Piece>, f64) {
+    let mut w = super::tests::world();
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    let at = feet + east * 0.5 + up * 1.0;
+    let id = bark_stem(&mut w, material, density, at);
+    let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
+    let spud = super::locked_head::LockedHead {
+        entity: None,
+        profile: creeer_sim::items::ContactProfile::Blunt { tip_radius: 0.02 },
+        hardness_pa: 6.0e9,
+        material: "steel_s235".into(),
+        edge_axis_piece: DVec3::ZERO,
+        mark_style: None,
+    };
+    let way = DVec3::new(-0.2, 0.0, -0.98).normalize();
+    let removed_vol = w
+        .work_entity(
+            Some(ada),
+            id,
+            (pos + DVec3::X * 0.15, way),
+            (50.0, 0.0, &spud),
+        )
+        .map(|d| d.removed_m3)
+        .expect("the tangential pass peels");
+    let strips = w
+        .items
+        .laid
+        .values()
+        .filter_map(|(item, _, _)| match item {
+            creeer_sim::items::Item::Piece(p, _) if p.material.ends_with("bast") => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    (strips, removed_vol * density)
+}
+
+/// T02 remainders 2+3: a laid strip is the size the stem's own bark law
+/// says — thickness the law's `bark_thickness` (spruce 8 mm, oak 20 mm:
+/// distinct values, so no global strip thickness), width the patch
+/// diameter (the spud patch radius floors at 0.10 m, so 0.20 m), length
+/// bounded by that diameter, mass whole.
+#[test]
+fn laid_strip_size_follows_the_stem_law_for_spruce_and_oak() {
+    for (material, density, expect_m) in
+        [("spruce_green", 800.0, 0.008), ("oak_green", 1000.0, 0.020)]
+    {
+        let (strips, removed_mass) = spud_peel_strips(material, density);
+        assert!(!strips.is_empty(), "{material}: the pass lays strips");
+        for strip in &strips {
+            let creeer_sim::items::Form::Block { size } = strip.form else {
+                panic!("a strip is a block, got {:?}", strip.form);
+            };
+            assert!(
+                (size.z - expect_m).abs() <= 1e-12,
+                "{material}: strip thickness {} m, law bark {expect_m} m",
+                size.z
+            );
+            assert!(
+                (size.y - 0.20).abs() <= 1e-12,
+                "{material}: strip width {} m, patch diameter 0.20 m",
+                size.y
+            );
+            assert!(
+                size.x <= 0.20 + 1e-9,
+                "{material}: strip length {} m exceeds patch diameter",
+                size.x
+            );
+        }
+        let laid: f64 = strips.iter().map(|p| p.mass()).sum();
+        assert!(
+            (laid - removed_mass).abs() <= 1e-9,
+            "{material}: strips {laid} kg vs removed {removed_mass} kg"
+        );
+        println!(
+            "{material}: {} strips at {expect_m} m thick, {laid:.6} kg",
+            strips.len()
+        );
+    }
+}
+
 #[test]
 fn a_tiny_removal_from_a_loose_solid_still_lays_its_matter() {
     let mut w = super::tests::world();
@@ -187,7 +274,9 @@ fn a_peel_with_no_bast_row_still_lays_its_mass() {
     wait(&mut w, ada, 10);
     let at = feet + east * 0.5 + up * 0.2;
     let before: std::collections::HashSet<u64> = w.items.laid.keys().copied().collect();
-    w.lay_bark_strip("ghost_wood", 0.25, at);
+    // No bast row: chips at the caller's (the solid's) density, mass whole.
+    w.lay_bark_strip("ghost_wood", 0.25, at, None, 800.0)
+        .expect("no bast row lays chips at the caller's density");
     let laid_mass: f64 = w
         .items
         .laid
@@ -199,5 +288,49 @@ fn a_peel_with_no_bast_row_still_lays_its_mass() {
     assert!(
         drift <= 1e-9,
         "laid {laid_mass} kg vs removed 0.25 kg (drift {drift:.3e})"
+    );
+}
+
+/// T02 remainder 2: with no density anywhere — the wood unknown to the
+/// packs and none supplied, or no densities loaded at all — laying errors
+/// by name (the wood named) instead of inventing a fallback density, and
+/// lays nothing. A caller that knows its solid's density always lays
+/// (the test above); only the density-less path is refused.
+#[test]
+fn a_bastless_peel_with_no_density_anywhere_errors_by_name() {
+    let mut w = super::tests::world();
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    let at = feet + east * 0.5 + up * 0.2;
+    let before: std::collections::HashSet<u64> = w.items.laid.keys().copied().collect();
+    let err = w
+        .lay_bark_strips("ghost_wood", 0.25, at, 0.10, None, None)
+        .unwrap_err();
+    assert!(
+        err.contains("ghost_wood") && err.contains("no density"),
+        "names the wood and the missing density: {err}"
+    );
+    w.items.densities = None;
+    let err = w
+        .lay_bark_strips("spruce_green", 0.25, at, 0.10, Some(0.008), None)
+        .unwrap_err();
+    assert!(
+        err.contains("spruce_green"),
+        "no densities loaded names the wood: {err}"
+    );
+    let laid: Vec<u64> = w
+        .items
+        .laid
+        .keys()
+        .filter(|id| !before.contains(*id))
+        .copied()
+        .collect();
+    assert!(
+        laid.is_empty(),
+        "nothing laid on the density-less path: {laid:?}"
     );
 }

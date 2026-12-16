@@ -210,8 +210,16 @@ impl ServerWorld {
         // Spawn exact mass-conserving chips or bark strip from what was removed: per blow,
         // from the volume this blow actually took (the fall lays no summary chips any more).
         if matches!(outcome.cut, SolidCut::Peel { .. }) && outcome.removed_m3 > 0.0 {
-            self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
-            self.note(by, "a strip of bark came off".into());
+            match self.lay_bark_strip(
+                &species.wood,
+                outcome.removed_m3 * grown.density,
+                hit_world,
+                law.bark_thickness,
+                grown.density,
+            ) {
+                Ok(()) => self.note(by, "a strip of bark came off".into()),
+                Err(why) => self.note(by, why),
+            }
             return Some((hit_world, member));
         }
         if outcome.removed_m3 > 0.0 {
