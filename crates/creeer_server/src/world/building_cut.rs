@@ -302,9 +302,6 @@ fn refresh_hull_halves(
         let mut shapes_new: Vec<creeer_physics::world::shape::Shape> = Vec::new();
         for comp in sub.components_with_law(None) {
             for hull in comp.physics_hulls(about_local) {
-                if shapes_new.len() >= creeer_sim::solid::MAX_PHYSICS_HULLS {
-                    break;
-                }
                 let verts: Vec<DVec3> = hull
                     .vertices()
                     .iter()

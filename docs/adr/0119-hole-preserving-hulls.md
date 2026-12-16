@@ -1,6 +1,6 @@
 # ADR-0119 — Hole-preserving collision hulls: a concavity-bounded cell grouping
 
-Status: **proposed** (phase 1: design and measured prototype; no production
+Status: **phase 2a built** (see the end; phase 1: design and measured prototype; no production
 code changed; phase 2 builds it after the lead approves). 2026-12-16,
 `worktree-agent-a58786a7e0b9e4779`. Follows ADR-0117 (the spin/substep
 finding) and the ADR-0071 addendum (incremental hull derivation).
@@ -268,3 +268,47 @@ Total about one L-plus-L milestone (tasks 2 and 5 carry the risk).
 `concave_overlap_probe`, `concave_pairs_probe`, `concave_ring_probe`,
 `concave_incremental_probe`, `concave_step_probe` and `concave_scaling_probe`
 (add `--features creeer_physics/profile` for the phase split).
+
+## Phase 2a built (2026-12-16): the merge core
+
+Status of the ADR: phase 2a merged into the branch; phase 2b (contact
+reduction) is open. Lead decision recorded: the excess-bounded rule is
+approved (no hull cap for solids; the compounds' per-piece cap stays).
+
+What exists: `data/solid/hulls.ron` (`hull_tolerance`, 1 mm, with a how-to-change
+comment; read once by `solid::hull_tolerance()`); `solid/hulls_merge.rs`
+(plane-side pair screen, exact excess by `Hull::new` of the pair's points,
+least-excess merge with ties by slot, candidate pairs by an x-sweep over
+tolerance-grown boxes, pair results memoised by the two groups' point-sequence
+hashes and kept across cuts); `solid/hulls.rs` (cache and group-hull reuse).
+The rule is "plane screen passes and hull volume minus member cell volumes
+<= 4/3 pi tau^3"; the screen only skips `Hull::new` for pairs whose union
+bulges more than tau past an exposed face plane.
+
+Measured (release, quiet run, 162-cell bench blank, clean-window estimator):
+
+| | result | acceptance |
+|---|---|---|
+| (a) overlap between pieces, four kerf scenes | 0 (< 1e-6 m) | 0 |
+| (a) bore axes inside any hull | none (sum of hull volume minus solid <= hulls x 4.2e-9 m3) | open |
+| (b) fresh derivation | 2.4-2.6 ms (worst 2.5-3.8) | <= 3 ms |
+| (b) warm re-derivation after a stroke | 1.4-1.5 ms (worst 1.6-2.2) | <= 2 ms |
+| (b) warm == fresh, bit for bit | yes (4 strokes, and each piece after the pockets) | yes |
+| (d) grooved-blank worst tick (existing test) | 4.3 ms clean window | <= 5 ms |
+
+Not yet met: (c) a resting carved piece on a bench stays at the phase-1
+2.6-3.2 ms median step (about 170 hulls), far over 0.5 ms; this is the
+contact-reduction work of phase 2b. The hosted post-severance tick under the
+new hulls has no dedicated test yet (phase 2b).
+
+Outcomes that changed (the old hulls bridged emptiness): the cap-8 assertions
+in `bore_prism_punches_hole_...` (now asserts the bores are not bridged),
+`tests_hulls.rs` (cap asserts dropped); `building_cut.rs` no longer stops a
+cut piece's shapes at 8; compound root pieces use the uncapped derivation.
+`world::contact_work_tests::a_clean_log_cleaves_along_grain_into_two_solid_halves`
+(chaotic hosted choreography: swinging an axe along a grain split) now fails
+deterministically: at station 0.10 m the avatar is jolted by 2-3 m/s in the
+first ticks after a blow with the log at rest, and falls, dropping the axe
+(the log's true cracks now stay open for the held axe's collision). Not
+fixed in 2a; to be resolved with phase 2b (held tool against a carved
+target), not by loosening the test.

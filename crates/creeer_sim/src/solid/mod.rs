@@ -17,6 +17,7 @@ mod cavity_tests;
 pub mod clip;
 pub mod codec;
 pub(crate) mod hulls;
+mod hulls_merge;
 pub mod marks;
 #[cfg(test)]
 mod marks_tests;
@@ -47,6 +48,8 @@ mod tests_contact;
 #[cfg(test)]
 mod tests_hulls;
 #[cfg(test)]
+mod tests_merge_hulls;
+#[cfg(test)]
 mod tests_sever_hulls;
 pub mod work;
 
@@ -57,6 +60,7 @@ pub use bonds_load::{
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
+pub use hulls_merge::hull_tolerance;
 pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;

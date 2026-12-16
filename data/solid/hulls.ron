@@ -1,0 +1,10 @@
+// Collision hulls of carved solids (ADR-0119). A solid is a set of convex cells; neighbouring cells
+// merge into one collision hull only while the hull covers no more empty space than a ball of
+// radius `hull_tolerance`: hull volume - the cells' volume <= 4/3 pi tolerance^3. So a hole, notch
+// or kerf wider than the tolerance stays open for collision, and the hull count follows the shape.
+//
+// HOW TO CHANGE IT: edit the one number below (metres). Smaller keeps more hulls (more exact, more
+// contacts to solve); larger bridges narrower gaps. 1 mm is the resting tolerance of a hand fit
+// (a kerf is ~3.5 mm; a bore wall gap far more). The tests pin that no hull overlaps a piece that
+// was cut out of it by more than this.
+(hull_tolerance: 0.001)

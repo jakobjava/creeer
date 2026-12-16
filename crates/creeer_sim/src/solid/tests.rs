@@ -223,9 +223,10 @@ fn bore_prism_punches_hole_and_physics_hulls_obey_strict_budget() {
     let (_, centroid, _) = block.mass_properties();
     let hulls = block.physics_hulls(centroid);
     assert!(!hulls.is_empty());
+    // ADR-0119: no count cap; the bores stay open for collision, so hulls follow the cells.
     assert!(
-        hulls.len() <= MAX_PHYSICS_HULLS,
-        "physics hulls {} exceeded strict budget {MAX_PHYSICS_HULLS}",
+        hulls.len() > MAX_PHYSICS_HULLS,
+        "the bores must not be bridged: {} hulls",
         hulls.len()
     );
 }

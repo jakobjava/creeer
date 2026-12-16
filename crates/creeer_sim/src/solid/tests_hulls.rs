@@ -82,7 +82,7 @@ fn many_cell_blank_cut_ticks_stay_in_tick_budget() {
     // Warm derivation: the blank is already in play (its body exists) before
     // the strokes land, exactly as in the hand-stroke workload.
     let warm = hulls_now(&blank);
-    assert!(!warm.is_empty() && warm.len() <= MAX_PHYSICS_HULLS);
+    assert!(!warm.is_empty());
 
     let windows = 5usize;
     let per_window = 8usize;
@@ -108,11 +108,7 @@ fn many_cell_blank_cut_ticks_stay_in_tick_budget() {
             let t0 = Instant::now();
             let hulls = blank.physics_hulls(centroid);
             let ms = t0.elapsed().as_secs_f64() * 1e3;
-            assert!(
-                !hulls.is_empty() && hulls.len() <= MAX_PHYSICS_HULLS,
-                "stroke {i}: {} hulls broke the {MAX_PHYSICS_HULLS} cap",
-                hulls.len()
-            );
+            assert!(!hulls.is_empty(), "stroke {i}: {} hulls", hulls.len());
             samples_ms.push(ms);
             apply_ms.push(laid);
             worst_ms = worst_ms.max(ms);
@@ -221,7 +217,6 @@ fn stale_hulls_are_never_served_after_a_cut() {
         vol_after < vol_before,
         "hull volume {vol_after:.6} did not drop after shaving the face (was {vol_before:.6})"
     );
-    assert!(after.len() <= MAX_PHYSICS_HULLS);
 }
 
 #[test]
