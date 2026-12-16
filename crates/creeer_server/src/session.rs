@@ -156,9 +156,8 @@ impl Session {
         tick: u32,
     ) {
         let centre = self.centre(world);
-        // One search for both: what may stay, and of that what is near enough to come.
+        // One search for both: what may stay, and of that what is near enough to come (rooted stems never spawn: GS-9).
         let around = grid.around(centre, VIEW * LEAVE);
-        // Rooted stems never spawn as solids (GS-9, until GS-10's wire).
         let near: HashSet<EntityId> = around
             .iter()
             .filter(|(id, p)| {

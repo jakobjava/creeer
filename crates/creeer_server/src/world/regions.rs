@@ -83,6 +83,11 @@ impl ServerWorld {
     /// Takes out every resting island farther than [`lod::PARK`] from every centre.
     fn park(&mut self, centres: &[DVec3]) {
         let mut islands = lod::to_park(&self.world, centres);
+        // A rooted tree is clamped to the world, not matter to park (GS-9): it stays, as statics did.
+        for members in &mut islands {
+            members.retain(|&i| !self.is_rooted_root(self.ids[i]));
+        }
+        islands.retain(|m| !m.is_empty());
         // A fallen person's ragdoll stays: it stands up, or is taken away.
         islands.retain(|members| !members.iter().any(|&i| self.in_ragdoll(self.ids[i])));
         // A bonded island stays too: parking takes bodies out of the world and drops

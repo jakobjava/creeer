@@ -299,6 +299,14 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             .map(|(item, ..)| item.mass())
             .sum::<f64>()
     };
+    // The matter apart from the standing trees (GS-9: neighbours materialise
+    // paced into the solids as she stands there; they are not this crown).
+    let apart = |w: &ServerWorld| {
+        (w.solids.bodies.iter())
+            .filter(|(pid, _)| !w.is_rooted_root(w.compound_root_of(**pid)))
+            .map(|(_, s)| s.mass_properties().0)
+            .sum::<f64>()
+    };
     // A cranked blade at the trunk, spun up, then the trunk fed down
     // through it on the bench (nodes carried rigidly, as the built-board
     // bench carries its board).
@@ -316,10 +324,6 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     put(&mut w, ada, crank_pos);
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
-    // Measured after she stands at the blade (GS-9: standing there
-    // materialises neighbouring trees' pieces into the same solids sum;
-    // from here on the neighbourhood is complete and constant).
-    let before = solids_mass(&w) + laid(&w);
     let nodes0: Vec<DVec3> = w.world.bodies[w.index(id).unwrap()]
         .structure
         .position
@@ -339,6 +343,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
         carry(&mut w, 0.0, 0.0);
         w.step();
     }
+    let before = apart(&w) + laid(&w);
     let mut fed = 0.0;
     for _ in 0..240 {
         fed += 0.05 * DT;
@@ -359,7 +364,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             "branch piece {branch:?} still stands whole after the sawing"
         );
     }
-    let after = solids_mass(&w) + laid_after;
+    let after = apart(&w) + laid_after;
     // Tolerance 2e-3 rel, as on the fed-rod bench: the shared commit
     // rebuild re-derives fragment cells at the first splits (~0.1% once,
     // measured +0.526 kg on 615.7 kg in the direct-hit twin).
