@@ -27,8 +27,9 @@
 //   alternate, a golden angle on), at `angle` (°) from the stem's up. Their bases share what the
 //   stem loses in section across the node (Leonardo's rule).
 // - form: every field required, no code default (LAWS 2): root flare, fluting, trunk curve and
-//   gnarl, the crown-split height fraction, fork spread, droop and tip lift, the leaf card and
-//   its density and tint variation, and `leader_count` (leaders at the split: band 0, band >= 1;
+//   gnarl, the crown-split height fraction and its trunk-top clamp and jitter (`trunk_top_min`,
+//   `trunk_top_max`, `trunk_top_jitter`: 0.45, 0.88, 0.05 for every shipped species), fork
+//   spread, droop and tip lift, the leaf card and its density and tint variation, and `leader_count` (leaders at the split: band 0, band >= 1;
 //   each 0..=4, and (0, 0) exactly when crown_split >= 0.94 takes the single-leader form).
 // - growth: (ring_width, sapwood, bark) in m — the mean width of one year's growth ring
 //   (slow-grown spruce ~1.8 mm, oak ~1.6 mm, birch ~2.8 mm), the sapwood band's thickness
@@ -71,6 +72,10 @@
             trunk_curve: 0.008,
             gnarl: 0.18,
             crown_split: 1.0,
+            // Trunk top at the split: clamp to [trunk_top_min, trunk_top_max] after ± trunk_top_jitter.
+            trunk_top_min: 0.45,
+            trunk_top_max: 0.88,
+            trunk_top_jitter: 0.05,
             // Unused: single-leader early return above the split (crown_split >= 0.94).
             leader_count: (0, 0),
             fork_spread: 0.36,
@@ -104,6 +109,10 @@
             trunk_curve: 0.024,
             gnarl: 0.55,
             crown_split: 0.72,
+            // Trunk top at the split: clamp to [trunk_top_min, trunk_top_max] after ± trunk_top_jitter.
+            trunk_top_min: 0.45,
+            trunk_top_max: 0.88,
+            trunk_top_jitter: 0.05,
             leader_count: (3, 3),
             fork_spread: 0.60,
             branch_droop: 0.14,
@@ -136,6 +145,10 @@
             trunk_curve: 0.030,
             gnarl: 0.35,
             crown_split: 0.64,
+            // Trunk top at the split: clamp to [trunk_top_min, trunk_top_max] after ± trunk_top_jitter.
+            trunk_top_min: 0.45,
+            trunk_top_max: 0.88,
+            trunk_top_jitter: 0.05,
             leader_count: (2, 3),
             fork_spread: 0.54,
             branch_droop: 0.18,
@@ -171,6 +184,10 @@
             trunk_curve: 0.026,
             gnarl: 0.80,
             crown_split: 0.46,
+            // Trunk top at the split: clamp to [trunk_top_min, trunk_top_max] after ± trunk_top_jitter.
+            trunk_top_min: 0.45,
+            trunk_top_max: 0.88,
+            trunk_top_jitter: 0.05,
             leader_count: (3, 3),
             fork_spread: 0.66,
             branch_droop: 0.06,

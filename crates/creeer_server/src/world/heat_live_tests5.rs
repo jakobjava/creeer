@@ -61,7 +61,7 @@ fn two_pumps_step_one_reservoir_once_per_tick() {
 /// p99 <= 2 ms); the formation-scan cost is additionally gated
 /// per scan in the larger reservoir-rig world below.
 #[test]
-fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
+fn hosted_tick_budget_holds_with_live_heat_bookkeeping() {
     let (mut w, f) = stage_forge(true);
     let centre = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
     stage_clamp_pile(&mut w, &f, centre - f.east * 1.6, true, 1);
