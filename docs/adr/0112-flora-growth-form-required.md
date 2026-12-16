@@ -1,4 +1,4 @@
-# ADR-00XX: Flora `growth`/`form` (and `leader_count`) are required pack data
+# ADR-0112: Flora `growth`/`form` (and `leader_count`) are required pack data
 
 Status: proposed (number assigned by the lead at merge). Source:
 `docs/plans/material-data-tasks.md` Row 52 / task T13, from
