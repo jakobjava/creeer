@@ -90,7 +90,6 @@ pub struct ServerWorld {
     /// Its hot sites (G3.2 S2/S3, `hot_site.rs`): derived, stepped at 10 Hz.
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
-    /// Live heat hooks: shaft routing pending/bindings + live enclosures (derived).
     heat_live: heat_live::HeatLive,
 }
 impl ServerWorld {
@@ -248,6 +247,7 @@ mod hands;
 mod heat_live;
 mod heat_live_enclosure;
 mod heat_live_form;
+mod heat_live_shaft;
 #[cfg(test)]
 mod heat_live_tests;
 #[cfg(test)]

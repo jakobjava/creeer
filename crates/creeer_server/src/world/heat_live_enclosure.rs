@@ -314,6 +314,7 @@ pub(super) struct HeatDefaults {
     pub(super) support_slack_m: f64,
     pub(super) cover_reach_m: f64,
     pub(super) contact_margin_m: f64,
+    pub(super) rod_place_tolerance_m: f64,
 }
 
 #[derive(serde::Deserialize)]
@@ -323,6 +324,7 @@ struct HeatDef {
     support_slack_m: f64,
     cover_reach_m: f64,
     contact_margin_m: f64,
+    rod_place_tolerance_m: f64,
 }
 
 impl HeatDefaults {
@@ -348,6 +350,7 @@ impl HeatDefaults {
             support_slack_m: def.support_slack_m,
             cover_reach_m: def.cover_reach_m,
             contact_margin_m: def.contact_margin_m,
+            rod_place_tolerance_m: def.rod_place_tolerance_m,
         }
     }
 
@@ -376,6 +379,7 @@ impl HeatDefaults {
             self.support_slack_m,
             self.cover_reach_m,
             self.contact_margin_m,
+            self.rod_place_tolerance_m,
         ];
         if vals.iter().any(|v| !v.is_finite() || *v < 0.0) {
             return Err("heat: a default is negative or non-finite".to_owned());

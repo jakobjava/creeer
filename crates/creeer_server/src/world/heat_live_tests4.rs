@@ -11,11 +11,9 @@ use super::heat_live_tests::{
 use super::heat_live_tests2::pump_for;
 use super::item_bodies::body_of;
 use super::tests::world;
-use super::tests3::stage_clamp_pile;
 use super::*;
 use creeer_net::message::Command;
 use creeer_sim::items::{Form, Item, Piece};
-use std::time::Instant;
 
 /// R-M8: every heat-live modelling literal lives in the data row;
 /// the shipped file parses to the round-0 values, and broken rows
@@ -28,6 +26,7 @@ fn heat_defaults_live_in_data_and_refuse_when_broken() {
     assert_eq!(shipped.support_slack_m, 0.09);
     assert_eq!(shipped.cover_reach_m, 2.0);
     assert!(shipped.contact_margin_m > 0.0 && shipped.contact_margin_m < 0.01);
+    assert_eq!(shipped.rod_place_tolerance_m, 0.35);
     // Missing field refuses.
     assert!(HeatDefaults::parse("[(cover_thickness_m: 0.15)]").is_err());
     // Negative reach refuses.

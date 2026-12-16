@@ -45,6 +45,8 @@ pub(super) struct HeatLive {
     /// Cumulative shaft backflow moles (negative windows, mol ≥0).
     pub(super) shaft_backflow_mol: f64,
     pub(super) reservoir_steps: u64, // reservoir stage-steps booked (dedup gauge)
+    /// Shaft assemblies formed from crank matter: (axle, free board) -> mech assembly.
+    pub(super) shaft_bound: BTreeMap<(u32, EntityId), u32>,
     /// Per-cluster live enclosure registries (rebuilt on matter change).
     pub(super) clusters: Vec<super::heat_live_enclosure::Cluster>,
     /// Parked-style credit (s) toward the next 1 s enclosure step.
@@ -61,6 +63,7 @@ impl HeatLive {
             shaft_vented_mol: 0.0,
             shaft_backflow_mol: 0.0,
             reservoir_steps: 0,
+            shaft_bound: BTreeMap::new(),
             clusters: Vec::new(),
             enclosure_credit_s: 0.0,
         }
@@ -203,12 +206,8 @@ impl ServerWorld {
 
     /// Binds a shaft chamber assembly's nozzle piece (the join the
     /// routing reads next to the hand path's formed assemblies).
-    /// Shaft *formation* from crank matter is deferred (ADR
-    /// live-hook addendum): assemblies mount through
-    /// `MechWorld::mount_shaft_chamber` as today, and the mounter
-    /// states which piece is its nozzle — the flow itself is never
-    /// stated, it is booked by the chamber law per tick.
-    #[allow(dead_code)] // shaft-showcase/test callers; no production mounter yet
+    /// Production caller: shaft formation (`heat_live_form.rs`)
+    /// mounts the assembly and binds its nozzle at formation.
     pub(super) fn bind_shaft_nozzle(&mut self, assembly: u32, nozzle: EntityId) {
         self.heat_live.shaft_nozzle.insert(assembly, nozzle);
     }

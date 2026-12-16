@@ -18,6 +18,10 @@
 //   centres (m, a stated geometry/perf bound of the feed).
 // - contact_margin_m: shape-gap allowance (m) for solver contact
 //   joins (resting penetration/slop scale of the contact solver).
+// - rod_place_tolerance_m: how far a hand-laid connecting rod's
+//   axis may pass from the crank pin point and still read as
+//   bridged to it (m; measured hand-placement precision of a held
+//   1.6 m rail against board friction, labelled bound).
 [
     (
         cover_thickness_m: 0.15,
@@ -25,5 +29,6 @@
         support_slack_m: 0.09,
         cover_reach_m: 2.0,
         contact_margin_m: 0.002,
+        rod_place_tolerance_m: 0.35,
     ),
 ]

@@ -373,6 +373,7 @@ impl ServerWorld {
             self.chambers[i].transfer_target = Some(target);
             self.chambers[i].flap = flap;
         }
+        self.form_shaft_chambers();
     }
 
     fn register_formed(&mut self, scan: Candidate) {

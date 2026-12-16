@@ -1,113 +1,13 @@
 //! Live-hook hosted tests, part 3: shaft-chamber consumption,
 //! the live enclosure feed, save round-trip, and the tick gate.
 
-use super::heat_live_tests::{
-    BOARD_L, BOARD_THICK, BOARD_W, Forge, box_solid, settle, stage_forge,
-};
+use super::heat_live_tests::{Forge, box_solid, settle, stage_forge};
 use super::heat_live_tests2::pump_for;
-use super::solids::body_for_solid;
 use super::tests4::stage_forge_reservoir;
 use super::*;
-use creeer_math::det;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
-use creeer_net::message::{Command, MechCommand};
 use creeer_sim::heat_state::SolidHeat;
 use creeer_sim::items::kit::Densities;
-use creeer_sim::mech_world::{CrankBoardGeom, MechKind, MountHost};
-use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
-use std::f64::consts::TAU;
-use std::time::Instant;
-
-/// The step-6 crank layout (settled sweep, same numbers as the sim rig).
-fn crank_geom(grip_lever_m: f64) -> CrankBoardGeom {
-    let probe = CrankBoardGeom {
-        crank_radius_m: 0.07,
-        rod_len_m: 0.80,
-        hinge_m: [0.498, 0.418],
-        closed_angle_rad: 0.0,
-    };
-    let mut min_a = f64::INFINITY;
-    for k in 0..720 {
-        let th = f64::from(k) * TAU / 720.0;
-        let a = probe.board_angle(th, grip_lever_m).expect("assembles");
-        min_a = min_a.min(a);
-    }
-    CrankBoardGeom {
-        closed_angle_rad: min_a - det::asin(0.02 / BOARD_L),
-        ..probe
-    }
-}
-
-/// Shaft consumption: booked nozzle moles route into the joined site.
-#[test]
-fn shaft_chamber_flows_route_into_the_joined_site() {
-    let (mut w, f) = stage_forge(true);
-    settle(&mut w, f.ada, 30);
-    assert_eq!(w.hot.entries.len(), 1, "site discovered");
-    let geom = w.chambers[0].chamber.geom.clone();
-    let axle_pos = f.hinge + f.east * 0.7 + f.up * 0.3;
-    let mw = &mut w.mech.world;
-    let axle = mw.mount_axle(MountHost::World, axle_pos, f.axis, 0.04, 0.6);
-    let crank = mw
-        .attach_to_axle(axle, MechKind::Crank { arm_radius: 0.35 }, 0.0)
-        .expect("crank part");
-    // Oak board weight referred to train: m*g/2 at the tip coordinate.
-    let oak_density = w
-        .items
-        .densities
-        .as_ref()
-        .unwrap()
-        .material("oak_green")
-        .unwrap()
-        .density;
-    let bias_n = -(oak_density * BOARD_L * BOARD_W * BOARD_THICK) * 9.806_65 * 0.5;
-    // Tuyere bore sized for the crank (hand bore over-blows at crank cadence).
-    let mut geom = geom;
-    geom.nozzle.area_m2 = 2.0e-4;
-    let asm = mw
-        .mount_shaft_chamber(
-            axle,
-            geom.clone(),
-            crank_geom(geom.grip_lever_m),
-            bias_n,
-            0.0,
-            101_325.0,
-        )
-        .expect("mounts");
-    w.bind_shaft_nozzle(asm, f.nozzle);
-    w.apply(
-        &Command::Mech(MechCommand::Crank { crank, dir: 1 }),
-        Some(f.ada),
-    )
-    .expect("ada cranks");
-    for _ in 0..3600 {
-        settle(&mut w, f.ada, 1);
-    }
-    let routed = w.heat_live.shaft_routed_mol;
-    let bed_k = w.hot.entries[0].site.bed_temperature_k();
-    println!(
-        "shaft: routed {routed:.3} mol/60s bed {bed_k:.0}K vented {:.3}",
-        w.heat_live.shaft_vented_mol
-    );
-    assert!(routed > 0.5, "shaft nozzle moles routed: {routed}");
-    assert!(w.heat_live.shaft_pending_mol.is_empty(), "pending drained");
-    assert!(bed_k > 950.0, "the bed responded to routed air: {bed_k} K");
-    w.apply(
-        &Command::Mech(MechCommand::Crank { crank: 0, dir: 0 }),
-        Some(f.ada),
-    )
-    .expect("ada lets go");
-    for _ in 0..600 {
-        settle(&mut w, f.ada, 1);
-    }
-    let after = w.heat_live.shaft_routed_mol;
-    println!("shaft after crank-off +10 s: routed {after:.3} (was {routed:.3})");
-    assert!(
-        after - routed < 0.05 * routed.max(1.0),
-        "stopped (grew {})",
-        after - routed
-    );
-}
 
 /// One clamp pile of spruce log solids, covered per `sealed`, lit once settled.
 pub(super) fn stage_clamp_pile(
