@@ -1,8 +1,8 @@
 //! The world as a save (split from persist for the 400-line rule):
 //! untouched rooted compounds dematerialise for the save (GS-9).
 
+use super::ServerWorld;
 use super::regions::Tag;
-use super::{DT, ServerWorld};
 use creeer_net::entity::EntityId;
 use creeer_sim::save::{ParkedBody, Save, SavedMachine};
 

@@ -8,7 +8,7 @@ use creeer_physics::world::World;
 use creeer_sim::lod::Island;
 use creeer_sim::planet_gravity;
 use creeer_sim::powerhouse::Powerhouse;
-use creeer_sim::save::{ParkedBody, Save, SavedMachine};
+use creeer_sim::save::Save;
 use creeer_terrain::Terrain;
 use creeer_terrain::edits::{Edit, Edits};
 use std::sync::Arc;

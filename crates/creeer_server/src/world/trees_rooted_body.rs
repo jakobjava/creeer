@@ -52,11 +52,7 @@ impl ServerWorld {
         turn: creeer_math::glam::DQuat,
     ) -> Option<(super::Body, DVec3)> {
         let pieces = super::solids::compound_pieces(&self.solids, root);
-        let Some((mass, centre, inertia)) =
-            super::solids::compound_mass(&self.solids, root, &pieces)
-        else {
-            return None;
-        };
+        let (mass, centre, inertia) = super::solids::compound_mass(&self.solids, root, &pieces)?;
         let stem = self.solids.bodies.get(&root)?.clone();
         let stem = &stem;
         // Stem hulls as contiguous spans of at most 3 ring cells (in build
@@ -81,7 +77,7 @@ impl ServerWorld {
             .get(&root)
             .filter(|c| c.cap == usize::MAX && c.revision == stem.revision)
             .map(|c| c.hulls.clone());
-        let mut hulls = match cached {
+        let hulls = match cached {
             Some(hulls) => hulls
                 .into_iter()
                 .map(|h| h.about(centre - stem_cen))
@@ -170,7 +166,7 @@ impl ServerWorld {
             return false;
         };
         let asleep = self.world.bodies[idx].sleep.asleep;
-        let Some((mut body, centre)) = self.rooted_body(root, root_origin, root_turn) else {
+        let Some((mut body, _centre)) = self.rooted_body(root, root_origin, root_turn) else {
             self.solids.compound_cache.remove(&root);
             return false;
         };

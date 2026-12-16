@@ -331,8 +331,6 @@ impl ServerWorld {
         }
     }
 
-    /// (The test staging entry point is `materialise_now` in `trees_rooted`.)
-
     /// Takes body `id` out of the world (a tree's part replaced by its pieces).
     /// When `id` is a compound root its pieces' solids, poses and foliage go
     /// with it (their bonds drop with it); a non-root piece has no body and

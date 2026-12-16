@@ -14,7 +14,6 @@
 
 use super::trees::{MATERIALISE_NEAR_BODY, MATERIALISE_NEAR_PLAYER};
 use super::*;
-use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::solid::SolidBody;
 use creeer_sim::trees::{Standing, Tree, spine};
 use std::collections::{BTreeMap, BTreeSet};

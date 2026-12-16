@@ -2,7 +2,7 @@
 //! butt, transferring its branches, and hinging the crown.
 
 use super::*;
-use creeer_math::glam::{DQuat, DVec2};
+use creeer_math::glam::DVec2;
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut};
 use creeer_sim::trees::{Tree, spine};

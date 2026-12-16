@@ -8,11 +8,9 @@
 
 use super::strikes::Aim;
 use super::*;
-use creeer_math::glam::{DQuat, DVec2};
-use creeer_physics::world::joint::{Joint, Kind as JointKind};
+use creeer_math::glam::DQuat;
 use creeer_sim::items::{Bulk, Item};
 use creeer_sim::reach;
-use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut};
 use creeer_sim::trees::{Tree, spine};
 
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
