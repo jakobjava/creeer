@@ -202,11 +202,13 @@ fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec
             // tested as soon as its products are known; a failed sign is the
             // same refusal the combined test gave.
             let (cba, dba) = (w1.dot(a_cross), w2.dot(a_cross));
-            if !(cba * dba < 0.0) {
+            let p = cba * dba;
+            if p >= 0.0 || p.is_nan() {
                 continue;
             }
             let (adc, bdc) = (u1.dot(dxc), u2.dot(dxc));
-            if !(adc * bdc < 0.0) || !(cba * bdc > 0.0) {
+            let (p, q) = (adc * bdc, cba * bdc);
+            if p >= 0.0 || p.is_nan() || q <= 0.0 || q.is_nan() {
                 continue;
             }
             let cross = da.cross(db);

@@ -62,6 +62,7 @@ mod sat;
 mod save;
 pub mod shape;
 mod sleep;
+#[cfg(test)]
 mod step_perf_tests;
 mod stepping;
 pub mod strut;

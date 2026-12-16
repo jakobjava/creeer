@@ -105,7 +105,8 @@ impl Hull {
     pub(crate) fn cuboid_arc(half: DVec3) -> std::sync::Arc<Self> {
         use std::collections::HashMap;
         use std::sync::{Arc, Mutex, OnceLock};
-        static CACHE: OnceLock<Mutex<HashMap<(u64, u64, u64), Arc<Hull>>>> = OnceLock::new();
+        type Cache = HashMap<(u64, u64, u64), Arc<Hull>>;
+        static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
         let key = (half.x.to_bits(), half.y.to_bits(), half.z.to_bits());
         let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         let mut guard = cache.lock().expect("cuboid cache poisoned");

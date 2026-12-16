@@ -106,7 +106,11 @@ fn spawn_fragments(world: &mut World) {
     }
     for z in [-0.33, -0.11, 0.11, 0.33] {
         let half = DVec3::new(0.06, 0.05, 0.06);
-        world.add(fragment(half, 1.0, DVec3::new(0.44 + half.x + 0.001, half.y + 0.001, z)));
+        world.add(fragment(
+            half,
+            1.0,
+            DVec3::new(0.44 + half.x + 0.001, half.y + 0.001, z),
+        ));
     }
 }
 
@@ -152,7 +156,10 @@ fn tick_budget_slab_and_fresh_fragments_step() {
                 );
             }
             #[cfg(not(feature = "profile"))]
-            eprintln!("w{window} tick {tick}: {ms:.3} ms contacts {}", world.contacts.len());
+            eprintln!(
+                "w{window} tick {tick}: {ms:.3} ms contacts {}",
+                world.contacts.len()
+            );
         }
         eprintln!("window {window}: worst {worst:.3} ms");
         clean_worst = clean_worst.min(worst);
@@ -175,6 +182,7 @@ fn tick_budget_slab_and_fresh_fragments_step() {
 /// were measured on the base commit (before the step-perf optimisation) and
 /// the optimisation must reproduce them: it reuses work, it never re-decides.
 #[test]
+#[allow(clippy::excessive_precision)] // the pins keep the base run's full digits
 fn slab_and_fragments_poses_pin_to_base() {
     let mut world = stage();
     let settled = world.bodies[0].structure.position[0];
@@ -187,15 +195,51 @@ fn slab_and_fragments_poses_pin_to_base() {
     // re-running: every printed digit matched). Tolerance 1e-9 m only
     // covers cross-machine FP reassociation, not a physics change.
     let want = [
-        (1.64273904659266538e-10, 5.50000000081066823e-2, 8.60062810413317473e-11),
-        (-2.19999999002389368e-1, 1.55000000068776900e-1, -2.19999998976549954e-1),
-        (2.19999999722478079e-1, 1.55000000062947701e-1, -2.19999999199772811e-1),
-        (-2.19999998527490886e-1, 1.55000000116131686e-1, 2.20000000213837227e-1),
-        (2.20000000560993586e-1, 1.54999999982070591e-1, 2.19999999671200264e-1),
-        (5.00999999465907120e-1, 4.99999999465468511e-2, -3.29999999418270962e-1),
-        (5.00999999465907120e-1, 4.99999999465468511e-2, -1.09999999418270947e-1),
-        (5.00999999465907120e-1, 4.99999999465468511e-2, 1.10000000581729040e-1),
-        (5.00999999465907120e-1, 4.99999999465468511e-2, 3.30000000581729069e-1),
+        (
+            1.64273904659266538e-10,
+            5.50000000081066823e-2,
+            8.60062810413317473e-11,
+        ),
+        (
+            -2.19999999002389368e-1,
+            1.55000000068776900e-1,
+            -2.19999998976549954e-1,
+        ),
+        (
+            2.19999999722478079e-1,
+            1.55000000062947701e-1,
+            -2.19999999199772811e-1,
+        ),
+        (
+            -2.19999998527490886e-1,
+            1.55000000116131686e-1,
+            2.20000000213837227e-1,
+        ),
+        (
+            2.20000000560993586e-1,
+            1.54999999982070591e-1,
+            2.19999999671200264e-1,
+        ),
+        (
+            5.00999999465907120e-1,
+            4.99999999465468511e-2,
+            -3.29999999418270962e-1,
+        ),
+        (
+            5.00999999465907120e-1,
+            4.99999999465468511e-2,
+            -1.09999999418270947e-1,
+        ),
+        (
+            5.00999999465907120e-1,
+            4.99999999465468511e-2,
+            1.10000000581729040e-1,
+        ),
+        (
+            5.00999999465907120e-1,
+            4.99999999465468511e-2,
+            3.30000000581729069e-1,
+        ),
     ];
     assert_eq!(world.bodies.len(), want.len());
     for (i, (b, w)) in world.bodies.iter().zip(&want).enumerate() {
