@@ -88,20 +88,6 @@ impl ServerWorld {
         );
     }
 
-    /// [`Self::lay_bark_strips`] at the floor patch (0.10 m): `thickness`
-    /// the stem law's `bark_thickness` the peel was sized from, `density`
-    /// the solid's own (kg/m³), for chips where no bast row is stated.
-    pub(in crate::world) fn lay_bark_strip(
-        &mut self,
-        wood: &str,
-        mass: f64,
-        at: DVec3,
-        thickness: Option<f64>,
-        density: f64,
-    ) -> Result<(), String> {
-        self.lay_bark_strips(wood, mass, at, 0.10, thickness, Some(density))
-    }
-
     /// Bounded bast strips (width a torn ribbon, a quarter of the patch
     /// radius — the radius is 1.6× the face width floored at 0.10 m, so
     /// at the floor the face itself was narrower; length ≤ patch

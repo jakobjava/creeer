@@ -346,7 +346,7 @@ fn peel_depth_shrinks_continuously_to_zero_at_the_equal_work_boundary() {
     let cost = 12.0 * std::f64::consts::PI * 0.28 * 0.28;
     let excess_depth = |theta_deg: f64| {
         let th = theta_deg.to_radians();
-        let cos = th.cos();
+        let cos = creeer_math::det::cos(th);
         let share = (1.0 - cos * cos).clamp(0.0, 1.0);
         0.020 * (241.0 * (2.0 * share - 1.0) / cost).clamp(0.0, 1.0)
     };
@@ -354,7 +354,7 @@ fn peel_depth_shrinks_continuously_to_zero_at_the_equal_work_boundary() {
     for step in 0..=20 {
         let theta = 44.0 + 0.1 * f64::from(step);
         let th = theta.to_radians();
-        let aim = -n * th.cos() + tangent * th.sin();
+        let aim = -n * creeer_math::det::cos(th) + tangent * creeer_math::det::sin(th);
         let observed = match contact_cut(
             &log,
             &law,
@@ -380,7 +380,7 @@ fn peel_depth_shrinks_continuously_to_zero_at_the_equal_work_boundary() {
     }
     // Just past the boundary the peel is a whisker, not the full layer.
     let th = 45.02_f64.to_radians();
-    let aim = -n * th.cos() + tangent * th.sin();
+    let aim = -n * creeer_math::det::cos(th) + tangent * creeer_math::det::sin(th);
     let plan = contact_cut(
         &log,
         &law,

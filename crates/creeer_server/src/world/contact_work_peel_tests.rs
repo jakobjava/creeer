@@ -275,7 +275,7 @@ fn a_peel_with_no_bast_row_still_lays_its_mass() {
     let at = feet + east * 0.5 + up * 0.2;
     let before: std::collections::HashSet<u64> = w.items.laid.keys().copied().collect();
     // No bast row: chips at the caller's (the solid's) density, mass whole.
-    w.lay_bark_strip("ghost_wood", 0.25, at, None, 800.0)
+    w.lay_bark_strips("ghost_wood", 0.25, at, 0.10, None, Some(800.0))
         .expect("no bast row lays chips at the caller's density");
     let laid_mass: f64 = w
         .items

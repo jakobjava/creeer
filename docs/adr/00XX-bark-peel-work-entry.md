@@ -170,7 +170,9 @@ and green.
 
 **B2 — standing radius.** `contact_standing.rs` peel call now passes
 `SolidCut::Peel.radius` from the outcome to `lay_bark_strips` (was the
-wrapper's fixed 0.10 m floor), thickness/density as before. Test:
+wrapper's fixed 0.10 m floor), thickness/density as before; the
+wrapper itself was deleted (its only remaining caller was a test,
+which now calls `lay_bark_strips` at the floor patch directly). Test:
 `laid_strip_size_follows_the_outcome_patch_radius` (width scales
 2.8× from floor to cap, lengths ≤ patch diameter).
 
