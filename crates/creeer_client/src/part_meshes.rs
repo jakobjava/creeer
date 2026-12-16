@@ -8,8 +8,6 @@ use creeer_render::parts::{self, Faces};
 use creeer_render::{Grain, MeshArena, MeshId};
 use std::collections::BTreeMap;
 
-/// The token a log's cut ends and a stump are drawn in (`art-style.md` §3.4).
-const CUT: &str = "wood_cut";
 /// The token deadwood lying about is drawn in: old, greyed wood.
 const DEADWOOD: &str = "timber_weathered";
 /// The token built members are drawn in, until the frame tells their wood (ADR-0041, Limits).
@@ -32,9 +30,7 @@ pub struct PartMeshes {
     /// Each wooden token's part worked round (a pole, a haft) and sawn (a board, a beam).
     round: BTreeMap<u16, MeshId>,
     board: BTreeMap<u16, MeshId>,
-    /// Each species' log (by its index in the forest): its bark and marks on its side, cut wood
-    /// on its ends; and its felled-branch foliage clusters: [clump, tier] × distance LOD.
-    logs: Vec<MeshId>,
+    /// Each species' felled-branch foliage clusters: [clump, tier] × distance LOD.
     foliage: Vec<[[MeshId; creeer_render::tree_mesh::TREE_LODS]; 2]>,
     /// Each species' procedural whole-tree variants (fluted trunks + branches + botanical cards).
     trees: Vec<Vec<TreeVariantMeshes>>,
@@ -108,17 +104,10 @@ impl PartMeshes {
                 out.materials.push((colour.0, k));
             }
         }
-        let cut = index(CUT);
         for s in species.iter() {
             let bark_tok = index(&s.tokens.bark);
             let marks_tok = s.tokens.marks.as_deref().and_then(index);
             let leaves_tok = index(&s.tokens.leaves);
-            let log = bark_tok.zip(cut).map(|(bark, cut)| {
-                arena.add_levels(&parts::cylinder(Faces::log(bark, cut, marks_tok)), round())
-            });
-            if let Some(log) = log.or_else(|| out.logs.first().copied()) {
-                out.logs.push(log);
-            }
             // Felled-branch foliage: the standing builder's spray clusters (clump and tier
             // layouts), one mesh per distance LOD — the same cards a standing crown wears.
             let spec = bark_tok
@@ -291,11 +280,6 @@ impl PartMeshes {
     /// A sawn part of the wooden material coloured `colour`, if it is one.
     pub fn board_of(&self, colour: [u8; 3]) -> Option<MeshId> {
         self.board.get(&self.material(colour)?).copied()
-    }
-
-    /// Species `k`'s log.
-    pub fn log(&self, k: usize) -> Option<MeshId> {
-        self.logs.get(k).copied()
     }
 
     /// Species `k`'s felled-branch foliage cluster of shape `mass` at distance LOD `lod`:

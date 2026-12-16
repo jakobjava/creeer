@@ -2,7 +2,6 @@
 //! 100% data-driven whole-tree instanced variants with Bayer dithered LOD cross-fades,
 //! visible 3D directional felling notches, seamless stumps, and progressive debarked sapwood.
 
-use crate::part_view::{Form, Made, Thing};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
