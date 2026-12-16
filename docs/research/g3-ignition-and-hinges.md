@@ -332,3 +332,17 @@ Repo verification (read from branch g3, head fa060a2d):
 - `crates/creeer_sim/src/powerhouse/mod.rs` (line 189): friction heat booked into `heat.receive`.
 - `docs/research/g3-fire-and-heat.md` section 4.2 and `docs/adr/0065-g3-2-heat-state.md`
   addendum R-B1: solids have no temperature; no kindle command; no hinge fastener.
+
+---
+
+## 7. Lead engineer rulings (2026-12-16, pending user veto)
+
+1. Hinge range comes from geometry (contact stops it), not a data number — generic.
+2. No bought hardware (no prebuilt parts): a hinge is player-made — a leather strap nailed
+   across the joint (historic bellows) or a wooden pin through bored holes. The fastener
+   Kind describes the joint; the matter is what the player fitted.
+3. Char cloth from the player's own clothes: proposed yes; asked the user.
+4. Deterministic spark yield per blow (law 10): yes.
+5. Ember time: target the commonly reported 30 s – 2 min for a bow drill, checked in one
+   test scene; tuned numbers live in data and are recorded in the ADR.
+6. Order: hinge tasks 1–4 first; solid temperature (task 5) is allowed next.
