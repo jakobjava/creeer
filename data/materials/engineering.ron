@@ -18,8 +18,8 @@
 // - flake_plane_tilt: how far a chip's plane tilts toward the blow's across-edge, [0, 2].
 // - flake_extent_cap: the chip's extent cap as a share of the workpiece's largest extent, (0, 1].
 // - flake_patch_factor: the chip's patch span factor, (0, 2].
-// Every row carries today's values: the spruce bite fit and the chert chip fit (calibration.rs,
-// sizing.rs), so behaviour does not move. Non-wood rows inherit them as flagged estimates, not
+// Every row carries today's values: the spruce bite fit and the chert chip fit (docs/adr/00XX-bite-flake-law-fields.md,
+// sizing.rs reads them), so behaviour does not move. Non-wood rows inherit them as flagged estimates, not
 // measurements. A new material: measure or fit each field and cite it in the row's sources.
 [
     (

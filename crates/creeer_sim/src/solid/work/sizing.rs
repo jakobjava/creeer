@@ -7,6 +7,7 @@
 
 use super::VecFallback;
 use super::calibration::*;
+use super::flake_geom::flake_plane;
 use super::patch::*;
 use crate::items::ContactProfile;
 use crate::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
@@ -131,20 +132,9 @@ pub(super) fn plan(
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
-        // Flake length: crack area A = CRACK_SHARE·E/G_c over two L×0.8L faces gives L = √(A/1.6) (a fifth as thick); capped by the solid (0.6× extent, edge span, swept box ≤⅓ vol).
-        let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
-        let vol = solid.volume();
-        let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
-        let edge_span = ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs();
-        flake = flake.min(0.6 * ext.max_element()).min(edge_span.max(0.0));
-        let swept = flake * flake * (0.2 * flake);
-        if swept > vol / 3.0 && swept > 0.0 {
-            flake *= det::cbrt((vol / 3.0) / swept);
-        }
-        let thick = 0.2 * flake;
-        let plane_n = (into + across_edge * 0.55).normalize();
+        // Flake shape and extent: the law's flake fields (flake_geom.rs).
+        let (thick, plane_n, span) = flake_plane(solid, law, c.energy_j, edge, into, across_edge);
         let p = hit.point + into * (thick * 0.4);
-        let span = CHIP_EXTENT_FACTOR * flake * 0.5;
         return Ok(SolidCut::Plane {
             point: p,
             normal: plane_n,
@@ -268,7 +258,8 @@ pub(super) fn plan(
     // Glance-off on fresh surfaces, every orientation: the blade skates
     // when tanθ > μ + bite/m_r. Inside a notch the walls guide the wedge.
     if fresh {
-        let bite = BITE_ACROSS + (BITE_WITH_GRAIN - BITE_ACROSS) * grain_align * grain_align;
+        let bite =
+            law.bite_across + (law.bite_with_grain - law.bite_across) * grain_align * grain_align;
         let mu_eff = c.friction + bite / m_r;
         let crit_cos = 1.0 / (1.0 + mu_eff * mu_eff).sqrt();
         if normal_cos < crit_cos {

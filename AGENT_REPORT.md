@@ -1,40 +1,26 @@
-# T03 (audit rows 33 + 36): bite and flake law fields. Handoff report
+# T03 (audit rows 33 + 36): bite and flake law fields. Report
 
 ## Status
-- STEP A DONE (this branch): the 7 new required fields exist on `MatterLaw`/`LawDef`,
-  `RockLaw`/`RockLawDef`, `AlloyFamily`/`FamilyDef`, and the alloy and kit synthesis paths.
-  Every law row is filled with today's values, so behaviour is unchanged. The code constants
-  (`BITE_ACROSS`, `BITE_WITH_GRAIN`, `CHIP_EXTENT_FACTOR`, and the `sizing.rs` literals) are
-  still in use and are NOT changed yet.
-- STEP B LEFT: switch `sizing.rs` and `calibration.rs` to read the fields, delete the three
-  constants, write the ADR (docs/adr/00XX-bite-flake-law-fields.md), and add the law2 twin-stone
-  and glance-angle tests from the plan.
+- STEP A DONE (d536195d): the 7 required fields exist on the law types (`MatterLaw`, `RockLaw`,
+  `AlloyFamily`) with data rows filled from today's values.
+- STEP B DONE (this commit): the planner reads the 7 fields from the law. The constants
+  `BITE_ACROSS`, `BITE_WITH_GRAIN` and `CHIP_EXTENT_FACTOR` are deleted from `calibration.rs`.
+  No fallback. The flake arithmetic moved to `solid/work/flake_geom.rs` (keeps `sizing.rs` at 391).
+- ADR: `docs/adr/00XX-bite-flake-law-fields.md` (literal 00XX, lead to renumber).
 
-## Fields (all f64, required, range-checked by `law::check_bite_flake`)
-- bite_across, bite_with_grain: [0, 10]. Spruce 1.84 / 2.45.
-- flake_thick_share: (0, 1). Chert 0.2.
-- flake_aspect: (0, 2]. Chert 0.8.
-- flake_plane_tilt: [0, 2]. Chert 0.55.
-- flake_extent_cap: (0, 1]. Chert 0.6.
-- flake_patch_factor: (0, 2]. Chert 0.79 (was CHIP_EXTENT_FACTOR).
+## Behaviour
+- Shipped values equal the old constants, so outcomes are unchanged. Existing pins: spruce glance
+  (`work_tests3.rs`), chert chip sizing (`work_tests2.rs`), law2 invented stone chips.
+- New tests (`solid/work_bite_flake_tests.rs`): shipped values pinned; a made-up wood whose
+  `bite_across` is 50 bites a 70° blow that glances on shipped spruce; a made-up stone whose
+  `flake_thick_share`, `flake_patch_factor`, `flake_plane_tilt` move the kerf, span and normal.
+- Not covered by a new before/after test: alloy chip outcomes (alloy family scalars are the same
+  values as before; no alloy chip pin was added).
 
-## Touched
-- `crates/creeer_materials/src/law.rs` (struct, LawDef, build, check) and the helper moved to
-  `law_flake.rs`, with tests in `law_flake_tests.rs`.
-- `rocklaw.rs` + `data/rocklaw.ron`; `kit_law.rs` (tests moved to `kit_law_tests.rs` to stay under
-  400 lines); `kit_alloy.rs` (mean of constituents, as saw_rip_factor).
-- `alloy.rs`: `law()` moved to `alloy_law.rs` (child module, same impl) to stay under 400.
-  `alloy_def.rs` and `AlloyFamily`/`FamilyDef` get the 7 scalars; `data/materials/alloy_curves.ron`
-  and the alloytest pack get them. This was NOT in the lead's list: the alloy path reads a family
-  curve set, not constituent laws, so the fields are family scalars like `restitution`.
-- `data/materials/engineering.ron`: 32 law blocks, plus a header comment that says what each field
-  means and how to set it for a new material.
-- Test packs: example/oak, example/rocks, alloytest/invented, law2/invented. `membrane_tests.rs`
-  inline law.
+## Constants still in code (process, labelled in flake_geom.rs)
+- `CRACK_SHARE`, the `thick x 0.4` plane offset, the swept-box `vol/3` cap.
 
-## Doubts for the next agent
-- The per-field meaning comments live in the engineering.ron header and the struct docs, not on each
-  of the 32 blocks (only one comment per row was judged too noisy).
-- Non-wood rows and rocks inherit the spruce/chert fits, flagged as estimates in the header.
-- `flake_patch_factor` is an addition to the plan's list (it replaces CHIP_EXTENT_FACTOR).
-- The offset `thick*0.4` and `vol/3` cap are still code (step B decides).
+## Doubts
+- Provenance text of the old bite fit moved out of `calibration.rs`; it lives in the ADR and the
+  `engineering.ron` header now points to the ADR.
+- The alloy path had no direct pin for flake outcomes.
