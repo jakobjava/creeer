@@ -240,13 +240,8 @@ fn a_drag_across_a_piece_switch_resets_the_entry_frame() {
         - branch_pith.first().copied().unwrap_or(DVec3::ZERO))
     .normalize_or(DVec3::Z);
     let total_before: f64 = w.solids.bodies.values().map(|s| s.mass()).sum();
-    // Clamp the crown root for Phase B (the holdfast staging the slab
-    // stream tests use): since GS-8 the crown is one compound body and
-    // still creeps ~6 mm/tick at the branch station in the step
-    // (measured), so an aim resolved after that step misses the
-    // slender branch more often than not. Clamped, the aims judge the
-    // piece switch itself, exactly as Phase A's aims did on the
-    // resting stem.
+    // Clamp the crown root for Phase B (holdfast staging): GS-8 compound
+    // creep ~6 mm/tick (measured) otherwise misses the slender branch.
     if let Some(idx) = w.index(root) {
         w.world.bodies[idx]
             .structure
