@@ -1,4 +1,4 @@
-# ADR-0118 — Hole-preserving collision hulls: a concavity-bounded cell grouping
+# ADR-0119 — Hole-preserving collision hulls: a concavity-bounded cell grouping
 
 Status: **proposed** (phase 1: design and measured prototype; no production
 code changed; phase 2 builds it after the lead approves). 2026-12-16,

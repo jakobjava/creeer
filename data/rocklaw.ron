@@ -37,5 +37,14 @@
     // barely rebounds at low speed, ~0-0.2; 0.1 mid-band estimate, flagged).
     // The old kernel default here was 0.5, unphysical for soil.
     ground_restitution: 0.1,
+    // Bite and flake fields (required; engineering.ron's header says what each means):
+    // today's spruce bite fit and chert chip fit, carried to stone as estimates.
+    bite_across: 1.84,
+    bite_with_grain: 2.45,
+    flake_thick_share: 0.2,
+    flake_aspect: 0.8,
+    flake_plane_tilt: 0.55,
+    flake_extent_cap: 0.6,
+    flake_patch_factor: 0.79,
     sources: "Goodman, Rock Mechanics (UCS/tensile 8-20); ADR-0048 (bore factor); Hankinson 2.0 and energy shares 1.0 are the isotropic nominal (shipped wood laws' Hankinson, unity energy shares), stated so a pack can differ; ratios are flagged estimates where noted",
 )
