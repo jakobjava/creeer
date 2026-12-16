@@ -1,7 +1,7 @@
 //! After a sever, no two pieces' physics hulls may claim the same matter (ADR-0117):
 //! the remainder's merged hulls bulge over the notch the fragment came from.
 
-use super::tests_hulls::{bored_blank, stroke};
+use super::tests_hulls::bored_blank;
 use super::*;
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::narrow;
@@ -14,6 +14,11 @@ pub(super) fn worst_overlap(pieces: &[SolidBody]) -> f64 {
         .iter()
         .map(|p| p.physics_hulls(DVec3::ZERO))
         .collect();
+    worst_overlap_of(&hulls)
+}
+
+/// [`worst_overlap`] for already derived hull sets, one per piece.
+pub(super) fn worst_overlap_of(hulls: &[Vec<Hull>]) -> f64 {
     let pose = Pose {
         position: DVec3::ZERO,
         rotation: creeer_math::glam::DQuat::IDENTITY,
@@ -38,7 +43,7 @@ pub(super) fn worst_overlap(pieces: &[SolidBody]) -> f64 {
 }
 
 /// Four through-kerfs of half-length `h` square about `(cx, cy)`: a square chip parted from the block.
-fn pocket(blank: &mut SolidBody, cx: f64, cy: f64, h: f64) {
+pub(super) fn pocket(blank: &mut SolidBody, cx: f64, cy: f64, h: f64) {
     for (nx, ny) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
         let normal = DVec3::new(nx, ny, 0.0);
         let along = DVec3::new(-ny, nx, 0.0);

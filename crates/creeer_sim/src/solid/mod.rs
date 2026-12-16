@@ -38,6 +38,10 @@ pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_concave_hulls;
+#[cfg(test)]
+mod tests_concave_step;
+#[cfg(test)]
 #[path = "tests_contact.rs"]
 mod tests_contact;
 #[cfg(test)]
