@@ -284,8 +284,11 @@ fn clusters_isolate_house_timber_from_the_clamp() {
         !cluster_of(&w, logs[0]).registry.is_empty(),
         "clamp encloses beside house"
     );
-    // Mutate one house post: only the house cluster rebuilds.
-    w.solids.bodies.get_mut(&posts[0]).expect("post").revision += 1;
+    // Mutate one house post (its matter moves): only the house
+    // cluster rebuilds. (A bare revision bump no longer keys a
+    // rebuild — mark/spec commits must not buy one, round 2.)
+    let post0 = w.index(posts[0]).unwrap();
+    w.world.bodies[post0].structure.position[0] += f.up * 0.10;
     w.heat_live.enclosure_credit_s = 0.0;
     w.enclosure_live_step(1.0);
     assert_eq!(

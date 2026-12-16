@@ -1,17 +1,11 @@
 //! Live enclosure feed (G3.2 live hook, research 5.1/5.5/7.2): the
 //! step-4 registry fed from hosted matter. Fuel lumps are reaction-
-//! row solids (the pile's logs: centre/radius from the solid, the
-//! lump born from its heat state), cover pieces are non-fuel solids
-//! near the pile (bounding spheres, the cheap query of 7.2), and
-//! ports come from coverage alone — deliberately open patches are
-//! uncovered samples at base/top, so no vent entities are stated.
-//! Rebuilt only when the matter key moves (entity set, solid
-//! revisions, quantised centres); stepped at the parked 1 Hz rate
-//! (the same step at dt = 1 s, step 9's measured-rate pattern —
-//! 12 h divergence 0.04 % there), with lump heat synced back into
-//! the solids each step. One fuel material per rebuild (the
-//! registry's stated v1 limit): the dominant pile material wins.
-//! Walls (step 7) stay rig-stated: no wall solids feed this path.
+//! row solids, cover pieces are non-fuel solids near the pile, and
+//! ports come from coverage alone. Rebuilt only when the matter
+//! key moves (entity set, quantised centres/radii — never bare
+//! solid revisions: a mark/spec commit on a member must not buy a
+//! rebuild on its landing tick); stepped at the parked 1 Hz rate,
+//! lump heat synced back each step. Walls stay rig-stated.
 
 use super::heat_live::{AMBIENT_K, AMBIENT_PA, CONTACT_BAND_M};
 use super::*;
@@ -23,10 +17,16 @@ use creeer_sim::fuel::{FuelLump, equiv_radius};
 use creeer_sim::items::kit::Densities;
 use std::collections::BTreeMap;
 
-/// Quantised-centre scale for the rebuild key (2 cm grid, m): a pile
-/// settling by less than this does not re-form its registry.
+/// Quantised-centre scale for the rebuild key (2 cm grid, m).
 const KEY_QUANTUM_PER_M: f64 = 50.0;
-/// Fuel material dominance: counts compared then, ties by name.
+/// Quantised radius for the matter key (cm): mass changes cross a
+/// quantum and rebuild; mark/spec revisions alone do not.
+fn key_radius(r: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
+    let q = (r * 100.0).round() as i64;
+    q
+}
+
 fn key_centre(c: DVec3) -> (i64, i64, i64) {
     #[allow(clippy::cast_possible_truncation)]
     let q = |v: f64| (v * KEY_QUANTUM_PER_M).round() as i64;
@@ -34,10 +34,8 @@ fn key_centre(c: DVec3) -> (i64, i64, i64) {
 }
 
 impl ServerWorld {
-    /// Whether lump `centre` (equiv-sphere radius `r`) rests on
-    /// non-fuel matter: the ground surface within the contact band
-    /// of the sphere's bottom, or a non-fuel solid below within
-    /// bounding-sphere touch. Labelled v1 support geometry.
+    /// Whether lump `centre` (radius `r`) rests on non-fuel matter
+    /// (ground band or a solid below). Labelled v1 geometry.
     fn lump_supported(&self, centre: DVec3, r: f64, fuel: EntityId) -> bool {
         let up = centre.normalize_or(DVec3::Y);
         let ground = self.ground_under(centre);
@@ -214,17 +212,17 @@ impl ServerWorld {
                 .expect("component fuel exists")
                 .0
                 .clone();
-            let mut key: Vec<(EntityId, u32, i64, i64, i64, u8)> = Vec::new();
+            let mut key: Vec<(EntityId, i64, i64, i64, i64, u8)> = Vec::new();
             for f in &comp_fuel {
                 if f.1 != fuel_material {
                     continue;
                 }
                 let (qx, qy, qz) = key_centre(f.2);
-                key.push((f.0, self.solids.bodies[&f.0].revision, qx, qy, qz, 0));
+                key.push((f.0, key_radius(f.3), qx, qy, qz, 0));
             }
             for c in cover.iter().filter(|c| members.contains(&c.0)) {
                 let (qx, qy, qz) = key_centre(c.1);
-                key.push((c.0, self.solids.bodies[&c.0].revision, qx, qy, qz, 1));
+                key.push((c.0, key_radius(c.2.length() * 0.5), qx, qy, qz, 1));
             }
             key.sort();
             let mut sorted_members = members.clone();
@@ -307,7 +305,7 @@ impl ServerWorld {
 #[derive(Debug)]
 pub(super) struct Cluster {
     pub(super) members: Vec<EntityId>,
-    pub(super) key: Vec<(EntityId, u32, i64, i64, i64, u8)>,
+    pub(super) key: Vec<(EntityId, i64, i64, i64, i64, u8)>,
     pub(super) centres: BTreeMap<EntityId, DVec3>,
     pub(super) registry: EnclosureRegistry,
     pub(super) rebuilds: u64,
