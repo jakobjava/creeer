@@ -2237,7 +2237,7 @@ recorded remainder (row updated).
 | Live enclosure (brief 3, 300 s arms) | Sealed: char **5.44 kg**, virgin **0.00 kg**, leak **0.000 m²**; vented: char 0.16 kg, virgin **17.64 kg**, leak **0.488 m²** — step-4 sweep bands held (sealed 5.22/0.00 at 300 s in the sim experiment; vented brands dominate) |
 | Save (brief 5) | Mid-burn save→load: site snapshots equal after equal hot calls and after 600 calls (bit-exact, charge bulk equal); pump geometry **identical** after re-formation (both assemblies); routed flow resumes (5.12 mol in 23 s) |
 | Shaft (interface 2) | Hand-cranked shaft chamber (bore sized 2.0e-4 m²): routed **9.76 mol in 60 s** (~235 L/min), pending drained, bed 950→967 K; crank-off +10 s growth 0.125 mol (coast) |
-| Perf (brief 6) | Idle-world ticks with hooks live: clean 60-tick windows pass the unified estimator (1800 samples searched). Pumping ticks profiled: physics group ~2.6 ms/tick and surroundings ~0.5 ms under machine load dominate; the hooks sit in the unscoped remainder (formation scan + routing + enclosure check/step measured in the hot-sites scope share, ~0.2 ms/tick amortised) |
+| Perf (brief 6) | Idle-world ticks with hooks live (single bellows + one-layer clamp pile, avatar removed — the scene forest form): clean 60-tick windows pass the unified estimator over 7200 samples; unloaded p50 0.52 ms / p99 0.79 ms. Pumping ticks profiled: physics group ~2.6 ms/tick and surroundings ~0.5 ms under load dominate; the hooks sit in the unscoped remainder (formation scan + routing + enclosure check/step measured in the hot-sites scope share, ~0.2 ms/tick amortised) |
 
 ### Measured and rejected
 

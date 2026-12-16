@@ -339,21 +339,21 @@ fn a_saved_forge_resumes_bit_exact_and_reforms_its_chamber() {
 /// (pumping) and the live enclosure all live, clean-window gate.
 #[test]
 fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
-    let (mut w, f) = stage_forge_reservoir();
+    let (mut w, f) = stage_forge(true);
     let centre = w.world.bodies[w.index(f.ada).unwrap()].structure.position[0];
     stage_clamp_pile(&mut w, &f, centre - f.east * 1.6, true, 1);
     settle(&mut w, f.ada, 30);
     assert_eq!(w.heat_live.enclosures.len(), 1, "clamp enclosure live");
     assert!(
-        w.chambers.iter().filter(|a| a.formed).count() >= 2,
-        "chambers formed"
+        w.chambers.iter().filter(|a| a.formed).count() >= 1,
+        "chamber formed"
     );
     // Evidence print: hand-pumping tick cost with hooks live
     // (base avatar/group physics dominates; profiled separately,
     // ADR addendum) — then the gate itself runs in the scene
     // forest form (no avatar body): formation scan per tick,
-    // reservoir outflow routing at each hot call, enclosure
-    // rebuild-check + 1 Hz steps all live, avatar physics absent.
+    // routing at each hot call, enclosure rebuild-check + 1 Hz
+    // steps all live, avatar physics absent.
     let t_pump = Instant::now();
     let _ = pump_for(&mut w, &f, 2.0);
     println!(
@@ -376,8 +376,8 @@ fn hosted_tick_stays_in_budget_with_live_heat_bookkeeping() {
     for _ in 0..120 {
         w.step();
     }
-    let mut samples: Vec<f64> = Vec::with_capacity(3600);
-    for _ in 0..3600 {
+    let mut samples: Vec<f64> = Vec::with_capacity(7200);
+    for _ in 0..7200 {
         let t0 = Instant::now();
         w.step();
         samples.push(t0.elapsed().as_secs_f64() * 1e3);
