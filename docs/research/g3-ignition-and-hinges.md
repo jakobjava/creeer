@@ -346,3 +346,8 @@ Repo verification (read from branch g3, head fa060a2d):
 5. Ember time: target the commonly reported 30 s – 2 min for a bow drill, checked in one
    test scene; tuned numbers live in data and are recorded in the ADR.
 6. Order: hinge tasks 1–4 first; solid temperature (task 5) is allowed next.
+
+**Correction (2026-12-16, lead):** §0's "solids have no temperature" is wrong on g3. `SolidBody`
+carries `heat: SolidHeat` (crates/creeer_sim/src/heat_state.rs, ADR-0065 step 1), and material
+reaction rows already carry `ignition_surface` (crates/creeer_materials/src/reaction.rs). Task 5
+is done; task 7 is partly done (check char-cloth/tinder rows only). Next real gap: task 6.
