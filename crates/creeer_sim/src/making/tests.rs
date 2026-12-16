@@ -167,12 +167,12 @@ fn a_stone_axe_holds_what_its_binding_holds_and_comes_apart_whole() {
         },
     );
     let head = stone("chert", 2600.0);
-    // A bast strip as a peel lays it (0.9 m of 1.5 mm bast, 63 mm wide).
+    // A bast strip as a peel lays it (0.9 m of spruce-law bast, 8 mm, 63 mm wide).
     let binding = Piece::solid(
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.0628, BARK),
+            size: DVec3::new(0.9, 0.0628, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
     let made = bind(haft.clone(), head.clone(), binding.clone(), 20e6, 0.4).unwrap();
@@ -315,7 +315,7 @@ fn a_split_hafted_flake_holds_its_own_blows_into_a_tree() {
                 "spruce_bast",
                 600.0,
                 Form::Block {
-                    size: DVec3::new(0.9, 0.02, BARK),
+                    size: DVec3::new(0.9, 0.02, 0.008), // spruce law bark_thickness (8 mm, packs)
                 },
             );
             let edge = flake.edge;
@@ -364,7 +364,7 @@ fn a_heavy_core_lashed_on_a_long_stick_holds_its_blows_into_a_tree() {
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.02, BARK),
+            size: DVec3::new(0.9, 0.02, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
     let edge = core.edge;

@@ -1,10 +1,5 @@
-//! *toolmaking* (G1.10): four players making their first tool, as a survival player does. Two
-//! stations 3 m out from the spawn, each with a chert core, a basalt hammerstone and two
-//! fresh spruce branches. At each station one player holds the core fast in his hands (a
-//! loose core struck full swing skitters and rolls away) while the other knaps it three
-//! times; then each puts his load down, takes up a branch, graze-peels its bark with a
-//! strike along it, picks the bast up, fastens a flake on as a head with a lashing, and
-//! digs the ground before it with the axe he made, a blow every cycle.
+//! *toolmaking* (G1.10): four players making their first tool, as a survival player
+//! does: knap a core, graze-peel a branch, pick the bast up, lash a flake on, dig.
 
 use super::Play;
 use super::record::Act;
@@ -15,10 +10,11 @@ use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind};
 use creeer_net::message::{Command, Target};
-use creeer_sim::items::{Form, Item, Piece};
+use creeer_sim::items::{Form, Item, Piece, kit::Densities};
 use creeer_terrain::Terrain;
 use creeer_terrain::geology::deposits::tangent_frame;
 use std::sync::Arc;
+use std::{collections::HashSet, sync::OnceLock};
 
 /// How far out the stations are (m), and how far before them the players stand.
 const OUT: f64 = 3.0;
@@ -29,13 +25,12 @@ const KNAP: [u32; 3] = [640, 770, 900];
 const PUT_DOWN: u32 = 1040;
 const TAKE_BRANCH: u32 = 1100;
 const STRIP: u32 = 1120;
-const PICK_BAST: u32 = 1700;
-const BIND: u32 = 1960;
-const DIG_FROM: u32 = 2520;
+const PICK_BAST: u32 = 2700;
+const BIND: u32 = 3000;
+const DIG_FROM: u32 = 3560;
 const EVERY: u32 = 125;
 
-/// Station `k`'s centre on the ground, where its players stand, and the way out. Players
-/// pair up: `k / 2` is the station (two stations for four players).
+/// Station `k`'s centre, stand point and way out (players pair up by `k / 2`).
 fn station(w: &ServerWorld, k: usize) -> (DVec3, DVec3, DVec3) {
     let spawn = w.spawn();
     let (east, north) = tangent_frame(spawn.normalize());
@@ -54,8 +49,7 @@ fn lump(material: &str, density: f64, size: DVec3) -> Item {
     )
 }
 
-/// The world: at each station a core, a hammerstone and two branches, lying (one branch
-/// per player of the pair).
+/// The world: per station a core, a hammerstone and two branches, lying.
 pub fn toolmaking_world(terrain: Arc<Terrain>) -> ServerWorld {
     let mut w = world(terrain);
     for k in 0..2 {
@@ -101,22 +95,48 @@ fn near(
     found.first().map(|f| f.0)
 }
 
+/// Every material id some pack row states as its bark (bast) material.
+pub(crate) fn bast_materials(table: &creeer_materials::MaterialTable) -> HashSet<String> {
+    table
+        .all()
+        .iter()
+        .filter_map(|m| m.bark_material.clone())
+        .collect()
+}
+
+/// The bast ids of the packs this scene's world was built from (base packs).
+fn bast_set() -> &'static HashSet<String> {
+    static SET: OnceLock<HashSet<String>> = OnceLock::new();
+    SET.get_or_init(|| {
+        let d = Densities::from_data(&creeer_data::Data::base()).expect("base packs");
+        bast_materials(d.materials())
+    })
+}
+
+/// Whether a laid thing is bast by pack law (some row's `bark_material`).
+pub(crate) fn is_bast_in(l: &creeer_net::message::Laid, set: &HashSet<String>) -> bool {
+    set.contains(&l.material)
+}
+
+fn is_bast(l: &creeer_net::message::Laid) -> bool {
+    is_bast_in(l, bast_set())
+}
+
 /// How many bast strips lie within `within` m of `at`.
 fn strips_near(play: &Play, k: usize, at: DVec3, within: f64) -> usize {
     play.client(k)
         .laid
         .values()
-        .filter(|l| l.word == "strip" && (l.centre - at).length() < within)
+        .filter(|l| is_bast(l) && (l.centre - at).length() < within)
         .count()
 }
 
-/// The nearest bast strip laid within 2 m of `at` (a peel lays its strips
-/// offset from the branch, some a metre off): its laid id.
+/// The nearest bast strip laid within 2 m of `at`: its laid id.
 fn bast_near(play: &Play, k: usize, at: DVec3) -> Option<u64> {
     play.client(k)
         .laid
         .values()
-        .filter(|l| l.word == "strip")
+        .filter(|l| is_bast(l))
         .min_by(|a, b| {
             (a.centre - at)
                 .length()
@@ -126,14 +146,11 @@ fn bast_near(play: &Play, k: usize, at: DVec3) -> Option<u64> {
         .map(|l| l.id)
 }
 
-/// Aim at the `rank`-th heaviest flake solid near `centre` (under half
-/// a kilo; the core is kilos): the ray as a player casts it, the solid
-/// itself as the fallback aim (a thin flake can slip the ray).
+/// Aim at the `rank`-th heaviest flake solid near `centre`: ray, else solid.
 fn flake_aim(play: &Play, k: usize, centre: DVec3, rank: usize) -> Option<crate::client::Aimed> {
     let client = play.client(k);
     let poses = client.poses();
-    // Held things are no flakes: a peeled branch in hand is a solid of
-    // flake-like mass and would otherwise be aimed at as its own head.
+    // Held things are no flakes (a peeled branch is flake-like in mass).
     let held: Vec<EntityId> = (0..play.players())
         .filter_map(|j| {
             let avatar = play.client(j).welcome.as_ref()?.avatar;
@@ -166,22 +183,18 @@ fn flake_aim(play: &Play, k: usize, centre: DVec3, rank: usize) -> Option<crate:
     })
 }
 
-/// *toolmaking*'s acts this tick.
 pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
     (0..play.players())
         .map(|k| {
             let w = &play.server.world;
             let (centre, stand, out) = station(w, k);
-            // Pairs share a station: the even player holds the core fast
-            // (on the flat spot beside the stand, where a standing player
-            // does not creep), the odd strikes it from behind him.
+            // Pairs share a station: even holds the core, odd strikes it.
             let holder = k % 2 == 0;
             let up0 = centre.normalize();
             let side0 = out.cross(up0).normalize();
             let stand = stand + side0 * 0.9 - if holder { DVec3::ZERO } else { out * 0.9 };
             let me = play.avatar(k);
-            // The ground underfoot: laid bast lies there, ~1 m below the
-            // avatar's centre, outside a search about the centre itself.
+            // Ground underfoot (~1 m below centre): where laid bast lies.
             let ground_me = me - me.normalize() * 0.9;
             let mut act = Act::walk(towards(me, stand, 0.1));
             if apart(me, stand) > 0.5 {
@@ -192,8 +205,7 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
             let stone = |l: &creeer_net::message::Laid| l.word == "stone";
             let command = match t {
                 TAKE => {
-                    // The holder takes the heavier stone (the core, to
-                    // hold fast); the striker the lighter (the hammer).
+                    // Holder takes the core, striker the hammer.
                     let laid = play
                         .client(k)
                         .laid
@@ -233,13 +245,12 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                     })
                 }
                 _ if t >= STRIP
-                    && (t - STRIP).is_multiple_of(200)
+                    && (t - STRIP).is_multiple_of(50)
                     && strips_near(play, k, ground_me, 2.0) < 10 =>
                 {
-                    // Graze-peel the branch in hand: strike its side where
-                    // the swing's way runs along the bark (the player's aim).
-                    // The held branch sways between aim and blow, so this is
-                    // re-aimed every 200 ticks until bast lies there.
+                    // Graze-peel the held branch (re-aimed every 50 ticks
+                    // for sway): strips lay at law thickness (ADR-00XX), so
+                    // players peel more of the branch, station by station.
                     let client = play.client(k);
                     let avatar = client.welcome.as_ref().map(|w| w.avatar);
                     let held = avatar.and_then(|id| w.carried(id));
@@ -248,7 +259,13 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         let pose = poses.get(&hid)?;
                         let c = pose.position;
                         let up = c.normalize();
-                        let axis = (pose.orientation * DVec3::X).normalize();
+                        // Long axis: rod local x; promoted solid's stem local z.
+                        let local = if matches!(client.kinds.get(&hid), Some(Kind::Solid(_))) {
+                            DVec3::Z
+                        } else {
+                            DVec3::X
+                        };
+                        let axis = (pose.orientation * local).normalize();
                         let shoulders = creeer_sim::reach::shoulders(me, up);
                         let r0 = (c - shoulders).normalize();
                         let side = r0.cross(up).normalize();
@@ -256,26 +273,26 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         if way.dot(up) > 0.0 {
                             way = -way;
                         }
-                        // The surface point square to the way (see
-                        // making_tests::graze_target), turned about the
-                        // branch by each attempt: the held branch sways
-                        // between aim and blow, and a re-aimed graze at a
-                        // new facet lands where the last bruised.
+                        // Surface point square to the way (see graze_target), turned
+                        // per attempt for sway; stations walk along the branch.
                         #[allow(clippy::cast_precision_loss)]
-                        let turn = ((t - STRIP) / 200) as f64 * std::f64::consts::FRAC_PI_6;
+                        let attempt = (t - STRIP) / 50;
+                        let turn = attempt as f64 * std::f64::consts::FRAC_PI_6;
                         let normal = (DQuat::from_axis_angle(axis, turn)
                             * way.cross(axis).normalize())
                         .normalize();
+                        let station =
+                            [-0.15, -0.05, 0.05, 0.15][usize::try_from(attempt % 4).unwrap_or(0)];
                         let aimed = crate::client::Aimed {
                             body: Some(hid),
-                            point: c + normal * 0.015,
+                            point: c + normal * 0.015 + axis * station,
                             distance: 0.0,
                             seen: client.drawn_at(),
                         };
                         Some(client.strike_command(aimed))
                     })
                 }
-                _ if (PICK_BAST..PICK_BAST + 200).contains(&t)
+                _ if (PICK_BAST..PICK_BAST + 300).contains(&t)
                     && (t - PICK_BAST).is_multiple_of(10)
                     && play
                         .client(k)
@@ -287,15 +304,13 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         .count()
                         < 4 =>
                 {
-                    // Pick the peeled bast up into a pocket, strip by strip,
-                    // until four lie there (two turns wound from two).
+                    // Pick bast into pockets until four strips lie there.
                     bast_near(play, k, ground_me).map(|id| Command::Pick {
                         loose: id,
                         pocket: true,
                     })
                 }
-                // Each binds his own flake by fastening it with a lashing:
-                // the holder the largest, the striker the next.
+                // Each binds his flake: holder the largest, striker next.
                 BIND => flake_aim(play, k, centre, usize::from(!holder)).map(|a| Command::Fasten {
                     target: Target {
                         body: a.body,
@@ -352,9 +367,7 @@ mod tests {
         println!("{made} tools made, {blows} blows; refused {refused:?}");
         assert_eq!(made, 4, "every player made a tool");
         assert!(blows >= 4 * 3 + 4 * 3, "knapped and dug: {blows} blows");
-        // A client's prediction while knapping (2026-10-28, the user's "30 ms frames"): 120 Newton
-        // iterations in a tick while the struck cores rocked as bodies through their swings, 6 now
-        // they are bodies from their blows on (ADR-0030, amended). A tenth above.
+        // Client prediction while knapping (ADR-0030 amended): a tenth above today's 6.
         assert!(
             knapping <= 7,
             "a client's prediction took {knapping} knapping"

@@ -124,7 +124,7 @@ fn bind_parts() -> (Piece, Piece, Piece) {
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.02, BARK),
+            size: DVec3::new(0.9, 0.02, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
     (haft, head, binding)

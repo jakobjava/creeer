@@ -101,13 +101,11 @@ impl ServerWorld {
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
     }
-    /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
-    /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
         self.world.add(body);
@@ -124,7 +122,6 @@ impl ServerWorld {
         self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
-            // Avatars are in the air and sea as every body is (ADR-0023).
             self.people.insert(id, people::Person::default());
         }
         self.players.push(player);
@@ -231,6 +228,8 @@ mod contact_work;
 mod contact_work_flake_tests;
 #[cfg(test)]
 mod contact_work_peel_tests;
+#[cfg(test)]
+mod contact_work_peel_tests2;
 #[cfg(test)]
 mod contact_work_tests;
 mod courses;

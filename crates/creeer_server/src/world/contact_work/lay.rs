@@ -17,10 +17,8 @@ impl ServerWorld {
     }
 
     /// The loose-matter composition a solid's removed matter lays with:
-    /// its alloy composition where it was born from a pool (round-1
-    /// item 3 — chips off a casting must stay inside the material
-    /// system, not leave as the synthesised id no row resolves), else
-    /// the single material.
+    /// its alloy composition where born from a pool (chips off a casting
+    /// stay in the material system), else the single material.
     pub(in crate::world) fn composition_of(&self, solid: &SolidBody) -> Vec<(String, f64)> {
         if solid.alloy.is_empty() {
             vec![(solid.material.clone(), 1.0)]
@@ -90,40 +88,50 @@ impl ServerWorld {
         );
     }
 
-    /// [`Self::lay_bark_strips`] at the sizing clamp's floor patch (0.10 m).
-    pub(in crate::world) fn lay_bark_strip(&mut self, wood: &str, mass: f64, at: DVec3) {
-        let density = self.items.densities.as_ref().and_then(|d| d.of(wood));
-        self.lay_bark_strips(wood, mass, at, 0.10, density);
-    }
-
-    /// Bounded bast strips (≤ patch diameter, total = removed mass whole);
-    /// no bast row ⇒ bulk chips of the wood (`lay_bulk` mirror).
+    /// Bounded bast strips (width a torn ribbon, a quarter of the patch
+    /// radius — the radius is 1.6× the face width floored at 0.10 m, so
+    /// at the floor the face itself was narrower; length ≤ patch
+    /// diameter, mass whole): as thick as the stem law's bark layer
+    /// (`thickness` m — spruce 8 mm, oak 20 mm). No bast row ⇒ bulk
+    /// chips at `density`; none anywhere is a named error, not a density.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::world) fn lay_bark_strips(
         &mut self,
         wood: &str,
         mass: f64,
         at: DVec3,
         radius: f64,
+        thickness: Option<f64>,
         density: Option<f64>,
-    ) {
+    ) -> Result<(), String> {
         if mass.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-            return;
+            return Ok(());
         }
         let bast = self.items.densities.as_ref().and_then(|d| {
             let bast = d.material(wood)?.bark_material.as_deref()?;
             Some((bast.to_owned(), d.of(bast)?))
         });
         let Some((bast_name, rho)) = bast else {
-            let rho = density
-                .or_else(|| self.items.densities.as_ref().and_then(|d| d.of(wood)))
-                .unwrap_or(450.0);
+            let Some(rho) =
+                density.or_else(|| self.items.densities.as_ref().and_then(|d| d.of(wood)))
+            else {
+                return Err(format!(
+                    "laying the peel of {wood}: no density for it in the packs \
+                     (missing densities is a load bug, not a density)"
+                ));
+            };
             self.lay_wood_chips(wood, rho, mass, at);
-            return;
+            return Ok(());
         };
-        let width = 0.07;
-        let thick = creeer_sim::making::BARK;
-        // Patch diameter; radius is sizing-clamped [0.10, 0.28] at the
-        // call sites, the clamp's floor covers the wrapper's default.
+        let Some(thick) = thickness.filter(|t| *t > 0.0 && t.is_finite()) else {
+            return Err(format!(
+                "laying bark for {wood}: its law states no bark thickness \
+                 to lay the strip at"
+            ));
+        };
+        // Ribbon width a quarter of the patch radius (see doc above);
+        // length bounded by the patch diameter, as before.
+        let width = radius / 4.0;
         let max_len = (2.0 * radius).clamp(0.20, 0.56);
         let total_len = mass / rho / (width * thick);
         let mut count = 1.0;
@@ -153,6 +161,7 @@ impl ServerWorld {
             );
             i += 1.0;
         }
+        Ok(())
     }
 
     /// Lays what one handler pass removed (`removed_m3` m³, `removed_mass`
@@ -162,7 +171,8 @@ impl ServerWorld {
     /// a flaked face lays a flake solid or grit; any other hand removal
     /// lays bulk chips at the hit; a powered removal lays sawdust in the
     /// blade heap or scattered bulk. Returns the hand path's seen note
-    /// where the laying itself names one (flake/grit), else `None`.
+    /// where the laying itself names one (flake/grit), a named laying
+    /// error (a peel that could not be laid), else `None`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lay_removed_matter(
         &mut self,
@@ -187,13 +197,16 @@ impl ServerWorld {
             WorkLay::HeapAt(at) => {
                 if removed_mass > 0.0 {
                     if let SolidCut::Peel { radius, .. } = cut {
-                        self.lay_bark_strips(
-                            material_name,
-                            removed_mass,
-                            hit_world,
-                            *radius,
-                            Some(density),
-                        );
+                        return self
+                            .lay_bark_strips(
+                                material_name,
+                                removed_mass,
+                                hit_world,
+                                *radius,
+                                law.bark_thickness,
+                                Some(density),
+                            )
+                            .err();
                     } else {
                         self.lay_sawdust(composition_before, density, removed_mass, at);
                     }
@@ -203,13 +216,16 @@ impl ServerWorld {
             WorkLay::Scatter => {
                 if removed_mass > 0.0 {
                     if let SolidCut::Peel { radius, .. } = cut {
-                        self.lay_bark_strips(
-                            material_name,
-                            removed_mass,
-                            hit_world,
-                            *radius,
-                            Some(density),
-                        );
+                        return self
+                            .lay_bark_strips(
+                                material_name,
+                                removed_mass,
+                                hit_world,
+                                *radius,
+                                law.bark_thickness,
+                                Some(density),
+                            )
+                            .err();
                     } else {
                         self.lay_bulk_composition(
                             composition_before,
@@ -227,14 +243,16 @@ impl ServerWorld {
             }
             WorkLay::Hand => {
                 if let SolidCut::Peel { radius, .. } = cut {
-                    self.lay_bark_strips(
-                        material_name,
-                        removed_mass,
-                        hit_world,
-                        *radius,
-                        Some(density),
-                    );
-                    return None;
+                    return self
+                        .lay_bark_strips(
+                            material_name,
+                            removed_mass,
+                            hit_world,
+                            *radius,
+                            law.bark_thickness,
+                            Some(density),
+                        )
+                        .err();
                 }
                 if matches!(
                     cut,
@@ -307,9 +325,7 @@ impl ServerWorld {
         let a_w = n_w.cross(e_w);
         let grain = law.grain_size.unwrap_or(0.0);
         // The flake the removed volume was, L × 0.8L × 0.2L: ellipsoid
-        // volume (π/6)·0.16·L³, and a lump cell measures its
-        // ellipsoid's volume, so a lump of these proportions has
-        // exactly the removed mass.
+        // volume (π/6)·0.16·L³, which a lump cell measures exactly.
         let flake_len = creeer_math::det::cbrt(removed_m3 / (std::f64::consts::PI / 6.0 * 0.16));
         let crumbles =
             grain > 0.1 * 0.2 * flake_len || removed_m3 < creeer_sim::solid::clip::MIN_CELL_VOL;
@@ -325,12 +341,9 @@ impl ServerWorld {
                 density,
                 None,
             );
-            // The flake is the parent's own matter severed (the cut
-            // above already removed its mass from the parent): heat
-            // state is intensive, so inheriting it unchanged scales
-            // the carried enthalpy by the flake's mass share exactly
-            // as `heat_state::enthalpy_joules` books severed matter
-            // (G3.2 step 2; a cold-born flake invented the removal).
+            // The flake is the parent's severed matter: heat state is
+            // intensive, so inheriting it scales carried enthalpy by the
+            // mass share (G3.2 step 2; a cold-born flake invented matter).
             flake.heat = solid.heat;
             flake.alloy = alloy_before.to_vec();
             flake.cooling_rate_k_s = solid.cooling_rate_k_s;

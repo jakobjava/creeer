@@ -103,8 +103,7 @@ fn steel(wood: &str, energy: f64) -> Contact {
     }
 }
 
-/// Tangential travel on the side hit: mostly along the grain (+Z), banking
-/// 0.2 into the surface, so `|aim · normal| ≈ 0.2 < 0.42` (the grazing seam).
+/// Tangential travel: mostly along +Z, banking 0.2 in (|aim·normal| ≈ 0.2).
 fn tangential() -> DVec3 {
     DVec3::new(-0.2, 0.0, 0.98).normalize()
 }
@@ -135,11 +134,10 @@ fn wide_wedge(wood: &str, energy: f64) -> Contact {
 
 #[test]
 fn a_tangential_pat_pays_only_the_separation_it_can_afford() {
-    // Round 1: depth = thickness x clamp(W_tang / (G_bark x area), 0, 1),
-    // area = pi r^2 at the branch radius, W_tang = E x (1-(aim.n)^2) —
-    // the tangential share, complement of the wedge branch's E cos^2.
-    // At r = 0.28 m on oak the full layer costs 12 x pi x 0.28^2 = 2.956 J;
-    // a 0.01 J pat buys ~0.3% of it, not the whole 20 mm.
+    // Round 1, amended by round-1 B1: depth = thickness x clamp((W_tang
+    // - W_norm) / (G_bark x area), 0, 1) — only the tangential EXCESS over
+    // the normal share separates bark. At r = 0.28 m on oak the full
+    // layer costs 12 x pi x 0.28^2 = 2.956 J; a 0.01 J pat buys ~0.3%.
     let log = stem("oak_green", 1000.0);
     let hit = side_hit(&log);
     let law = wood_law("oak_green");
@@ -155,7 +153,8 @@ fn a_tangential_pat_pays_only_the_separation_it_can_afford() {
     assert!(matches!(pat.cut, SolidCut::Peel { .. }));
     let cos = tangential().dot(hit.normal);
     let expect = 0.020
-        * (0.01 * (1.0 - cos * cos) / (12.0 * std::f64::consts::PI * 0.28 * 0.28)).clamp(0.0, 1.0);
+        * (0.01 * (2.0 * (1.0 - cos * cos) - 1.0) / (12.0 * std::f64::consts::PI * 0.28 * 0.28))
+            .clamp(0.0, 1.0);
     let depth = peel_depth(&pat);
     println!("0.01 J pat at r=0.28: depth {depth:.6} m (expect {expect:.6})");
     assert!((depth - expect).abs() <= 1e-12, "{depth} vs {expect}");
@@ -276,5 +275,124 @@ fn peel_inset_tracks_law_thickness_at_fixed_patch() {
     assert!(
         (2.0..=3.0).contains(&ratio),
         "inset ratio {ratio} vs thickness ratio 2.5"
+    );
+}
+
+/// T02 remainder 1 (round-1 B1): depth from EXCESS tangential work,
+/// `thickness x clamp((W_tang-W_norm)/(g pi r^2),0,1)` — partially at
+/// 1 J on the wide patch (cost 12·π·0.28² = 2.956 J), shrinking to 0
+/// continuously at the equal-work boundary and square-on.
+#[test]
+fn a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work() {
+    let log = stem("oak_green", 1000.0);
+    let hit = side_hit(&log);
+    let law = wood_law("oak_green");
+    let steep = DVec3::new(-0.6, 0.0, 0.8);
+    assert!(
+        steep.dot(hit.normal).abs() > 0.42,
+        "precondition: past the old 0.42 seam, got {}",
+        steep.dot(hit.normal)
+    );
+    let depth_at = |aim: DVec3| {
+        let plan = contact_cut(&log, &law, hit, aim, DVec3::Y, wide_wedge("oak_green", 1.0))
+            .expect("a work-paying graze peels at any angle");
+        assert!(matches!(plan.cut, SolidCut::Peel { .. }), "{aim:?}");
+        peel_depth(&plan)
+    };
+    let share = |aim: DVec3| {
+        let cos = aim.dot(hit.normal);
+        (1.0 - cos * cos).clamp(0.0, 1.0)
+    };
+    assert!(
+        share(steep) > 0.5,
+        "precondition: shear-dominated, share {}",
+        share(steep)
+    );
+    let cost = 12.0 * std::f64::consts::PI * 0.28 * 0.28;
+    let steep_depth = depth_at(steep);
+    // Excess work: E x (share - (1 - share)) = E x (2 share - 1) at E = 1 J.
+    let expect = 0.020 * ((2.0 * share(steep) - 1.0) / cost).clamp(0.0, 1.0);
+    println!("steep graze depth {steep_depth:.6} m (expect {expect:.6})");
+    assert!(
+        (steep_depth - expect).abs() <= 1e-12,
+        "{steep_depth} vs {expect}"
+    );
+    assert!(
+        steep_depth > 0.0 && steep_depth < 0.020,
+        "partial (fraction < 1), no cliff: {steep_depth} m"
+    );
+    // The tangential graze at the same energy peels deeper in exact
+    // proportion to its EXCESS work (2 share - 1), not its raw share.
+    let tang_depth = depth_at(tangential());
+    let ratio = tang_depth / steep_depth;
+    let expect_ratio = (2.0 * share(tangential()) - 1.0) / (2.0 * share(steep) - 1.0);
+    assert!(
+        (ratio - expect_ratio).abs() <= 1e-9 * expect_ratio,
+        "depth ratio {ratio} vs excess ratio {expect_ratio} (no cliff)"
+    );
+}
+
+/// Round-1 B1 continuity: at 241 J (raw-share fraction saturated) the
+/// depth follows the EXCESS formula exactly across the equal-work
+/// boundary and shrinks to 0 there — no 0→full jump in one 0.1° step.
+/// Sweep aims off the hit's own normal; non-peels read as depth 0.
+#[test]
+fn peel_depth_shrinks_continuously_to_zero_at_the_equal_work_boundary() {
+    let log = stem("oak_green", 1000.0);
+    let hit = side_hit(&log);
+    let law = wood_law("oak_green");
+    let n = hit.normal;
+    let tangent = (DVec3::Z - n * DVec3::Z.dot(n)).normalize();
+    let cost = 12.0 * std::f64::consts::PI * 0.28 * 0.28;
+    let excess_depth = |theta_deg: f64| {
+        let th = theta_deg.to_radians();
+        let cos = creeer_math::det::cos(th);
+        let share = (1.0 - cos * cos).clamp(0.0, 1.0);
+        0.020 * (241.0 * (2.0 * share - 1.0) / cost).clamp(0.0, 1.0)
+    };
+    let mut prev = 0.0_f64;
+    for step in 0..=20 {
+        let theta = 44.0 + 0.1 * f64::from(step);
+        let th = theta.to_radians();
+        let aim = -n * creeer_math::det::cos(th) + tangent * creeer_math::det::sin(th);
+        let observed = match contact_cut(
+            &log,
+            &law,
+            hit,
+            aim,
+            DVec3::Y,
+            wide_wedge("oak_green", 241.0),
+        ) {
+            Ok(plan) if matches!(plan.cut, SolidCut::Peel { .. }) => peel_depth(&plan),
+            _ => 0.0,
+        };
+        let expect = excess_depth(theta);
+        assert!(
+            (observed - expect).abs() <= 1e-12,
+            "at {theta:.1}deg: depth {observed:.6} m, excess formula {expect:.6} m"
+        );
+        assert!(
+            (observed - prev).abs() <= 0.006,
+            "at {theta:.1}deg: depth jump {:.6} m in one step (0 -> full = 0.020)",
+            (observed - prev).abs()
+        );
+        prev = observed;
+    }
+    // Just past the boundary the peel is a whisker, not the full layer.
+    let th = 45.02_f64.to_radians();
+    let aim = -n * creeer_math::det::cos(th) + tangent * creeer_math::det::sin(th);
+    let plan = contact_cut(
+        &log,
+        &law,
+        hit,
+        aim,
+        DVec3::Y,
+        wide_wedge("oak_green", 241.0),
+    )
+    .expect("just past the boundary peels a whisker");
+    let depth = peel_depth(&plan);
+    assert!(
+        depth > 0.0 && depth < 0.002,
+        "45.02deg depth {depth:.6} m must be a whisker (<10% of the 20 mm layer)"
     );
 }
