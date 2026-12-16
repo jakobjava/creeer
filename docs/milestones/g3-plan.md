@@ -82,12 +82,13 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 - **G3.2 (heat and metal) and the symmetry pen start now,** in parallel with the W3 chain and before the G3.1 playtest.
 - Research for all of this: `docs/research/g3-*.md`.
 
-## Status (2026-12-07)
+## Status (2026-12-16)
 
 | Step | State |
 |---|---|
 | First-person look-down fix | Done (`e6c7bc9` on `g3`): headless first-person outfit, pitch-down eye clearance, first-person facing |
 | G3.0 Pen & paper 2D drafting | Done (`docs/adr/0044-pen-and-paper-drafting.md`, bare white paper, Ring tool, bridge-grounding fix `95a9cd4`) |
-| G3.1 Mechanical power & unified physical solids | In progress (`docs/adr/0045-composable-mechanical-power.md`, `docs/adr/0046-unified-solid-interactions.md`): GPU forest perf rescue (`35.2 ms` → `< 10 ms`), shared curved tree skeleton, Option B compound-convex cuttable solids, unified real-`Item` tools, unified `ContactWork`/`Join`/`Take`, deletion of legacy specialized silos |
-| G3.2 Physical heat & casting | Outlined; detailed ADR after G3.1 playtest |
-| G3.3 Play scenes & demo | Pending |
+| G3.1 Mechanical power & unified physical solids | Core merged, in progress (`docs/adr/0045-composable-mechanical-power.md`, `docs/adr/0046-unified-solid-interactions.md`): marks, gear mount, transfer, compound registry (GS-6/8), powered finishes (GS-13), peel/bind (GS-14). Open: `g3-hand-strokes` blocked on a worst tick (≤8 convex hulls bridge holes and kerfs; hole-preserving hull design in progress, proposed ADR, reserved 0117), then `g3-boring`. GS-9 to GS-12 and GS-15 left. Hand-lumber Phase 4 not started |
+| G3.2 Physical heat & casting | Steps 0–9 and S0–S7 merged, live hook in (formation, nozzle routing, enclosure feed). Not yet player-playable: missing hinge fastener (in progress), ignition from friction and sparks (friction heat in progress), board solids the scan can read. Kit has charcoal, clay, leather (raw matter only) |
+| G3.3 Play scenes & demo | Not started |
+| User playtests of G3.1 / G3.2 | None yet |
