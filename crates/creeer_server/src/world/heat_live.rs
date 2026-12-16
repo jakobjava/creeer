@@ -156,10 +156,7 @@ impl HeatLive {
 }
 
 impl ServerWorld {
-    /// Whether `id` is matter a formed chamber assembly stands on
-    /// (its nozzle or bag piece): formed chamber matter stays a
-    /// body while formed (the hot-site matter precedent in
-    /// `lay_resting`).
+    /// Whether `id` is formed chamber matter (stays a body while formed).
     pub(super) fn chamber_matter(&self, id: EntityId) -> bool {
         self.chambers.iter().any(|a| {
             a.formed
