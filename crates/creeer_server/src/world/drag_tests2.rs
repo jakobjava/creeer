@@ -332,7 +332,9 @@ fn a_drag_aim_only_the_outward_cast_resolves_engages_as_a_strike() {
     let (pos, turn) = w.piece_world_pose(slab).expect("slab pose");
     let at_local = DVec3::new(0.5, 0.0, 0.0);
     let at_w = pos + turn * at_local;
-    let centre = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
+    let centre = w.world.bodies[w.index(ada).expect("ada")]
+        .structure
+        .position[0];
     let way = (at_w - centre).normalize_or_zero();
     let solid = w.solids.bodies[&slab].clone();
     let aim_local = (turn.conjugate() * way).normalize_or(DVec3::NEG_Z);

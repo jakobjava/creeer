@@ -132,12 +132,7 @@ impl ServerWorld {
     /// (measured round 10: outward there severs a wedge groove it
     /// should only trench, `drag_tests2`); the fallback belongs to
     /// where the hand aims, not to where the sized cut lands.
-    pub(super) fn resolve_aim(
-        &mut self,
-        id: EntityId,
-        at: DVec3,
-        way: DVec3,
-    ) -> Option<Resolved> {
+    pub(super) fn resolve_aim(&mut self, id: EntityId, at: DVec3, way: DVec3) -> Option<Resolved> {
         self.resolve_inner(id, at, way, &WorkRay::Past, true)
     }
 
