@@ -80,7 +80,7 @@ fn crank_ctx(crank: MechId) -> StepContext {
 /// shaft speed, the slider's place on x(θ) every tick, and no topology
 /// rebuild in the steady tick (discovery is mount/edit work only).
 #[test]
-fn a_mounted_crank_pin_reciprocates_a_built_frame() {
+fn a_mounted_crank_pin_reciprocates_a_built_frame_in_tick_budget() {
     let (mut mw, shaft, pin, crank, slider) = gate_rig();
     let c = crank_ctx(crank);
     let poses = frame_pose(DVec3::ZERO);

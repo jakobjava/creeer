@@ -144,7 +144,10 @@ fn rocklaw_text(hankinson: &str, g_cross: &str, g_shear: &str, sep: &str, saw: &
          bore_factor: 8.3, restitution: 0.3, ground_restitution: 0.1, \
          hankinson_n: {hankinson}, g_cross_ratio: {g_cross}, \
          g_shear_ratio: {g_shear}, separation_ratio: {sep}, \
-         saw_rip_factor: {saw}, sources: \"synthetic test rocklaw\")"
+         saw_rip_factor: {saw}, bite_across: 1.84, bite_with_grain: 2.45, \
+         flake_thick_share: 0.2, flake_aspect: 0.8, flake_plane_tilt: 0.55, \
+         flake_extent_cap: 0.6, flake_patch_factor: 0.79, \
+         sources: \"synthetic test rocklaw\")"
     )
 }
 
