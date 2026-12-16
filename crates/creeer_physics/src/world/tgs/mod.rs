@@ -358,6 +358,12 @@ pub(super) fn step(
     }
 
     commit_bodies(bodies, &tb);
+    // Friction heat of the sliding contacts, in world body indices.
+    for c in cm.iter().filter(|c| c.friction_work_j > 0.0) {
+        contacts
+            .friction_j
+            .push((group[c.a], c.b.map(|b| group[b]), c.friction_work_j));
+    }
     manifold::write_back(&cm, contacts, dt, h, group, warm_out);
     joints::write_back(&jts, &mut contacts.joints.list, dt);
 }

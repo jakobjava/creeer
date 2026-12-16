@@ -16,6 +16,8 @@ mod detect;
 pub mod frame;
 mod friction;
 #[cfg(test)]
+mod friction_heat_tests;
+#[cfg(test)]
 mod friction_tests;
 pub mod grip;
 #[cfg(test)]
@@ -116,6 +118,9 @@ pub struct World {
     pub contacts: Vec<Contact>,
     /// The groups of the last step: their bodies and contacts (members index the bodies).
     groups: Vec<(Vec<usize>, Contacts)>,
+    /// Friction heat booked since the last [`World::drain_friction_heat`]: (body a, body b
+    /// or ground, J). Kept across substeps within one world step.
+    friction_heat: Vec<(usize, Option<usize>, f64)>,
     /// Joints between bodies, or bodies and the world (`joint.rs`).
     joints: Vec<joint::Joint>,
     /// Pairs of bodies that pass through each other beyond a joint's (a ragdoll's limbs). Not
@@ -151,6 +156,7 @@ impl World {
             static_surface: Surface::CONCRETE,
             contacts: Vec::new(),
             groups: Vec::new(),
+            friction_heat: Vec::new(),
             left: Left::default(),
             joints: Vec::new(),
             passing: Vec::new(),
@@ -282,7 +288,8 @@ impl World {
             }
         }
         let mut groups = Vec::with_capacity(stepped.len());
-        for (group, contacts, anchors) in stepped {
+        for (group, mut contacts, anchors) in stepped {
+            self.friction_heat.append(&mut contacts.friction_j);
             self.leave(&group, &contacts);
             self.anchors.extend(anchors);
             groups.push(group.clone());
@@ -307,6 +314,11 @@ impl World {
     /// Whether body `b` is stepped in this (sub)step (`only`).
     fn in_step(&self, b: usize) -> bool {
         self.only.as_ref().is_none_or(|only| only[b])
+    }
+
+    /// Takes the friction heat booked since the last call (reusing the buffer).
+    pub fn drain_friction_heat(&mut self) -> std::vec::Drain<'_, (usize, Option<usize>, f64)> {
+        self.friction_heat.drain(..)
     }
 
     /// The groups of the last step: bodies (indices) joined by contacts, stepped together.

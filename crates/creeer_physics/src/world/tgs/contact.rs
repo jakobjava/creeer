@@ -17,6 +17,10 @@ pub(super) enum Report {
 }
 
 /// One point of a TGS contact manifold.
+/// Tangential slip (m/s) below which friction books no heat: the solver's own kinetic
+/// slip threshold (`solve_friction`), so creep at rest stays heat-free.
+pub(super) const SLIP_HEAT_MIN: f64 = 0.02;
+
 pub(super) struct TgsContact {
     pub a: usize,
     pub b: Option<usize>,
@@ -48,6 +52,9 @@ pub(super) struct TgsContact {
     pub jt2: f64,
     pub j_twist: f64,
     pub jn_total: f64,
+    /// Friction work this step (J) dissipated by sliding at this contact (`friction.rs`).
+    /// Zero while resting.
+    pub friction_work_j: f64,
     pub(super) vel_bias: f64,
     arm_a: DVec3,
     arm_b: DVec3,
@@ -104,6 +111,7 @@ impl TgsContact {
             jt2: 0.0,
             j_twist: 0.0,
             jn_total: 0.0,
+            friction_work_j: 0.0,
             vel_bias: 0.0,
             arm_a: DVec3::ZERO,
             arm_b: DVec3::ZERO,
@@ -233,9 +241,18 @@ impl TgsContact {
         }
     }
 
-    pub fn apply_warm_start(&self, tb: &mut [TgsBody]) {
+    pub fn apply_warm_start(&mut self, tb: &mut [TgsBody]) {
         if self.jn > 0.0 {
             let imp = self.normal * self.jn + self.t1 * self.jt1 + self.t2 * self.jt2;
+            // The warm start delivers the friction of the previous substep: its work counts
+            // here, as the solve's own increments alone leave most of the slide out.
+            let ft = self.t1 * self.jt1 + self.t2 * self.jt2;
+            let va = tb[self.a].point_vel(self.arm_a);
+            let vb = self.b.map_or(DVec3::ZERO, |b| tb[b].point_vel(self.arm_b));
+            let vrel = va - vb;
+            if (vrel - self.normal * self.normal.dot(vrel)).length() > SLIP_HEAT_MIN {
+                self.friction_work_j += (-ft.dot(vrel)).max(0.0);
+            }
             tb[self.a].apply_impulse(imp, self.arm_a);
             if let Some(b) = self.b {
                 tb[b].apply_impulse(-imp, self.arm_b);

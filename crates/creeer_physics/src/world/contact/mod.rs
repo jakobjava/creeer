@@ -246,6 +246,9 @@ pub struct Contacts {
     /// `friction.rs`). Kept beside the contacts: most contacts have none, and a larger
     /// `Contact` made every step slower.
     carried: Vec<Option<[Carried; 2]>>,
+    /// Friction heat of the steps since the last drain: (body a, body b or ground, J),
+    /// one entry per sliding contact per step (`tgs::step`). Read by the world.
+    pub friction_j: Vec<(usize, Option<usize>, f64)>,
     beta: f64,
     /// How each contact's gap is measured (empty: all against their frozen plane).
     measures: Vec<Measure>,
@@ -298,6 +301,7 @@ impl Contacts {
             list,
             patches,
             carried: Vec::new(),
+            friction_j: Vec::new(),
             measures,
             references: Vec::new(),
             point_references: Vec::new(),

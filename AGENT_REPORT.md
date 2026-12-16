@@ -34,3 +34,22 @@ Status: VERIFIED NOT PRESENT. Design written. Code not started (context budget).
 - Implement steps 1 to 5, add the ADR-0065 addendum, run `cargo xtask fast` (log to target/agent-tmp).
 - The unresolved doubt: conduction inward only runs when a Lump is stepped, and solids outside
   enclosures are not stepped each tick. The surface-node-first rule may need a per-solid lump step.
+
+## Status 2026-12-16 (partial implementation)
+Done (physics side, heat-agnostic):
+- `TgsContact.friction_work_j`: per-contact dissipated work `max(0, -imp·vrel)` in `solve_friction`,
+  plus the warm-start friction work in `apply_warm_start` (the warm start delivers most of a steady
+  slide; without it the books were 0.03 J against 1836 J lost). Counted only while tangential slip
+  exceeds `SLIP_HEAT_MIN` = 0.02 m/s (the solver's own kinetic-slip threshold), so creep at rest books nothing.
+- `Contacts.friction_j` filled per step in `tgs::step`; `World` appends it in `step_found` and exposes
+  `World::drain_friction_heat()` (buffer reused, drained by the server each world step).
+- Tests `world/friction_heat_tests.rs`: a block sliding on a 40 degree plane books the energy it loses
+  (within 5%, measured ~1836 J); a block at rest on 20 degrees books nothing after the landing transient.
+
+Not done (next steps):
+- Server booking into SolidHeat surface nodes (split by effusivity, sqrt(k rho c)); no code yet.
+- Active-heat list and per-solid lump stepping (conduction inward), tolerance in the heat data file.
+- Perf test `tick_budget` with 200 resting solids + one sliding pair; ADR-0065 addendum.
+- Bit-identical proof: the accumulated values are never written back into body state, so outcomes are
+  unchanged by construction; existing physics tests in the gate are the check.
+- Doubt: friction work inside the deformable/impact `substep` path in `stepping.rs` is not booked.
