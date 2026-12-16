@@ -66,14 +66,17 @@ Before (`contact_work::lay_bark_strips`): every species' strips laid
 the peel (spruce removes 8 mm, strips lie 1.5 mm); the no-bast fallback
 density was `.unwrap_or(450.0)`.
 
-After: width is the patch diameter `(2·radius).clamp(0.20, 0.56)` at the
-call site — the same derivation length already used, so a piece of the
-peeled sheet is at most patch-sized in both dimensions — and thickness
-is the stem law's `bark_thickness`, passed by the caller that sized the
-peel from its law (`lay_removed_matter`'s `law`, the standing-tree
-handler's resolved law). Length is still solved from the removed mass
-(bounded by the patch diameter, mass whole to float rounding), so strip
-mass still equals removed mass.
+After: width is the patch radius at the call site — the tool-face scale
+sizing derives the patch from (`width·1.6` clamped [0.10, 0.28]) — and
+thickness is the stem law's `bark_thickness`, passed by the caller that
+sized the peel from its law (`lay_removed_matter`'s `law`, the
+standing-tree handler's resolved law). Length is still solved from the
+removed mass (bounded by the patch diameter, mass whole to float
+rounding), so strip mass still equals removed mass. Width at the patch
+*diameter* was measured first and rejected: 0.20 m-wide strips refuse
+every pocket (packs' largest is 0.18 m), which broke hand toolmaking
+(`made_tools_tests2`, play toolmaking) — the radius width keeps the
+hand strip pocketable while still deriving from the patch geometry.
 
 The fallback density is gone: no bast row ⇒ bulk chips at the caller's
 density — the struck solid's own density (always carried by the solid;
@@ -87,7 +90,7 @@ its 0.25 kg whole as chips, now at the caller-supplied solid density
 unchanged).
 
 Evidence: `laid_strip_size_follows_the_stem_law_for_spruce_and_oak`
-(spruce strips 8 mm thick, oak 20 mm, both 0.20 m wide at the floor
+(spruce strips 8 mm thick, oak 20 mm, both 0.10 m wide at the floor
 patch, lengths ≤ patch diameter, Σmass drift ≤ 1e-9 kg) and
 `a_bastless_peel_with_no_density_anywhere_errors_by_name` (unknown wood
 with no supplied density, and no densities loaded at all, both error by
@@ -120,7 +123,7 @@ it came from), not claims about the law thickness.
 |---|---|---|
 | Keep 0.42 gate, meter depth only inside it | Rejected (this ADR) | The cliff is the brief's remainder 1: a work-paying graze just past the seam bruised/notched instead of peeling partially. |
 | Literal `fraction > 0` entry (no competition condition) | Measured and rejected | Sim lib: 549 passed, 14 failed — square wedge/blunt on bark peeled (facet normal ~15° off square aim; ~0.3 J separation cost saturates at ordinary blow energies), breaking brief-pinned square-blunt-bruise and notch/cleave/felling pins. Server: 1 J square tap peeled 1.9e-4 m³ instead of the pinned whisker notch. The shipped rule adds the equal-work competition (`W_tang ≥ W_norm`), which keeps all pinned tests and the new below-seam test. |
-| Strip width = patch radius | Rejected | Length already derives from the patch diameter; width from the same bound keeps every laid piece ≤ patch-sized with one derivation. |
+| Strip width = patch diameter | Measured and rejected | 0.20 m-wide strips refuse every pocket (largest pack pocket 0.18 m): `made_tools_tests2` ("fits no pocket (20 × 7 × 1 cm)") and play toolmaking (0 tools made) failed in the full gate. Width = patch radius instead; length bound stays the diameter. |
 | Keep 450 kg/m³ fallback for unknown woods | Rejected | An invented density in production code (LAWS 2). Density-less laying now errors by name; density-full callers (every real peel) still never drop mass. |
 
 ## Cost, save, protocol
