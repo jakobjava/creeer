@@ -260,7 +260,7 @@ fn invented_species_row_converts_in_the_shaft_with_no_code_change() {
 }
 
 #[test]
-fn shaft_step_meets_the_hot_site_budget() {
+fn shaft_step_meets_the_hot_site_tick_budget() {
     // T8: four rig-scale shafts at 10 Hz inside 1.2 ms (clean-window
     // estimator, strata/S3 precedent: 60-round windows, first whose
     // maximum round is <= budget passes; no mean, no ignore).
