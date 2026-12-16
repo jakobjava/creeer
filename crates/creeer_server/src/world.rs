@@ -32,30 +32,22 @@ pub struct ServerWorld {
     pub world: World,
     pub planet: String,
     pub tick: u64,
-    /// Per body: its id, and the player whose avatar it is.
-    ids: Vec<EntityId>,
+    ids: Vec<EntityId>, // per body: its id
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
     spawn: DVec3,
     surroundings: Surroundings,
-    /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
     returning: std::collections::VecDeque<(Body, regions::Tag)>,
-    /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// Legs' reactions this step, and the players' characters as people.
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
-    /// Every entity's age (G1.3c, `ageing.rs`).
-    ages: ageing::Ages,
-    /// How each player's character looks, by name (G1.3e, `looks.rs`).
+    ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
-    /// The hand-tool spawn recipes (G1.4c, W3-4); a tool in hand is an ordinary carried item.
     tools: Vec<creeer_sim::tools::Recipe>,
-    /// Where the bodies near players were, for what they reach for (G1.4d, `reach.rs`).
     history: history::History,
     /// The swings on their way this tick (G1.4e, `strikes.rs`), and what each player carries (G1.4f, `carry.rs`).
     swings: Vec<strikes::Swinging>,
