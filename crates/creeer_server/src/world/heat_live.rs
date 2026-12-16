@@ -1,28 +1,19 @@
-//! Live heat hooks (G3.2 live-hook task, research 6.2/5.5): the
-//! nozzle flow a chamber books is routed into the hot site its
-//! nozzle physically joins. Hand assemblies book through the hands
-//! path (`world/chamber.rs`); shaft chambers book per tick through
-//! `ChamberFlow` records (`mech_world`, step 6) — both accumulate
-//! moles here between the site's 10 Hz steps and replace the site's
-//! stated airflow for exactly those steps (m3/s at ambient
-//! conditions, the quantity `HotSite::step` consumes). The persisted
-//! airflow stays the unjoined default: routing derives each step
-//! and restores the default after (save HOTS round-trips the
-//! default, never a routed value). Unjoined nozzle flow vents to
-//! ambient (booked, never routed). One chamber reaches at most one
-//! site per step (the first joined entry in discovery order).
+//! Live heat hooks: booked nozzle flow routed into the joined hot
+//! site. Hand assemblies book via the hands path; shaft chambers
+//! via `ChamberFlow` records — both accumulate moles between the
+//! site's 10 Hz steps and replace its stated airflow for those
+//! steps only (persisted default restored after; save HOTS
+//! round-trips the default). Unjoined flow vents (booked). One
+//! chamber reaches at most one site per step.
 //!
-//! Join rule (stated in ADR-0065 live-hook addendum): the nozzle
-//! piece body touches the site's bed bulk body — centre distance
-//! within the sum of bounding radii plus the resting-contact band
-//! (`heat_live_form::bodies_touch`, the enclosure registry's contact
-//! form). Proximity alone is not a join; a joined nozzle in mid-air
-//! routes nothing. Ambient conversion: moles at 101325 Pa /
-//! 293.15 K (the world's stated air, `hot_site_build`), the same
-//! constants the step-8 scene converts with.
+//! Join = actual shape contact (`World::touching` within the data
+//! margin): nozzle piece against the site's bed bulk. Proximity
+//! alone is not a join. Ambient: 101325 Pa / 293.15 K.
 
 use super::hot_site_parked::PARKED_DT_S;
 use super::*;
+use creeer_data::Data;
+use creeer_data::merge::{Step, ron_list};
 use creeer_net::entity::EntityId;
 use creeer_sim::enclosure::EnclosureRegistry;
 use creeer_sim::mech_world::ChamberFlow;
@@ -36,13 +27,102 @@ pub(super) const AMBIENT_PA: f64 = 101_325.0;
 /// rule's stated measurement tolerance (`hot_site_seat.rs`).
 pub(super) const CONTACT_BAND_M: f64 = 0.03;
 
+/// Heat-live modelling bounds from `data/heat.ron` (LAWS 2: no
+/// physical literal in heat code; a missing/broken row refuses at
+/// load). Sources per value in the data file header.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HeatDefaults {
+    pub(super) cover_thickness_m: f64,
+    pub(super) cover_conductivity_w_per_m_k: f64,
+    pub(super) support_slack_m: f64,
+    pub(super) cover_reach_m: f64,
+    pub(super) contact_margin_m: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct HeatDef {
+    cover_thickness_m: f64,
+    cover_conductivity_w_per_m_k: f64,
+    support_slack_m: f64,
+    cover_reach_m: f64,
+    contact_margin_m: f64,
+}
+
+impl HeatDefaults {
+    /// Parses the defaults list text (exactly one row).
+    #[allow(dead_code)] // test-facing parse (from_data is production)
+    pub(super) fn parse(text: &str) -> Result<Self, String> {
+        let defs: Vec<HeatDef> = ron_list(text).map_err(|e| format!("heat: {e}"))?;
+        let [def] = defs.as_slice() else {
+            return Err(format!(
+                "heat: expected exactly one defaults row, got {}",
+                defs.len()
+            ));
+        };
+        let out = Self {
+            cover_thickness_m: def.cover_thickness_m,
+            cover_conductivity_w_per_m_k: def.cover_conductivity_w_per_m_k,
+            support_slack_m: def.support_slack_m,
+            cover_reach_m: def.cover_reach_m,
+            contact_margin_m: def.contact_margin_m,
+        };
+        out.check()?;
+        Ok(out)
+    }
+
+    /// The shipped defaults row of every pack (`heat` table,
+    /// `heat.ron`): later packs replace the row.
+    pub(super) fn from_data(data: &Data) -> Result<Self, String> {
+        let mut found: Option<Self> = None;
+        for step in &data.table("heat", "heat.ron").steps {
+            if let Step::File { pack, path, text } = step {
+                let origin = format!("{pack}: {path}");
+                let defs: Vec<HeatDef> = ron_list(text).map_err(|e| format!("{origin}: {e}"))?;
+                for def in defs {
+                    found = Some(Self {
+                        cover_thickness_m: def.cover_thickness_m,
+                        cover_conductivity_w_per_m_k: def.cover_conductivity_w_per_m_k,
+                        support_slack_m: def.support_slack_m,
+                        cover_reach_m: def.cover_reach_m,
+                        contact_margin_m: def.contact_margin_m,
+                    });
+                }
+            }
+        }
+        let out = found.ok_or("heat: no defaults row in any pack")?;
+        out.check()?;
+        Ok(out)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let vals = [
+            ("cover_thickness_m", self.cover_thickness_m),
+            ("cover_conductivity", self.cover_conductivity_w_per_m_k),
+            ("support_slack_m", self.support_slack_m),
+            ("cover_reach_m", self.cover_reach_m),
+            ("contact_margin_m", self.contact_margin_m),
+        ];
+        for (name, v) in vals {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("heat: {name} {v} is negative or non-finite"));
+            }
+        }
+        if !(self.cover_thickness_m > 0.0 && self.cover_reach_m > 0.0) {
+            return Err("heat: cover thickness and reach must be positive".to_owned());
+        }
+        Ok(())
+    }
+}
+
 /// Live-hook derived state: shaft routing pending moles/bindings,
 /// cumulative routed/vented books, and the live enclosure registry
 /// with its matter-change key (see `heat_live_enclosure.rs`).
 /// Runtime only — formation and routing re-derive from matter each
 /// tick/load; nothing here persists (save 36 stands).
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct HeatLive {
+    /// Modelling bounds from pack data (loaded once; refuse loud).
+    pub(super) defaults: HeatDefaults,
     /// Shaft-chamber nozzle moles booked since the last hot step.
     pub(super) shaft_pending_mol: BTreeMap<u32, f64>,
     /// Shaft assembly id -> nozzle piece entity (bound when the
@@ -63,6 +143,22 @@ pub(super) struct HeatLive {
     pub(super) enclosure_credit_s: f64,
 }
 
+impl HeatLive {
+    pub(super) fn new(defaults: HeatDefaults) -> Self {
+        Self {
+            defaults,
+            shaft_pending_mol: BTreeMap::new(),
+            shaft_nozzle: BTreeMap::new(),
+            shaft_routed_mol: 0.0,
+            shaft_vented_mol: 0.0,
+            enclosures: EnclosureRegistry::default(),
+            enclosure_key: Vec::new(),
+            enclosure_centres: BTreeMap::new(),
+            enclosure_credit_s: 0.0,
+        }
+    }
+}
+
 impl ServerWorld {
     /// Whether `id` is matter a formed chamber assembly stands on
     /// (its nozzle or bag piece): formed chamber matter stays a
@@ -76,6 +172,40 @@ impl ServerWorld {
                     || a.load == Some(id)
                     || a.flap == Some(id))
         })
+    }
+
+    /// Load weight generalized to the drive coordinate (N): the same
+    /// virtual-work form as `assembly_bias`, at the load solid's own
+    /// centre (measured station — no referral constant).
+    pub(super) fn load_bias(&self, a: &super::chamber::Assembly) -> f64 {
+        let (Some(load_id), Some((fpos, fturn)), Some((xpos, xturn))) =
+            (a.load, self.pose(a.free_board), self.pose(a.fixed_board))
+        else {
+            return 0.0;
+        };
+        let Some((lpos, lturn)) = self.pose(load_id) else {
+            return 0.0;
+        };
+        let Some(solid) = self.solids.bodies.get(&load_id) else {
+            return 0.0;
+        };
+        let g = &a.chamber.geom;
+        let hinge = xpos + xturn * a.hinge_in_fixed;
+        let axis = fturn * a.hinge_axis;
+        let tip = fpos + fturn * (a.along * (g.board_length_m / 2.0));
+        let n_fixed = xturn * a.normal;
+        let du_dtheta = axis.cross(tip - hinge).dot(n_fixed);
+        if du_dtheta.abs() < 1e-9 {
+            return 0.0;
+        }
+        let centre = lpos + lturn * solid.mass_properties().1;
+        let up = character::plumb(&self.world, fpos);
+        let gravity = self
+            .world
+            .planet
+            .as_ref()
+            .map_or(-up * 9.806_65, |p| p.acceleration(fpos));
+        solid.mass_properties().0 * gravity.dot(axis.cross(centre - hinge)) / du_dtheta
     }
 
     /// Reservoir transfer + weight step (after `chambers_after`):
@@ -118,8 +248,8 @@ impl ServerWorld {
             let Some(slot) = self.chambers.iter().position(|a| a.free_board == free) else {
                 continue;
             };
-            let bias = self.assembly_bias(&self.chambers[slot])
-                - self.chambers[slot].load_mass_kg * 9.806_65 * 0.5;
+            let bias =
+                self.assembly_bias(&self.chambers[slot]) + self.load_bias(&self.chambers[slot]);
             let (drive, amb) = (
                 self.chambers[slot].chamber.drive_m(),
                 self.chambers[slot].ambient_pressure_pa,

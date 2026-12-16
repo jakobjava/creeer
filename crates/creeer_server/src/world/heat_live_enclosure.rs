@@ -40,7 +40,7 @@ impl ServerWorld {
         let up = centre.normalize_or(DVec3::Y);
         let ground = self.ground_under(centre);
         let h = (centre - ground).dot(up);
-        if h <= r + CONTACT_BAND_M && h >= r - 0.09 {
+        if h <= r + CONTACT_BAND_M && h >= r - self.heat_live.defaults.support_slack_m {
             return true;
         }
         for (eid, solid) in &self.solids.bodies {
@@ -165,9 +165,9 @@ impl ServerWorld {
                 continue;
             };
             let centre = pos + turn * solid.mass_properties().1;
-            let near = fuel
-                .iter()
-                .any(|(_, _, fc, fr)| (centre - *fc).length() <= 2.0 + fr);
+            let near = fuel.iter().any(|(_, _, fc, fr)| {
+                (centre - *fc).length() <= self.heat_live.defaults.cover_reach_m + fr
+            });
             if !near {
                 continue;
             }
@@ -226,9 +226,10 @@ impl ServerWorld {
             cover_thickness_m: if cover_thickness.is_finite() && cover_thickness > 0.0 {
                 cover_thickness
             } else {
-                0.15
+                self.heat_live.defaults.cover_thickness_m
             },
-            cover_conductivity_w_per_m_k: cover_k.unwrap_or(0.6),
+            cover_conductivity_w_per_m_k: cover_k
+                .unwrap_or(self.heat_live.defaults.cover_conductivity_w_per_m_k),
             ambient_k: AMBIENT_K,
             pressure_pa: AMBIENT_PA,
             oxygen_mole_fraction: 0.21,

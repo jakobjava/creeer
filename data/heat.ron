@@ -1,0 +1,29 @@
+// Heat-live modelling bounds (G3.2 live hook, ADR-0065 round 1):
+// the labelled numerical choices the live enclosure/chamber feed
+// reads — no physical literal hides in heat code (LAWS 2). Values
+// carry sources; a missing or broken row refuses at load, never a
+// silent code default.
+// - cover_thickness_m: earth cover thickness when no cover solid
+//   states one (0.15 m is the research 2.4/B.3 earth-cover path:
+//   k*A/L over 150 mm of banked earth; inert when no cover exists,
+//   covered area then being zero).
+// - cover_conductivity_w_per_m_k: 0.6 W/(m K), the clay_unfired
+//   row's conductivity restated (earth cover, research 2.4); inert
+//   with no cover, as above. Where cover solids exist the feed
+//   reads each cover solid's own row instead.
+// - support_slack_m: sphere-support tolerance (m) for the equiv-
+//   sphere lump against ground/solid tops (a labelled geometry
+//   bound: equiv spheres vs box logs differ by ~9 cm at the corner).
+// - cover_reach_m: cover-candidate search radius about fuel
+//   centres (m, a stated geometry/perf bound of the feed).
+// - contact_margin_m: shape-gap allowance (m) for solver contact
+//   joins (resting penetration/slop scale of the contact solver).
+[
+    (
+        cover_thickness_m: 0.15,
+        cover_conductivity_w_per_m_k: 0.6,
+        support_slack_m: 0.09,
+        cover_reach_m: 2.0,
+        contact_margin_m: 0.002,
+    ),
+]

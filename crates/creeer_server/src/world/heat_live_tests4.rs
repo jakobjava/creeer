@@ -3,8 +3,29 @@
 //! the 400-line gate). Pumping is grab/hold only (Law 6); no test
 //! states an airflow.
 
+use super::heat_live::HeatDefaults;
 use super::heat_live_tests::{settle, stage_forge_reservoir};
 use super::heat_live_tests2::pump_for;
+
+/// R-M8: every heat-live modelling literal lives in the data row;
+/// the shipped file parses to the round-0 values, and broken rows
+/// refuse loudly (never a silent default).
+#[test]
+fn heat_defaults_live_in_data_and_refuse_when_broken() {
+    let shipped = HeatDefaults::from_data(&creeer_data::Data::base()).expect("shipped heat row");
+    assert_eq!(shipped.cover_thickness_m, 0.15);
+    assert_eq!(shipped.cover_conductivity_w_per_m_k, 0.6);
+    assert_eq!(shipped.support_slack_m, 0.09);
+    assert_eq!(shipped.cover_reach_m, 2.0);
+    assert!(shipped.contact_margin_m > 0.0 && shipped.contact_margin_m < 0.01);
+    // Missing field refuses.
+    assert!(HeatDefaults::parse("[(cover_thickness_m: 0.15)]").is_err());
+    // Negative reach refuses.
+    let bad = "[(cover_thickness_m: 0.15, cover_conductivity_w_per_m_k: 0.6, support_slack_m: 0.09, cover_reach_m: -1.0, contact_margin_m: 0.002)]";
+    assert!(HeatDefaults::parse(bad).is_err(), "negative reach refused");
+    // Empty list refuses (no silent default).
+    assert!(HeatDefaults::parse("[]").is_err());
+}
 
 /// Hand-pump routing through the reservoir (brief tests 2+4):
 /// pump moles transfer into the weighted reservoir, whose steady
