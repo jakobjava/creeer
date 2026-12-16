@@ -32,7 +32,7 @@ impl Extra {
                     diameter, length, ..
                 }
                 | F::Peg { diameter, length } => Some((f.name, f.material, diameter, length)),
-                F::Lashing { .. } => None,
+                F::Lashing { .. } | F::Hinge { .. } => None,
             })
             .collect();
         Self { fasteners }

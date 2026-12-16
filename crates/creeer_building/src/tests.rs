@@ -162,13 +162,23 @@ fn every_fastener_is_valid_and_makes_a_physical_joint() {
     for f in &all {
         let first = match f.kind {
             Kind::Nail { length, .. } | Kind::Peg { length, .. } => 0.4 * length,
-            Kind::Lashing { .. } => 0.08,
+            Kind::Lashing { .. } | Kind::Hinge { .. } => 0.08,
         };
         let between = 0.5 * first + 0.075;
         let (a, b) = (
             side(green, first).expect("wood"),
             side(green, 0.15).expect("wood"),
         );
+        // A hinge is no slip law: it turns about its contact's line (building_hinge.rs), and
+        // its law is refused here by name.
+        if f.is_hinge() {
+            assert!(
+                f.law(&m, (&a, &b), &ONE, between).is_err(),
+                "{}: a hinge makes no slip law",
+                f.name
+            );
+            continue;
+        }
         let law =
             (f.law(&m, (&a, &b), &ONE, between)).unwrap_or_else(|e| panic!("{}: {e}", f.name));
         let _ = law.equivalent(between);
