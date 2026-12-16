@@ -1,4 +1,4 @@
-# ADR-00XX: A large reliable head reserves its cost in the pacer bucket
+# ADR-0113: A large reliable head reserves its cost in the pacer bucket
 
 - **Status:** Addendum to ADR-0008's budget paragraph (number assigned at merge by the lead).
 - **Context:** `docs/audits/audit-save-net.md` M1.
@@ -107,7 +107,7 @@ rows are also Rust test outcomes.
 
 - No wire-format change: the same messages go out in the same reliable FIFO order; only
   their round timing changes. Honest wire bytes are identical, so no save or protocol
-  version bump (base: save 33 / protocol 57).
+  version bump (base at merge: save 37 / protocol 62, unchanged by this branch).
 - Snapshot bytes dip in the rounds a large head is waiting (bounded above), which is the
   rate the budget always allowed; the long-run rate stays within 32 kB/s plus the
   existing burst allowance, as the failing-first test asserts over the whole run.
