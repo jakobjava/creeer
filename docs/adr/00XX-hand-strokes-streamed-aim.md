@@ -261,36 +261,43 @@ sever, measured) to **154 cells**, bow saw dragging at 8 mm/tick,
 isolated run (`--test-threads=1`). Every tick printed. Round 2
 (item 5) extended sampling across the whole cut — re-engaging the
 largest fragment after each severance, **31 ticks** sampled instead
-of the 3 the severance-truncated loop reached. Round 8 (this run,
-isolated, single-test): worst tick **31.6 ms**, median **10.7 ms**
-(a grouped run the same day measured 32.7/9.7 ms; round-2's
-36.0/13.1 ms pre-dated the engine hull fix); stream **36 bytes/tick**.
-The assert is unchanged and still **fails** — see the round-8
-addendum. (A later isolated run the same day measured 35.3/12.4 ms;
-the gate fails on every run — the range is load variance on a shared
-machine, not a borderline pass.)
+of the 3 the severance-truncated loop reached. Round 9 (this run,
+isolated single-test `--test-threads=1`, cleanest run): worst tick
+**51.420 ms**, median **11.498 ms** over 31 ticks / 154 cells;
+stream **36 bytes/tick**. The assert is unchanged and still
+**fails** — see the round-9 addendum. (Round 8 measured
+31.6/10.7 ms; contended reruns on this shared machine measured
+worst 143.5 ms / median 36.0 ms and instrumented runs 27–80 ms
+worst — load variance on every run, not a borderline pass.)
 
-Profile of a drag tick on this blank, refreshed round 8:
+Profile of a drag tick on this blank, refreshed round 9 (temporary
+step-segment timers, reverted after measuring):
 
 - no-stream baseline ticks (same blank, printed by the test):
-  mostly 0.4–2 ms, occasional 3.7 ms;
+  mostly 0.4–2.9 ms, occasional spikes (40 ms once in round 9);
 - physics-hull derivation (the round-0 dominant cost): **fixed by
-  the merged engine task** (`engine-incremental-hull`, ADR-0071
-  addendum) — the sim tick-budget bench on a 162-cell bored blank
-  measures clean-window worst **1.894 ms**, overall worst 3.692 ms,
-  cut application worst 1.585 ms, this run on this tree;
-- the remaining ~10.7 ms median drag-tick cost (round-8 isolated
-  median 10.7 ms, runs to 12.4 ms) is the rest of the tick
-  the hull bench does not price: aim resolution + handler resolve,
-  `apply_contact`'s clip over the blade patch, commit (body
-  rebuild, fragment/component derivation at severance), laying the
-  dust body, and the step's own severance sweep (`come_apart`) over
-  the many-cell solid. Severance ticks spike to 20–32 ms here.
+  the merged engine tasks** (`engine-incremental-hull`, then the
+  round-9 `engine-cut-tick-perf` hull kernel/streamed clips/sweep
+  prefilter, ADR-0071 addenda) — the sim tick-budget bench covered
+  in the gate measures the cut tick inside budget there;
+- phase split of sampled drag ticks (round 9): aim resolution
+  (`aim_hit`) 0.01–0.05 ms; the GS-5 handler (`work_entity_ray`:
+  clip + commit + laying) 2–4.5 ms typical (11.05 ms once);
+  severance sweep (`come_apart`, inside the post segment with
+  laying/trees ≤0.96 ms) never reached 2 ms in ~300 profiled
+  steps; the dominant remainder is the physics step itself
+  (`world.step`, 8–25 ms typical on sampled ticks, spikes
+  50–70 ms, ~20 bodies including severed fragments against the
+  154-cell slab's hull) — the island freshly committed/woken by
+  each cut tick, not the clip or the sweep. Severance-adjacent
+  ticks spike highest here.
 
-Remaining engine work (future-improvements): that clip/commit/sweep
-cost on many-cell solids — every contact path (strike, powered,
-drag) pays it on the same blank; drags do not make it worse per tick
-than a strike commit on the same blank. This slice does not touch
+Remaining engine work (future-improvements): that physics-step
+cost on the freshly committed fragment island (and the handler's
+2–4.5 ms clip/commit) on many-cell solids — every contact path
+(strike, powered, drag) pays it on the same blank; drags do not
+make it worse per tick than a strike commit on the same blank.
+This slice does not touch
 the physics hull or handler internals (trees/engine-owned).
 
 ## Tests (red first, LAWS 12)
@@ -450,3 +457,71 @@ a caller, not a pipeline.
   blocker (clip/commit/sweep cost past hull derivation), not
   weakened away. All 15 other drag tests pass through the GS-5
   handler (saw/wedge/scribe ledgers, built-member/container gates).
+
+## Round-9 addendum (fresh session: merge engine-cut, finish minors, prove ≤5 ms)
+
+- **Prerequisite verified first:** `agent/engine-cut-tick-perf` is an
+  ancestor of `g3` (`187c93e6` at launch). Merged `g3` three times as
+  it moved (engine-cut, then mat-t12 kind-gates `0a4d0818`, then
+  mat-t11 crown-drag + mat-bind-friction `5fcc3e39`; last two clean).
+  Conflicts in the first merge, all resolved keep-both:
+  `creeer_net/src/lib.rs` + `message/command.rs` +
+  `message/roundtrip_tests.rs` (DragAim renumbered at merge to
+  protocol **63** / tag **35** — g3's 62 carries `PrintPattern` at
+  tag 34; save stays g3's **37**, no new save fields; version pins
+  updated to 63), `world/commands.rs` (DragAim + PrintPattern arms),
+  `world/contact_work/entity.rs` + `mark.rs` (discrete strikes route
+  through g3's `mark_contact` prick-through/pair logic with
+  `fresh=false`; the drag scribe keeps its fresh-dot
+  `lay_mark_contact(..., fresh)` path with `by: None`; g3's internal
+  `lay_mark_contact` callers gained the explicit `false`),
+  `creeer_sim/src/solid/work.rs` + `work_tests8.rs` (g3's hot-working
+  `tests8`/`tests9` kept whole; this slice's scratch stroke tests
+  renamed to `work_tests10`/`mod tests10`), and
+  `docs/future-improvements.md` (marks row merged both ways:
+  press-drag shipped here, pattern transfer shipped ADR-0105;
+  g3's paper/divider/prick-hole rows and this slice's
+  contact-tick/pattern rows all kept).
+- **400-line gate after g3 growth** (g3's `world.rs` reached exactly
+  400 and `sizing.rs` 398 before this slice's additions):
+  `stroke_energy` split from `work/sizing.rs` (448 merged) into
+  `work/stroke.rs`; the client's held-Use block moved from
+  `planet.rs` (407 merged) behind the `drag_stream::held_use` seam
+  (planet diff vs g3 is now only that call plus the round-3
+  fly-drain helper, untouched); `world.rs` doc folds (hot/chambers
+  field docs and `add_unlifted`/`alloc_id` docs folded to trailing
+  comments, merge-seam style) back to exactly 400.
+- **REVIEW minors 3–4:** planet.rs blank-line churn vs g3 restored
+  (8 blanks; `world.rs` diff vs g3 is drag field/mods plus the
+  disclosed doc folds above); ADR main text corrected (save 37,
+  protocol 63/tag 35, `work_tests10` refs, "~8 ms median" →
+  measured ~10.7 ms, rejected-table hull figures dated as
+  superseded pre-merge hull experiments).
+- **Piece-switch test restaged for GS-8:** the crown is now one
+  compound body creeping ~6 mm/tick at the branch station
+  (measured), so a branch aim resolved after the step misses the
+  slender branch; Phase B now clamps the crown root (the holdfast
+  staging the slab tests use) so the original pins (entry frame
+  re-keys to the branch piece; branch kerfed in its own frame)
+  judge the switch itself. Shipped miss behaviour unchanged
+  (miss → fresh session next aim, zero travel).
+- **Tests:** net codec 44/44; sim scratch `work_tests10` 3/3 and
+  g3 hot `tests8` 6/6; client `drag_stream` 6/6; server drag
+  15/15 excluding the perf gate (re-checked after the final g3
+  merge).
+- **Perf, this run (the point of the round):** isolated+serial
+  single test (`--test-threads=1`): cleanest run worst **51.420 ms**,
+  median **11.498 ms** (31 ticks, 154-cell blank, 36 bytes/tick,
+  assert/blank/ticks unchanged); contended reruns worst up to
+  143.5 ms / median 36.0 ms on this shared machine. **Still above
+  the 5 ms LAWS-11 budget — blocker remains**, not weakened.
+  Phase profile (temporary step-segment timers, reverted): physics
+  step `world.step` dominates sampled drag ticks (8–25 ms typical,
+  50–70 ms spikes, ~20 bodies incl. severed fragments vs the
+  154-cell slab hull); handler clip/commit/lay 2–4.5 ms typical
+  (11.05 ms once); `aim_hit` 0.01–0.05 ms; `come_apart` never
+  ≥2 ms. In the gate the drag perf test runs in the parallel lane
+  (its name has no `tick_budget` substring for xtask's serial
+  filter), so in-gate figures are contention-inflated (see agent
+  report). Escalation is to the physics-step/fragment-island
+  owners, per the brief — no engine redesign in this branch.
