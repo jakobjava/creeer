@@ -46,6 +46,34 @@ ms CPU summed over threads, hull-vs-static 0.17, manifold build 0.11-0.16, TGS
 loop 0.46, pass setup 0.30. Nothing is a single hot spot; the cost is the
 **multiplier**. The existing isolated gate (1 step) never sees it.
 
+## Why does the chip spin? (measured on the hosted drag test, a22155df)
+
+Per-tick probes around `world.step` (temporary, in a scratch worktree,
+removed): spin, body energy, minimum contact gap of the spinning body.
+
+- The spinner is a sub-gram chip, not the slab: total energy (kinetic plus
+  gravity) 3.8e-5 J at 22 rad/s, i.e. a few microjoules of spin. Not held
+  (`held=false`): the drag grip is **not** whirling it (option 3 below is
+  void). Its spin builds inside `world.step`, +2..4 rad/s per tick over
+  ticks 295-300 (6 -> 9 -> 14 -> 18 -> 22 rad/s).
+- It is spawned **overlapping a neighbour by 0.53 mm** (min gap -5.27e-4 m
+  against body 2 on its first tick, -4.12e-4, -2.32e-4, then -1.1e-5 m after
+  three ticks of push-out; resting gaps are +1e-6 m). With almost no inertia
+  the penetration energy of that overlap (Hertz push-out) is enough for 22
+  rad/s. No stroke work reaches it: the cut handler adds no velocity (the
+  clamped parent has zero velocity; fragments inherit `vel + spin x r`).
+- So: the energy is physical-scale tiny but its source is spawn-time
+  **overlap of the fragment hull with a neighbouring hull** (convex hulls of
+  the nonconvex remainder reach into the new fragment), an artifact of hull
+  geometry at the sever, not stroke work. The large-body spins in the early
+  ticks (slab, `held=true`, ~-10.7 J total) are the clamped workpiece, not
+  chips.
+
+A generic fix would be to spawn fragment hulls (or the remainder's) without
+sub-millimetre overlap, or to relax the push-out so tiny bodies take no spin
+from it; both change outcomes (hull derivation / contact response) and are
+left to the decision below.
+
 ## Prior work
 
 ADR-0071 addendum and `step_perf_tests.rs` (engine-fragment-step-perf: slab +
@@ -70,10 +98,10 @@ substepping, redo per group).
    equal within a tolerance to be stated, rest pins to be re-proven).
 2. **Per-pair turn limit** with the TGS internal substeps counted (hulls at
    0.12 rad/outer step): -33%, differs at mm (above); insufficient alone.
-3. **Hand-strokes side**: whirling a held chip to 22 rad/s is itself
-   questionable (spin should come from the cut's real impulse and decay by
-   friction); cap or damp the drag grip's torque on chips. Does not fix a
-   genuine spinning chip.
+3. **Spawn without overlap** (see the section above): trim the hulls at the
+   sever so no fragment starts penetrating a neighbour. Removes the cause for
+   these chips; hull derivation outcomes change, so it is a decision too.
+   (The drag grip is not the cause: the chip is not held.)
 
 ## Consequences
 
