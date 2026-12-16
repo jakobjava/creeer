@@ -14,7 +14,7 @@
 use crate::entity::EntityId;
 use crate::quant::{BodyState, Quantised, Rotation};
 use creeer_math::codec::{DecodeError, Reader, Writer};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// Snapshots kept on either side (at 30 a second, a second's worth: a client acknowledging
 /// none in that long gets whole states).
@@ -56,6 +56,10 @@ pub struct Sender {
     /// has a kind on the client but no pose, so it jumps the budget queue
     /// (once) ahead of bodies merely waiting their turn since the last ack.
     ever_sent: std::collections::HashSet<EntityId>,
+    /// Bodies that left view whose removal has not been emitted yet, in id
+    /// order. A body leaves `has`/`ever_sent` only when its removal is
+    /// actually emitted: until then the receiver still has it.
+    pending_removals: BTreeSet<EntityId>,
 }
 
 impl Sender {
@@ -64,10 +68,17 @@ impl Sender {
         self.acked = self.acked.max(tick);
     }
 
+    /// Forget everything sent: history, acknowledgement, waiting bodies and
+    /// queued removals, so the next write is whole states against no baseline.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
     /// The snapshot of `tick` for the entities in view, `(id, state, importance)`, the
-    /// client's newest input `last_input` included, in at most `budget` bytes (removals and
-    /// the header always fit). Of the entities `near` the client's avatar (in order), those
-    /// the budget leaves out are listed as stale ([`Snapshot::stale`]).
+    /// client's newest input `last_input` included, in at most `budget` bytes: removals
+    /// queued from earlier rounds go first, then changed states fill what remains. Of the
+    /// entities `near` the client's avatar (in order), those the budget leaves out are
+    /// listed as stale ([`Snapshot::stale`]).
     pub fn write(
         &mut self,
         tick: u32,
@@ -80,13 +91,14 @@ impl Sender {
         let base_states = base.as_ref().map_or(&empty, |b| &b.states);
         let mut has = base_states.clone();
         let mut entries: Vec<(EntityId, Option<BodyState>)> = Vec::new();
-        // What left view: removed.
-        let seen: std::collections::BTreeSet<EntityId> = view.iter().map(|v| v.0).collect();
-        for id in base_states.keys().filter(|id| !seen.contains(id)) {
-            entries.push((*id, None));
-            has.remove(id);
-            self.ever_sent.remove(id);
-        }
+        // What left view joins the removal queue, in id order. A queued body
+        // back in view never left, from the receiver's side, so it drops out;
+        // one the baseline no longer has needs no removal.
+        let seen: BTreeSet<EntityId> = view.iter().map(|v| v.0).collect();
+        self.pending_removals
+            .retain(|id| !seen.contains(id) && base_states.contains_key(id));
+        self.pending_removals
+            .extend(base_states.keys().filter(|id| !seen.contains(id)).copied());
         // What changed, most waited for first.
         let mut changed: Vec<&(EntityId, BodyState, f64)> = view
             .iter()
@@ -109,7 +121,30 @@ impl Sender {
         // (few: `predict::NEARBY`).
         let is_near = |id: &EntityId| near.binary_search(id).is_ok();
         let listed = changed.iter().filter(|c| is_near(&c.0)).count();
-        let mut size = 16 + entries.len() * 6 + 3 * listed;
+        // The 16-byte header allowance, as before, plus room for stale ids.
+        let mut size = 16 + 3 * listed;
+        // Removals first: a ghost body is a correctness defect, a stale pose
+        // is not. Each costs its true encoded size in a removals-only run
+        // (delta varint from the previous removal, plus the flag byte);
+        // changed entries interleaved by id in the final sort can only
+        // shrink those deltas, so this accounting never undercounts.
+        let mut previous = 0u32;
+        let mut emitted: Vec<EntityId> = Vec::new();
+        for &id in &self.pending_removals {
+            let cost = varint_len(u64::from(id.0 - previous)) + 1;
+            if size + cost > budget {
+                break;
+            }
+            size += cost;
+            previous = id.0;
+            emitted.push(id);
+        }
+        for id in emitted {
+            entries.push((id, None));
+            has.remove(&id);
+            self.ever_sent.remove(&id);
+            self.pending_removals.remove(&id);
+        }
         let mut stale = Vec::new();
         for &&(id, state, _) in &changed {
             let cost = entry_size(base_states.get(&id), &state);
@@ -146,6 +181,16 @@ impl Sender {
         }
         bytes
     }
+}
+
+/// Bytes `Writer::varint` writes for `v`: LEB128, seven bits a byte.
+fn varint_len(mut v: u64) -> usize {
+    let mut n = 1;
+    while v >= 0x80 {
+        n += 1;
+        v >>= 7;
+    }
+    n
 }
 
 /// About how many bytes an entry takes (for the budget).
