@@ -280,18 +280,19 @@ fn peel_inset_tracks_law_thickness_at_fixed_patch() {
 }
 
 /// T02 remainder 1: no 0.42 angle cliff. A graze steeper than the old seam
-/// (`|aim . normal| = 0.8`, well past 0.42) still peels when its tangential
-/// work pays part of the separation cost over the patch — partially
-/// (fraction < 1 at this energy), by exactly the work formula, and the
-/// depth shrinks continuously with the tangential share toward square-on
-/// (share 0 there: the square blunt bruise above). Same 1 J, wide patch
+/// (`|aim . normal| > 0.42`, shear-dominated so the tangential share beats
+/// the normal one) still peels when its tangential work pays part of the
+/// separation cost over the patch — partially (fraction < 1 at this
+/// energy), by exactly the work formula, and the depth shrinks
+/// continuously with the tangential share toward square-on (share 0
+/// there: the square blunt bruise above). Same 1 J, wide patch
 /// (r = 0.28 m): cost 12 x pi x 0.28^2 = 2.956 J on oak.
 #[test]
 fn a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work() {
     let log = stem("oak_green", 1000.0);
     let hit = side_hit(&log);
     let law = wood_law("oak_green");
-    let steep = DVec3::new(-0.8, 0.0, 0.6);
+    let steep = DVec3::new(-0.6, 0.0, 0.8);
     assert!(
         steep.dot(hit.normal).abs() > 0.42,
         "precondition: beyond the old seam, got {}",
@@ -307,6 +308,11 @@ fn a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work() {
         let cos = aim.dot(hit.normal);
         (1.0 - cos * cos).clamp(0.0, 1.0)
     };
+    assert!(
+        share(steep) > 0.5,
+        "precondition: shear-dominated, share {}",
+        share(steep)
+    );
     let cost = 12.0 * std::f64::consts::PI * 0.28 * 0.28;
     let steep_depth = depth_at(steep);
     let expect = 0.020 * (1.0 * share(steep) / cost).clamp(0.0, 1.0);

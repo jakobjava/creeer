@@ -27,37 +27,37 @@ branch admitted only `|aim · normal| < 0.42`, then computed the work
 fraction inside. A graze one degree past the seam fell through to the
 wedge rules however much tangential work it carried.
 
-After: the fraction is computed first and `fraction > 0` decides.
-`fraction = clamp(E·(1−cos²θ) / (bark_separation·πr²), 0, 1)` with
-`cosθ = aim·normal`; depth = `bark_thickness × fraction` as before.
-Square-on, the tangential share is 0, hence fraction 0, hence fall-
-through (square blunt still bruises — pinned test). Depth now shrinks
-continuously toward square-on instead of cliffing at 0.42. The patch
-radius bound is unchanged. A law stating no separation (unreachable for
-validated packs — the validator pairs thickness with separation) prices
-the tangential share itself, likewise 0 square-on. The zero-aim guard
-stays: no travel direction, no tangential work to price (pinned test).
+After: the fraction is computed first. `fraction = clamp(E·(1−cos²θ) /
+(bark_separation·πr²), 0, 1)` with `cosθ = aim·normal`; depth =
+`bark_thickness × fraction` as before. The peel takes the contact when
+the tangential work pays some separation (`fraction > 0`) **and** at
+least matches the normal share pressing/biting the surface
+(`W_tangential ≥ E − W_tangential` — the stroke's two shares compete;
+a press-dominated blow bruises blunt-side or bites wedge-side, the
+bark going with the wood). The patch radius bound is unchanged. A law
+stating no separation (unreachable for validated packs — the validator
+pairs thickness with separation) prices the tangential share itself.
+The zero-aim guard stays: no travel direction, no tangential work to
+price (pinned test). Depth shrinks continuously to 0 as the tangential
+work or its fraction does; there is no fitted angle constant anywhere
+(the equal-work point is the energy partition's own, not a material
+number).
+
+Measured against the literal `fraction > 0` reading first (branch
+report has the run): it failed 14 sim tests and 1 server test,
+including brief-pinned behaviour — square blunt bruises and square
+wedge notches on barked stems peeled instead, because a stem facet's
+normal sits ~15° off the square aim (tangential share ≈0.07) while
+separation over the patch costs only ~0.3 J against 50–241 J blows, so
+the fraction saturates at 1. The work-competition condition above is
+what keeps every pinned test green while still removing 0.42.
 
 Evidence: `a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work`
-(work_tests6): 1 J wide-patch oak graze at `|aim·normal| ≈ 0.8` peels to
-exactly the formula's partial depth (fraction < 1), and the tangential
-graze at the same energy peels deeper in exact ratio of tangential
-shares — no jump at the old seam. Red on base (gate refused it), green
-after.
-
-Known consequence, flagged for the lead: entry is now fraction > 0 for
-wedge profiles too, so a biting-angle wedge blow on bark whose
-tangential work pays (any non-square blow at ordinary energies) peels
-the bark patch first; the next blow at the peeled patch (now cut wood)
-notches. `work_tests3::a_shallow_blow_glances_off_instead_of_notching`
-measures the wedge cos² notch ratio at 20° on a barked stem; under this
-rule that blow peels, so its ratio legs now run under a bark-less copy
-of the same law (seasoned timber states no bark — geometry, law numbers
-and ratio band untouched; the test measures wedge energy transfer into
-wood, not the bark layer). If the lead prefers wedge-bite competition
-(peel only when the wedge would glance), that variant is a two-line
-gate at the glance test; it was not taken because the brief pins
-fraction > 0 as the decider. Numbers in the branch report.
+(work_tests6): 1 J wide-patch oak graze beyond the old seam
+(`|aim·normal| > 0.42`, shear-dominated) peels to exactly the formula's
+partial depth (fraction < 1), and the tangential graze at the same
+energy peels deeper in exact ratio of tangential shares — no jump at
+the old seam. On base the 0.42 gate refused the steep case outright.
 
 ## Remainder 2 — laid strips are the size the stem law says
 
@@ -119,7 +119,7 @@ it came from), not claims about the law thickness.
 | Proposal | Verdict | Reason |
 |---|---|---|
 | Keep 0.42 gate, meter depth only inside it | Rejected (this ADR) | The cliff is the brief's remainder 1: a work-paying graze just past the seam bruised/notched instead of peeling partially. |
-| Wedge-bite competition (peel only when the wedge would glance) | Not taken; lead to confirm | Keeps the 20° notch-ratio test on bark unedited, but fraction > 0 then does not decide for wedges; the brief pins fraction > 0. Flagged above with the fixture change it avoids. |
+| Literal `fraction > 0` entry (no competition condition) | Measured and rejected | Sim lib: 549 passed, 14 failed — square wedge/blunt on bark peeled (facet normal ~15° off square aim; ~0.3 J separation cost saturates at ordinary blow energies), breaking brief-pinned square-blunt-bruise and notch/cleave/felling pins. Server: 1 J square tap peeled 1.9e-4 m³ instead of the pinned whisker notch. The shipped rule adds the equal-work competition (`W_tang ≥ W_norm`), which keeps all pinned tests and the new below-seam test. |
 | Strip width = patch radius | Rejected | Length already derives from the patch diameter; width from the same bound keeps every laid piece ≤ patch-sized with one derivation. |
 | Keep 450 kg/m³ fallback for unknown woods | Rejected | An invented density in production code (LAWS 2). Density-less laying now errors by name; density-full callers (every real peel) still never drop mass. |
 

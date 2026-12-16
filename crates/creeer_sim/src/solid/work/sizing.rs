@@ -194,16 +194,16 @@ pub(super) fn plan(
 
     // 5. Tangential work on bark lifts it (spud push, drawknife pull,
     // grazing edge), wedge or blunt alike — what travels along the
-    // surface pays the cambium shear. Entry is purely work-driven (T02
-    // remainder 1): the fraction of the layer this stroke's tangential
-    // work separates is computed first and `fraction > 0` decides — no
-    // angle seam. Depth is the law's bark thickness scaled by it:
-    // fraction = clamp(W_tangential / (bark_separation x pi r^2), 0, 1),
-    // W_tangential the share E(1-(aim.normal)^2) (complement of the wedge
-    // branch's E cos^2 bite), so depth shrinks continuously to 0
-    // square-on and falls through (square blunt still bruises below). No
-    // bark thickness, or a directionless contact (zero aim: no travel,
-    // hence no tangential work to price), likewise falls through.
+    // surface pays the cambium shear. Entry is work-driven (T02
+    // remainder 1; no angle seam): fraction = clamp(W_tangential /
+    // (bark_separation x pi r^2), 0, 1) prices the separation from the
+    // tangential share E(1-(aim.normal)^2) (complement of the wedge
+    // branch's E cos^2 bite), and the peel takes the contact only when
+    // that shear work also at least matches the normal share pressing
+    // or biting the surface — the stroke's two shares compete, and a
+    // press-dominated blow bruises (blunt) or bites (wedge) instead.
+    // Depth is bark thickness scaled by fraction, shrinking to 0 with
+    // the tangential work. No bark thickness (or zero aim) falls through.
     if aim != DVec3::ZERO
         && hit.surface == FaceSurface::Bark
         && let Some(thickness) = law.bark_thickness
@@ -225,14 +225,15 @@ pub(super) fn plan(
         // tangential share itself, which is likewise 0 square-on.
         let cos = aim.dot(hit.normal);
         let share = (1.0 - cos * cos).clamp(0.0, 1.0);
+        let w_tangential = c.energy_j * share;
         let fraction = match law.bark_separation {
             Some(g) if g > 0.0 && g.is_finite() => {
                 let area = std::f64::consts::PI * radius * radius;
-                (c.energy_j * share / (g * area)).clamp(0.0, 1.0)
+                (w_tangential / (g * area)).clamp(0.0, 1.0)
             }
             _ => share,
         };
-        if fraction > 0.0 {
+        if fraction > 0.0 && w_tangential >= c.energy_j - w_tangential {
             return Ok(SolidCut::Peel {
                 point: hit.point,
                 radius,
