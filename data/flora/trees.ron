@@ -26,6 +26,10 @@
 // - branches: nodes along the crown `spacing` m apart, `per_node` branches at each (a whorl; 1:
 //   alternate, a golden angle on), at `angle` (°) from the stem's up. Their bases share what the
 //   stem loses in section across the node (Leonardo's rule).
+// - form: every field required, no code default (LAWS 2): root flare, fluting, trunk curve and
+//   gnarl, the crown-split height fraction, fork spread, droop and tip lift, the leaf card and
+//   its density and tint variation, and `leader_count` (leaders at the split: band 0, band >= 1;
+//   each 0..=4, and (0, 0) exactly when crown_split >= 0.94 takes the single-leader form).
 // - growth: (ring_width, sapwood, bark) in m — the mean width of one year's growth ring
 //   (slow-grown spruce ~1.8 mm, oak ~1.6 mm, birch ~2.8 mm), the sapwood band's thickness
 //   (spruce/birch carry almost no coloured heartwood, so their sapwood is most of the stem;
@@ -67,6 +71,8 @@
             trunk_curve: 0.008,
             gnarl: 0.18,
             crown_split: 1.0,
+            // Unused: single-leader early return above the split (crown_split >= 0.94).
+            leader_count: (0, 0),
             fork_spread: 0.36,
             branch_droop: 0.32,
             tip_lift: 0.28,
@@ -98,6 +104,7 @@
             trunk_curve: 0.024,
             gnarl: 0.55,
             crown_split: 0.72,
+            leader_count: (3, 3),
             fork_spread: 0.60,
             branch_droop: 0.14,
             tip_lift: 0.34,
@@ -129,6 +136,7 @@
             trunk_curve: 0.030,
             gnarl: 0.35,
             crown_split: 0.64,
+            leader_count: (2, 3),
             fork_spread: 0.54,
             branch_droop: 0.18,
             tip_lift: 0.05,
@@ -163,6 +171,7 @@
             trunk_curve: 0.026,
             gnarl: 0.80,
             crown_split: 0.46,
+            leader_count: (3, 3),
             fork_spread: 0.66,
             branch_droop: 0.06,
             tip_lift: 0.22,

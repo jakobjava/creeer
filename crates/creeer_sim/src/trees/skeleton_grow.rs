@@ -256,10 +256,12 @@ fn add_leaders(
     }
     let split_pos = spine_at(trunk_top_z);
     let split_r = radius_at(species, dbh, height, trunk_top_z).max(0.035);
-    let count = if species.form.gnarl > 0.5 || band_of(species, dbh) >= 1 {
-        3
+    // The pack's leader counts by girth band (band 0, band >= 1), encoding exactly
+    // the old gnarl/band rule; equal counts draw the same RNG sequence below.
+    let count = if band_of(species, dbh) >= 1 {
+        species.form.leader_count.1
     } else {
-        2
+        species.form.leader_count.0
     };
     let l_phase = rng.unit() * TAU;
     #[allow(clippy::cast_precision_loss)]
