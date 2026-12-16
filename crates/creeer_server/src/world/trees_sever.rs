@@ -70,7 +70,17 @@ impl ServerWorld {
         // landing impact resets once load settles below strength.
         const OVER_TICKS: u32 = 30;
         let roots: Vec<EntityId> = {
-            let mut roots: Vec<EntityId> = self.solids.bonds.iter().map(|b| b.stem).collect();
+            // Rooted compounds are clamped: their branch bonds are not priced
+            // by this tick (GS-10's structural tick owns rooted pricing; a
+            // clamped stem's bonds were measured costing ~1.4 ms/tick for a
+            // 42-tree stand whenever contacts woke the trees, GS-9 probe).
+            let mut roots: Vec<EntityId> = self
+                .solids
+                .bonds
+                .iter()
+                .map(|b| b.stem)
+                .filter(|root| !self.is_rooted_root(*root))
+                .collect();
             roots.dedup();
             roots
         };
@@ -321,13 +331,7 @@ impl ServerWorld {
         }
     }
 
-    /// The trunks laid with every cell they need made now (a test's world, set up).
-    #[cfg(test)]
-    pub(super) fn lay_trunks_now(&mut self) {
-        self.lay_trunks();
-        self.make_cells(usize::MAX);
-        self.lay_trunks();
-    }
+    /// (The test staging entry point is `materialise_now` in `trees_rooted`.)
 
     /// Takes body `id` out of the world (a tree's part replaced by its pieces).
     /// When `id` is a compound root its pieces' solids, poses and foliage go
@@ -348,6 +352,28 @@ impl ServerWorld {
         self.trees.hinged.remove(&id);
         self.trees.hinged_pivots.remove(&id);
         self.trees.hinged_strength.remove(&id);
+        self.trees.rooted_anchors.remove(&id);
+        self.trees.rooted.retain(|_, root| *root != id);
+        let dead_cuts: Vec<u64> = self
+            .trees
+            .rooted_cut
+            .keys()
+            .filter(|tree| !self.trees.rooted.contains_key(tree))
+            .copied()
+            .collect();
+        for tree in dead_cuts {
+            self.trees.rooted_cut.remove(&tree);
+        }
+        let dead_pending: Vec<u64> = self
+            .trees
+            .rooted_pending
+            .keys()
+            .filter(|tree| !self.trees.rooted.contains_key(tree))
+            .copied()
+            .collect();
+        for tree in dead_pending {
+            self.trees.rooted_pending.remove(&tree);
+        }
         for pid in pieces {
             self.solids.piece_pose.remove(&pid);
             self.solids.piece_hulls.remove(&pid);

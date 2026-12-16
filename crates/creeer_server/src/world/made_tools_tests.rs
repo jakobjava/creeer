@@ -70,8 +70,8 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };

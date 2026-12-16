@@ -1,9 +1,10 @@
-//! Trees (G1.7, ADR-0031): standing trees are scenery until struck; cuts, down stumps, and
-//! down parts live on the server, with nearby trunks laid as fixed physics shapes.
+//! Trees (G1.7, ADR-0031; rooted compounds GS-9, ADR-0071 D4): a standing tree a player
+//! approaches materialises as a real rooted compound solid (stem piece + branch pieces +
+//! bonds, clamped at its foot); collision, aim and striking all read that one solid.
+//! Untouched compounds dematerialise back to their tree record.
 
 use super::*;
 use creeer_net::message::TreeCut;
-use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
 use creeer_sim::trees::{Cut, Forest, Standing, Tree};
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,14 +12,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The clearing about the spawn, where no tree stands (m): a player starts in the open, and the
 /// play scenes (within 11 m of it) keep their ground.
 pub const SPAWN_CLEARING: f64 = 30.0;
-/// Ticks between two layings of the trunks about what moves.
-const TRUNKS_EVERY: u64 = 10;
+/// Ticks between two materialisation scans about what moves.
+const MATERIALISE_EVERY: u64 = 10;
 /// Cells made a tick, at most (about 20 µs each on ground already generated).
 const CELLS_PER_TICK: usize = 4;
-/// How far about a player the trunks are laid (m), and about any other body awake, beyond its
-/// own reach: farther than either goes in `TRUNKS_EVERY` ticks.
-pub const TRUNKS_NEAR_PLAYER: f64 = 12.0;
-const TRUNKS_NEAR_BODY: f64 = 4.0;
+/// How far about a player trees materialise (m), and about any other body awake, beyond its
+/// own reach: farther than either goes in `MATERIALISE_EVERY` ticks.
+pub const MATERIALISE_NEAR_PLAYER: f64 = 12.0;
+pub(super) const MATERIALISE_NEAR_BODY: f64 = 4.0;
 
 /// What the world keeps of its trees.
 #[derive(Debug, Default)]
@@ -42,8 +43,24 @@ pub(crate) struct Trees {
     /// (`hinge_strength`). The hinge tears by load when the fibre stress
     /// `|M|/W + |F|/A` passes it (see `release_hinges`).
     pub(super) hinged_strength: BTreeMap<EntityId, (f64, f64, f64)>,
-    /// How many of the world's fixed shapes (at their end) are trunks.
-    pub(super) trunks: usize,
+    /// Materialised standing trees (GS-9): tree id → rooted compound root entity
+    /// (its stem piece). A down tree's stump keeps the same root (the severed
+    /// lower fragment, branches below the cut still bonded).
+    pub(super) rooted: BTreeMap<u64, EntityId>,
+    /// Each rooted compound's anchor point in its root piece frame (m): the
+    /// clamped foot the Fixed joint to the world holds (the root bonds of
+    /// ADR-0071 D1, enforced as the clamp). Follows recentring commits like
+    /// a hinge pivot.
+    pub(super) rooted_anchors: BTreeMap<EntityId, DVec3>,
+    /// The height (m up the stem) of the last blow landed on each rooted tree:
+    /// what `TreeCut.z` tells clients for a notched standing tree until GS-10's
+    /// wire draws the stem itself. Runtime only until saved in `TREE` roots.
+    pub(super) rooted_cut: BTreeMap<u64, f64>,
+    /// Branch pieces a paced materialisation has yet to attach, per tree:
+    /// (kept (node, branch) pairs still to come, next index). The stem body
+    /// stands from the first scan; branches bond in paced batches after it
+    /// (the tick budget — a whole crown's hulls in one tick measured ~25 ms).
+    pub(super) rooted_pending: BTreeMap<u64, (Vec<(usize, usize)>, usize)>,
     /// The trees of the cells about what moves, as made; the cells waiting to be (a few a tick);
     /// and how many of the terrain's edits they have seen.
     pub(super) cells: BTreeMap<Cell, Vec<Standing>>,
@@ -79,69 +96,29 @@ impl ServerWorld {
     }
 
     /// After a step: hinges let go where the notch closed, cells near new edits made again, a
-    /// few waiting cells made, and the trunks laid anew every few ticks.
+    /// few waiting cells made, and rooted trees materialised about what moves every few ticks.
     pub(super) fn trees_after_step(&mut self) {
         self.sever_overloaded_bonds();
         self.release_hinges();
         self.remake_edited_cells();
         self.make_cells(CELLS_PER_TICK);
-        if self.tick.is_multiple_of(TRUNKS_EVERY) {
-            self.lay_trunks();
+        if self.tick.is_multiple_of(MATERIALISE_EVERY) {
+            self.update_rooted_trees(super::trees_rooted::MATERIALISE_PER_SCAN);
         }
     }
 
-    /// The trunks about the players and every body awake, as boxes in the fixed geometry (the
-    /// down ones' stumps), in place of the last: of the cells made; those not yet are waiting.
-    pub(super) fn lay_trunks(&mut self) {
-        let kept = self.world.statics.len() - self.trees.trunks;
-        self.world.statics.truncate(kept);
-        let Some(forest) = self.trees.forest.clone() else {
-            self.trees.trunks = 0;
-            return;
-        };
-        let mut used = BTreeSet::new();
-        let mut near: BTreeMap<u64, Standing> = BTreeMap::new();
-        for (i, body) in self.world.bodies.iter().enumerate() {
-            let p = body.structure.position[0];
-            // About a player every cell; about any other body awake, its cells lightly sampled.
-            let (reach, cells) = if self.players[i].is_some() {
-                (TRUNKS_NEAR_PLAYER, forest.cells_near(p, TRUNKS_NEAR_PLAYER))
-            } else if !body.sleep.asleep {
-                let r = body.shapes.iter().map(|(_, s)| s.bounding_radius());
-                let reach = r.fold(0.0, f64::max) + TRUNKS_NEAR_BODY;
-                (reach, forest.cells_about(p, reach))
-            } else {
-                continue;
-            };
-            for cell in cells {
-                used.insert(cell);
-                let Some(trees) = self.trees.cells.get(&cell) else {
-                    self.trees.pending.insert(cell);
-                    continue;
-                };
-                for t in trees {
-                    if (t.base - p).length() <= reach + 1.0 {
-                        near.insert(t.id, *t);
-                    }
-                }
-            }
-        }
-        self.trees.cells.retain(|c, _| used.contains(c));
-        self.trees.pending.retain(|c| used.contains(c));
-        let shapes = trunk_shapes(&forest, near.values(), &self.trees.down);
-        self.trees.trunks = shapes.len();
-        self.world.statics.extend(shapes);
-    }
-
-    /// Tree `id`'s cut as clients are told it.
+    /// Tree `id`'s cut as clients are told it. A down stump's severed solid rides
+    /// its bytes (the client draws those faces); a standing rooted stem is
+    /// collision/aim-only until GS-10's wire (no solid mesh is emitted for it:
+    /// the procedural tree stays the one drawn trunk, so nothing double-draws),
+    /// told only with the height of its last blow.
     fn tree_cut(&self, id: u64) -> Option<TreeCut> {
         if let Some(&z) = self.trees.down.get(&id) {
-            // The stump is the severed standing solid, notch and all: told with its
-            // bytes so the client draws the very faces the blows made.
             let solid = self
-                .solids
-                .standing
+                .trees
+                .rooted
                 .get(&id)
+                .and_then(|root| self.solids.bodies.get(root))
                 .map(super::solids::encode_solid)
                 .unwrap_or_default();
             return Some(TreeCut {
@@ -152,42 +129,18 @@ impl ServerWorld {
                 solid,
             });
         }
-        let cut = self.trees.cuts.get(&id)?;
-        let (_, tree) = self.standing(id)?;
-        let notches = cut.notches(tree.radius(cut.z));
-        let solid = self
-            .solids
-            .standing
-            .get(&id)
-            .map(super::solids::encode_solid)
-            .unwrap_or_default();
+        let root = self.trees.rooted.get(&id)?;
+        if self.solids.bodies.get(root).is_none_or(|s| s.revision <= 1) {
+            return None;
+        }
         Some(TreeCut {
             id,
-            z: cut.z,
-            notches: notches.iter().map(|n| (n.azimuth, n.depth)).collect(),
+            z: self.trees.rooted_cut.get(&id).copied().unwrap_or(0.8),
+            notches: Vec::new(),
             down: false,
-            solid,
+            solid: Vec::new(),
         })
     }
-}
-
-/// The trunks of `trees` as round segments on their skeleton centrelines — the trunk the
-/// render draws, within the tolerance stated at `Tree::trunk_collision`: whole where they
-/// stand, to their cut where `down`.
-pub fn trunk_shapes<'a>(
-    forest: &Forest,
-    trees: impl Iterator<Item = &'a Standing>,
-    down: &BTreeMap<u64, f64>,
-) -> Vec<StaticShape> {
-    let mut out = Vec::new();
-    for t in trees {
-        // The grown tree: its round segments stand on the skeleton centreline the player
-        // sees (bow and flare included), not on a straight reference stem (LAWS law 4).
-        let stem = forest.grow(t);
-        let up_to = down.get(&t.id).copied().unwrap_or(stem.height);
-        out.extend(stem.trunk_collision(t.base, t.turn, up_to));
-    }
-    out
 }
 
 impl ServerWorld {
@@ -207,10 +160,12 @@ impl ServerWorld {
                 }
             };
             for t in trees {
-                // Distance to the curved trunk itself: the point in the tree's frame,
-                // measured from its centreline at that height (bow included).
+                // Distance to the curved trunk itself: the point in the tree's
+                // leaned frame (the rooted stem's one transform, GS-9), measured
+                // from its centreline at that height (bow included).
                 let stem = forest.grow(t);
-                let local = t.turn.conjugate() * (at - t.base);
+                let leaned = super::tree_joints::leaned_of(forest, t);
+                let local = leaned.conjugate() * (at - t.base);
                 let top = self.trees.down.get(&t.id).copied().unwrap_or(stem.height);
                 let across = (local - stem.centreline_at(local.z)).length();
                 let r = stem.surface_radius(local.z.clamp(0.0, top));

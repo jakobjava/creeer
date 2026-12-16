@@ -261,8 +261,8 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     let whole = std::f64::consts::PI * r * r;
     let half = |w: &super::ServerWorld| {
         w.solids
-            .standing
-            .get(&t.id)
+            .bodies
+            .get(&w.rooted_of(t.id).expect("rooted"))
             .and_then(|s| s.slice_section(DVec3::new(0.0, 0.0, 0.7), DVec3::Z))
             .is_some_and(|sec| sec.area <= 0.46 * whole)
     };

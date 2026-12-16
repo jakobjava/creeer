@@ -147,6 +147,13 @@ impl ServerWorld {
         };
         let mut out = Vec::new();
         for (sid, solid) in &self.solids.bodies {
+            // Rooted standing pieces are never hearth matter while rooted
+            // (GS-9): a forest's worth of pieces in this registry must not
+            // be geometry-scanned every hot step (measured ~19 ms a step
+            // for a 42-tree stand before this filter).
+            if self.is_rooted_root(self.compound_root_of(*sid)) {
+                continue;
+            }
             if densities.material(&solid.material).is_none() {
                 continue;
             }

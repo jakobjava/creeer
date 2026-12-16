@@ -171,6 +171,7 @@ pub(in crate::world) fn notch_opening_from_cells(
     grown: &creeer_sim::trees::Tree,
     cut_z: f64,
     toward: DVec3,
+    origin: DVec3,
 ) -> f64 {
     let radius = grown.surface_radius(cut_z).max(0.02);
     let across = DVec3::Z.cross(toward);
@@ -182,7 +183,8 @@ pub(in crate::world) fn notch_opening_from_cells(
             }
             #[allow(clippy::cast_precision_loss)]
             let cen = face.ring.iter().map(|&vi| cell.vertices[vi]).sum::<DVec3>()
-                / face.ring.len() as f64;
+                / face.ring.len() as f64
+                + origin;
             if (cen.z - cut_z).abs() > 1.5 * radius + 0.05 {
                 continue;
             }

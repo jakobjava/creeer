@@ -160,8 +160,12 @@ impl Session {
         let centre = self.centre(world);
         // One search for both: what may stay, and of that what is near enough to come.
         let around = grid.around(centre, VIEW * LEAVE);
+        // Rooted standing stems are collision/aim-only server-side until
+        // GS-10's wire (GS-9): never spawned to a client as solid entities.
         let near: HashSet<EntityId> = (around.iter())
-            .filter(|(_, p)| (*p - centre).length_squared() <= VIEW * VIEW)
+            .filter(|(id, p)| {
+                (*p - centre).length_squared() <= VIEW * VIEW && !world.is_rooted_root(*id)
+            })
             .map(|e| e.0)
             .collect();
         let kept: HashSet<EntityId> = around.into_iter().map(|e| e.0).collect();
@@ -183,7 +187,11 @@ impl Session {
         }
         // Came (new in view, or already spawned and needing a fresh kind): oldest id first.
         let mut came: Vec<EntityId> = near.into_iter().filter(|id| !self.has(*id)).collect();
-        came.extend(self.refresh.drain().filter(|id| kept.contains(id)));
+        came.extend(
+            self.refresh
+                .drain()
+                .filter(|id| kept.contains(id) && !world.is_rooted_root(*id)),
+        );
         came.sort_unstable();
         came.dedup();
         for id in came {

@@ -26,44 +26,42 @@ fn a_bowed_tree(w: &ServerWorld) -> (Standing, Tree) {
 
 #[test]
 fn trunk_collision_follows_the_curved_trunk() {
-    // LIVE law 4: the round segments a player collides with stand on the drawn (skeleton)
-    // centreline, not the straight reference stem — at mid-height the drawn trunk is
-    // bowed decimetres aside of the axis a stem_only segment would centre on. (The
-    // failing-tests cylinders replace g3's square boxes, same centreline gate below.)
-    let w = world();
+    // LIVE law 4 (GS-9): the rooted stem a player collides with stands on the drawn
+    // (skeleton) centreline in the leaned frame, not the straight reference stem —
+    // at mid-height the drawn trunk is bowed decimetres aside of that axis. There
+    // are no trunk statics any more: the stem piece itself is the collision.
+    let mut w = world();
+    let ada = w.avatar_of("ada");
     let (t, grown) = a_bowed_tree(&w);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(t.base.normalize());
+    super::trees_tests::stand(&mut w, ada, &t, east, 2.0);
+    let root = w.rooted_of(t.id).expect("the rooted stem");
     let forest = Arc::clone(w.forest().expect("the packs have trees"));
-    let cut_zs = std::collections::BTreeMap::new();
-    let shapes = super::trees::trunk_shapes(&forest, [&t].into_iter(), &cut_zs);
-    assert!(!shapes.is_empty());
+    let species = &forest.species[usize::from(t.species)];
+    let leaned =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    let stem = w.solids.bodies[&root].clone();
     let mid = grown.height * 0.5;
-    let (centre, local) = shapes
-        .iter()
-        .filter_map(|s| match s {
-            creeer_physics::world::shape::StaticShape::Cylinder { center, .. } => {
-                let local = t.turn.conjugate() * (center - t.base);
-                Some((center, local))
-            }
-            _ => None,
-        })
-        .min_by(|a, b| (a.1.z - mid).abs().total_cmp(&(b.1.z - mid).abs()))
-        .expect("a trunk segment");
-    let _ = centre;
-    let expect = grown.centreline_at(local.z);
+    let centre_pt = grown.centreline_at(mid);
+    let dir = centre_pt.reject_from(DVec3::Z).normalize_or(DVec3::X);
+    let origin = centre_pt + dir * (grown.surface_radius(mid) + 1.0);
+    let hit = stem
+        .raycast(origin, -dir, 3.0)
+        .expect("the rooted stem's bowed surface");
+    let expect = centre_pt + dir * grown.surface_radius(mid);
     assert!(
-        (local.truncate() - expect.truncate()).length() < 0.05,
-        "segment at z {:.2} centred {} vs centreline {}",
-        local.z,
-        local.truncate(),
-        expect.truncate()
+        (hit.point - expect).length() < 0.05,
+        "surface at mid-height {} vs drawn centreline surface {}",
+        hit.point,
+        expect
     );
-    // And the clearance check measures to that same curved trunk.
+    // And the placement clearance measures to that same leaned, curved trunk.
     let z = 5.0f64.min(grown.height * 0.6);
     let cl = grown.centreline_at(z);
     let r = grown.surface_radius(z);
     let dir = DVec3::new(cl.x, cl.y, 0.0).normalize_or(DVec3::X);
     let local_pt = cl + dir * (r + 0.05);
-    let world_pt = t.base + t.turn * local_pt;
+    let world_pt = t.base + leaned * local_pt;
     assert!(
         w.clear_of_trunks(world_pt, 0.05).is_err(),
         "a point on the bowed trunk's side is refused (clear of the trunk)"

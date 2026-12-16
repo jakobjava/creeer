@@ -111,8 +111,66 @@ fn a_blow_cuts_the_face_the_crosshair_pointed_at_not_the_strikers_face() {
         .reject_from(DVec3::Z)
         .normalize_or(DVec3::X);
     let aimed = creeer_math::det::atan2(east_local.y, east_local.x);
-    let cut = w.trees.cuts.get(&t.id).expect("wood came out of the stem");
-    let (azimuth, _) = cut.notches[0];
+    // Played-vs-virgin radial depths at 1.0 m (flutes cancel on the same
+    // ray), sampled for the groove-depth assert at the struck face below.
+    let solid = w
+        .solids
+        .bodies[&w.rooted_of(t.id).expect("rooted")]
+        .clone();
+    let wood = w.forest().expect("trees").species[usize::from(t.species)]
+        .wood
+        .clone();
+    let uncut = tree.stem_solid(0.0, tree.height, &wood);
+    let depths: Vec<f64> = (0..72)
+        .map(|k| {
+            let az = std::f64::consts::TAU * f64::from(k) / 72.0;
+            let dir = DVec3::new(creeer_math::det::cos(az), creeer_math::det::sin(az), 0.0);
+            let centre_pt = tree.centreline_at(1.0);
+            let origin = centre_pt + dir * (tree.surface_radius(1.0) + 0.3);
+            match (
+                solid.raycast(origin, -dir, 1.0),
+                uncut.raycast(origin, -dir, 1.0),
+            ) {
+                (Some(h), Some(h0)) => {
+                    (h0.point - centre_pt).dot(dir) - (h.point - centre_pt).dot(dir)
+                }
+                _ => 0.0,
+            }
+        })
+        .collect();
+    let deepest = depths.iter().copied().fold(0.0f64, f64::max);
+    // Where the handler's cast (from behind the aimed point, along the look)
+    // strikes the virgin stem: that face's azimuth, and the played depth
+    // measured there. (The groove bottom/mouth rotate along the drive, so
+    // neither is the struck face — the cast hit is.)
+    let (azimuth, depth_at_hit) = {
+        let centre = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let eye = creeer_sim::reach::eye(centre, centre.normalize());
+        let turn = leaned(&w, &t);
+        let aimed_local = turn.conjugate() * (at - t.base);
+        let way_local = (turn.conjugate() * (at - eye).normalize_or(DVec3::X)).normalize_or(DVec3::X);
+        let facing = (aimed_local - tree.centreline_at(aimed_local.z))
+            .reject_from(DVec3::Z)
+            .normalize_or(DVec3::X);
+        let drive = way_local
+            .reject_from(DVec3::Z)
+            .normalize_or(-facing);
+        let origin = aimed_local - drive * 0.6;
+        let hit = uncut
+            .raycast(origin, drive, 2.0)
+            .expect("the cast strikes the virgin stem");
+        let ch = hit.point - tree.centreline_at(hit.point.z);
+        let az = creeer_math::det::atan2(ch.y, ch.x);
+        let step = std::f64::consts::TAU / 72.0;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let k = ((az / step).round() as i32).rem_euclid(72) as usize;
+        (az, depths[k])
+    };
+    assert!(
+        depth_at_hit > 0.01,
+        "groove at the struck face: {depth_at_hit:.3} m deep"
+    );
+    assert!(deepest > 0.005, "wood came out of the stem: {deepest:.3} m groove");
     let off = (azimuth - aimed)
         .rem_euclid(std::f64::consts::TAU)
         .min(std::f64::consts::TAU - (azimuth - aimed).rem_euclid(std::f64::consts::TAU));
@@ -204,7 +262,7 @@ fn a_blow_on_a_bowed_birch_lands_on_the_bowed_surface() {
     blow(&mut w, ada, &t, at).expect("the blow is accepted");
     wait(&mut w, ada, 120);
     assert!(
-        w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0),
+        w.solids.bodies[&w.rooted_of(t.id).expect("rooted")].revision > 1,
         "wood came out of the bowed surface at {z:.1} m (bow {:.2} m, radius {:.3} m)",
         bow.length(),
         tree.surface_radius(z)
@@ -221,7 +279,7 @@ fn a_blow_at_the_flared_foot_notches() {
     blow(&mut w, ada, &t, at).expect("a blow at the foot is accepted");
     wait(&mut w, ada, 120);
     assert!(
-        w.trees.cuts.get(&t.id).is_some_and(|c| c.removed() > 0.0),
+        w.solids.bodies[&w.rooted_of(t.id).expect("rooted")].revision > 1,
         "wood came out at the foot"
     );
 }
@@ -261,18 +319,23 @@ fn client_offer_and_server_accept_agree_on_reach() {
             "staged {d:.2} m for {target_d} m"
         );
         let client_within = creeer_sim::reach::within(centre, centre.normalize(), at);
-        let before = w.trees.cuts.get(&t.id).map_or(0.0, |c| c.removed());
+        let stem_mass = |w: &ServerWorld| {
+            w.rooted_of(t.id)
+                .and_then(|r| w.solids.bodies.get(&r))
+                .map_or(0.0, |s| s.mass())
+        };
+        let before = stem_mass(&w);
         let accepted = blow(&mut w, ada, &t, at).is_ok();
         wait(&mut w, ada, 120);
-        let after = w.trees.cuts.get(&t.id).map_or(0.0, |c| c.removed());
+        let after = stem_mass(&w);
         assert_eq!(
             client_within, accepted,
             "at {d:.2} m from the hands: client offers {client_within}, server accepts {accepted}"
         );
         assert_eq!(
             accepted,
-            after > before,
-            "at {d:.2} m: accepted {accepted} but wood removed went {before:.5} -> {after:.5} m3"
+            after < before,
+            "at {d:.2} m: accepted {accepted} but stem mass went {before:.5} -> {after:.5} kg"
         );
     }
 }
@@ -338,10 +401,10 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
         let wood = w.forest().expect("trees").species[usize::from(t.species)]
             .wood
             .clone();
-        let virgin = super::spawn::standing_stem_solid(&tree, &wood, 0.7, None).volume();
+        let virgin = tree.stem_solid(0.0, tree.height, &wood).volume();
         w.contact_standing_tree(ada, t.id, at, look, (&swing, &locked))
             .expect("the blow lands");
-        let solid = w.solids.standing.get(&t.id).expect("the played stem");
+        let solid = w.solids.bodies.get(&w.rooted_of(t.id).expect("rooted")).expect("the played stem");
         let split = solid.cells().iter().any(|c| {
             c.faces
                 .iter()

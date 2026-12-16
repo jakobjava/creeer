@@ -297,8 +297,10 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
     // Measure along the notch's own azimuth in stem-local space (the tree's
     // yaw is arbitrary, so world east is not local +X), from the uncut solid's
     // own surface on the same ray (the stem's true surface is its centreline
-    // radius, flare included — deeper than the analytic radius `r`).
-    let uncut = super::spawn::standing_stem_solid(&tree, "spruce_green", 0.7, None);
+    // radius, flare included — deeper than the analytic radius `r`). The
+    // rooted stem piece is in stem frame (blows commit in place), so both
+    // solids measure in the same coordinates.
+    let uncut = tree.stem_solid(0.0, tree.height, "spruce_green");
     let measure = |solid: &creeer_sim::solid::SolidBody, azimuth: f64| -> f64 {
         let dir = DVec3::new(
             creeer_math::det::cos(azimuth),
@@ -313,17 +315,23 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
             .raycast(origin, -dir, 2.0)
             .map_or(2.0 * r, |h| ref_proj - h.point.dot(dir))
     };
-    let azimuth = w
-        .trees
-        .cuts
-        .get(&t.id)
-        .and_then(|c| c.notches.first())
-        .map(|n| n.0)
-        .expect("four landed blows must leave a cut");
-    let played = measure(
-        w.solids.standing.get(&t.id).expect("the played solid"),
-        azimuth,
-    );
+    let azimuth = {
+        let forest = w.forest().expect("trees");
+        let species = &forest.species[usize::from(t.species)];
+        let leaned =
+            creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+        let ada_pos = w.world.bodies[w.index(ada).unwrap()].structure.position[0];
+        let local = leaned.conjugate() * (ada_pos - t.base);
+        let from = (local - tree.centreline_at(0.7)).reject_from(DVec3::Z);
+        creeer_math::det::atan2(from.y, from.x)
+    };
+    let played_solid = w
+        .solids
+        .bodies
+        .get(&w.rooted_of(t.id).expect("rooted"))
+        .expect("the played solid")
+        .clone();
+    let played = measure(&played_solid, azimuth);
     println!("played depth {played:.3} m (radius {r:.3})");
     assert!(played > 0.03, "four blows must bite: {played}");
     let save = w.to_save();
@@ -332,25 +340,27 @@ fn a_saved_notch_replays_at_the_depth_it_was_played() {
         creeer_sim::save::Save::from_bytes(&save.to_bytes()).unwrap(),
         super::tests::terrain(),
     );
-    assert_eq!(back.trees.cuts, w.trees.cuts);
-    let cut = back.trees.cuts.get(&t.id).expect("the loaded cut");
-    let recorded = cut.notches(r)[0].depth;
-    let (standing2, grown2) = back.standing(t.id).expect("the loaded tree");
-    let forest = back.forest().expect("trees");
-    let wood = forest.species[usize::from(standing2.species)].wood.clone();
-    let replayed_solid = super::spawn::standing_stem_solid(&grown2, &wood, cut.z, Some(cut));
-    let replayed = measure(&replayed_solid, azimuth);
-    println!("recorded {recorded:.3} m, replayed {replayed:.3} m");
-    // The recorded depth is the played depth by construction (the stored
-    // volume is its legacy notch volume); the rebuilt solid's notch must
-    // measure the same within the facet tolerance of the raycast.
-    assert!(
-        (recorded - played).abs() <= 0.015_f64.max(0.25 * played),
-        "recorded {recorded} vs played {played}"
-    );
+    assert!(back.trees.cuts.is_empty(), "no cut summary is kept any more");
+    let loaded_solid = back
+        .solids
+        .bodies
+        .get(&back.rooted_of(t.id).expect("the loaded rooted tree"))
+        .expect("the loaded stem")
+        .clone();
+    let replayed = measure(&loaded_solid, azimuth);
+    println!("loaded depth {replayed:.3} m");
+    // The loaded stem is the played solid itself (its spec rides the save):
+    // the notch measures the same within the facet tolerance of the raycast,
+    // and the mass is identical — no replay approximation (GS-9).
     assert!(
         (replayed - played).abs() <= 0.02_f64.max(0.3 * played),
-        "replayed {replayed} vs played {played}"
+        "loaded {replayed} vs played {played}"
+    );
+    assert!(
+        (loaded_solid.mass() - played_solid.mass()).abs() <= 1e-9 * played_solid.mass(),
+        "loaded stem mass {} vs played {}",
+        loaded_solid.mass(),
+        played_solid.mass()
     );
 }
 

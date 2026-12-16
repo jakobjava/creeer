@@ -98,12 +98,10 @@ impl ServerWorld {
             .into_iter()
             .map(|(id, spec)| (EntityId(id), creeer_sim::solid::SolidBody::from_spec(spec)))
             .collect();
-        this.solids.standing = save
-            .solids
-            .standing
-            .into_iter()
-            .map(|(id, spec)| (id, creeer_sim::solid::SolidBody::from_spec(spec)))
-            .collect();
+        // Pre-v38 carved standing stems migrate into rooted compounds (their
+        // `TREE` cut summary is consumed there); v38 saves carry roots in
+        // `SOLI` bodies like every other solid, restored above.
+        this.migrate_legacy_standing(save.solids.standing);
         let built_ids: Vec<EntityId> = save.built.iter().map(|(id, _, _)| EntityId(*id)).collect();
         this.migrate_saved_parts(legacy_parts, legacy_hinged);
         // Bonded crowns come back as one compound body each (24+; 25 verified).
@@ -161,14 +159,68 @@ impl ServerWorld {
         this
     }
 
-    /// The world as a save.
+    /// The world as a save. Untouched rooted compounds dematerialise for the
+    /// save (GS-9): their bodies, pieces and records are left out entirely —
+    /// the tree record regrows the same matter on approach.
     pub fn to_save(&self) -> Save {
+        let skip_roots: std::collections::BTreeSet<EntityId> = self
+            .trees
+            .rooted
+            .iter()
+            .filter(|(tree, root)| {
+                !self.trees.down.contains_key(tree) && self.rooted_untouched(**tree, **root)
+            })
+            .map(|(_, root)| *root)
+            .collect();
+        let skip_pieces: std::collections::BTreeSet<EntityId> = skip_roots
+            .iter()
+            .flat_map(|root| {
+                super::solids::compound_pieces(&self.solids, *root)
+                    .into_iter()
+                    .map(|(pid, _, _)| pid)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut world = self.world.clone();
+        let mut entities: Vec<(u32, Option<String>)> = self
+            .ids
+            .iter()
+            .map(|id| id.0)
+            .zip(self.players.iter().cloned())
+            .collect();
+        if !skip_roots.is_empty() {
+            let skip_idx: std::collections::BTreeSet<usize> =
+                skip_roots.iter().filter_map(|id| self.index(*id)).collect();
+            let map = world.retain_bodies(|i, _| !skip_idx.contains(&i));
+            entities = entities
+                .into_iter()
+                .zip(map)
+                .filter(|(_, kept)| kept.is_some())
+                .map(|(e, _)| e)
+                .collect();
+        }
+        let kept = |id: u32| !skip_pieces.contains(&EntityId(id));
         let mut parked: Vec<Vec<ParkedBody>> = (self.parked.iter())
-            .map(|i| i.bodies.iter().map(parked_body).collect())
+            .map(|i| {
+                i.bodies
+                    .iter()
+                    .filter(|(_, t)| kept(t.id.0))
+                    .map(parked_body)
+                    .collect()
+            })
+            .filter(|island: &Vec<ParkedBody>| !island.is_empty())
             .collect();
         // Bodies on their way back are saved as one more island.
         if !self.returning.is_empty() {
-            parked.push(self.returning.iter().map(parked_body).collect());
+            let returning: Vec<ParkedBody> = self
+                .returning
+                .iter()
+                .filter(|(_, t)| kept(t.id.0))
+                .map(parked_body)
+                .collect();
+            if !returning.is_empty() {
+                parked.push(returning);
+            }
         }
         // Machines catching up are not kept (`Server::save` takes them in first).
         let machines = (self.machines.iter())
@@ -187,13 +239,8 @@ impl ServerWorld {
             tick: self.tick,
             next_id: self.next_id,
             edits: self.terrain.edits().clone(),
-            world: self.world.clone(),
-            entities: self
-                .ids
-                .iter()
-                .map(|id| id.0)
-                .zip(self.players.iter().cloned())
-                .collect(),
+            world,
+            entities,
             water: self.surroundings.water(),
             parked,
             machines,
@@ -213,7 +260,7 @@ impl ServerWorld {
                     .map(|(id, (item, at, turn))| (*id, item.clone(), *at, *turn))
                     .collect(),
             },
-            trees: self.saved_trees(),
+            trees: self.saved_trees_filtered(&skip_roots, &skip_pieces),
             built: (self.building.built.iter())
                 .map(|(id, b)| (id.0, b.items.clone(), b.woods.clone()))
                 .collect(),
@@ -236,11 +283,13 @@ impl ServerWorld {
             },
             solids: creeer_sim::save::SavedSolids {
                 bodies: (self.solids.bodies.iter())
+                    .filter(|(id, _)| !skip_pieces.contains(id))
                     .map(|(id, s)| (id.0, s.spec()))
                     .collect(),
-                standing: (self.solids.standing.iter())
-                    .map(|(id, s)| (*id, s.spec()))
-                    .collect(),
+                // Standing stems save as rooted compound bodies (v38); the
+                // legacy standing section is written empty (read for
+                // pre-v38 saves in `migrate_legacy_standing`).
+                standing: Vec::new(),
                 parts: (self.building.part_solids.iter())
                     .filter(|(id, _)| self.building.built.contains_key(id))
                     .map(|(id, parts)| (id.0, parts.iter().map(|p| p.saved()).collect()))

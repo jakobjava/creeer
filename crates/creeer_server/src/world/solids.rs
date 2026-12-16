@@ -80,10 +80,10 @@ pub(super) type DrawnSolid = (
 /// Server-owned runtime state for editable compound-convex solids.
 #[derive(Debug, Default)]
 pub(super) struct Solids {
-    /// Dynamic rigid bodies whose geometry is an editable [`SolidBody`].
+    /// Dynamic rigid bodies whose geometry is an editable [`SolidBody`]
+    /// (rooted standing stems included: they are compounds like any other,
+    /// keyed by their root entity in `Trees::rooted`).
     pub(super) bodies: BTreeMap<EntityId, SolidBody>,
-    /// Actively carved standing tree lower trunks (`0..cut_top` m, in tree-leaned frame).
-    pub(super) standing: BTreeMap<u64, SolidBody>,
     /// Stem entities of felled trees, by the tree they fell from (their fragments inherit
     /// the tag when a blow parts them).
     pub(super) stems: BTreeMap<EntityId, u64>,
@@ -174,6 +174,12 @@ impl ServerWorld {
 impl ServerWorld {
     /// Encoded `SolidSpec`, revision, colour and foliage seed for body `id`, if a solid.
     pub(super) fn solid_drawn(&self, id: EntityId) -> Option<DrawnSolid> {
+        // A rooted standing stem (or stump) emits no solid mesh (GS-9): the
+        // procedural trunk (standing) and the `TreeCut` stump bytes (down) are
+        // its one drawing until GS-10's wire replicates the compound itself.
+        if self.is_rooted_root(id) {
+            return None;
+        }
         let solid = self.solids.bodies.get(&id)?;
         let colour = self
             .items

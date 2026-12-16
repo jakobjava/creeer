@@ -53,6 +53,7 @@ impl ServerWorld {
         if hinge.is_some() {
             self.trees.hinged.remove(&root);
         }
+        let rooted_anchor = self.trees.rooted_anchors.remove(&root);
         let stem_tree = self.solids.stems.get(&root).copied();
         let frag_info: Vec<(Vec<DVec3>, f64)> = frags
             .iter()
@@ -82,6 +83,9 @@ impl ServerWorld {
                 if let Some(s) = hinge_strength {
                     self.trees.hinged_strength.insert(root, s);
                 }
+            }
+            if let Some(anchor) = rooted_anchor {
+                self.trees.rooted_anchors.insert(root, anchor - shift);
             }
             // The root frame moved by the recentring: the new root origin is
             // the old one shifted along the root turn.
@@ -196,6 +200,28 @@ impl ServerWorld {
                 self.remove_hinge_joint(root);
             }
         }
+        // The rooted anchor follows the fragment holding the tree's foot.
+        let anchor_frag = rooted_anchor.map(|anchor| (containing(&frag_info, anchor), anchor));
+        if let Some((fi, anchor)) = anchor_frag
+            && alive[fi]
+        {
+            self.trees
+                .rooted_anchors
+                .insert(frag_pids[fi], anchor - shifts[fi]);
+            if let Some(tid) = stem_tree
+                && self.trees.rooted.get(&tid) == Some(&root)
+            {
+                self.trees.rooted.insert(tid, frag_pids[fi]);
+            }
+            if fi != 0 {
+                self.unclamp_rooted_body(root);
+            }
+        } else if rooted_anchor.is_some()
+            && let Some(tid) = stem_tree
+            && self.trees.rooted.get(&tid) == Some(&root)
+        {
+            self.trees.rooted.remove(&tid);
+        }
         // Build each fragment's compound. Fragment 0 keeps the old body slot;
         // the rest are new entities under their fragment solid ids.
         let mut built = 0usize;
@@ -231,6 +257,9 @@ impl ServerWorld {
             body.solver.reset_history(&body.structure);
             self.add_unlifted_with_id(body, frag_pids[fi]);
             self.refresh_compound_cache(frag_pids[fi]);
+            if anchor_frag.is_some_and(|(afi, _)| afi == fi) {
+                self.clamp_rooted_body(frag_pids[fi]);
+            }
             self.solids.prev_motion.insert(
                 frag_pids[fi],
                 (

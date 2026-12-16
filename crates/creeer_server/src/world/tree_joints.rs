@@ -10,6 +10,7 @@
 
 use super::building::{NEAR, TOUCHING};
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_building::fasteners::{Fastener, side};
 use creeer_building::law::Placement;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
@@ -59,20 +60,25 @@ fn nearest(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> (DVec3, DVec3) {
     (a.0 + d1 * s, b.0 + d2 * t)
 }
 
+/// Tree `t`'s leaned stem turn in `forest`: the one transform its rooted stem
+/// piece stands at (GS-9), so fastenings measure to the trunk that is walked
+/// into, aimed at and struck.
+pub(super) fn leaned_of(forest: &Forest, t: &Standing) -> DQuat {
+    let species = &forest.species[usize::from(t.species)];
+    creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve)
+}
+
 /// The point of standing tree `t`'s grown centreline at height `z` (m up the stem), in
-/// the world: the skeleton centreline the render draws and the round trunk collision
-/// follows, in the tree frame `t.turn` puts at `t.base` (as `clear_of_trunks` measures
-/// it). This replaces the failing-tests leaned/sine-bow spine, which g3's one skeleton
-/// deleted with `bow_max`: a joint fixed to the old axis would sit decimetres off the
-/// drawn trunk of a bowed tree.
-fn axis_at(t: &Standing, stem: &Tree, z: f64) -> DVec3 {
-    t.base + t.turn * stem.centreline_at(z)
+/// the world: the skeleton centreline the render draws and the rooted stem stands on,
+/// in its leaned frame at `t.base`.
+fn axis_at(t: &Standing, stem: &Tree, z: f64, leaned: DQuat) -> DVec3 {
+    t.base + leaned * stem.centreline_at(z)
 }
 
 /// The height up standing tree `t`'s axis of point `p`, if `p` lies on it.
-fn on_axis(forest: &Forest, t: &Standing, p: DVec3) -> Option<f64> {
+pub(super) fn on_axis(forest: &Forest, t: &Standing, p: DVec3) -> Option<f64> {
     let stem = forest.grow(t);
-    let local = t.turn.conjugate() * (p - t.base);
+    let local = leaned_of(forest, t).conjugate() * (p - t.base);
     let aside = (local.truncate() - stem.centreline_at(local.z).truncate()).length();
     (aside < ON_AXIS && local.z > 0.0).then_some(local.z)
 }
@@ -102,7 +108,7 @@ impl ServerWorld {
             .filter(|t| !self.trees.down.contains_key(&t.id))
             .filter_map(|t| {
                 let stem = forest.grow(&t);
-                let local = t.turn.conjugate() * (p - t.base);
+                let local = leaned_of(forest, &t).conjugate() * (p - t.base);
                 if !(0.05..stem.height).contains(&local.z) {
                     return None;
                 }
@@ -125,12 +131,10 @@ impl ServerWorld {
             return Err("nothing touches it there to fasten to".into());
         }
         let mut trees: Vec<(Standing, Tree)> = Vec::new();
-        for t in self
-            .world
-            .touching(i, TOUCHING)
-            .iter()
-            .filter(|t| t.other.is_none())
-        {
+        for t in self.world.touching(i, TOUCHING).iter().filter(|t| {
+            // Fixed geometry, or the rooted compound body the trunk is now (GS-9).
+            t.other.is_none_or(|(o, _)| self.is_rooted_root(self.ids[o]))
+        }) {
             if let Some((tree, stem)) = self.trunk_at(t.point)
                 && t.normal.dot(tree.turn * DVec3::Z).abs() < ACROSS
                 && trees.iter().all(|(s, _)| s.id != tree.id)
@@ -139,7 +143,9 @@ impl ServerWorld {
             }
         }
         let mut best: Option<(u64, DVec3, f64)> = None;
+        let forest = self.trees.forest.as_ref().expect("trees checked above");
         for (tree, stem) in &trees {
+            let leaned = leaned_of(forest, tree);
             // The stem's axis as its centreline polyline (sampled every half metre): a
             // crooked trunk's chord can stand decimetres off its mid-height centreline,
             // and the touch point must be taken from the trunk as drawn.
@@ -152,10 +158,13 @@ impl ServerWorld {
             }
             for &part_axis in &axes {
                 for &(za, zb) in &spans {
-                    let stem_axis = (axis_at(tree, stem, za), axis_at(tree, stem, zb));
+                    let stem_axis = (
+                        axis_at(tree, stem, za, leaned),
+                        axis_at(tree, stem, zb, leaned),
+                    );
                     let (p, q) = nearest(part_axis, stem_axis);
-                    let z = (tree.turn.conjugate() * (q - tree.base)).z;
-                    let on_axis = axis_at(tree, stem, z);
+                    let z = (leaned.conjugate() * (q - tree.base)).z;
+                    let on_axis = axis_at(tree, stem, z, leaned);
                     let r = stem.surface_radius(z);
                     let on = on_axis + (p - on_axis).normalize_or_zero() * r;
                     let far = (on - at).length();
@@ -262,12 +271,13 @@ impl ServerWorld {
         let count = self.world.bodies[i].structure.element_count();
         let (node, e, thick) = self.node_at(part, point, 0..count)?;
         let p = self.world.bodies[i].structure.position[node];
-        let z = (standing.turn.conjugate() * (p - standing.base)).z;
+        let leaned = leaned_of(&forest, &standing);
+        let z = (leaned.conjugate() * (p - standing.base)).z;
         let trunk = 2.0 * stem.surface_radius(z);
         if !(0.05..stem.height).contains(&z) || trunk <= 0.0 {
             return Err("not beside its stem".into());
         }
-        let axis = axis_at(&standing, &stem, z);
+        let axis = axis_at(&standing, &stem, z, leaned);
         let between = (p - axis).length();
         let record = self.building.built.get(&part).ok_or("no record")?;
         let mine = (record.woods.get(e).cloned().flatten()).ok_or("a joint is no part")?;

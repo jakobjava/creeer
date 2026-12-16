@@ -90,6 +90,9 @@ impl ServerWorld {
         };
         let mut out = Vec::new();
         for (sid, solid) in &self.solids.bodies {
+            if self.is_rooted_root(self.compound_root_of(*sid)) {
+                continue;
+            }
             if densities.material(&solid.material).is_none() {
                 continue;
             }

@@ -12,7 +12,7 @@ use creeer_math::glam::DQuat;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
 use creeer_sim::items::{Form, Item, Piece};
-use creeer_sim::trees::{Cut, Standing};
+use creeer_sim::trees::Standing;
 
 /// A green spruce pole, 50 mm round, `length` m long.
 fn pole(length: f64) -> Item {
@@ -95,7 +95,7 @@ fn leant_on(
     let body = &mut w.world.bodies[i];
     body.structure.orientation[0] = DQuat::from_rotation_arc(DVec3::X, along.normalize());
     body.solver.reset_history(&body.structure);
-    w.lay_trunks_now();
+    w.materialise_now();
     // Since T05a the pole's foot stands on the pack soil's own surface
     // (20 MPa against concrete's 30 GPa) and keeps sinking and settling for
     // far longer than the old 120 ticks; the spin cases below must start
@@ -244,7 +244,8 @@ fn felling_the_tree_lets_the_pole_go_and_it_falls() {
     let height = (position(&w, id, top) - t.base).dot(up);
     let grown = w.trees.forest.as_ref().expect("trees").grow(&t);
     // Cut through at 0.5 m, nothing left to hinge on.
-    w.go_over(t.id, (&t, &grown), &Cut::at(0.5), None);
+    w.ensure_rooted(t.id).expect("the rooted tree");
+    w.go_over(t.id, (&t, &grown), 0.5, None);
     assert!(tree_joint(&w, id).is_none(), "let go at once");
     // It stood balanced on its stump: pushed off away from the pole, it goes over.
     let trunk = w.tree_parts().into_iter().next().expect("the trunk a body");
@@ -276,7 +277,7 @@ fn a_save_keeps_a_pole_nailed_to_a_tree() {
     assert_eq!(back.to_save().to_bytes(), save.to_bytes());
     assert_eq!(tree_joint(&back, id), tree_joint(&w, id));
     let before = position(&back, id, top);
-    back.lay_trunks_now();
+    back.materialise_now();
     wait(&mut back, ada, 120);
     assert!(
         (position(&back, id, top) - before).length() < 0.02,

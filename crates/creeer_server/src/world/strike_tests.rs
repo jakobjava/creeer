@@ -320,7 +320,12 @@ fn no_note_totals_work_or_weighs_an_outcome() {
         wait(&mut w, ada, cycle);
         notes.extend(w.take_notes().into_iter().map(|(_, n)| n));
     }
-    assert!(w.trees.cuts.contains_key(&t.id), "the blows bit: {notes:?}");
+    assert!(
+        w.rooted_of(t.id)
+            .and_then(|r| w.solids.bodies.get(&r))
+            .is_some_and(|s| s.revision > 1),
+        "the blows bit: {notes:?}"
+    );
     for note in &notes {
         assert!(!note.contains("% through"), "noted a percentage: {note}");
         assert!(!note.contains("g strip"), "weighed an outcome: {note}");
