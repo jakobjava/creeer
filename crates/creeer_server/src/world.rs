@@ -230,7 +230,7 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
-mod felling_sever;
+mod stem_sever;
 mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
