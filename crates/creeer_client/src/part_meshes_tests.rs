@@ -116,7 +116,7 @@ fn a_felled_crown_wears_the_trees_own_tone() {
         species: u16::try_from(idx).expect("few species"),
         key: 7,
     };
-    crate::tree_draw::branches(
+    crate::tree_canopy::branches(
         &mut snap,
         &tree,
         (0.0, tree.height, seed),

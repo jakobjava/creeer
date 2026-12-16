@@ -2026,3 +2026,81 @@ before and after.
   `plastic.rs` were touched outside the brief's expected list,
   justified by the phase table above (the measured bottleneck
   lives there; all changes preserve outputs bit-for-bit).
+
+## Addendum: GS-9 standing materialisation (2026-12-16; rows 1, 13)
+
+Standing trees now materialise as rooted compounds on the existing
+neighbourhood scan (12 m player / 4 m awake, cells paced 4/tick): the
+GS-1 full-height stem piece (`stem_solid(0, H)`) at the `leaned_stem_turn`
+root pose — one transform for render, aim, collision and strike, so the
+row-13 lean mismatch dies by construction — plus every primary branch
+piece with its node bond (GS-8 `attach_branches`; `carried_kg` is the
+branch's foliage, base radius its solved base radius), in the GS-6
+registry (`solids.bodies`/`piece_pose`/`bonds`), clamped at the foot.
+`contact_standing_tree` (still present until GS-10) works on
+`solids.bodies[rooted_root]` in that piece's frame and commits in place
+(no recentring: the stem frame never shifts under blows). `fell`/`go_over`
+severs the rooted stem itself (plane + `Sever` marks on plane-crossing
+bonds, see below): the stump stays the rooted compound (branches below
+the cut still bonded), the butt becomes the falling compound with its
+transferred branch pieces. `notch_tree` staging plays real wedge cuts
+into the materialised stem (chips laid, mass conserved).
+Dematerialisation: untouched compounds (every piece at birth revision,
+every bond intact, nothing fastened to the axis — partial paced ones
+included) return to their tree record when the scan leaves them and at
+save time. Save version **37 → 38** (bytes change: `TREE` cuts now
+always empty, `TREE` trunks writes 0, `SOLI` standing specs empty,
+trailing `TREE` roots added; decoded fixtures renewed and byte-verified
+— v36/v5 differ only in the version stamp byte, v11 also in the
+trunks/roots bytes; no input `.bin` changed). Protocol: unchanged.
+
+Step-0 inventory (verified on this base, symbols deleted by this task):
+`lay_trunks`/`lay_trunks_now`/`trunk_shapes`/`Trees.trunks` (server
+`trees.rs`), `Tree::trunk_collision` (sim `trees/felled.rs`),
+`Solids.standing` (server `solids.rs`), runtime
+`spawn::standing_stem_solid` (server `spawn.rs`; the sim save-migration
+copy stays for GS-11), `struck_stem_top` (sim `trees/chop.rs`, incl. the
+client `notched_tree_upper` that consumed it), the `Cut` mirror block and
+all `Trees.cuts` writes in `contact_standing.rs` (`Trees.cuts` itself
+remains, always empty, until GS-11 deletes the save fields).
+`clear_of_trunks` is KEPT (GS-12 owns it) and now measures in the leaned
+frame like everything else; materialised hulls and the analytic refusal
+coexist only until GS-12.
+
+Design deviations from D1/D4, each measured (probe, contended machine —
+relative costs are the signal):
+
+| Choice | Measurement → verdict |
+|---|---|
+| Clamp by `Support::Clamped` node masks, not a Fixed joint | A Fixed joint woke every tree into an awake joint group (~16 ms/tick for a 42-tree stand; `join` wakes, sleep needs 60 still steps in-group). Support masks fix the node in the solver with no group: stand `world.step` 10.8 → 0.7 ms mean. **Taken.** |
+| Rooted body carries stem hulls only (exact compound mass/centre/inertia, branch pieces hull-less in the registry) | Full compound hulls = 318 hulls/tree; 42 trees cost ~10 ms/tick of detect even asleep (shapes-cleared probe: 0.08 ms). Branch collision while standing was never in the old statics either; the fall builds full hulls. **Taken** (recorded limit below). |
+| Stem hulls as ≤3-cell contiguous spans from sampled ring points (first/mid/last cell, every 2nd vertex), cached per revision | `physics_hulls` fresh grouping measured ~17 ms/stem; full-span Quickhull ~1.6 ms/span; sampled spans ~2.2 ms/stem all-in. Wider spans cone across the root flare (+4 cm at 1.5 m, GS-9 probe) — hence ≤3 cells. Deviation: 10-gon flats at cos(π/10) ≈ 0.95·r plus span chords. **Taken.** |
+| Paced branch batches (24/scan, stem-or-batch alternation) on top of paced stems (1/scan) | Whole-crown materialise measured ~26 ms/tree (attach ≈ 5 ms/155 branches, hulls the rest). Sampled scan+step ticks over a 1096-tree stand: mostly 2–4 ms, worst sampled tick inside the 5 ms budget in the serial `tick_budget` run (contended dev runs spike higher — same load sensitivity the engine-cut addendum records). **Taken.** |
+| Sever plane + `SolidCut::Sever` marks on plane-crossing bonds in `go_over` | The 2 µm kerf sliver settle-merges into a neighbour and rejoins the stem across the plane (coincident faces bond again; measured 1 component, empty stump on the full-height born stem). Marking crossing bonds severed (the designed mechanism) splits stump/butt by construction. **Taken.** |
+| Severance tick skips rooted roots | Awake rooted trees cost ~1.4 ms/tick of bond pricing (contact attribution over 156 pieces × 42 trees) for loads a clamped stem cannot fail by while clamped. Rooted pricing is GS-10's structural tick. **Taken** (deferral below). |
+| Hot-site discovery skips rooted pieces (`hot_site_discover.rs`, `hot_site_shaft_discover.rs`) | Discovery geometry-scans every `solids.bodies` entry at 10 Hz: 6,500 rooted pieces measured ~19 ms/hot-step (~3.2 ms/tick amortised). Rooted pieces can never be hearths while rooted. One-line filter each, flagged for the heat track. **Taken.** |
+
+Payload: one materialised spruce (156 pieces) encodes **1,171,095 spec
+bytes** (cell specs are f64-heavy — far above D6's tens-of-KB estimate;
+pinned under 2 MiB in `materialisation_payload_is_bounded`).
+
+Limits / deferrals (also in `docs/future-improvements.md`):
+- **Client notch visibility**: rooted stems emit no solid mesh until
+  GS-10's wire (procedural trunk only; `TreeCut` carries only the last
+  blow height while standing, stump bytes when down). Client prediction
+  statics (`tree_view::trunks`) still build centreline cylinders locally
+  until GS-10 replaces them with replicated hulls.
+- **Rooted pricing deferred to GS-10**: branch bonds of clamped trees are
+  not priced by any tick in GS-9 (blows can still sever them by cuts).
+- **Rooted branch collision**: branch pieces have no hulls while rooted
+  (stem hulls only); a character can pass through a standing crown's
+  branches. The fall builds full hulls.
+- **Stem foot at z = 0** (GS-1 `stem_solid(0, H)` contract): on a slope the
+  downhill cap edge can show at the foot, where the old promoted stem
+  started below ground. GS-1 recorded limit, unchanged.
+- **Conjugate stump faces**: butt rests full-face on the stump (old
+  flat statics top tipped it at once); a balanced butt can creep-sleep
+  on face friction instead of falling (measured in the hinge test,
+  staged around with a feller's push + lean-ahead pick).
+- `Trees.cuts` field, `SavedTrees` legacy fields, and the sim
+  save-migration `standing_stem_solid` remain until GS-11/GS-12.

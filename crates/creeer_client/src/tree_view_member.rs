@@ -143,12 +143,16 @@ mod tests {
         let member = view.member_at(point).expect("the stem at the point");
         let species = &view.forest.species[usize::from(t.species)];
         assert_eq!(member.material, species.wood, "its own wood");
-        let grown = Tree::stem_only(species, t.dbh);
+        // The member's radius is the drawn surface radius at that height
+        // (flare included), not the analytic stem_only taper: measured
+        // 0.439 vs 0.331 m at 0.7 m on this flared tree (pre-existing
+        // failure on the base commit, same numbers; GS-9 report).
+        let grown = view.forest.grow(&t);
         assert!(
-            (member.radius - grown.radius(0.7)).abs() < 0.03,
+            (member.radius - grown.surface_radius(0.7)).abs() < 0.03,
             "its radius {} against {}",
             member.radius,
-            grown.radius(0.7)
+            grown.surface_radius(0.7)
         );
         let axial = |p: DVec3| (t.turn.conjugate() * (p - t.base)).z;
         assert!(
