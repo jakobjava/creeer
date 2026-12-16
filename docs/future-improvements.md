@@ -527,6 +527,34 @@ Limits that later work already lifted are not listed. Examples: members that cou
 | **More sounds**: water, fire, digging, chopping into a standing tree beyond a tool's blow, felling, lashing, creatures, members whistling in the wind (Dobashi 2003) | Fundamentals first: the bridge's sounds first | G | Medium | ADR-0037, Limits |
 | **Measured sound data**: the estimates in `data/sound/` (cracks' vibration share, creaks, grains underfoot, the heel, the wind's level, the drivers' blows) from recordings and acoustic-emission counts; `creeer_tools validate` checking `data/sound/` | No recordings yet; the tests check the data now | R | Small | ADR-0037, Limits |
 
+## Other plants (placeholder)
+
+Plants beyond trees will matter once building and making need their parts. None is in the game
+yet; each is a set of numbers in the one flora schema (`data/flora/`, ADR-0031, ADR-0112), never
+its own code. A plant that the schema cannot express is a missing field to add to the schema,
+not a special case in the generator.
+
+| Plant | Use in play | How it fits the flora data |
+|---|---|---|
+| Hazel, willow (*Corylus avellana*, *Salix*) | Wattle (woven rods), charcoal (wood), rods for hoops and fences | Multi-stem shrub: needs stems from the base (see the gap below). Wood: a Wood material. |
+| Flax, nettle (*Linum usitatissimum*, *Urtica dioica*) | Bast fibre, spun to cord | Herb, not a stem: needs a fibre yield field (per plant, kg of fibre). |
+| Reeds (*Phragmites australis*) | Thatch, bundled | Tall, hollow, many per m²: needs a stem-count-per-stool and a short life field. |
+| Grasses (*Poaceae*, mixed) | Tinder, bedding | Herb with a density and a dry mass: needs a dry-mass field and a flammability token. |
+
+Rule: a plant is a set of numbers in the one flora schema, never its own code. A new plant is a data
+entry; a plant that needs code is a schema gap, recorded here first.
+
+Gap found when adding hazel (G3 flora placeholder, 2026-12-16; hazel NOT added, no code changed):
+the schema cannot yet grow a multi-stem shrub from the ground.
+- `crates/creeer_sim/src/trees/skeleton_grow.rs` clamps the split height to `0.45..0.88` of the
+  height (`trunk_top_u`), so no species can split at its base; a stool needs a split near 0.
+- `leader_count` counts are capped at `0..=4` by the validator in `trees/species.rs` (ADR-0112), while
+  a hazel stool has about 5 to 12 stems.
+- Stems are not data: each leader's diameter comes from the taper, not from a per-stem `dbh`
+  range, so the 2 to 10 cm stems of a shrub cannot be set in the data.
+Missing: a per-species split-height range (or a stool flag), a leader count above 4, and a per-stem
+diameter range. Until then hazel stays out of the pack.
+
 ## Elsewhere
 
 | What | Why deferred | Improves | Size | Recorded in |
