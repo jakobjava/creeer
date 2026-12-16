@@ -1,6 +1,7 @@
 //! Hinges by the player's commands alone (G3, ADR-0070 task 3): two planks laid flush, side by
 //! side, fastened with a hinge stay two bodies with one hinge joint, rest without drift, and a
-//! pushed leaf turns about its strip until its face meets the other plank.
+//! pushed leaf turns about its strip until its face meets the other plank (not yet tested: see
+//! AGENT_REPORT.md).
 
 use super::super::building_tests::{centre, fasten, wait};
 use super::super::tests::world;

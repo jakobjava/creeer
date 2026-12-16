@@ -1,14 +1,16 @@
 //! A hinge (G3, ADR-0070 task 2): two parts that touch along a strip stay two bodies, joined by
 //! a physics hinge whose axis is that strip's line, found from the contact between them (no axis
-//! is written down anywhere). Its range is what the contact allows (ruling 1): the parts' own
-//! faces stop it, so the joint lets the two collide.
+//! is written down anywhere). Its range is what the parts' own faces allow (ruling 2), found
+//! once from their geometry, and the two bodies never collide with each other (ruling 1).
 
 use super::*;
 use crate::world::building::{NEAR, TOUCHING};
 use creeer_building::fasteners::{Fastener, Kind};
+use creeer_math::glam::DVec2;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_physics::world::Touch;
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
+use std::f64::consts::PI;
 
 impl ServerWorld {
     /// Fastens part `x` to part `y` with a hinge `f` where they touch at `point`: both stay
@@ -71,14 +73,22 @@ impl ServerWorld {
                 r.woods.resize(n, None);
             }
         }
+        let range = swing_range(
+            &self.world.bodies[xi].structure.position,
+            &self.world.bodies[yi].structure.position,
+            point,
+            axis,
+            reference,
+        );
         let mut joint = Joint::new(
             &self.world,
             ((xi, nx), Some((yi, ny))),
             (point, axis, reference),
-            JointKind::Hinge { range: None },
+            JointKind::Hinge { range: Some(range) },
         );
-        // Touching along the strip, the parts stop each other: their faces are the range.
-        joint.collide = true;
+        // Jointed bodies do not collide with each other (as in Bullet, PhysX and Jolt): the
+        // range, from their faces, is what stops the swing.
+        joint.collide = false;
         joint.friction = friction;
         joint.damping = damping;
         self.world.join(joint);
@@ -159,4 +169,117 @@ pub(in crate::world) fn hinge_axis(
         reference
     };
     Ok((axis, reference))
+}
+
+/// Sweep steps each side of rest in which the first meeting of the two bodies is searched for (a
+/// search resolution: the range itself comes from the geometry, see [`swing_range`]).
+const SWEEP: u32 = 360;
+/// Halvings that narrow the step where the bodies first meet.
+const REFINE: u32 = 40;
+/// How far two polygons may overlap, in m, and still count as apart (touching faces).
+const TOUCH: f64 = 1e-9;
+
+/// The swing range (rad, low ≤ 0 ≤ high, as the joint measures its angle) of the hinge about
+/// `axis` through `at`: the angles either side of rest at which the two bodies' cross-sections
+/// across the axis first meet. A cross-section is the hull of a body's nodes projected on the
+/// plane across the axis; in that plane (x along `reference`, y along `axis × reference`) the turn
+/// of B is a rotation of its hull.
+pub(in crate::world) fn swing_range(
+    a: &[DVec3],
+    b: &[DVec3],
+    at: DVec3,
+    axis: DVec3,
+    reference: DVec3,
+) -> (f64, f64) {
+    let across = axis.cross(reference);
+    let flat = |nodes: &[DVec3]| {
+        let pts = nodes
+            .iter()
+            .map(|p| {
+                let d = *p - at;
+                DVec2::new(d.dot(reference), d.dot(across))
+            })
+            .collect();
+        convex_hull(pts)
+    };
+    let (fixed, moving) = (flat(a), flat(b));
+    (
+        -meeting(&fixed, &moving, -1.0),
+        meeting(&fixed, &moving, 1.0),
+    )
+}
+
+/// The first turn (rad, from rest, in `sign`'s direction) at which `moving` turned meets `fixed`
+/// (`PI` if it never does): swept in `SWEEP` steps, then the step narrowed by bisection.
+fn meeting(fixed: &[DVec2], moving: &[DVec2], sign: f64) -> f64 {
+    let meets = |t: f64| {
+        let (s, c) = (
+            creeer_math::det::sin(sign * t),
+            creeer_math::det::cos(sign * t),
+        );
+        let turned: Vec<DVec2> = moving
+            .iter()
+            .map(|p| DVec2::new(p.x * c - p.y * s, p.x * s + p.y * c))
+            .collect();
+        !separated(fixed, &turned)
+    };
+    let step = PI / f64::from(SWEEP);
+    let mut free = 0.0;
+    for k in 1..=SWEEP {
+        let t = step * f64::from(k);
+        if meets(t) {
+            let (mut lo, mut hi) = (free, t);
+            for _ in 0..REFINE {
+                let mid = 0.5 * (lo + hi);
+                if meets(mid) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            return lo;
+        }
+        free = t;
+    }
+    PI
+}
+
+/// Whether two convex polygons (counter-clockwise hulls) are apart: some edge of one has the
+/// other wholly beyond its line, to within `TOUCH`.
+fn separated(p: &[DVec2], q: &[DVec2]) -> bool {
+    let beyond = |poly: &[DVec2], other: &[DVec2]| {
+        (0..poly.len()).any(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            // Outward normal of a counter-clockwise edge.
+            let n = DVec2::new(b.y - a.y, a.x - b.x).normalize_or_zero();
+            other.iter().all(|x| n.dot(*x - a) >= -TOUCH)
+        })
+    };
+    beyond(p, q) || beyond(q, p)
+}
+
+/// The convex hull of `pts`, counter-clockwise (monotone chain).
+fn convex_hull(mut pts: Vec<DVec2>) -> Vec<DVec2> {
+    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts;
+    }
+    let turns_left = |o: DVec2, a: DVec2, b: DVec2| (a - o).perp_dot(b - o) > 0.0;
+    let mut hull: Vec<DVec2> = Vec::with_capacity(pts.len() * 2);
+    for &p in &pts {
+        while hull.len() >= 2 && !turns_left(hull[hull.len() - 2], hull[hull.len() - 1], p) {
+            hull.pop();
+        }
+        hull.push(p);
+    }
+    let lower = hull.len() + 1;
+    for &p in pts.iter().rev().skip(1) {
+        while hull.len() >= lower && !turns_left(hull[hull.len() - 2], hull[hull.len() - 1], p) {
+            hull.pop();
+        }
+        hull.push(p);
+    }
+    hull.pop();
+    hull
 }

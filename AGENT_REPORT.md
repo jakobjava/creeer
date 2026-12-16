@@ -2,7 +2,7 @@
 
 ## What was done
 - Task 1: `fasteners::Kind::Hinge { friction, damping, strip }` in `creeer_building/src/fasteners.rs`, row `bast_hinge` in `data/fasteners.ron`, validator arm in `problems()`. `Fastener::law` refuses a hinge by name (no slip law); `is_hinge()` added.
-- Task 2: `crates/creeer_server/src/world/building_hinge.rs` (new). `fasten()` (building_parts.rs) branches to `hinge()` for hinge kinds: both parts made structures, kept as two bodies (no merge). Axis = longest spread of the contact points between the two bodies (power iteration on covariance), reference = contact normal across the axis. Refused if the contact is not at least `strip` times longer than wide. Joint = `JointKind::Hinge { range: None }`, `collide = true` (range comes from contact, ruling 1). Solvers rebuilt before `world.join` (join resets solver history).
+- Task 2: `crates/creeer_server/src/world/building_hinge.rs` (new). `fasten()` (building_parts.rs) branches to `hinge()` for hinge kinds: both parts made structures, kept as two bodies (no merge). Axis = longest spread of the contact points between the two bodies (power iteration on covariance), reference = contact normal across the axis. Refused if the contact is not at least `strip` times longer than wide. Joint = `JointKind::Hinge { range: Some(swing_range) }`, `collide = false` (rulings 1 and 2, see below). Solvers rebuilt before `world.join` (join resets solver history).
 - Hinge excluded from `reach_for` (never reached for implicitly); `would_nail` skipped for hinges; survival needs a bast strip from the pockets (as a lashing).
 - Task 3 tests (`building_hinge_tests.rs`, both pass in debug and release):
   - `two_planks_hinged_stay_two_bodies_with_one_joint`
@@ -24,3 +24,11 @@
 ## For task 4
 - Save the list of hinge joints for built bodies (body ids, anchor, axis, reference, friction, damping, collide) in one place, with migration note.
 - Decide the swing geometry (see above) before writing the swing test.
+
+## Update: collide off and geometric range (lead ruling, this worker)
+- `join_hinge` sets `collide = false`: jointed bodies no longer collide with each other.
+- `swing_range` (building_hinge.rs): each body's cross-section = convex hull of its nodes projected on the plane across the axis. The turn of B is a rotation of its hull about the axis through the hinge point. Swept each side in `SWEEP` (360) steps over [0, PI], first meeting bisected (`REFINE` 40). Range = (-meet on the negative side, meet on the positive side). No range number in data or code constants; the sweep step is only a search resolution.
+- Flush planks (the test setup) give range (-PI, PI): their faces never meet about the strip, so the earlier "wedged" concern is not a geometric lock.
+- Swing test NOT in the tree. Attempt: grab the leaf's far edge (`Command::Grab`), steer up 0..0.5 m (`Hold`), release, wait. Measured: range (-3.14159, 3.14159) rad; the joint's turn moved only 0.00019 rad over 240 ticks (the leaf did not swing), and the leaf's element count went 3 -> 1 (`a member broke` assertion). Not investigated; the test was removed rather than weakened.
+- Gate: `cargo xtask fast` failed at `tests (release, all but tick_budget)` on two timing tests (hot_site_shaft::shaft_step_meets_the_hot_site_budget, heat_live_tests5 hosted_tick...). Both pass when run alone in release (1.37 s and 7.49 s). Later gate steps did not run after that failure.
+- Doubts: why the grabbed leaf does not swing (grab point / hold offset / joint drive?), why the element count drops, and whether the range is correct with real node sets (hull of nodes only, not of faces).
