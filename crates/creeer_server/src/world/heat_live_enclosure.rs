@@ -64,9 +64,8 @@ impl ServerWorld {
         false
     }
 
-    /// One 1 Hz live-enclosure step (credit accumulated from the
-    /// 10 Hz hot calls): rebuild moved clusters, step each cluster
-    /// registry, sync lump heat back into its fuel solids.
+    /// One 1 Hz live-enclosure step: rebuild moved clusters, step
+    /// each registry, sync lump heat back into its fuel solids.
     pub(super) fn enclosure_live_step(&mut self, dt: f64) {
         self.heat_live.enclosure_credit_s += dt;
         if self.heat_live.enclosure_credit_s < 1.0 - 1e-9 {
@@ -103,16 +102,11 @@ impl ServerWorld {
     }
 
     /// Partitions fuel+cover candidates into contact clusters and
-    /// rebuilds only clusters whose matter key moved. Dominant
-    /// material, cover candidates, key and heat sync are per
-    /// cluster: a distant timber house neither excludes nor
-    /// rebuilds a charcoal clamp (round-1 R-B3).
+    /// rebuilds only clusters whose matter key moved (R-B3).
     fn enclosure_rebuild_clusters(&mut self, densities: &Densities) {
-        // Formed-chamber boards are machine matter in motion, not
-        // pile fuel/cover: as candidates their moving centres churn
-        // the cluster key every second (measured: a full registry
-        // rebuild ~30 ms per churn, R-B4 perf gate). They re-enter
-        // candidacy the tick their assembly drops.
+        // Formed-chamber boards are machine matter in motion: their
+        // moving centres would churn the key (registry rebuilds cost
+        // ~30 ms measured, R-B4). They re-enter when unformed.
         let boards: std::collections::BTreeSet<EntityId> = self
             .chambers
             .iter()
@@ -309,7 +303,7 @@ impl ServerWorld {
 }
 
 /// One contact cluster's live enclosure state (per-pile registry,
-/// matter key and heat-sync centres; rebuilds counted for tests).
+/// matter key/centres; rebuilds counted for tests).
 #[derive(Debug)]
 pub(super) struct Cluster {
     pub(super) members: Vec<EntityId>,
