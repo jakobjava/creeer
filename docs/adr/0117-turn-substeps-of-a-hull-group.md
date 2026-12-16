@@ -152,3 +152,37 @@ whoever takes the decision; run with `cargo test --release -p creeer_physics
 --features profile --lib profile_spin -- --ignored --nocapture`. No budget was
 loosened and no assert weakened. The hand-strokes gate stays red until option 1
 (or equivalent) is chosen.
+
+## Handoff (for the concavity-bounded decomposition agent)
+
+State: no engine change landed. Branch `worktree-agent-a58786a7e0b9e4779`
+(on g3 6b416a59). All probes are `#[ignore]`, run in release.
+
+Probes:
+- Substep multiplier: `cargo test --release -p creeer_physics --features
+  profile --lib profile_spin -- --ignored --nocapture` (`profile_spin_min`,
+  `profile_spin_final` too); `world/step_spin_tests.rs`.
+- Hull overlap after a sever: `cargo test --release -p creeer_sim --lib
+  sever_overlap_probe -- --ignored --nocapture` (`solid/tests_sever_hulls.rs`,
+  `worst_overlap` helper reusable as the acceptance test: overlap must be
+  <= resting tolerance, today 14-62 mm on the pocket scenes).
+- Hosted drag test (only on `agent/g3-hand-strokes`, a22155df):
+  `tick_budget_worst_tick_mid_cut...`; per-tick probes were temporary (spin,
+  `World::energy` and least contact gap before/after `world.step`).
+
+Where the spin does NOT come from (measured, `profile_born_overlap`,
+`profile_replace_warm`): a flat chip born 0.5 mm or 2 mm inside a slab face is
+pushed out in the first tick with speed <= 0.4 mm/s and spin <= 0.01 rad/s
+(TGS position projection adds no velocity: `tgs/contact.rs` bias is 0 for
+gap <= 0, `vel_bias = -gap/h` only for gap > 0); a stale warm-start (keyed by
+body index and 1 cm cell, `tgs/manifold.rs:8`, kept across
+`World::replace`) gave identical results with it cleared. The restitution
+branches need closing speed > 0.25 m/s. So penetration recovery is not
+leaking into velocity for flat faces: the hosted 22 rad/s source is still
+unfound. Candidates to probe next, in order: (1) the merged bulging hulls'
+slanted/edge contacts (use the pocket scene's remainder + chip in the
+physics harness, born inside), (2) the re-engaged chip being set
+`Support::Clamped` each tick (`drag_tests.rs:129`), (3) friction/twist terms
+at an edge contact with tiny inertia.
+Expected numbers once decomposition is fixed: no overlap at spawn, 1 world
+step per tick, post-severance worst ~1.5 ms as in `step_perf_tests.rs`.

@@ -275,3 +275,14 @@ impl World {
         found
     }
 }
+
+#[cfg(test)]
+impl World {
+    /// Test probe: the least gap of body `i`'s contacts.
+    pub(super) fn debug_gap(&self, i: usize) -> f64 {
+        (self.detect().into_iter())
+            .filter(|(a, _, b, _)| *a == i || b.is_some_and(|(b, _)| b == i))
+            .map(|f| f.3.gap())
+            .fold(f64::INFINITY, f64::min)
+    }
+}
