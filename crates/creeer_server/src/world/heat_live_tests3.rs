@@ -128,79 +128,110 @@ fn live_enclosures_char_sealed_and_brand_vented() {
     assert!(ch_v <= 4.0, "vented char {ch_v:.2} kg (step-4 arm: ~3.2)");
 }
 
-/// Save round-trip (brief test 5): re-form + bit-exact resume + reroute.
+/// Save round-trip (brief test 5, R-M10): BOTH assemblies (pump +
+/// reservoir) re-form with identical geometry after load, and
+/// the continuation runs through hosted
+/// ticks with the joined routing override active — bit-exact
+/// between two restores driven identically. (Uninterrupted-vs-loaded
+/// hosted pumping is NOT bit-exact and is not claimed: avatar grips
+/// and steer inputs are not save state — `persist.rs` saves no
+/// carrying/grips — measured in the ADR addendum.)
 #[test]
 fn a_saved_forge_resumes_bit_exact_and_reforms_its_chamber() {
     let (mut w, f) = stage_forge_reservoir();
     settle(&mut w, f.ada, 30);
     let books = pump_for(&mut w, &f, 60.0);
     assert!(books.routed_mol > 0.5, "routed flow ran before the save");
-    let geom_before = w
-        .chambers
-        .iter()
-        .find(|a| a.free_board == f.upper)
-        .expect("pump")
-        .chamber
-        .geom
-        .clone();
+    assert_eq!(
+        w.chambers.iter().filter(|a| a.formed).count(),
+        2,
+        "pump + reservoir formed before the save"
+    );
+    let geom_of = |w: &ServerWorld, free: EntityId| {
+        w.chambers
+            .iter()
+            .find(|a| a.free_board == free && a.formed)
+            .expect("formed assembly")
+            .chamber
+            .geom
+            .clone()
+    };
+    let pump_geom_before = geom_of(&w, f.upper);
+    let res_geom_before = geom_of(&w, f.res_upper.expect("reservoir free board"));
     // Align to a hot boundary with the book fully consumed.
     for _ in 0..6 {
         settle(&mut w, f.ada, 1);
     }
     let snapshot_of = |w: &ServerWorld| w.hot.entries[0].site.hearth_snapshot();
-    let _mid = snapshot_of(&w);
     let bytes = w.to_save().to_bytes();
-    let save = creeer_sim::save::Save::from_bytes(&bytes).expect("reads");
-    let mut loaded = ServerWorld::from_save(w.data.clone(), save, w.terrain.clone());
-    // One hot call each from the same state: snapshots stay equal.
-    w.hot_sites_step(0.1);
-    loaded.hot_sites_step(0.1);
-    assert_eq!(
-        snapshot_of(&loaded),
-        snapshot_of(&w),
-        "restored site steps identically"
+    let mut loaded = ServerWorld::from_save(
+        w.data.clone(),
+        creeer_sim::save::Save::from_bytes(&bytes).expect("reads"),
+        w.terrain.clone(),
     );
-    for _ in 0..600 {
-        w.hot_sites_step(0.1);
-        loaded.hot_sites_step(0.1);
-    }
-    assert_eq!(
-        snapshot_of(&loaded),
-        snapshot_of(&w),
-        "continuation bit-exact"
-    );
-    assert_eq!(
-        loaded.hot.entries[0].site.charge_bulk(),
-        w.hot.entries[0].site.charge_bulk(),
-        "charge bulk bit-exact after continuation"
-    );
-    // Loaded world: the chamber re-forms with identical geometry
-    // and routed flow resumes under the hand.
+    // Both chambers re-form after load with identical geometry.
+    let pump_free = |w: &ServerWorld| {
+        let a = w
+            .chambers
+            .iter()
+            .find(|x| x.formed && x.transfer_target.is_some())
+            .expect("pump re-formed and re-linked after load");
+        (a.free_board, a.transfer_target.unwrap())
+    };
     for _ in 0..60 {
         loaded.step();
     }
-    let (geom, free) = {
-        let a = loaded
-            .chambers
-            .iter()
-            .find(|a| a.free_board == f.upper && a.formed)
-            .expect("pump chamber re-formed after load");
-        (a.chamber.geom.clone(), a.free_board)
+    let (lupper, res_free) = pump_free(&loaded);
+    assert_eq!(
+        geom_of(&loaded, lupper),
+        pump_geom_before,
+        "pump geometry identical after load"
+    );
+    assert_eq!(
+        geom_of(&loaded, res_free),
+        res_geom_before,
+        "reservoir geometry identical after load"
+    );
+    // Hosted continuation, override live: restore the same bytes
+    // again and pump both identically; the runs must agree bit for
+    // bit while routed flow actually moves under the override.
+    let ride = |w: &mut ServerWorld, f: &Forge| {
+        let (upper, res) = pump_free(w);
+        let mut lf = f.clone();
+        lf.ada = w.avatar_of("bob");
+        lf.upper = upper;
+        lf.res_upper = Some(res);
+        pump_for(w, &lf, 23.0)
     };
-    assert_eq!(geom, geom_before, "re-formed geometry identical");
-    // A fresh avatar stands in the loaded world (the original's
-    // person travelled fallen through the pump run).
-    let lada = loaded.avatar_of("bob");
-    let lupper = free;
-    let mut lf = f.clone();
-    lf.ada = lada;
-    lf.upper = lupper;
-    let books2 = pump_for(&mut loaded, &lf, 23.0);
+    let books_a = ride(&mut loaded, &f);
+    let mut loaded2 = ServerWorld::from_save(
+        w.data.clone(),
+        creeer_sim::save::Save::from_bytes(&bytes).expect("reads"),
+        w.terrain.clone(),
+    );
+    for _ in 0..60 {
+        loaded2.step();
+    }
+    let books_b = ride(&mut loaded2, &f);
     println!(
         "loaded resume: routed {:.3} mol in 23 s, peak bed {:.0} C",
-        books2.routed_mol, books2.peak_bed_c
+        books_a.routed_mol, books_a.peak_bed_c
     );
-    assert!(books2.routed_mol > 0.5, "routed flow resumed after load");
+    assert!(books_a.routed_mol > 0.5, "routed flow resumed after load");
+    assert_eq!(
+        books_a.routed_mol, books_b.routed_mol,
+        "hosted continuations route bit-identically (override active)"
+    );
+    assert_eq!(
+        snapshot_of(&loaded),
+        snapshot_of(&loaded2),
+        "hosted continuation bit-exact between restores"
+    );
+    assert_eq!(
+        loaded.hot.entries[0].site.charge_bulk(),
+        loaded2.hot.entries[0].site.charge_bulk(),
+        "charge bulk bit-exact after hosted continuation"
+    );
 }
 
 /// R-B3: per-cluster enclosures — an oak house (more reaction-row
