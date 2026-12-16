@@ -5,6 +5,7 @@ use super::super::drag_tests::{
     depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
     world_at,
 };
+use super::super::trees_tests::{put, wait};
 use super::super::*;
 use creeer_math::glam::DVec3;
 
@@ -311,4 +312,73 @@ fn a_pushed_wedge_groove_follows_travel_along_and_across_grain() {
     let (solids1, dust1) = ledger(&w, "spruce_c24");
     let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
     assert!(rel < 1e-9, "mass ledger exact (across grain): rel {rel}");
+}
+
+#[test]
+fn a_drag_aim_only_the_outward_cast_resolves_engages_as_a_strike() {
+    // Round-10 minor 4: an aim beside the slab's end, driven along
+    // local Y, passes both aim casts (0.45 m and 0.8 m behind the
+    // aimed point) — only the outward cast, squarely in from outside
+    // (`contact_work/resolve.rs`), meets the flank. Judged exactly as
+    // a strike's blow, the drag must engage and lay its mark at that
+    // outward hit, in the strike's own pose.
+    let (mut w, ada, slab, _east, _up, _pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.22, 0.06, 0.026), 420.0);
+    hold(&mut w, ada, recipe_item("scribe"));
+    // Stand Ada on the slab's -Y side so her aim runs along +Y local.
+    let feet = w.ground_under(world_at(&w, slab, DVec3::new(0.5, -1.0, 0.0)));
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    let (pos, turn) = w.piece_world_pose(slab).expect("slab pose");
+    let at_local = DVec3::new(0.5, 0.0, 0.0);
+    let at_w = pos + turn * at_local;
+    let centre = w.world.bodies[w.index(ada).expect("ada")].structure.position[0];
+    let way = (at_w - centre).normalize_or_zero();
+    let solid = w.solids.bodies[&slab].clone();
+    let aim_local = (turn.conjugate() * way).normalize_or(DVec3::NEG_Z);
+    assert!(
+        solid
+            .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+            .is_none(),
+        "near aim cast passes the flank"
+    );
+    assert!(
+        solid
+            .raycast(at_local - aim_local * 0.8, aim_local, 2.5)
+            .is_none(),
+        "far aim cast passes the flank"
+    );
+    let outward = DVec3::new(at_local.x, at_local.y, 0.0).normalize_or(DVec3::Y);
+    let outward_hit = solid
+        .raycast(at_local + outward * 0.45, -outward, 1.5)
+        .expect("the outward cast meets the end face");
+    let (_s, piece, hpos, _hturn, hit) = w
+        .aim_hit(slab, at_w, way)
+        .expect("the outward-only aim resolves");
+    assert_eq!(piece, slab);
+    assert!(
+        (hpos - pos).length() < 1e-6,
+        "same pose origin as the strike frame"
+    );
+    assert!(
+        (hit.point - outward_hit.point).length() < 1e-6,
+        "same point the strike's outward cast resolves: {:?} vs {:?}",
+        hit.point,
+        outward_hit.point
+    );
+    // Engage: two streamed ticks (dot, then joined) keep the session.
+    stream_tick(&mut w, ada, slab, at_local);
+    stream_tick(&mut w, ada, slab, DVec3::new(0.5, 0.01, 0.0));
+    assert!(w.drag_sessions.contains_key(&ada), "the drag stays engaged");
+    let solid = &w.solids.bodies[&slab];
+    let near = solid
+        .marks
+        .iter()
+        .any(|m| (m.midpoint() - DVec3::new(0.22, 0.0, 0.0)).length() <= 0.01);
+    assert!(
+        near,
+        "the mark lies at the outward-resolved flank point: {:?}",
+        solid.marks
+    );
+    stream_release(&mut w, ada);
 }

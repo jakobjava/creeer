@@ -121,6 +121,34 @@ impl ServerWorld {
         way: DVec3,
         ray: &WorkRay,
     ) -> Option<Resolved> {
+        self.resolve_inner(id, at, way, ray, false)
+    }
+
+    /// A streamed drag aim's resolution (ADR-00XX): the strike
+    /// resolution above plus the outward fallback of [`cast_past`]
+    /// between the aim casts — judged exactly as a strike's blow,
+    /// with the built member's square fallback included for every
+    /// solid. The handler's own past casts keep their two aim casts
+    /// (measured round 10: outward there severs a wedge groove it
+    /// should only trench, `drag_tests2`); the fallback belongs to
+    /// where the hand aims, not to where the sized cut lands.
+    pub(super) fn resolve_aim(
+        &mut self,
+        id: EntityId,
+        at: DVec3,
+        way: DVec3,
+    ) -> Option<Resolved> {
+        self.resolve_inner(id, at, way, &WorkRay::Past, true)
+    }
+
+    fn resolve_inner(
+        &mut self,
+        id: EntityId,
+        at: DVec3,
+        way: DVec3,
+        ray: &WorkRay,
+        outward: bool,
+    ) -> Option<Resolved> {
         if self.building.built.contains_key(&id) && self.building.part_solids.contains_key(&id) {
             return self.resolve_built(id, at, way, ray);
         }
@@ -135,7 +163,7 @@ impl ServerWorld {
             return None;
         }
         if self.is_compound(id) {
-            return self.resolve_compound(id, at, way, ray);
+            return self.resolve_compound(id, at, way, ray, outward);
         }
         // Staged promotion (C6): transform with the effective orientation
         // (`body * align`); nothing persists unless a changed cut commits.
@@ -143,7 +171,7 @@ impl ServerWorld {
         let idx = self.index(id)?;
         let s = &self.world.bodies[idx].structure;
         let frame = WorkFrame::from_quat(s.position[0], (s.orientation[0] * align).normalize());
-        let (hit, aim_local) = cast_hit(&sol, &frame, at, way, ray)?;
+        let (hit, aim_local) = cast_hit(&sol, &frame, at, way, ray, outward)?;
         let (vel, spin) = self.motion_at(id, frame.pos);
         Some(Resolved::Struck(Box::new(Struck::Solid {
             piece_id: id,
@@ -164,6 +192,7 @@ impl ServerWorld {
         at: DVec3,
         way: DVec3,
         ray: &WorkRay,
+        outward: bool,
     ) -> Option<Resolved> {
         let anchor = match ray {
             WorkRay::Past => at,
@@ -178,7 +207,7 @@ impl ServerWorld {
                 continue;
             };
             let frame = WorkFrame::from_quat(ppos, pturn);
-            let Some((hit, aim_local)) = cast_hit(&sol, &frame, at, way, ray) else {
+            let Some((hit, aim_local)) = cast_hit(&sol, &frame, at, way, ray, outward) else {
                 continue;
             };
             let score = (frame.world_point(hit.point) - anchor).length();
@@ -270,14 +299,10 @@ impl ServerWorld {
                 if aim_local == DVec3::ZERO {
                     return Some(Resolved::ZeroAim);
                 }
-                let outward = DVec3::new(at_local.x, at_local.y, 0.0).normalize_or(DVec3::Y);
-                let hit = solid
-                    .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-                    .or_else(|| solid.raycast(at_local + outward * 0.45, -outward, 1.5))
-                    .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+                let hit = cast_past(&solid, at_local, aim_local)?;
                 (hit, aim_local)
             }
-            WorkRay::Disc { .. } => cast_hit(&solid, &frame, at, way, ray)?,
+            WorkRay::Disc { .. } => cast_hit(&solid, &frame, at, way, ray, true)?,
         };
         let (vel, spin) = self.motion_at(id, frame.pos);
         Some(Resolved::Struck(Box::new(Struck::Built {
@@ -308,24 +333,50 @@ impl ServerWorld {
     }
 }
 
+/// The past cast with the outward fallback, in the solid's local
+/// frame (m): in from behind the aimed point along the drive
+/// (0.45 m behind, 1.5 m reach), falling back to squarely in from
+/// outside at that station — radially from the grain axis (+Z local)
+/// through the aimed point's own flank (0.45 m out, 1.5 m reach) —
+/// then from further behind (0.8 m, 2.5 m reach). A drive running
+/// obliquely along the work can graze past the remaining surface
+/// (the aimed point stands where matter has since been cut away);
+/// the outward cast meets it squarely. The built handler and a
+/// drag's streamed aim (`resolve_aim`, ADR-00XX) use this full
+/// sequence; the plain handler's past cast is its two aim casts
+/// (see [`ServerWorld::resolve_aim`]).
+fn cast_past(solid: &SolidBody, at_local: DVec3, aim_local: DVec3) -> Option<SolidHit> {
+    let outward = DVec3::new(at_local.x, at_local.y, 0.0).normalize_or(DVec3::Y);
+    solid
+        .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+        .or_else(|| solid.raycast(at_local + outward * 0.45, -outward, 1.5))
+        .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))
+}
+
 /// The cast of `ray` onto `solid` in `frame`, with the drive in local
-/// components: in from behind the aimed point (0.45 m, falling back to
-/// 0.8 m), or along the feed through the disc centre, gated to hits
-/// inside the disc radius (m) of the centre.
+/// components: the past cast — [`cast_past`] with its outward
+/// fallback when `outward` (a drag aim), else its two aim casts (the
+/// handler) — or along the feed through the disc centre, gated to
+/// hits inside the disc radius (m) of the centre.
 fn cast_hit(
     solid: &SolidBody,
     frame: &WorkFrame,
     at: DVec3,
     way: DVec3,
     ray: &WorkRay,
+    outward: bool,
 ) -> Option<(SolidHit, DVec3)> {
     match ray {
         WorkRay::Past => {
             let aim_local = frame.local_dir(way).normalize_or(DVec3::NEG_Z);
             let at_local = frame.local_point(at);
-            let hit = solid
-                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-                .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
+            let hit = if outward {
+                cast_past(solid, at_local, aim_local)?
+            } else {
+                solid
+                    .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
+                    .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?
+            };
             Some((hit, aim_local))
         }
         WorkRay::Disc { centre, radius } => {

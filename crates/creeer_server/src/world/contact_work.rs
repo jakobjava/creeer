@@ -29,6 +29,7 @@ mod mark;
 mod print_sheet;
 mod resolve;
 mod shed;
+use resolve::{Resolved, Struck};
 
 /// What one handler pass did: the volume removed (m³, for the blow's
 /// binding load in `strikes.rs`) and the piece count after commit (the
@@ -145,53 +146,34 @@ impl ServerWorld {
     /// a compound crown is one entity of several solids, scored by how
     /// close each piece's cast lands to the aimed point. A dragged
     /// stroke's aim resolution (ADR-00XX), judged exactly as a strike's
-    /// blow is: the same casts, the same promotion, or no engagement.
+    /// blow is — literally the one strike resolution (`resolve_aim`:
+    /// GS-5 selection, frame and scoring, with the outward fallback
+    /// between the aim casts), never a copied cast sequence that can
+    /// drift from it. Built members stay deferred for streams
+    /// (ADR-0089): the stream ends there, while a strike still lands
+    /// through the same resolution.
     pub(super) fn aim_hit(
         &mut self,
         id: EntityId,
         at: DVec3,
         way: DVec3,
     ) -> Option<(SolidBody, EntityId, DVec3, DQuat, SolidHit)> {
-        if self.is_compound(id) {
-            let mut best: Option<(f64, EntityId, SolidBody, DVec3, DQuat, SolidHit)> = None;
-            for (pid, _, _) in super::solids::compound_pieces(&self.solids, id) {
-                let (Some(sol), Some((ppos, pturn))) = (
-                    self.solids.bodies.get(&pid).cloned(),
-                    self.piece_world_pose(pid),
-                ) else {
-                    continue;
-                };
-                let pinv = pturn.conjugate();
-                let p_aim = (pinv * way).normalize_or(DVec3::NEG_Z);
-                let p_at = pinv * (at - ppos);
-                let Some(h) = sol
-                    .raycast(p_at - p_aim * 0.45, p_aim, 1.5)
-                    .or_else(|| sol.raycast(p_at - p_aim * 0.8, p_aim, 2.5))
-                else {
-                    continue;
-                };
-                let score = (ppos + pturn * h.point - at).length();
-                if best.as_ref().is_none_or(|(s, _, _, _, _, _)| score < *s) {
-                    best = Some((score, pid, sol, ppos, pturn, h));
-                }
-            }
-            let (_, pid, sol, ppos, pturn, h) = best?;
-            Some((sol, pid, ppos, pturn, h))
-        } else {
-            // Staged promotion (C6): transform with the effective orientation
-            // (`body * align`); nothing persists unless a changed cut commits.
-            let (sol, align) = self.ensure_solid(id)?;
-            let idx = self.index(id)?;
-            let s = &self.world.bodies[idx].structure;
-            let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-            let inv = turn.conjugate();
-            let aim_local = (inv * way).normalize_or(DVec3::NEG_Z);
-            let at_local = inv * (at - pos);
-            let hit = sol
-                .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-                .or_else(|| sol.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?;
-            Some((sol, id, pos, turn, hit))
-        }
+        let struck = match self.resolve_aim(id, at, way)? {
+            Resolved::Struck(s) => s,
+            Resolved::ZeroAim => return None,
+        };
+        let (solid, piece, frame, hit) = match *struck {
+            Struck::Solid {
+                piece_id,
+                solid,
+                frame,
+                hit,
+                ..
+            } => (solid, piece_id, frame, hit),
+            Struck::Built { .. } => return None,
+        };
+        let (pos, turn) = frame.pose();
+        Some((solid, piece, pos, turn, hit))
     }
 
     /// The one strike handler on any solid entity (GS-5): resolve the
