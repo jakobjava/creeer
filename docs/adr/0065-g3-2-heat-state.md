@@ -2409,3 +2409,63 @@ in the probe) because avatar grips and steer inputs are not save
 state (`persist.rs` saves no carrying/grips; mech grips are a
 separate saved system). Bit-exactness is therefore claimed
 restore-vs-restore, where it is exact.
+
+## Addendum — Fix round 2: landing-tick perf regression at the merge gate (2026-12-16)
+
+Merged onto current g3 (`70f629b5`, merge `3926d76b`, conflict-free).
+`pricking_through_a_sheet_stays_in_the_tick_budget_with_marks_toward_the_cap`
+failed isolated on the merged tree: clean-window worst **23,653 us**
+(budget 5,000 us), press worsts ~67 ms on 14 of 16 presses, medians
+normal (~324 us). The same test passes on g3 alone, so the branch added
+the cost on its new base.
+
+**Measured culprit** (per-phase scratch profiling of `ServerWorld::step`,
+removed after): the `enclosure` phase — `enclosure_live_step` on every
+6th tick — cost 22-275 ms on affected ticks, entirely inside
+`EnclosureRegistry::rebuild` calls at **21-79 ms each**. Two stacked
+causes, both generic:
+
+1. `Hearth::new` (sim) calls `SpeciesTable::reference()` twice, and
+   `reference()` re-parsed the shipped RON species tables on every call
+   (~10 ms per parse) — a fixed ~22 ms tax on every registry rebuild,
+   in any world, regardless of lump count (1-lump rebuilds measured
+   21-26 ms).
+2. The live feed keyed rebuilds on bare solid `revision`: every
+   prick-through/spec commit bumps the slab's revision, so the next
+   1 Hz enclosure step rebuilt every affected cluster (and, in the
+   staged scene, several clusters per step: 275 ms ticks measured).
+
+Other suspects measured and eliminated: `chambers_reservoir_after`,
+`consume_chamber_flows`, `chambers_before` scan and the `laid.rs`
+`chamber_matter` filter contribute no >5 ms ticks in this scene;
+post-fix landing-tick spikes are `world_step` physics (4-14 ms on the
+swing landing tick itself, pre-existing on g3, absorbed by the
+clean-window estimator's per-press windows).
+
+**Fix** (generic; no budget/estimator/test changes):
+
+- `creeer_materials::species::SpeciesTable::reference` parses once
+  (`OnceLock`) and clones thereafter. Rebuild cost after: **1.5-2.2 ms**
+  per 1-lump cluster (species parse now paid once per process; the
+  first-ever rebuild in a fresh world still pays it — during staging
+  waits, absorbed by the prick test's unmeasured warmup).
+- The enclosure matter key drops bare `revision` for a quantised
+  radius (cm): mark/spec commits that move neither centre nor radius
+  no longer rebuild; geometry-affecting mass changes still do.
+  Per-cluster isolation (R-B3) unchanged — the isolation test's house
+  mutation now moves the post's centre instead of poking a revision
+  (assertions unchanged).
+
+**After**: prick test green isolated x3 consecutive (clean-window
+worst 3,715 us / 3,987 us on recorded runs; press medians ~390 us
+unchanged). `heat_live` 15/15, `chamber_form` 5/5, enclosure
+isolation green; `--play-bench heat --gate` PASS (1113 C, hash
+`3ecfdaf9a8ebd430` unchanged — the bench rig does not construct
+enclosures through this path per tick). Save/protocol: none
+(37/62 stand).
+
+Perf claim corrected: round 1 measured registry rebuilds at
+26-41 ms and attributed the spike solely to key churn from the
+moving pump board; the fixed ~22 ms species-parse cost inside every
+rebuild — the larger term, paid by any rebuild in any world — is
+now measured and removed. The round-1 perf gate numbers stand.
