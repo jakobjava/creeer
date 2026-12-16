@@ -21,7 +21,10 @@ fn a_recipe_row_missing_hold_or_head_dims_is_a_named_load_error() {
     assert_eq!(whole.head_dims, (0.09, 0.06, 0.037));
     for (row, field) in [
         (ROW.replace("hold_n: 50000.0, ", ""), "hold_n"),
-        (ROW.replace("head_dims: (0.09, 0.06, 0.037)", ""), "head_dims"),
+        (
+            ROW.replace("head_dims: (0.09, 0.06, 0.037)", ""),
+            "head_dims",
+        ),
     ] {
         let err = ron::from_str::<Recipe>(&row).expect_err("a row missing a field");
         assert!(
@@ -43,11 +46,18 @@ fn a_two_legged_row_with_no_hold_or_no_head_block_is_refused() {
     assert!(dividers.item(&densities).is_ok(), "the shipped row builds");
     let mut no_hold = dividers.clone();
     no_hold.hold_n = 0.0;
-    let err = no_hold.item(&densities).expect_err("a joint holding nothing");
-    assert!(err.contains("hold_n"), "expected a hold_n refusal, got {err}");
+    let err = no_hold
+        .item(&densities)
+        .expect_err("a joint holding nothing");
+    assert!(
+        err.contains("hold_n"),
+        "expected a hold_n refusal, got {err}"
+    );
     let mut no_head = dividers.clone();
     no_head.head_dims.2 = 0.0;
-    let err = no_head.item(&densities).expect_err("a head block of no thickness");
+    let err = no_head
+        .item(&densities)
+        .expect_err("a head block of no thickness");
     assert!(
         err.contains("head_dims"),
         "expected a head_dims refusal, got {err}"
