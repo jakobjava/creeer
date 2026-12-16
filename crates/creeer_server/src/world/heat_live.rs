@@ -59,15 +59,19 @@ impl HeatDefaults {
                 defs.len()
             ));
         };
-        let out = Self {
+        let out = Self::from_def(def);
+        out.check()?;
+        Ok(out)
+    }
+
+    fn from_def(def: &HeatDef) -> Self {
+        Self {
             cover_thickness_m: def.cover_thickness_m,
             cover_conductivity_w_per_m_k: def.cover_conductivity_w_per_m_k,
             support_slack_m: def.support_slack_m,
             cover_reach_m: def.cover_reach_m,
             contact_margin_m: def.contact_margin_m,
-        };
-        out.check()?;
-        Ok(out)
+        }
     }
 
     /// The shipped defaults row of every pack (`heat` table,
@@ -78,14 +82,8 @@ impl HeatDefaults {
             if let Step::File { pack, path, text } = step {
                 let origin = format!("{pack}: {path}");
                 let defs: Vec<HeatDef> = ron_list(text).map_err(|e| format!("{origin}: {e}"))?;
-                for def in defs {
-                    found = Some(Self {
-                        cover_thickness_m: def.cover_thickness_m,
-                        cover_conductivity_w_per_m_k: def.cover_conductivity_w_per_m_k,
-                        support_slack_m: def.support_slack_m,
-                        cover_reach_m: def.cover_reach_m,
-                        contact_margin_m: def.contact_margin_m,
-                    });
+                for def in &defs {
+                    found = Some(Self::from_def(def));
                 }
             }
         }
@@ -96,16 +94,14 @@ impl HeatDefaults {
 
     fn check(&self) -> Result<(), String> {
         let vals = [
-            ("cover_thickness_m", self.cover_thickness_m),
-            ("cover_conductivity", self.cover_conductivity_w_per_m_k),
-            ("support_slack_m", self.support_slack_m),
-            ("cover_reach_m", self.cover_reach_m),
-            ("contact_margin_m", self.contact_margin_m),
+            self.cover_thickness_m,
+            self.cover_conductivity_w_per_m_k,
+            self.support_slack_m,
+            self.cover_reach_m,
+            self.contact_margin_m,
         ];
-        for (name, v) in vals {
-            if !v.is_finite() || v < 0.0 {
-                return Err(format!("heat: {name} {v} is negative or non-finite"));
-            }
+        if vals.iter().any(|v| !v.is_finite() || *v < 0.0) {
+            return Err("heat: a default is negative or non-finite".to_owned());
         }
         if !(self.cover_thickness_m > 0.0 && self.cover_reach_m > 0.0) {
             return Err("heat: cover thickness and reach must be positive".to_owned());
