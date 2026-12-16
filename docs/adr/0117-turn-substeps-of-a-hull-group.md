@@ -1,0 +1,84 @@
+# ADR-0117 — Post-severance tick: turn substeps multiply a whole hull group's step
+
+Status: **proposed, needs a design decision** (no engine change landed; the
+harness and numbers are). Found 2026-12-16 (`perf-severance-step`).
+
+## Context
+
+`agent/g3-hand-strokes` test `drag_tests4.rs` (154-cell carved blank, saw
+dragging, 31 sampled ticks) measures worst tick 18-25 ms against the 5 ms
+law (LAWS 11), median ~4.5 ms. The slow ticks follow a severance (a chip
+breaks off); the cut handler is 0-4.3 ms, `creeer_physics` `World::step`
+13-20 ms.
+
+## Root cause (measured)
+
+Not narrowphase on the compound, not broadphase rebuild, not warm-start loss.
+It is the **turn-limit substepping** of `world/turn.rs`:
+
+- A fresh chip leaves the cut spinning (hosted dump: 9.4, 14, 18, 22 rad/s on
+  chips resting or dragged against the slab; the slab itself at rest).
+- `Plan` counts the chip as a touching hull; any group holding a `Hull` shape
+  is `fine` (`MAX_TURN` 0.05 rad, cap 6). `need = ceil(spin*dt/0.05)`:
+  9 rad/s -> 3 substeps, 14 -> 5, 22 -> 6.
+- The chip touches the slab, so the group is the **whole** contact island
+  (16-hull slab, bench, neighbouring chips). `step_in(n)` runs `n` complete
+  `detect + pass` (each pass a 4-internal-substep TGS solve) over all of it,
+  although only the chip turns fast. Each substep ~0.9-1.1 ms isolated and
+  quiet, ~3 ms in the hosted world.
+- Hosted profile (`profile` slot `WorldSteps` on the dump ticks): 4-7 world
+  steps per tick on the severance ticks, 1 on the others; tick time follows
+  the step count (17 ms at 4 steps, 29 ms at 5, 60 ms at 7 with a turn redo
+  on the loaded machine).
+
+Isolated reproduction (harness `world/step_spin_tests.rs`, on g3, slab of 16
+chamfered hulls + the fragments of `step_perf_tests.rs`, one top fragment
+kicked to spin; min of 40 fresh worlds, release, `--features profile`):
+
+| spin (rad/s) | world steps | total ms | detect | pass |
+|---|---|---|---|---|
+| 0 | 1 | 1.13 | 0.25 | 0.80 |
+| 9 | 3 | 3.08-3.99 | 0.65-1.23 | 2.29-2.66 |
+| 22 | 6 | 5.35-7.79 | 1.04-2.80 | 4.16-4.78 |
+
+Per substep at spin 0 (temporary timers, removed): hull-hull narrowphase 0.65
+ms CPU summed over threads, hull-vs-static 0.17, manifold build 0.11-0.16, TGS
+loop 0.46, pass setup 0.30. Nothing is a single hot spot; the cost is the
+**multiplier**. The existing isolated gate (1 step) never sees it.
+
+## Prior work
+
+ADR-0071 addendum and `step_perf_tests.rs` (engine-fragment-step-perf: slab +
+fresh, non-spinning fragments, 1.47 ms clean worst), ADR-0115 (clean-window
+estimator), G1.8 notes in `turn.rs` (whole-world substep storms -> per-group
+substepping, redo per group).
+
+## Measured and rejected
+
+| Idea | Numbers | Why rejected |
+|---|---|---|
+| Cache detect/narrowphase across a step's substeps for non-fast pairs | slab pose differs in low bits each substep (solver drift ~1e-10), margin `0.005+2*speed*h` differs | not bit-identical; hit rate zero on exact keys |
+| Hull groups that are pure rigid TGS use `RIGID_MAX_TURN` 0.12 / cap 4 (as boxes) | spin 22: 6 -> 4 steps, 5.35 -> 3.97 ms min; chip rests 2.5 mm apart (z -0.228518516 vs -0.226031113 after 240 ticks) | not identical (chaotic landing); still ~12 ms hosted; a turn-limit policy change |
+| Micro-optimising pass setup / narrowphase (exact) | at most ~0.2-0.3 of ~1 ms per substep | cannot reach 0.8 ms/substep at 6 substeps, let alone hosted ~3 ms |
+
+## Options needing a decision (not taken)
+
+1. **Fast-body sub-island**: during the outer substeps solve only the fast
+   chip (and bodies it touches) against the others held at their start pose
+   and velocity, then one normal step for the rest. Cuts the multiplier to
+   ~1 for the slab; changes the slab's reaction timing to the chip (outcome
+   equal within a tolerance to be stated, rest pins to be re-proven).
+2. **Per-pair turn limit** with the TGS internal substeps counted (hulls at
+   0.12 rad/outer step): -33%, differs at mm (above); insufficient alone.
+3. **Hand-strokes side**: whirling a held chip to 22 rad/s is itself
+   questionable (spin should come from the cut's real impulse and decay by
+   friction); cap or damp the drag grip's torque on chips. Does not fix a
+   genuine spinning chip.
+
+## Consequences
+
+The harness (`step_spin_tests.rs`, ignored tests `profile_spin*`) lands for
+whoever takes the decision; run with `cargo test --release -p creeer_physics
+--features profile --lib profile_spin -- --ignored --nocapture`. No budget was
+loosened and no assert weakened. The hand-strokes gate stays red until option 1
+(or equivalent) is chosen.

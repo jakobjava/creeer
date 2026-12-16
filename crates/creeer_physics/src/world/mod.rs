@@ -64,6 +64,8 @@ pub mod shape;
 mod sleep;
 #[cfg(test)]
 mod step_perf_tests;
+#[cfg(test)]
+mod step_spin_tests;
 mod stepping;
 pub mod strut;
 #[cfg(test)]

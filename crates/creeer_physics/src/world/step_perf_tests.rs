@@ -17,11 +17,11 @@ use creeer_math::glam::{DMat3, DVec3};
 use std::sync::Arc;
 use std::time::Instant;
 
-const DT: f64 = 1.0 / 60.0;
+pub(super) const DT: f64 = 1.0 / 60.0;
 
 /// A box of half extents `half` with every corner cut by `cut` (m): the many-faced
 /// convex outline a carved slab's merged hull has, not a cuboid's six faces.
-fn chamfered(half: DVec3, cut: f64) -> Hull {
+pub(super) fn chamfered(half: DVec3, cut: f64) -> Hull {
     let mut points = Vec::new();
     for sx in [-1.0, 1.0] {
         for sy in [-1.0, 1.0] {
@@ -40,7 +40,7 @@ fn chamfered(half: DVec3, cut: f64) -> Hull {
 
 /// A wide thin slab of `4 x 4` chamfered blocks (16 hulls on one body, ~the
 /// 154-cell blank's hull count) on a bench whose top is `y = 0`.
-fn slab_body() -> Body {
+pub(super) fn slab_body() -> Body {
     let half = DVec3::new(0.11, 0.055, 0.11);
     let block = chamfered(half, 0.03);
     let mass = 32.0;
@@ -73,14 +73,14 @@ fn slab_body() -> Body {
 }
 
 /// A fresh fragment: one small chamfered hull, born in contact's reach.
-fn fragment(half: DVec3, mass: f64, at: DVec3) -> Body {
+pub(super) fn fragment(half: DVec3, mass: f64, at: DVec3) -> Body {
     let mut body = Body::rigid(Shape::Hull(Arc::new(chamfered(half, 0.015))), mass, at, DT);
     body.friction = 0.6;
     body
 }
 
 /// The bench top plus the settled slab, before any fragment spawns.
-fn stage() -> World {
+pub(super) fn stage() -> World {
     let mut world = World::new(DT);
     world.static_friction = 0.6;
     world.statics.push(StaticShape::Box {
@@ -98,7 +98,7 @@ fn stage() -> World {
 /// Spawns the fragment island: four pieces come to rest on the slab's top face,
 /// four lean on its east side on the bench, all half a millimetre clear (the
 /// severing tick's fresh bodies, `Body::born`).
-fn spawn_fragments(world: &mut World) {
+pub(super) fn spawn_fragments(world: &mut World) {
     let top = 0.11;
     for (x, z) in [(-0.22, -0.22), (0.22, -0.22), (-0.22, 0.22), (0.22, 0.22)] {
         let half = DVec3::new(0.07, 0.045, 0.07);
@@ -114,7 +114,7 @@ fn spawn_fragments(world: &mut World) {
     }
 }
 
-fn median(mut v: Vec<f64>) -> f64 {
+pub(super) fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(|a, b| a.total_cmp(b));
     v[v.len() / 2]
 }
