@@ -61,6 +61,11 @@ pub(crate) struct Trees {
     /// back to colliding after 90 ticks in `release_separated_pairs`;
     /// hinged pairs collide at hinge tear (`release_hinges`).
     pub(super) severed_pairs: BTreeMap<(EntityId, EntityId), u64>,
+    /// Tick since each rooted tree was first seen far by the scan: untouched
+    /// compounds dematerialise only after 600 ticks far (hysteresis — a tree
+    /// at a sleeping stack's edge would otherwise churn materialise/demat
+    /// every sleep cycle, waking the stack via `wake_around` each time).
+    pub(super) rooted_far: BTreeMap<u64, u64>,
     /// Branch pieces a paced materialisation has yet to attach, per tree:
     /// (kept (node, branch) pairs still to come, next index). The stem body
     /// stands from the first scan; branches bond in paced batches after it

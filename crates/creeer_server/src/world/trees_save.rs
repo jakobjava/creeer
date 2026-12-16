@@ -285,7 +285,7 @@ impl ServerWorld {
                 );
                 match built {
                     Some((mut body, _)) => {
-                        body.sleep.asleep = true;
+                        body.sleep_now();
                         self.add_unlifted_with_id(body, root);
                         self.refresh_compound_cache(root);
                         self.trees.rooted.insert(tree_id, root);

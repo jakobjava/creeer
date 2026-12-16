@@ -163,9 +163,10 @@ impl ServerWorld {
             self.lay_compound_residue(root, standing.base);
             return None;
         };
-        // Clamped at rest by construction (the Fixed joint below holds its
-        // foot); born asleep so an untouched forest costs no solver steps.
-        body.sleep.asleep = true;
+        // Clamped at rest by construction (the node support holds its foot);
+        // born asleep (sleep_now: still count complete, so groups resting
+        // on this stem can sleep too) so an untouched forest costs no steps.
+        body.sleep_now();
         self.add_unlifted_with_id(body, root);
         self.refresh_compound_cache(root);
         // The anchor: the stem foot's centreline point, in the root piece
@@ -228,6 +229,7 @@ impl ServerWorld {
         self.trees.rooted_anchors.remove(&root);
         self.trees.rooted_cut.remove(&tree);
         self.trees.rooted_pending.remove(&tree);
+        self.trees.rooted_far.remove(&tree);
         true
     }
 
@@ -274,16 +276,18 @@ impl ServerWorld {
         }
         self.trees.cells.retain(|c, _| used.contains(c));
         self.trees.pending.retain(|c| used.contains(c));
-        // Untouched compounds the scan has left behind go back to recipes.
-        let far: Vec<u64> = self
-            .trees
-            .rooted
-            .keys()
-            .copied()
-            .filter(|id| !near.contains_key(id))
-            .collect();
-        for id in far {
-            self.dematerialise_tree(id);
+        // Untouched compounds the scan has left behind go back to recipes,
+        // after 600 ticks continuously far (hysteresis, see `rooted_far`).
+        let rooted_ids: Vec<u64> = self.trees.rooted.keys().copied().collect();
+        for id in &rooted_ids {
+            if near.contains_key(id) {
+                self.trees.rooted_far.remove(id);
+            } else {
+                let since = *self.trees.rooted_far.entry(*id).or_insert(self.tick);
+                if self.tick.saturating_sub(since) > 600 {
+                    self.dematerialise_tree(*id);
+                }
+            }
         }
         // Branch batches for materialisations in progress first (bounded
         // pieces a scan, in id order), then new stems paced.
