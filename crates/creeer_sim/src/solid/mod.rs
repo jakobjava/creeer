@@ -50,6 +50,8 @@ mod tests_hulls;
 #[cfg(test)]
 mod tests_merge_hulls;
 #[cfg(test)]
+mod tests_rest_step;
+#[cfg(test)]
 mod tests_sever_hulls;
 pub mod work;
 

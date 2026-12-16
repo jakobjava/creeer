@@ -16,7 +16,7 @@ use std::time::Instant;
 const DT: f64 = 1.0 / 60.0;
 
 /// The blank (turned so its bore axis is up) and its chip(s) on a bench, hulls from `make`.
-fn scene(
+pub(super) fn scene(
     parts: &[SolidBody],
     make: &dyn Fn(&SolidBody, DVec3) -> Vec<Hull>,
 ) -> (World, Vec<usize>) {
@@ -144,7 +144,7 @@ fn concave_pairs_probe() {
 }
 
 /// The bench blank with only its `k` bores nearest the centre.
-fn blank_with(k: usize) -> SolidBody {
+pub(super) fn blank_with(k: usize) -> SolidBody {
     let mut block = SolidBody::from_base(
         SolidBase::Box {
             half: DVec3::new(0.25, 0.25, 0.25),

@@ -13,6 +13,9 @@ pub mod contact;
 #[cfg(test)]
 mod crush_tests;
 mod detect;
+mod detect_reduce;
+#[cfg(test)]
+mod detect_reduce_tests;
 pub mod frame;
 mod friction;
 #[cfg(test)]

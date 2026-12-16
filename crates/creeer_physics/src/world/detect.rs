@@ -272,7 +272,7 @@ impl World {
         for local in chunks {
             found.extend(local);
         }
-        found
+        super::detect_reduce::merge_flush_faces(found)
     }
 }
 

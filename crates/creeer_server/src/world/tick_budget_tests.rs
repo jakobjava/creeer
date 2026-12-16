@@ -119,8 +119,9 @@ fn world_totals(w: &ServerWorld) -> (usize, f64, usize) {
 }
 
 /// One full restaged scenario: stage the blank, place it, cut 10 ticks.
-/// Returns the per-tick total ms (apply + commit).
-fn scenario(window: usize) -> Vec<f64> {
+/// Returns the per-tick total ms (apply + commit), and the ms of the hosted
+/// tick (`World::step`, every new piece and chip meeting the blank) right after each.
+fn scenario(window: usize) -> (Vec<f64>, Vec<f64>) {
     let mut w = crate::world::tests::world();
     let friction = w
         .items
@@ -176,6 +177,7 @@ fn scenario(window: usize) -> Vec<f64> {
     // clamped to the blank's own diagonal either way.)
     let deep = saw(10_000_000.0, 2.5, friction);
     let mut times = Vec::new();
+    let mut hosted = Vec::new();
     let mut last_id: Option<crate::world::EntityId> = None;
     let mut slices = 0usize;
     // Outcome pins recorded from the base implementation: a speed
@@ -242,6 +244,9 @@ fn scenario(window: usize) -> Vec<f64> {
             t_commit.as_secs_f64() * 1e3,
             total.as_secs_f64() * 1e3,
         );
+        let t2 = Instant::now();
+        w.step();
+        hosted.push(t2.elapsed().as_secs_f64() * 1e3);
         if window == 0 && k < 6 {
             // Phase probes on clones (untimed against the tick): where
             // the ms inside apply/commit actually go.
@@ -289,7 +294,7 @@ fn scenario(window: usize) -> Vec<f64> {
             .map(|(&id, _)| id)
             .expect("a fragment remains");
     }
-    times
+    (times, hosted)
 }
 
 /// Clean-window worst (ms) over consecutive windows of `window`
@@ -333,7 +338,7 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
     // 10-tick scenario (the pins inside `scenario` are unchanged).
     let mut all_ms: Vec<f64> = Vec::new();
     for window in 0..8 {
-        let times = scenario(window);
+        let (times, _) = scenario(window);
         let window_worst = times.iter().copied().reduce(f64::max).unwrap_or(0.0);
         all_ms.extend(times);
         eprintln!("window {window}: worst tick {window_worst:.3} ms");
@@ -346,5 +351,34 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
     assert!(
         clean_ms <= 5.0,
         "clean-window worst sampled cut tick {clean_ms:.3} ms exceeds the 5 ms tick budget (LAWS 11; raw worst {worst_ms:.3} ms)"
+    );
+}
+
+/// ADR-0119 phase 2b (d): the hosted tick right after each severance, with the carved
+/// pieces' many hulls meeting each other and the world, stays inside the 5 ms budget
+/// (clean-window estimator, unweakened).
+#[test]
+#[ignore = "ADR-0119 phase 2b open: 12-18 ms after the 5th severance (stepped cut faces of 200-hull fragments, speculative contacts of falling slices); see the ADR's Measured table"]
+fn hosted_tick_after_each_severance_stays_in_tick_budget() {
+    let mut all_ms: Vec<f64> = Vec::new();
+    for window in 0..8 {
+        let (_, hosted) = scenario(window);
+        eprintln!(
+            "window {window}: hosted ticks after severance {:?} ms",
+            hosted
+                .iter()
+                .map(|m| (m * 100.0).round() / 100.0)
+                .collect::<Vec<_>>()
+        );
+        all_ms.extend(hosted);
+    }
+    let clean_ms = clean_window_worst_ms(&all_ms, 10);
+    let worst_ms = all_ms.iter().copied().reduce(f64::max).unwrap_or(0.0);
+    eprintln!(
+        "hosted post-severance: clean-window worst {clean_ms:.3} ms, raw worst {worst_ms:.3} ms (budget 5.0 ms)"
+    );
+    assert!(
+        clean_ms <= 5.0,
+        "clean-window worst hosted tick after a severance {clean_ms:.3} ms exceeds the 5 ms tick budget (LAWS 11; raw worst {worst_ms:.3} ms)"
     );
 }

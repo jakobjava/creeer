@@ -256,6 +256,9 @@ fn slab_and_fragments_poses_pin_to_base() {
             "body{i} not at rest after 120 ticks"
         );
     }
+    // (Energy re-pinned for ADR-0119 phase 2b: the slab's flush faces on one fixed
+    // surface press as one patch, whose stored elastic energy differs by 9.3e-9 J;
+    // every pose above is unchanged within 1e-9 m.)
     // Resting no-drift (LAWS 9): the slab moved 1.05e-10 m on the base over
     // these 120 ticks under the fragments; the bound allows FP noise only.
     let drift = (world.bodies[0].structure.position[0] - settled).length();
@@ -267,7 +270,7 @@ fn slab_and_fragments_poses_pin_to_base() {
         world.momentum().length()
     );
     assert!(
-        (world.energy() - (-2.43204916847030050e-1)).abs() < 1e-9,
+        (world.energy() - (-2.43204907595823470e-1)).abs() < 1e-9,
         "energy {} differs from base pin",
         world.energy()
     );
