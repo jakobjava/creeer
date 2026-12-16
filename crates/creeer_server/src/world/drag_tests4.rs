@@ -10,7 +10,7 @@ use creeer_math::glam::DVec3;
 
 #[test]
 #[allow(clippy::cast_precision_loss)] // pass indices are small
-fn the_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
+fn tick_budget_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
     // Review item 2: worst tick over EVERY tick including the first,
     // on a ≥150-cell blank carved there by player drags (LAWS 12) —
     // no staged pristine cells, no skipped ticks, no median.
