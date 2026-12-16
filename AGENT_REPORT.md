@@ -77,3 +77,24 @@ Doubts (step 2):
 
 Left (step 3): inward conduction and the active list (Lump stepping for solids outside enclosures),
 the tick_budget perf test (200 resting solids + one sliding pair), ADR-0065 addendum.
+
+## Status 2026-12-16 (forge test: non-finite friction work, root-cause probe)
+Test: `a_saved_forge_resumes_bit_exact_and_reforms_its_chamber` fails at `heat_live_tests3.rs:169`
+(`Save::from_bytes(...).expect("reads")`): the save breaks after friction heat is booked.
+
+Probe findings (temporary eprintln, reverted; no fix committed):
+- First non-finite `q = -imp.dot(vrel)` in `solve_friction` (contact/friction.rs:58) is a PRODUCT overflow:
+  imp and vrel are both ~1e198 to 1e199 (jn ~1e200). Body pair e.g. a=6 (inv_mass 0, static) b=4
+  (inv_mass 0.152). The accounting itself never writes back, so the runaway is in the solver state.
+- Runaway is upstream of accounting. Probe on `apply_impulse` (track_caller): body 4 already has
+  |ang| 166 rad/s and |vel| 10 m/s before the first contact warm-start impulse that crosses 20 m/s
+  (tgs/contact.rs:260, warm start). Earlier: no probe reached it; the spin is built before that point.
+- Accounting (`friction_work_j`, warm start and solve) adds no writes to bodies, so the runaway is not
+  caused by step 1/2 accounting. It is a pre-existing solver instability in this scenario that the
+  booking exposes: any finite-precision q of ~1e396 overflows to inf and reaches SolidHeat.
+- NOT verified: whether the forge test passed before 960daf23 (the same divergence would then have
+  been invisible without booking). Inferred from the code, not measured.
+
+Not done: no fix. A `if !finite {0}` guard would hide the solver runaway (forbidden). Next step: find
+what gives body 4 its spin (the 166 rad/s before the first 20 m/s impulse), probably a hinge/joint or
+an arm lever inconsistency in the forge contacts; then a debug_assert!(q.is_finite()) at the accumulation.
