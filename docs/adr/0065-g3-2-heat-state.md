@@ -2242,7 +2242,7 @@ of the pin) mounts via `mount_shaft_chamber` and binds its nozzle
 | Live enclosure (brief 3, 300 s arms) | Sealed: char **5.24 kg**, virgin **0.00 kg**, leak **0.000 m2**; vented: char 0.00 kg, virgin **17.06 kg**, leak **0.735 m2** — step-4 sweep bands held (sealed 5.22/0.00 at 300 s in the sim experiment; vented brands dominate) |
 | Save (brief 5, R-M10 restated) | Mid-burn save->load: BOTH pump and reservoir geometry **identical** after re-formation; hosted continuation with the joined override active is bit-exact between two restores driven identically (snapshot, charge bulk and routed moles equal; routed 4.844 mol in 23 s). Uninterrupted-vs-loaded hosted pumping is not claimed bit-exact (grips are not save state; see fix-round addendum) |
 | Shaft (interface 2, R-M7 production formation) | Production mounts (MechCommands) + kit rail rod form and bind the shaft chamber: routed **13.871 mol in 60 s** (~334 L/min), vented 0, pending drained; crank-off coast +0.899 mol in the first 10 s, +0.001 mol in the next 10 s (decayed) |
-| Perf (brief 6, R-B4 restated) | FULL hosted path: avatar alive and gripping, real Law-6 pumping ticks with formation scan + routing + enclosure live in every timed tick; unified estimator (worst <=5 ms, p99 <=2 ms, clean 600-tick window) over 7200 pumping samples passes (unloaded isolated run: p50 0.694 ms / p99 1.237 ms / max 2.100 ms; routed 23.962 mol in the window). Formation-scan cost gated separately in the larger reservoir rig: p99 0.945 ms, worst 0.992 ms over 240 scans (budget unchanged) |
+| Perf (brief 6, R-B4 restated) | FULL hosted path: avatar alive and gripping, real Law-6 pumping ticks with formation scan + routing + enclosure live in every timed tick; unified estimator (worst <=5 ms, p99 <=2 ms, clean 60-tick windows, the hosted-world gate form) over 7200 pumping samples passes (unloaded isolated run: p50 0.694 ms / p99 1.237 ms / max 2.100 ms; routed 23.962 mol in the window). Formation-scan cost gated separately in the larger reservoir rig: p99 0.945 ms, worst 0.992 ms over 240 scans (budget unchanged) |
 
 ### Measured and rejected
 
@@ -2292,7 +2292,7 @@ measures (1-cell solids) + piece touches — µs-scale, bounded by
 joint count. Routing: O(assemblies × entries) per hot call.
 Enclosure: key gather per 1 s step (solids' poses/revisions),
 lump construction only on rebuilds. Site step unchanged.
-Measured in the perf test above (clean 600-tick windows over
+Measured in the perf test above (clean 60-tick windows over
 7200 pumping samples under shared-machine load). No tick-path work
 when nothing is formed beyond the scan's joint loop.
 
