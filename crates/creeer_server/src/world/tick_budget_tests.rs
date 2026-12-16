@@ -5,7 +5,7 @@
 //! after each severance, like a player dragging a saw across it).
 //! The clean-window worst tick — weakening ticks included — must
 //! stay inside 5 ms (ADR 00XX-tick-budget-clean-window): a genuine
-//! >5 ms tick in every window fails, one preempted window does not.
+//! over-5-ms tick in every window fails, one preempted window does not.
 //! Phase timings print per tick so the ms split survives in logs,
 //! and the raw worst always prints beside the clean-window worst.
 //! (Judge this test isolated and serial, `--test-threads=1`, as the
