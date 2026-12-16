@@ -25,7 +25,7 @@ use std::time::Instant;
 /// A 0.5 m block punched with a 7x7 grid of through hexagonal bores (the
 /// `bore_prism` pattern at bench scale): a many-cell solid whose cells are
 /// slices between and around the bore walls.
-fn bored_blank() -> SolidBody {
+pub(super) fn bored_blank() -> SolidBody {
     let mut block = SolidBody::from_base(
         SolidBase::Box {
             half: DVec3::new(0.25, 0.25, 0.25),
@@ -54,7 +54,7 @@ fn bored_blank() -> SolidBody {
 /// One small wedge stroke on the +X face: `z` picks the station along the
 /// face, `depth` grows between passes over the same station so every stroke
 /// removes fresh matter.
-fn stroke(z: f64, depth: f64) -> SolidCut {
+pub(super) fn stroke(z: f64, depth: f64) -> SolidCut {
     SolidCut::Wedge {
         point: DVec3::new(0.25, 0.0, z),
         into: DVec3::NEG_X,

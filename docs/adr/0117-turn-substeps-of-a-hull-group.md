@@ -74,6 +74,48 @@ sub-millimetre overlap, or to relax the push-out so tiny bodies take no spin
 from it; both change outcomes (hull derivation / contact response) and are
 left to the decision below.
 
+## Why the hulls overlap (isolated, g3, `solid/tests_sever_hulls.rs`)
+
+The bored 162-cell bench blank is parted by four finite through-kerfs
+(3.5 mm, `Plane` with `PlaneExtent`) into a square chip and a remainder with a
+square hole. Deepest overlap between hulls of different pieces
+(`narrow::shapes`, identity poses, parent frame):
+
+| chip (centre, half side) | cells remainder/chip | hulls | overlap |
+|---|---|---|---|
+| (0.10, 0.10) 0.03 | 161 / 5 | 8 / 5 | 42.3 mm |
+| (0.00, 0.00) 0.05 | 158 / 12 | 8 / 8 | 62.0 mm |
+| (-0.12, 0.05) 0.02 | 177 / 4 | 8 / 4 | 21.2 mm |
+| (0.15, -0.15) 0.06 | 165 / 17 | 8 / 8 | 14.2 mm |
+
+A straight full-width plane sever (convex remainder) gives 0 overlap, so the
+cause is the **cap of 8 merged convex hulls** (`MAX_PHYSICS_HULLS`, greedy least
+bloat in `solid/hulls.rs`): a remainder with a hole merges its cells across the
+hole, and its hull covers the matter of the piece that came out of it. The
+hosted 0.53 mm is the same effect at kerf scale. It is not a sever-time
+accident that a trim at spawn could fix: the remainder re-derives its hulls
+after every later cut (cache keyed on its cells only), and the fragment, once
+its own body, is unknown to that derivation.
+
+Fixing it at the source needs the decomposition to know the neighbours or
+more hulls:
+- **A: exclusion-aware merge** (large): hull derivation takes the matter of
+  other bodies (siblings at sever time, then any body overlapping the solid's
+  bounds in the world), merges that penetrate it are refused; the cap becomes
+  soft or falls back to least penetration; derivation depends on the world, so
+  the cache/key, replication (clients derive hulls too) and determinism change.
+- **B: raise/adapt the cap by concavity** (medium): more hulls for pieces with
+  holes; costs narrowphase (the multiplier measured above applies per hull).
+- **C: owed overlap at birth** (small, physics): bodies born inside a neighbour
+  start with that overlap booked as owed (`Body::born`, `Coupling::owe_all`
+  exist for the first step) for as long as the overlap lasts, so it never
+  becomes velocity; chips then stay still instead of gaining ~20 rad/s.
+  Needs a measure of where the TGS path creates the velocity first (the hosted
+  chip had `born=false` while still inside the neighbour for 3 ticks).
+
+None landed here; the substep multiplier stays the engine-side cost of a
+spinning chip (option 1 below remains "still needed" until C or A lands).
+
 ## Prior work
 
 ADR-0071 addendum and `step_perf_tests.rs` (engine-fragment-step-perf: slab +

@@ -42,6 +42,8 @@ mod tests;
 mod tests_contact;
 #[cfg(test)]
 mod tests_hulls;
+#[cfg(test)]
+mod tests_sever_hulls;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
