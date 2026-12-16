@@ -83,6 +83,9 @@ impl World {
                 self.tgs_warm.clone(),
             )
         });
+        // (What this step books as friction work is dropped with the groups it redoes: a
+        // trial thrown away is no work done.)
+        let heat_from = self.friction_heat.len();
         let fast: Vec<bool> = roots.iter().map(|&r| need[r] > 1).collect();
         if n == 1 {
             self.step_found(&found);
@@ -144,6 +147,9 @@ impl World {
             }
         }
         crate::profile::add(crate::profile::Slot::TurnRedos, 1);
+        let mut tail = self.friction_heat.split_off(heat_from);
+        tail.retain(|(a, b, _)| !redo[*a] && !b.is_some_and(|b| redo[b]));
+        self.friction_heat.append(&mut tail);
         self.only = Some(redo);
         self.step_in(substeps(turned, redo_fine));
         self.only = None;

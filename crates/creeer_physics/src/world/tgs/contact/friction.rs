@@ -2,7 +2,7 @@
 //! for the file-length gate).
 
 use super::super::TgsBody;
-use super::TgsContact;
+use super::{SLIP_HEAT_MIN, TgsContact};
 use creeer_math::det::cbrt;
 use creeer_math::glam::DVec3;
 
@@ -14,6 +14,7 @@ impl TgsContact {
         let va = tb[self.a].point_vel(self.arm_a);
         let vb = self.b.map_or(DVec3::ZERO, |b| tb[b].point_vel(self.arm_b));
         let vrel = va - vb;
+        let vt_slip = (vrel - self.normal * self.normal.dot(vrel)).length();
         let r1 = -self.t1.dot(vrel);
         let r2 = -self.t2.dot(vrel);
         let max_f = self.friction * self.jn;
@@ -51,6 +52,13 @@ impl TgsContact {
         self.jt1 = n1;
         self.jt2 = n2;
         let imp = self.t1 * (n1 - old1) + self.t2 * (n2 - old2);
+        // Dissipated work of this impulse at the contact point (J). The impulse opposes
+        // the slip, so this is friction heat, never negative.
+        if vt_slip > SLIP_HEAT_MIN {
+            let q = (-imp.dot(vrel)).max(0.0);
+            debug_assert!(q.is_finite(), "friction work not finite: {q}");
+            self.friction_work_j += q;
+        }
         if imp.length_squared() > 0.0 {
             tb[self.a].apply_impulse(imp, self.arm_a);
             if let Some(b) = self.b {
