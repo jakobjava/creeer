@@ -1,7 +1,7 @@
 use super::*;
 
 /// The base pack's timber is found by its colour, as items are told; each species has its
-/// log; and no two materials share a colour (else one would be drawn as the other).
+/// felled-branch foliage; and no two materials share a colour (else one would be drawn as the other).
 #[test]
 fn things_find_their_meshes_by_what_they_are_made_of() {
     let data = creeer_data::Data::base();
@@ -12,7 +12,7 @@ fn things_find_their_meshes_by_what_they_are_made_of() {
     let timber = palette.token("timber").and_then(|t| t.shade.fixed());
     let timber = timber.expect("timber's colour").0;
     assert!(meshes.round_of(timber).is_some() && meshes.board_of(timber).is_some());
-    assert_eq!(meshes.logs.len(), species.len());
+    assert_eq!(meshes.foliage.len(), species.len());
     assert!(meshes.deadwood.is_some() && meshes.stone.is_some());
     assert_eq!(meshes.built, meshes.round_of(timber));
     let granite = [0xc4, 0xa1, 0x94];
