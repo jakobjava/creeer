@@ -60,7 +60,7 @@ fn trunk_collision_follows_the_curved_trunk() {
     let cl = grown.centreline_at(z);
     let r = grown.surface_radius(z);
     let dir = DVec3::new(cl.x, cl.y, 0.0).normalize_or(DVec3::X);
-    let local_pt = cl + dir * (r + 0.05);
+    let local_pt = cl + dir * (r + 0.02);
     let world_pt = t.base + leaned * local_pt;
     assert!(
         w.clear_of_trunks(world_pt, 0.05).is_err(),

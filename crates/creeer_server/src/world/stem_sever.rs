@@ -218,6 +218,13 @@ impl ServerWorld {
         };
         self.add_unlifted_with_id(body, stem_id);
         self.refresh_compound_cache(stem_id);
+        // The severed pair let pass: their conjugate faces would otherwise
+        // block the butt's rotation on its hinge (face contact digging in
+        // where statics' flat top let it tip) — the same letting-pass a
+        // severed branch piece gets (`spawn_severed_piece`).
+        if let (Some(a), Some(b)) = (self.index(stem_id), self.index(root)) {
+            self.world.let_pass(a, b);
+        }
         if hinge.is_some() {
             let across_stem = DVec3::new(-toward2.y, toward2.x, 0.0);
             let across_piece = inv * (leaned_turn * across_stem);

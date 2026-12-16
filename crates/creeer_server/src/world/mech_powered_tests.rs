@@ -299,7 +299,6 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             .map(|(item, ..)| item.mass())
             .sum::<f64>()
     };
-    let before = solids_mass(&w) + laid(&w);
     // A cranked blade at the trunk, spun up, then the trunk fed down
     // through it on the bench (nodes carried rigidly, as the built-board
     // bench carries its board).
@@ -317,6 +316,10 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     put(&mut w, ada, crank_pos);
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
+    // Measured after she stands at the blade (GS-9: standing there
+    // materialises neighbouring trees' pieces into the same solids sum;
+    // from here on the neighbourhood is complete and constant).
+    let before = solids_mass(&w) + laid(&w);
     let nodes0: Vec<DVec3> = w.world.bodies[w.index(id).unwrap()]
         .structure
         .position

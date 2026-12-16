@@ -111,10 +111,12 @@ impl World {
             }
         }
         for group in groups {
-            if group
-                .iter()
-                .all(|&b| self.bodies[b].sleep.still >= STEPS_TO_SLEEP)
-            {
+            // Already-asleep members count as settled: a body resting on a
+            // permanently asleep clamped stem (GS-9 rooted compounds are
+            // asleep obstacles everywhere) must still be able to sleep.
+            if group.iter().all(|&b| {
+                self.bodies[b].sleep.asleep || self.bodies[b].sleep.still >= STEPS_TO_SLEEP
+            }) {
                 for &b in group {
                     let body = &mut self.bodies[b];
                     body.sleep.asleep = true;

@@ -176,9 +176,17 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         let area = solid
             .slice_section(pivot, DVec3::Z)
             .map_or(0.0, |sec| sec.area);
+        // The hinge line the section itself names (its back edge against the
+        // fall way), as the standing handler computes it — on conjugate
+        // sever faces a hand pivot east of the section blocks rotation.
+        let (_w, load_at) = tree.load_at(species, 0.7, DVec3::ZERO);
+        let (hinge2, way2) = solid
+            .slice_section(pivot, DVec3::Z)
+            .expect("a section")
+            .hinge(load_at);
+        let pivot2 = pivot.truncate() + hinge2;
         w.replace_stem_piece(root, solid);
-        let pivot2 = pivot.truncate() + toward2 * (r * 0.3);
-        w.go_over(t.id, (&t, &tree), 0.7, Some((pivot2, toward2)));
+        w.go_over(t.id, (&t, &tree), 0.7, Some((pivot2, way2)));
         let stem = w.tree_parts()[0];
         let angle = |w: &ServerWorld| -> f64 {
             let i = w.index(stem).expect("stem body");
@@ -188,15 +196,6 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                 .to_degrees()
         };
         let (mut released, mut flat, mut tear_angle) = (u64::MAX, u64::MAX, 0.0f64);
-        // A feller's push (GS-9 staging): conjugate sever faces can
-        // creep-balance on friction; the push starts the fall.
-        {
-            let idx = w.index(stem).expect("stem body");
-            let body = &mut w.world.bodies[idx];
-            let up = body.structure.position[0].normalize();
-            body.structure.angular_velocity[0] += up.cross(east).normalize_or(up) * 0.35;
-            body.wake();
-        }
         for tick in 1..=2400u64 {
             wait(&mut w, ada, 1);
             if released == u64::MAX && !w.hinged_part(stem) {
@@ -210,11 +209,14 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         }
         (area, released, tear_angle, flat)
     }
-    // Thin hinge strip (front notch + back cut leaving ~6% of surface radius
+    // Thin hinge strip (front notch + back cut leaving ~1% of surface radius
     // uncut between them) tears early under the real eccentric axial+shear
     // reaction; a thick hinge (0.8 r front notch only) holds all the way to
     // notch closure (45 deg) where the closing notch's stop torque snaps it.
-    let (area_thin, rel_thin, ang_thin, flat_thin) = run(0.97, 0.97);
+    // (GS-9: on conjugate sever faces the butt hangs from the hinge from
+    // tick one, so the thin strip is staged thinner to tear by load before
+    // the thick one's closure — measured borderline at 6%.)
+    let (area_thin, rel_thin, ang_thin, flat_thin) = run(0.995, 0.995);
     let (area_thick, rel_thick, ang_thick, flat_thick) = run(0.8, 0.0);
     assert!(
         area_thin < area_thick,
