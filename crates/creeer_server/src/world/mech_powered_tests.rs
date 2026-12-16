@@ -3,7 +3,7 @@
 //! for, sized by the sizing patch (`reach` deep along the feed, the rod's
 //! chord across, the blade's kerf through), however fast the work is fed.
 
-use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity, solids_mass};
+use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity};
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
