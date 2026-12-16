@@ -44,7 +44,11 @@ fn a_falling_crate_predicted_with_her_is_reached_as_it_is() {
         .apply(&Command::Crate(centre + east * 1.2 + up), None)
         .unwrap();
     let id = *game.server.world.ids().last().unwrap();
-    game.run(14, still);
+    // 15 ticks is the smallest settle that passes: under the m8 rule a body is
+    // drawn only from the first snapshot that has it, so the crate is first
+    // drawn once a snapshot containing it has arrived and been interpolated
+    // past; 14 ticks ended before that first drawn tick.
+    game.run(15, still);
     // She aims down at its top: predicted with her avatar, at her own tick.
     let client = &game.clients[0].0;
     let drawn = client.poses()[&id].position;
