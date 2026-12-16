@@ -1,5 +1,6 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 38** (GS-9 rooted materialisation): as 37, plus trailing `TREE` roots (tree, rooted compound root entity, last notch height (m), root anchor in the root piece frame (m)) so a touched standing stem comes back as the rooted compound it was played on; `TREE` cuts and the `SOLI` standing specs are written empty (a standing stem's shape rides `SOLI` bodies like every solid's) and `TREE` trunks writes 0 (no static trunk tail any more). Older saves' standing specs and cut summaries migrate at load into rooted compounds (the one migration place, server `persist`).
 //! **Version 37** (GS-13 powered heads): as 36, plus each `MECH` `Saw` trails its tooth pitch (m) and head material id, each `Cam` its hammer head's material id (protocol 62; entered 36/61 on the branch above g3's 35/60, renumbered at merge above g3's 36/61 -- g3's 36 is fire step 9's `HOTS`, gate `>= 37`). Older heads were catalogue hardened steel at the reference pitch, read as such.
 //! **Version 36** (fire step 9): as 35, plus optional `HOTS` — each live hearth's exact continuation state by bed entity (`save/hots.rs`); older saves carry none and rebuild from bulks (no protocol change; renumbered from branch 35 above g3's GS-3 35).
 //! **Version 35** (GS-3 edge-from-held-pose): as 34, minus each `PEOP` person's trailing blade byte (`TurnBlade` deleted; v18..34 read and discard it, `hurt` unchanged; entered as 32/55 on the branch, renumbered at merge above g3's 34/58).
@@ -100,8 +101,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (37: GS-13 `MECH` head data on 36; see header).
-pub const VERSION: u32 = 37;
+/// The version this game writes (38: GS-9 rooted trees on 37; see header).
+pub const VERSION: u32 = 38;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

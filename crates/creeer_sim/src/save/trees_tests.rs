@@ -22,6 +22,7 @@ fn trees_scene() -> Save {
         hinge_pivots: Vec::new(),
         stems: Vec::new(),
         hinge_strengths: Vec::new(),
+        roots: Vec::new(),
         parts: vec![(
             first,
             Part {

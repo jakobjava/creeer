@@ -1,29 +1,14 @@
 //! A felled tree's parts (`docs/adr/0031-trees.md`, decision 6): a span of its stem with the
 //! branches still on it, as a rigid body: its mass, its centre and inertia (its crown's mass
 //! where it hangs), and its stem's hull. Branches are cut off a node thinnest first, so a part
-//! only counts how many are gone at each node. And a standing tree's trunk as the round
-//! segments a character walks into.
+//! only counts how many are gone at each node. A standing tree's stem and branches are
+//! born solids of this file too (`stem_solid`/`branch_solid`): the one matter a rooted
+//! tree, a falling crown and a saved stem are all made of.
 
 use super::grow::{Node, Tree, combine};
 use super::species::Species;
 use crate::solid::{STEM_GEN, STEM_SIDES, SolidBase, SolidBody, StemRing};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
-use creeer_physics::world::shape::StaticShape;
-
-/// The thinnest a hull's ring is drawn to (m): a stem's top is a point.
-const TIP: f64 = 0.01;
-/// A standing trunk's collision segments: round cylinders on the skeleton centreline
-/// (below), not boxes: the drawn trunk is round (its mesh twelve-sided at best LOD, law 4),
-/// and a square box of its area stands 11% of a radius proud at its faces and 25% at its
-/// corners — a pole leaned on it slid on corners the player never saw, and rolled on the
-/// facets of a prism trunk. Each segment is sized so its radius tapers by at most 4 mm
-/// along it (deviation from `surface_radius(z)` on `centreline_at(z)` at most ~2 mm, at
-/// its mid radius) and its centreline chord sags at most ~1.4 mm: within 4 mm everywhere
-/// (stated tolerance, law 4), typically ~2 mm.
-const SEGMENT_MAX: f64 = 1.0;
-const SEGMENT_MIN: f64 = 0.2;
-const TAPER_STEP: f64 = 0.004;
-const THINNEST_SEGMENT: f64 = 0.03;
 
 /// A pre-v24 save's record of a down tree part: the tree (to grow again), the span of its
 /// stem (m from its base), and how many branches were cut off each node (thinnest first;
@@ -264,54 +249,5 @@ impl Tree {
             Some(DVec3::Z),
         );
         Some((solid, base, turn, base_radius))
-    }
-
-    /// The round segments a standing trunk is to what walks into it, up to height `up_to`
-    /// (m): cylinders on the skeleton centreline the render draws (`centreline_at`, in the
-    /// tree frame `turn` puts at `base`: bow, crookedness and flare included, at the mean
-    /// fluted `surface_radius`), each sized by the tolerance above. This rebases the
-    /// failing-tests cylinders (which followed the old sinusoidal `bow_max` spine of the
-    /// pre-skeleton tree) onto the one skeleton g3 now grows: same round shape and 4 mm
-    /// tolerance, measured against `surface_radius(z)` on `centreline_at(z)` instead of
-    /// the analytic `radius(z)` on a sine bow. A segment is shortened (down to
-    /// `SEGMENT_MIN`) while the centreline chord's mid sagitta exceeds ~1.4 mm or the
-    /// surface radius changes by more than `TAPER_STEP` along it, so the stated tolerance
-    /// holds whatever the skeleton's local crookedness.
-    pub fn trunk_collision(&self, base: DVec3, turn: DQuat, up_to: f64) -> Vec<StaticShape> {
-        let mut out = Vec::new();
-        let top = up_to.min(self.height);
-        let on = |z: f64| base + turn * self.centreline_at(z);
-        let mut z = 0.0;
-        while z < top {
-            let r_here = self.surface_radius(z);
-            if r_here < THINNEST_SEGMENT {
-                break;
-            }
-            let mut step = SEGMENT_MAX.min(top - z);
-            loop {
-                let next = z + step;
-                let sagitta = (on(0.5 * (z + next)) - 0.5 * (on(z) + on(next))).length();
-                let taper = (self.surface_radius(next) - r_here).abs();
-                if step <= SEGMENT_MIN || (sagitta <= 0.0014 && taper <= TAPER_STEP) {
-                    break;
-                }
-                step = (0.5 * step).max(SEGMENT_MIN).min(top - z);
-            }
-            let next = (z + step).min(top);
-            let (a, b) = (on(z), on(next));
-            let axis = b - a;
-            let length = axis.length();
-            if length <= 1e-12 {
-                break;
-            }
-            out.push(StaticShape::Cylinder {
-                center: 0.5 * (a + b),
-                rotation: DQuat::from_rotation_arc(DVec3::Z, axis / length),
-                radius: self.surface_radius(0.5 * (z + next)).max(TIP),
-                length,
-            });
-            z = next;
-        }
-        out
     }
 }

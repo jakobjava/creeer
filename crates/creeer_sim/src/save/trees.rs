@@ -49,6 +49,13 @@ pub struct SavedTrees {
     /// Hinge wood strengths (version 25, after the stems): (entity, remaining
     /// section area m2, section modulus m3, break stress Pa).
     pub hinge_strengths: Vec<(u32, f64, f64, f64)>,
+    /// Rooted standing trees (version 38, trailing): (tree id, rooted compound
+    /// root entity, last notch height m up the stem (0/negative: untouched
+    /// blows none), root anchor in the root piece frame (m)). The root's pieces
+    /// ride `SOLI` bodies and the `TREE` bonds/pieces above like any compound;
+    /// untouched rooted trees are not kept (their recipe regrows them). Absent
+    /// in older saves: their `SOLI` standing specs migrate at load instead.
+    pub roots: Vec<(u64, u32, f64, DVec3)>,
 }
 
 impl SavedTrees {
@@ -76,6 +83,7 @@ impl SavedTrees {
             && self.hinge_pivots.is_empty()
             && self.stems.is_empty()
             && self.hinge_strengths.is_empty()
+            && self.roots.is_empty()
     }
 }
 
@@ -196,6 +204,16 @@ pub(super) fn trees_bytes(t: &SavedTrees) -> Vec<u8> {
         w.u32(*id);
         for v in [area, wmod, sig] {
             w.f64(*v);
+        }
+    }
+    // Rooted standing trees (version 38, trailing).
+    w.varint(t.roots.len() as u64);
+    for (tree, root, notch_z, anchor) in &t.roots {
+        w.u64(*tree);
+        w.u32(*root);
+        w.f64(*notch_z);
+        for v in [anchor.x, anchor.y, anchor.z] {
+            w.f64(v);
         }
     }
     w.finish()
@@ -325,6 +343,21 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     } else {
         Vec::new()
     };
+    // Rooted trees (version 38): present only when bytes remain.
+    let roots = if r.remaining() > 0 {
+        (0..r.count(9)?)
+            .map(|_| {
+                Ok((
+                    r.u64()?,
+                    r.u32()?,
+                    r.finite()?,
+                    DVec3::new(r.finite()?, r.finite()?, r.finite()?),
+                ))
+            })
+            .collect::<Result<_, DecodeError>>()?
+    } else {
+        Vec::new()
+    };
     r.end()?;
     Ok(SavedTrees {
         cuts,
@@ -343,6 +376,7 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
         hinge_pivots,
         stems,
         hinge_strengths,
+        roots,
     })
 }
 
