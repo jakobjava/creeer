@@ -232,6 +232,8 @@ mod contact_work_flake_tests;
 #[cfg(test)]
 mod contact_work_peel_tests;
 #[cfg(test)]
+mod contact_work_peel_tests2;
+#[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;

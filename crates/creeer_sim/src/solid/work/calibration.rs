@@ -43,9 +43,10 @@ pub const TOOTH_PITCH_REF_M: f64 = 0.008;
 /// from fibres splitting ahead of a honed edge across the grain (Franz
 /// Type I). FITTED — no measured axe glance angle exists — to a
 /// near-tangential glance threshold of ≈65° from the normal
-/// (tan65° − μ = 1.84 at the then wedge friction 0.30), contiguous with the
-/// bark-peel band (cosθ < 0.42): below it a honed blow bites (its useful
-/// energy scaled by cos²θ), at it the blade skates. Falls as the edge dulls
+/// (tan65° − μ = 1.84 at the then wedge friction 0.30), contiguous with
+/// the bark-peel equal-work boundary (excess tangential work over the
+/// normal share): below it a honed blow bites (its useful energy
+/// scaled by cos²θ), at it the blade skates. Falls as the edge dulls
 /// (divided by `edge_multiplier`), so a dull edge glances sooner
 /// (research §6, ADR-0048). GS-4: this and `BITE_WITH_GRAIN` are the two
 /// endpoints of the continuous bite law in `super::sizing::plan` --

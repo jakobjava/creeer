@@ -158,7 +158,10 @@ pub(super) fn graze_target_along(
 
 /// Ada graze-strikes held `held` along its length (GS-14's peel blow).
 pub(super) fn graze_strike(w: &mut ServerWorld, ada: EntityId, held: EntityId, radius: f64) {
-    graze_strike_at(w, ada, held, radius, 0.0, 0.0);
+    assert!(
+        graze_strike_at(w, ada, held, radius, 0.0, 0.0),
+        "the fixed-station graze must strike (not be refused)"
+    );
 }
 
 /// [`graze_strike`] at station `along`, facet `turn`; false if refused.

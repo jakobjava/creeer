@@ -7,7 +7,7 @@
 use super::trees_tests::{put, wait};
 use super::*;
 
-fn bark_stem(w: &mut ServerWorld, material: &str, density: f64, at: DVec3) -> EntityId {
+pub(super) fn bark_stem(w: &mut ServerWorld, material: &str, density: f64, at: DVec3) -> EntityId {
     let solid = creeer_sim::solid::SolidBody::from_base(
         creeer_sim::solid::SolidBase::CurvedStem {
             rings: vec![
