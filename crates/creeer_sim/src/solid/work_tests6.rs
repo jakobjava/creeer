@@ -134,11 +134,10 @@ fn wide_wedge(wood: &str, energy: f64) -> Contact {
 
 #[test]
 fn a_tangential_pat_pays_only_the_separation_it_can_afford() {
-    // Round 1: depth = thickness x clamp(W_tang / (G_bark x area), 0, 1),
-    // area = pi r^2 at the branch radius, W_tang = E x (1-(aim.n)^2) —
-    // the tangential share, complement of the wedge branch's E cos^2.
-    // At r = 0.28 m on oak the full layer costs 12 x pi x 0.28^2 = 2.956 J;
-    // a 0.01 J pat buys ~0.3% of it, not the whole 20 mm.
+    // Round 1, amended by round-1 B1: depth = thickness x clamp((W_tang
+    // - W_norm) / (G_bark x area), 0, 1) — only the tangential EXCESS over
+    // the normal share separates bark. At r = 0.28 m on oak the full
+    // layer costs 12 x pi x 0.28^2 = 2.956 J; a 0.01 J pat buys ~0.3%.
     let log = stem("oak_green", 1000.0);
     let hit = side_hit(&log);
     let law = wood_law("oak_green");
@@ -154,7 +153,8 @@ fn a_tangential_pat_pays_only_the_separation_it_can_afford() {
     assert!(matches!(pat.cut, SolidCut::Peel { .. }));
     let cos = tangential().dot(hit.normal);
     let expect = 0.020
-        * (0.01 * (1.0 - cos * cos) / (12.0 * std::f64::consts::PI * 0.28 * 0.28)).clamp(0.0, 1.0);
+        * (0.01 * (2.0 * (1.0 - cos * cos) - 1.0) / (12.0 * std::f64::consts::PI * 0.28 * 0.28))
+            .clamp(0.0, 1.0);
     let depth = peel_depth(&pat);
     println!("0.01 J pat at r=0.28: depth {depth:.6} m (expect {expect:.6})");
     assert!((depth - expect).abs() <= 1e-12, "{depth} vs {expect}");

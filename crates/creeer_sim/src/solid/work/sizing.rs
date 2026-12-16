@@ -194,16 +194,15 @@ pub(super) fn plan(
 
     // 5. Tangential work on bark lifts it (spud push, drawknife pull,
     // grazing edge), wedge or blunt alike — what travels along the
-    // surface pays the cambium shear. Entry is work-driven (T02
-    // remainder 1; no angle seam): fraction = clamp(W_tangential /
-    // (bark_separation x pi r^2), 0, 1) prices the separation from the
-    // tangential share E(1-(aim.normal)^2) (complement of the wedge
-    // branch's E cos^2 bite), and the peel takes the contact only when
-    // that shear work also at least matches the normal share pressing
-    // or biting the surface — the stroke's two shares compete, and a
-    // press-dominated blow bruises (blunt) or bites (wedge) instead.
-    // Depth is bark thickness scaled by fraction, shrinking to 0 with
-    // the tangential work. No bark thickness (or zero aim) falls through.
+    // surface pays the cambium shear. Entry and depth are work-driven
+    // (T02 remainder 1 + round-1 B1; no angle seam): fraction prices
+    // the EXCESS of tangential work over the normal share,
+    // clamp((W_tang - W_norm) / (bark_separation x pi r^2), 0, 1) with
+    // W_tang the share E(1-(aim.normal)^2) (complement of the wedge
+    // branch's E cos^2 bite) — only the shear excess over the press/
+    // bite share separates bark. Peel iff fraction > 0; depth = bark
+    // thickness x fraction, shrinking continuously to 0 at the
+    // equal-work boundary and square-on. No bark (or zero aim) falls through.
     if aim != DVec3::ZERO
         && hit.surface == FaceSurface::Bark
         && let Some(thickness) = law.bark_thickness
@@ -218,22 +217,23 @@ pub(super) fn plan(
             ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
         };
         let radius = (width * 1.6).clamp(0.10, 0.28);
-        // Fraction of the layer this stroke's tangential work separates
-        // (LAWS 3: energy pays for separation; a pat cannot take the
-        // whole layer). A law stating a thickness states its separation
-        // too (validator pairs them); the unstated branch prices the
-        // tangential share itself, which is likewise 0 square-on.
+        // Fraction of the layer the EXCESS tangential work separates
+        // (LAWS 3: only work past the normal share shears cambium; a
+        // pat cannot take the whole layer). A law stating a thickness
+        // states its separation too (validator pairs them); the
+        // unstated branch prices the excess share (2 share - 1), also
+        // 0 at the boundary and square-on.
         let cos = aim.dot(hit.normal);
         let share = (1.0 - cos * cos).clamp(0.0, 1.0);
-        let w_tangential = c.energy_j * share;
+        let excess = c.energy_j * (2.0 * share - 1.0);
         let fraction = match law.bark_separation {
             Some(g) if g > 0.0 && g.is_finite() => {
                 let area = std::f64::consts::PI * radius * radius;
-                (w_tangential / (g * area)).clamp(0.0, 1.0)
+                (excess / (g * area)).clamp(0.0, 1.0)
             }
-            _ => share,
+            _ => (2.0 * share - 1.0).clamp(0.0, 1.0),
         };
-        if fraction > 0.0 && w_tangential >= c.energy_j - w_tangential {
+        if fraction > 0.0 {
             return Ok(SolidCut::Peel {
                 point: hit.point,
                 radius,
