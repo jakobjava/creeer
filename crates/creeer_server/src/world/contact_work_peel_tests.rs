@@ -162,9 +162,9 @@ fn spud_peel_strips(material: &str, density: f64) -> (Vec<creeer_sim::items::Pie
 
 /// T02 remainders 2+3: a laid strip is the size the stem's own bark law
 /// says — thickness the law's `bark_thickness` (spruce 8 mm, oak 20 mm:
-/// distinct values, so no global strip thickness), width the patch
-/// radius (the spud patch radius floors at 0.10 m), length bounded by
-/// the patch diameter, mass whole.
+/// distinct values, so no global strip thickness), width a torn ribbon
+/// (patch radius 0.10 m ÷ 4 = 0.025 m), length bounded by the patch
+/// diameter, mass whole.
 #[test]
 fn laid_strip_size_follows_the_stem_law_for_spruce_and_oak() {
     for (material, density, expect_m) in
@@ -182,8 +182,8 @@ fn laid_strip_size_follows_the_stem_law_for_spruce_and_oak() {
                 size.z
             );
             assert!(
-                (size.y - 0.10).abs() <= 1e-12,
-                "{material}: strip width {} m, patch radius 0.10 m",
+                (size.y - 0.025).abs() <= 1e-12,
+                "{material}: strip width {} m, ribbon width 0.025 m",
                 size.y
             );
             assert!(

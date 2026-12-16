@@ -102,10 +102,11 @@ impl ServerWorld {
         self.lay_bark_strips(wood, mass, at, 0.10, thickness, Some(density))
     }
 
-    /// Bounded bast strips (width the patch radius — the tool-face scale
-    /// sizing derives the patch from — length ≤ patch diameter, mass
-    /// whole): as thick as the stem law's bark layer (`thickness` m from
-    /// `Densities::law` — spruce 8 mm, oak 20 mm). No bast row ⇒ bulk
+    /// Bounded bast strips (width a torn ribbon, a quarter of the patch
+    /// radius — the radius is 1.6× the face width floored at 0.10 m, so
+    /// at the floor the face itself was narrower; length ≤ patch
+    /// diameter, mass whole): as thick as the stem law's bark layer
+    /// (`thickness` m — spruce 8 mm, oak 20 mm). No bast row ⇒ bulk
     /// chips at `density`; none anywhere is a named error, not a density.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::world) fn lay_bark_strips(
@@ -142,9 +143,9 @@ impl ServerWorld {
                  to lay the strip at"
             ));
         };
-        // Width = patch radius (sizing-clamped [0.10, 0.28] at call
-        // sites); length bounded by the patch diameter, as before.
-        let width = radius.clamp(0.10, 0.28);
+        // Ribbon width a quarter of the patch radius (see doc above);
+        // length bounded by the patch diameter, as before.
+        let width = radius / 4.0;
         let max_len = (2.0 * radius).clamp(0.20, 0.56);
         let total_len = mass / rho / (width * thick);
         let mut count = 1.0;

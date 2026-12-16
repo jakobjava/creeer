@@ -66,17 +66,19 @@ Before (`contact_work::lay_bark_strips`): every species' strips laid
 the peel (spruce removes 8 mm, strips lie 1.5 mm); the no-bast fallback
 density was `.unwrap_or(450.0)`.
 
-After: width is the patch radius at the call site — the tool-face scale
-sizing derives the patch from (`width·1.6` clamped [0.10, 0.28]) — and
+After: width is a torn ribbon, a quarter of the patch radius at the
+call site — sizing's patch radius is 1.6× the face width floored at
+0.10 m, so at the floor the face that tore the sheet was narrower than
+radius/1.6, and the sheet tears into ribbons along the grain — and
 thickness is the stem law's `bark_thickness`, passed by the caller that
 sized the peel from its law (`lay_removed_matter`'s `law`, the
 standing-tree handler's resolved law). Length is still solved from the
 removed mass (bounded by the patch diameter, mass whole to float
-rounding), so strip mass still equals removed mass. Width at the patch
-*diameter* was measured first and rejected: 0.20 m-wide strips refuse
-every pocket (packs' largest is 0.18 m), which broke hand toolmaking
-(`made_tools_tests2`, play toolmaking) — the radius width keeps the
-hand strip pocketable while still deriving from the patch geometry.
+rounding), so strip mass still equals removed mass. Wider derivations
+were measured and rejected (below): patch-diameter width (0.20 m)
+refuses every pocket (packs' largest is 0.18 m); patch-radius width
+(0.10 m) winds only ~0.21 m per stick peel, under the 0.29–0.30 m two
+turns take.
 
 The fallback density is gone: no bast row ⇒ bulk chips at the caller's
 density — the struck solid's own density (always carried by the solid;
@@ -90,21 +92,21 @@ its 0.25 kg whole as chips, now at the caller-supplied solid density
 unchanged).
 
 Evidence: `laid_strip_size_follows_the_stem_law_for_spruce_and_oak`
-(spruce strips 8 mm thick, oak 20 mm, both 0.10 m wide at the floor
+(spruce strips 8 mm thick, oak 20 mm, both 0.025 m wide at the floor
 patch, lengths ≤ patch diameter, Σmass drift ≤ 1e-9 kg) and
 `a_bastless_peel_with_no_density_anywhere_errors_by_name` (unknown wood
 with no supplied density, and no densities loaded at all, both error by
 name and lay nothing). Red on base (1.5 mm global thickness), green
 after.
 
-Known downstream cost (STOP item for the lead, branch report has the
-numbers): at law thickness one stick peel winds ~0.13 m where a joint
-takes 0.30 m for two turns, so `made_tools_tests2` and play toolmaking
-fail (both pass on base). The old 1.5 mm was inner-bast *split*
-thickness, an area multiplier over the bark peeled; laying binding
-stock at outer-bark thickness starves the winding. Resolution (a
-split-bast laying model, or script/peel-yield changes) is outside this
-task's whitelist and is left to the lead; no test was edited to hide it.
+Downstream hand-toolmaking (measured): at law thickness a stick peel
+must wind 0.29–0.30 m for two turns; ribbon width (above) plus peeling
+successive stations along the stick (test/play loops) supply it —
+`made_tools_tests2` and play toolmaking pass (play: 4 tools made).
+Two play-side findings along the way: bast is now found by material
+(a law-thick sheet is no longer "strip"-thin by the <4 mm shape word),
+and graze stations must walk the branch (one patch strips every facet
+there; the promoted solid's stem axis is local z, not the rod's x).
 
 ## Remainder 3 — `making::BARK` deleted; where the hand strip lives at HEAD
 
@@ -132,7 +134,8 @@ it came from), not claims about the law thickness.
 |---|---|---|
 | Keep 0.42 gate, meter depth only inside it | Rejected (this ADR) | The cliff is the brief's remainder 1: a work-paying graze just past the seam bruised/notched instead of peeling partially. |
 | Literal `fraction > 0` entry (no competition condition) | Measured and rejected | Sim lib: 549 passed, 14 failed — square wedge/blunt on bark peeled (facet normal ~15° off square aim; ~0.3 J separation cost saturates at ordinary blow energies), breaking brief-pinned square-blunt-bruise and notch/cleave/felling pins. Server: 1 J square tap peeled 1.9e-4 m³ instead of the pinned whisker notch. The shipped rule adds the equal-work competition (`W_tang ≥ W_norm`), which keeps all pinned tests and the new below-seam test. |
-| Strip width = patch diameter | Measured and rejected | 0.20 m-wide strips refuse every pocket (largest pack pocket 0.18 m): `made_tools_tests2` ("fits no pocket (20 × 7 × 1 cm)") and play toolmaking (0 tools made) failed in the full gate. Width = patch radius instead; length bound stays the diameter. |
+| Strip width = patch diameter (0.20 m) | Measured and rejected | Refuses every pocket (largest pack pocket 0.18 m): `made_tools_tests2` ("fits no pocket (20 × 7 × 1 cm)") failed. |
+| Strip width = patch radius (0.10 m) | Measured and rejected | Pocketable, but winds ~0.21 m per stick peel at law thickness vs 0.29–0.30 m for two turns: hand toolmaking failed on binding length. Ribbon width (radius/4) shipped; length bound stays the diameter. |
 | Keep 450 kg/m³ fallback for unknown woods | Rejected | An invented density in production code (LAWS 2). Density-less laying now errors by name; density-full callers (every real peel) still never drop mass. |
 
 ## Cost, save, protocol

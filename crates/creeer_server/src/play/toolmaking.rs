@@ -29,9 +29,9 @@ const KNAP: [u32; 3] = [640, 770, 900];
 const PUT_DOWN: u32 = 1040;
 const TAKE_BRANCH: u32 = 1100;
 const STRIP: u32 = 1120;
-const PICK_BAST: u32 = 1700;
-const BIND: u32 = 1960;
-const DIG_FROM: u32 = 2520;
+const PICK_BAST: u32 = 2700;
+const BIND: u32 = 3000;
+const DIG_FROM: u32 = 3560;
 const EVERY: u32 = 125;
 
 /// Station `k`'s centre on the ground, where its players stand, and the way out. Players
@@ -101,12 +101,17 @@ fn near(
     found.first().map(|f| f.0)
 }
 
+/// Laid bast by material (law-thick sheets are no longer "strip"-thin).
+fn is_bast(l: &creeer_net::message::Laid) -> bool {
+    l.word == "strip" || l.material.ends_with("_bast")
+}
+
 /// How many bast strips lie within `within` m of `at`.
 fn strips_near(play: &Play, k: usize, at: DVec3, within: f64) -> usize {
     play.client(k)
         .laid
         .values()
-        .filter(|l| l.word == "strip" && (l.centre - at).length() < within)
+        .filter(|l| is_bast(l) && (l.centre - at).length() < within)
         .count()
 }
 
@@ -116,7 +121,7 @@ fn bast_near(play: &Play, k: usize, at: DVec3) -> Option<u64> {
     play.client(k)
         .laid
         .values()
-        .filter(|l| l.word == "strip")
+        .filter(|l| is_bast(l))
         .min_by(|a, b| {
             (a.centre - at)
                 .length()
@@ -233,13 +238,15 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                     })
                 }
                 _ if t >= STRIP
-                    && (t - STRIP).is_multiple_of(200)
+                    && (t - STRIP).is_multiple_of(50)
                     && strips_near(play, k, ground_me, 2.0) < 10 =>
                 {
                     // Graze-peel the branch in hand: strike its side where
                     // the swing's way runs along the bark (the player's aim).
                     // The held branch sways between aim and blow, so this is
-                    // re-aimed every 200 ticks until bast lies there.
+                    // re-aimed every 50 ticks until bast lies there: strips
+                    // lay at the law's bark thickness (ADR-00XX), so one
+                    // peel winds less and the players peel more of the branch.
                     let client = play.client(k);
                     let avatar = client.welcome.as_ref().map(|w| w.avatar);
                     let held = avatar.and_then(|id| w.carried(id));
@@ -248,7 +255,13 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         let pose = poses.get(&hid)?;
                         let c = pose.position;
                         let up = c.normalize();
-                        let axis = (pose.orientation * DVec3::X).normalize();
+                        // Long axis: rod local x; promoted solid's stem local z.
+                        let local = if matches!(client.kinds.get(&hid), Some(Kind::Solid(_))) {
+                            DVec3::Z
+                        } else {
+                            DVec3::X
+                        };
+                        let axis = (pose.orientation * local).normalize();
                         let shoulders = creeer_sim::reach::shoulders(me, up);
                         let r0 = (c - shoulders).normalize();
                         let side = r0.cross(up).normalize();
@@ -256,26 +269,26 @@ pub fn toolmaking(tick: u32, play: &Play) -> Vec<Act> {
                         if way.dot(up) > 0.0 {
                             way = -way;
                         }
-                        // The surface point square to the way (see
-                        // making_tests::graze_target), turned about the
-                        // branch by each attempt: the held branch sways
-                        // between aim and blow, and a re-aimed graze at a
-                        // new facet lands where the last bruised.
+                        // Surface point square to the way (see graze_target), turned
+                        // per attempt for sway; stations walk along the branch.
                         #[allow(clippy::cast_precision_loss)]
-                        let turn = ((t - STRIP) / 200) as f64 * std::f64::consts::FRAC_PI_6;
+                        let attempt = (t - STRIP) / 50;
+                        let turn = attempt as f64 * std::f64::consts::FRAC_PI_6;
                         let normal = (DQuat::from_axis_angle(axis, turn)
                             * way.cross(axis).normalize())
                         .normalize();
+                        let station =
+                            [-0.15, -0.05, 0.05, 0.15][usize::try_from(attempt % 4).unwrap_or(0)];
                         let aimed = crate::client::Aimed {
                             body: Some(hid),
-                            point: c + normal * 0.015,
+                            point: c + normal * 0.015 + axis * station,
                             distance: 0.0,
                             seen: client.drawn_at(),
                         };
                         Some(client.strike_command(aimed))
                     })
                 }
-                _ if (PICK_BAST..PICK_BAST + 200).contains(&t)
+                _ if (PICK_BAST..PICK_BAST + 300).contains(&t)
                     && (t - PICK_BAST).is_multiple_of(10)
                     && play
                         .client(k)
