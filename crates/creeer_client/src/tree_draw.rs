@@ -64,20 +64,6 @@ pub struct TreeInstance {
     pub variation: f32,
 }
 
-/// How a felled/notched tree is placed in world space.
-#[derive(Clone, Copy)]
-pub(crate) struct Placing<F: Fn(DVec3) -> DVec3> {
-    pub place: F,
-    pub turn: DQuat,
-    pub species: u16,
-    pub key: u64,
-}
-
-/// Turns a mesh's +Y onto the tree frame's +z.
-pub(crate) fn up_the_stem(turn: DQuat) -> DQuat {
-    turn * DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2)
-}
-
 /// Deterministic small pseudo-random value in `[-1, 1]` from a seed.
 pub(crate) fn hash_signed(seed: u64) -> f64 {
     let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -206,36 +192,6 @@ pub(crate) fn variant_skeleton(
             .collect(),
     };
     (skeleton::variant_seed(&s.name, variant), data)
-}
-
-/// A tapering wooden rod (barked log or peeled sapwood) from `a` to `b` in tree frame.
-pub(crate) fn rod<F: Fn(DVec3) -> DVec3>(
-    out: &mut Vec<Thing>,
-    at: &Placing<F>,
-    (a, b): (DVec3, DVec3),
-    (ra, rb): (f64, f64),
-    made: Made,
-    key: u64,
-) {
-    let (wa, wb) = ((at.place)(a), (at.place)(b));
-    let along = wb - wa;
-    let length = along.length();
-    if length < 1e-6 || ra <= 0.0 {
-        return;
-    }
-    out.push(Thing {
-        centre: 0.5 * (wa + wb),
-        turn: DQuat::from_rotation_arc(DVec3::X, along / length),
-        form: Form::Rod {
-            radius: ra,
-            length,
-            taper: (rb / ra).clamp(0.0, 1.0),
-        },
-        made,
-        key,
-        age: (0.0, 0.0),
-        mass: 0.0,
-    });
 }
 
 /// Draws procedural whole-tree instances (fluted wood + botanical leaf-spray cards).

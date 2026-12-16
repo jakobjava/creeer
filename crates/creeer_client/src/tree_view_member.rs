@@ -128,7 +128,6 @@ impl TreeView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use creeer_sim::trees::Tree;
 
     #[test]
     fn a_point_on_a_standing_stem_names_its_wood_and_radius() {

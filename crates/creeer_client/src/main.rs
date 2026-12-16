@@ -178,7 +178,6 @@ mod system_ui;
 mod system_view;
 mod terrain_mesh;
 mod tree_aim;
-mod tree_canopy;
 mod tree_draw;
 mod tree_view;
 mod water_bench;
