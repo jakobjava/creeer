@@ -78,6 +78,52 @@ fn received(ticks: impl Iterator<Item = u32>) -> Receiver {
     receiver
 }
 
+/// Two snapshots, at ticks 10 and 30, holding the given (entity, position) views: an
+/// anchor entity 1 in both, and entity 2 in only one, as a body entering or leaving
+/// view between two snapshots ticks apart (as over a loss gap) would be.
+fn two_views(first: &[(u32, DVec3)], second: &[(u32, DVec3)]) -> Receiver {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    for (tick, view) in [(10, first), (30, second)] {
+        let view: Vec<_> = view
+            .iter()
+            .map(|&(id, p)| {
+                (
+                    EntityId(id),
+                    BodyState::new(p, DQuat::IDENTITY, (DVec3::ZERO, DVec3::ZERO), false),
+                    1.0,
+                )
+            })
+            .collect();
+        let bytes = sender.write(tick, 0, &view, (usize::MAX, &[]));
+        receiver.read(&bytes).expect("a snapshot");
+        sender.ack(tick);
+    }
+    receiver
+}
+
+#[test]
+fn a_body_is_not_drawn_before_the_snapshot_that_introduces_it() {
+    let at = DVec3::new(3.0, 1.0, -2.0);
+    let receiver = two_views(&[(1, DVec3::ZERO)], &[(1, DVec3::ZERO), (2, at)]);
+    // Strictly between the two ticks the body is not drawn yet: it first appears
+    // at the tick of the snapshot that has it, not frozen at that future pose.
+    assert!(!sample_at(&receiver, 20.0, DT).contains_key(&EntityId(2)));
+    assert!(!sample_at(&receiver, 10.0, DT).contains_key(&EntityId(2)));
+    let drawn = sample_at(&receiver, 30.0, DT)[&EntityId(2)].position;
+    assert!((drawn - at).length() < 1e-3, "{drawn:?} not at {at:?}");
+}
+
+#[test]
+fn a_body_is_not_dropped_before_the_snapshot_that_removes_it() {
+    let at = DVec3::new(3.0, 1.0, -2.0);
+    let receiver = two_views(&[(1, DVec3::ZERO), (2, at)], &[(1, DVec3::ZERO)]);
+    // Strictly between, the departing body stays drawn at its earlier pose until
+    // the snapshot that drops it.
+    let between = sample_at(&receiver, 20.0, DT)[&EntityId(2)].position;
+    assert!((between - at).length() < 1e-3, "{between:?} not at {at:?}");
+    assert!(!sample_at(&receiver, 30.0, DT).contains_key(&EntityId(2)));
+}
+
 #[test]
 fn between_snapshots_a_thrown_crate_keeps_its_parabola() {
     // Snapshots every other tick, one of them lost.

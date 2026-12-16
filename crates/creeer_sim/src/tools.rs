@@ -118,8 +118,24 @@ impl Recipe {
     ) -> Result<crate::items::Item, String> {
         use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
         use creeer_math::glam::{DQuat, DVec3};
-        // A two-legged row builds its own assembly (below, `pair_legs_item`):
-        // the haft solve that follows is single-head geometry.
+        // Every row, on either build path: a non-positive `hold_n` or head
+        // side is a named row error, checked before the paths diverge.
+        if !(self.hold_n > 0.0 && self.hold_n.is_finite()) {
+            return Err(format!(
+                "{}: hold_n {} N holds nothing",
+                self.name, self.hold_n
+            ));
+        }
+        if [self.head_dims.0, self.head_dims.1, self.head_dims.2]
+            .iter()
+            .any(|&s| !(s > 0.0 && s.is_finite()))
+        {
+            return Err(format!(
+                "{}: head_dims {:?} m is no block",
+                self.name, self.head_dims
+            ));
+        }
+        // A two-legged row builds its own assembly (`pair_legs_item`).
         if let Some((leg_len, leg_r)) = self.legs {
             return pair_legs_item(self, densities, leg_len, leg_r);
         }
@@ -152,23 +168,7 @@ impl Recipe {
                 length: haft_len,
             },
         );
-        if !(self.hold_n > 0.0 && self.hold_n.is_finite()) {
-            return Err(format!(
-                "{}: hold_n {} N holds nothing",
-                self.name, self.hold_n
-            ));
-        }
-        if [self.head_dims.0, self.head_dims.1, self.head_dims.2]
-            .iter()
-            .any(|&s| !(s > 0.0 && s.is_finite()))
-        {
-            return Err(format!(
-                "{}: head_dims {:?} m is no block",
-                self.name, self.head_dims
-            ));
-        }
-        // The head block is the row's own (both paths); a blunt head still
-        // needs a tip radius for its point working end.
+        // The head block is the row's own; a blunt head needs a tip radius.
         if self.edge.is_none() && self.teeth.is_none() && self.auger.is_none() && self.tip <= 0.0 {
             return Err(format!("{}: a blunt head with no tip radius", self.name));
         }
@@ -393,3 +393,7 @@ pub fn problems(
 #[cfg(test)]
 #[path = "tools_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tools_hold_tests.rs"]
+mod hold_tests;

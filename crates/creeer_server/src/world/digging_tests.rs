@@ -357,7 +357,7 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
             size: DVec3::new(0.6, 0.047, 0.0015),
         },
     );
-    let made = creeer_sim::making::bind(haft, head, strip, 20e6).unwrap();
+    let made = creeer_sim::making::bind(haft, head, strip, 20e6, 0.4).unwrap();
     w.put_in_hands(ada, Item::Made(Box::new(made))).unwrap();
     wait(&mut w, ada, 120);
     assert!(w.carrying[&ada].one_hand);
@@ -374,8 +374,10 @@ fn a_made_tool_is_held_in_one_hand_at_the_side() {
         "{:.3} m from the hand",
         (grip - side).length()
     );
-    // A blow into soil does not tear its binding (a strip as stripping makes one: 2.8 kN; the
-    // blow's impulse over 2 ms, as on stone, is 3.8 kN: it tore at every blow before).
+    // A blow into soil does not tear its binding (a strip as stripping makes one: 2 wraps x
+    // 20 MPa x its section x 2 at the pack pair μ 0.4 = 2.3 kN — 2.8 kN while the bind used
+    // the old hardcoded 0.5; the blow's impulse over 2 ms, as on stone, is 3.8 kN: it tore
+    // at every blow before).
     let held = w.items.bodies[&c.load].swinging().unwrap();
     let swing = creeer_sim::strike::swing_of(held.mass, held.gyration, held.carry, held.strike);
     let locked = w.lock_head(ada);

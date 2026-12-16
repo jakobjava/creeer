@@ -143,10 +143,14 @@ fn a_tool_made_by_hand_cuts_a_standing_tree_and_holds_together() {
     // laid bast strips up into the pockets to wind with.
     let held_stick = w.carried(ada).expect("the stick in hand");
     // The held stick sways a little in the hands between aim and blow, so a
-    // graze may bruise: re-aim and strike again, as a player does.
-    for _ in 0..4 {
-        super::making_tests::graze_strike(&mut w, ada, held_stick, 0.015);
-        if super::making_tests::laid_bast_mass(&w, "spruce_bast") > 0.0 {
+    // graze may bruise: re-aim and strike again, as a player does. Strips
+    // lay at the spruce law's 8 mm (ADR-00XX), so she peels successive
+    // stations along the stick until enough bast lies there for the two
+    // turns a joint takes (0.10 kg ≈ 0.33 m of strip at the laid size).
+    for along in [0.0, -0.08, 0.08, -0.16, 0.16] {
+        if super::making_tests::graze_strike_at(&mut w, ada, held_stick, 0.015, along, 0.0)
+            && super::making_tests::laid_bast_mass(&w, "spruce_bast") >= 0.10
+        {
             break;
         }
     }

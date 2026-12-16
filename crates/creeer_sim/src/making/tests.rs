@@ -139,7 +139,7 @@ fn a_steel_axe_made_of_its_parts_swings_as_the_measured_one() {
             size: DVec3::new(1.0, 0.03, 0.0015),
         },
     );
-    let made = bind(haft, head, binding, 20e6).unwrap();
+    let made = bind(haft, head, binding, 20e6, 0.4).unwrap();
     let s = made.swinging();
     assert!((s.mass - axe.mass).abs() < 0.03 * axe.mass, "{} kg", s.mass);
     assert!((s.carry - axe.carry).abs() < 0.02, "balance {}", s.carry);
@@ -167,20 +167,20 @@ fn a_stone_axe_holds_what_its_binding_holds_and_comes_apart_whole() {
         },
     );
     let head = stone("chert", 2600.0);
-    // A bast strip as a peel lays it (0.9 m of 1.5 mm bast, 63 mm wide).
+    // A bast strip as a peel lays it (0.9 m of spruce-law bast, 8 mm, 63 mm wide).
     let binding = Piece::solid(
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.0628, BARK),
+            size: DVec3::new(0.9, 0.0628, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
-    let made = bind(haft.clone(), head.clone(), binding.clone(), 20e6).unwrap();
+    let made = bind(haft.clone(), head.clone(), binding.clone(), 20e6, 0.4).unwrap();
     // Wraps of the strip's strength (20 MPa over its section), each gripping twice by friction.
     let Form::Block { size } = binding.form else {
         unreachable!()
     };
-    let wraps = made.hold / (2.0 * FRICTION * 20e6 * size.y * size.z);
+    let wraps = made.hold / (2.0 * 0.4 * 20e6 * size.y * size.z);
     assert!(
         wraps >= 2.0 && (wraps - wraps.round()).abs() < 1e-9,
         "{wraps}"
@@ -198,7 +198,7 @@ fn a_stone_axe_holds_what_its_binding_holds_and_comes_apart_whole() {
             size: DVec3::new(0.2, 0.03, 0.0015),
         },
     );
-    assert!(bind(haft, head, short, 20e6).is_err());
+    assert!(bind(haft, head, short, 20e6, 0.4).is_err());
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn what_a_blow_leaves_is_named_by_its_shape() {
     );
     assert_eq!(word(&Item::Piece(haft.clone(), Vec::new())), "stick");
     assert_eq!(word(&Item::Piece(strip.clone(), Vec::new())), "strip");
-    let made = bind(haft, flake, strip, 20e6).unwrap();
+    let made = bind(haft, flake, strip, 20e6, 0.4).unwrap();
     assert_eq!(word(&Item::Made(Box::new(made))), "tool");
 }
 
@@ -315,11 +315,11 @@ fn a_split_hafted_flake_holds_its_own_blows_into_a_tree() {
                 "spruce_bast",
                 600.0,
                 Form::Block {
-                    size: DVec3::new(0.9, 0.02, BARK),
+                    size: DVec3::new(0.9, 0.02, 0.008), // spruce law bark_thickness (8 mm, packs)
                 },
             );
             let edge = flake.edge;
-            let made = bind_split(haft, flake, bast, 20e6, Some(1.8e6)).expect("binds");
+            let made = bind_split(haft, flake, bast, 20e6, Some(1.8e6), 0.4).expect("binds");
             let s = made.swinging();
             let swing = strike::swing_of(s.mass, s.gyration, s.carry, s.strike);
             let energy = 0.5 * swing.mass * swing.speed * swing.speed;
@@ -364,11 +364,11 @@ fn a_heavy_core_lashed_on_a_long_stick_holds_its_blows_into_a_tree() {
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.02, BARK),
+            size: DVec3::new(0.9, 0.02, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
     let edge = core.edge;
-    let made = bind_split(haft, core, bast, 20e6, Some(1.8e6)).expect("binds");
+    let made = bind_split(haft, core, bast, 20e6, Some(1.8e6), 0.4).expect("binds");
     let s = made.swinging();
     let swing = strike::swing_of(s.mass, s.gyration, s.carry, s.strike);
     let energy = 0.5 * swing.mass * swing.speed * swing.speed;

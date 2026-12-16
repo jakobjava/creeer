@@ -41,7 +41,7 @@ fn a_client_knows_a_tool_as_a_tool_and_a_flake_as_a_flake() {
             size: DVec3::new(0.9, 0.03, 0.0015),
         },
     );
-    let made = creeer_sim::making::bind(haft, flake.clone(), strip, 20e6).unwrap();
+    let made = creeer_sim::making::bind(haft, flake.clone(), strip, 20e6, 0.4).unwrap();
     let at = w.ground_under(w.spawn() + east * 3.0) + up * 0.2;
     let tool = w.add_item(Item::Made(Box::new(made)), at, true);
     let lying = w.lay(
@@ -89,7 +89,7 @@ fn walks_with((length, radius): (f64, f64), strip: f64) {
             size: DVec3::new(strip, 0.06, 0.0015),
         },
     );
-    let made = creeer_sim::making::bind(haft, head, strip, 20e6).unwrap();
+    let made = creeer_sim::making::bind(haft, head, strip, 20e6, 0.4).unwrap();
     game.server
         .world
         .put_in_hands(ada, Item::Made(Box::new(made)))

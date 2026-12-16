@@ -96,13 +96,37 @@ impl Hull {
 
     /// A box of half extents `half`.
     pub fn cuboid(half: DVec3) -> Self {
+        (*Self::cuboid_arc(half)).clone()
+    }
+
+    /// The shared box hull of half extents `half` (the same hull [`Self::cuboid`]
+    /// returns a clone of): a box is tested against hulls every tick, and
+    /// rebuilding its hull per pair cost as much as the tests it fed.
+    pub(crate) fn cuboid_arc(half: DVec3) -> std::sync::Arc<Self> {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex, OnceLock};
+        type Cache = HashMap<(u64, u64, u64), Arc<Hull>>;
+        static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+        let key = (half.x.to_bits(), half.y.to_bits(), half.z.to_bits());
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = cache.lock().expect("cuboid cache poisoned");
+        if let Some(hull) = guard.get(&key) {
+            return Arc::clone(hull);
+        }
+        // Pure values: the cache may be dropped wholesale when it grows past
+        // any plausible count of distinct box sizes in a scene.
+        if guard.len() >= 256 {
+            guard.clear();
+        }
         let corners: Vec<DVec3> = (0..8)
             .map(|c| {
                 let s = |bit: usize| if c & bit == 0 { -1.0 } else { 1.0 };
                 half * DVec3::new(s(1), s(2), s(4))
             })
             .collect();
-        Self::new(&corners).expect("a box has volume").0
+        let hull = Arc::new(Self::new(&corners).expect("a box has volume").0);
+        guard.insert(key, Arc::clone(&hull));
+        hull
     }
 
     /// The same hull about `origin` (in its frame) instead of its centroid: for a body whose

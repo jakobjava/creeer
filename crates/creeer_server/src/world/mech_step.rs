@@ -274,6 +274,7 @@ impl ServerWorld {
             })
         };
         let out = self.mech.world.step(&ctx, host_pose);
+        self.consume_chamber_flows(&out.chamber_flows);
         self.mech.applied.clear();
         for r in out.reactions {
             let Some(i) = self.index(EntityId(r.entity)) else {

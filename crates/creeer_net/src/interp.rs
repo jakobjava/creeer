@@ -102,17 +102,22 @@ fn sample_at_derivs(
             .iter()
             .map(|(id, s)| (*id, still(s)))
             .collect(),
-        // Between two.
+        // Between two. The rule, stated once: a body is drawn from the first
+        // snapshot that has it. In both snapshots it interpolates; only in the
+        // later one it is absent until that snapshot's tick (never drawn at its
+        // future pose); only in the earlier one it stays at that snapshot's pose
+        // until the later one drops it. So everything drawn in this span is in
+        // the earlier snapshot, and at its tick this is that snapshot exactly.
         Some(k) => {
             let (a, b) = (snapshots[k - 1], snapshots[k]);
             let span = f64::from(b.tick - a.tick);
             let u = (tick - f64::from(a.tick)) / span;
-            b.states
+            a.states
                 .iter()
-                .map(|(id, sb)| {
-                    let sampled = match a.states.get(id) {
-                        Some(sa) => between_derivs(sa, sb, u, span, dt),
-                        None => still(sb),
+                .map(|(id, sa)| {
+                    let sampled = match b.states.get(id) {
+                        Some(sb) => between_derivs(sa, sb, u, span, dt),
+                        None => still(sa),
                     };
                     (*id, sampled)
                 })

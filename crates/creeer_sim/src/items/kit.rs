@@ -78,6 +78,9 @@ pub struct Densities {
 mod alloy_impl;
 #[path = "kit_law.rs"]
 mod law_impl;
+#[cfg(test)]
+#[path = "kit_matter_tests.rs"]
+mod matter_tests;
 
 impl Densities {
     /// From the packs `data`.

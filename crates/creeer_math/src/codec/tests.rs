@@ -35,6 +35,30 @@ fn values_come_back_bit_for_bit() {
 }
 
 #[test]
+fn vec_decode_reserves_at_most_the_bytes_left() {
+    // The count is as large as the bytes left, and each element is the size of an
+    // AvatarInput ([f64; 17] is 136 bytes in memory and on the wire): a crafted
+    // count like this once reserved count-many elements up front, ~100x the
+    // payload, before the first element decode failed. The decode must fail
+    // cleanly on the truncation instead (the reservation bound itself is by
+    // construction: capacity is capped by the bytes left, in bytes).
+    let mut w = Writer::new();
+    w.varint(1000);
+    w.raw(&[1u8; 1000]);
+    let bytes = w.finish();
+    match Reader::new(&bytes).get::<Vec<[f64; 17]>>() {
+        Err(e) => assert_eq!(e.what, "bytes ended early"),
+        Ok(values) => panic!("truncated payload decoded as {} values", values.len()),
+    }
+    // An honest vector of such elements still reads back whole.
+    let honest = vec![[1.0; 17], [2.0; 17]];
+    let mut w = Writer::new();
+    w.put(&honest);
+    let bytes = w.finish();
+    assert_eq!(Reader::new(&bytes).get::<Vec<[f64; 17]>>(), Ok(honest));
+}
+
+#[test]
 fn varints_take_as_few_bytes_as_their_value_needs() {
     for (v, len) in [
         (0u64, 1),

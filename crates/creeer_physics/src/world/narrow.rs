@@ -62,10 +62,12 @@ pub fn shapes(a: (Pose, &Shape), b: (Pose, &Shape), margin: f64) -> Vec<RawConta
         (Shape::Hull(ha), Shape::Hull(hb)) => hull_hull(a.0, ha, b.0, hb, margin),
         // A box against a hull is a hull against a hull.
         (Shape::Hull(hull), Shape::Box { half }) => {
-            hull_hull(a.0, hull, b.0, &Hull::cuboid(*half), margin)
+            let cuboid = Hull::cuboid_arc(*half);
+            hull_hull(a.0, hull, b.0, &cuboid, margin)
         }
         (Shape::Box { half }, Shape::Hull(hull)) => {
-            hull_hull(a.0, &Hull::cuboid(*half), b.0, hull, margin)
+            let cuboid = Hull::cuboid_arc(*half);
+            hull_hull(a.0, &cuboid, b.0, hull, margin)
         }
     }
 }

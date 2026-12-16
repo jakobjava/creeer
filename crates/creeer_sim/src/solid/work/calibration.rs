@@ -39,23 +39,6 @@ pub const HONED_RADIUS: f64 = 1.0e-5;
 /// `HONED_RADIUS`, not a material property: every tooth pitch in play
 /// still comes from its tool/blade data.
 pub const TOOTH_PITCH_REF_M: f64 = 0.008;
-/// Tangential bite resistance (dimensionless, added to the pair friction)
-/// from fibres splitting ahead of a honed edge across the grain (Franz
-/// Type I). FITTED — no measured axe glance angle exists — to a
-/// near-tangential glance threshold of ≈65° from the normal
-/// (tan65° − μ = 1.84 at the then wedge friction 0.30), contiguous with the
-/// bark-peel band (cosθ < 0.42): below it a honed blow bites (its useful
-/// energy scaled by cos²θ), at it the blade skates. Falls as the edge dulls
-/// (divided by `edge_multiplier`), so a dull edge glances sooner
-/// (research §6, ADR-0048). GS-4: this and `BITE_WITH_GRAIN` are the two
-/// endpoints of the continuous bite law in `super::sizing::plan` --
-/// bite lerps between them by (edge·grain)², so neither value moves.
-pub const BITE_ACROSS: f64 = 1.84;
-/// With-grain bite (dimensionless): fibres split ahead of the edge more
-/// readily along the grain, so a cleaving blow bites at steeper angles.
-/// FITTED, same caveat, to a ≈70° threshold (tan70° − μ = 2.45). GS-4
-/// endpoint, see `BITE_ACROSS`.
-pub const BITE_WITH_GRAIN: f64 = 2.45;
 /// Fraction of a cleaving blow's energy (dimensionless) that becomes new
 /// fracture surface; the rest drives the wedge and face friction. FITTED:
 /// chosen so one full steel-axe blow cleaves a log-length split in spruce
@@ -71,11 +54,6 @@ pub const CRACK_SHARE: f64 = 0.005;
 /// below it the head cannot indent enough to start the flake. Basalt
 /// (≈7 GPa) on chert (≈11 GPa) chips; a spruce stick (≈0.035 GPa) bruises.
 pub const CHIP_HARDNESS_RATIO: f64 = 0.25;
-/// Chip patch across, as a multiple of flake length L (dimensionless),
-/// slab one flake-thickness deep. FITTED (volume scales with patch
-/// area): at 1.0 the clip removed 1.15e-5 m³ on chert at 20 J against
-/// the ellipsoid's 7.2e-6; √(7.2/11.5) ≈ 0.79.
-pub const CHIP_EXTENT_FACTOR: f64 = 0.79;
 /// Archard wear coefficient K (dimensionless) of the one head-wear law
 /// (`super::head_wear`): wear volume = K · multiplier · energy / hardness
 /// (m³, with energy in J and hardness in Pa). Stated once here (GS-2,

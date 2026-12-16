@@ -45,7 +45,8 @@ pub fn grow(species: &Species, seed: u64, dbh: f64) -> Skeleton {
     let gnarl_amp = form.gnarl * (0.10 + 0.22 * maturity) * dbh * 2.2;
     let gnarl_phase = rng.unit() * TAU;
     let trunk_top_u = if form.crown_split < 0.94 {
-        (form.crown_split + signed(&mut rng) * 0.05).clamp(0.45, 0.88)
+        (form.crown_split + signed(&mut rng) * form.trunk_top_jitter)
+            .clamp(form.trunk_top_min, form.trunk_top_max)
     } else {
         1.0
     };
@@ -256,10 +257,12 @@ fn add_leaders(
     }
     let split_pos = spine_at(trunk_top_z);
     let split_r = radius_at(species, dbh, height, trunk_top_z).max(0.035);
-    let count = if species.form.gnarl > 0.5 || band_of(species, dbh) >= 1 {
-        3
+    // The pack's leader counts by girth band (band 0, band >= 1), encoding exactly
+    // the old gnarl/band rule; equal counts draw the same RNG sequence below.
+    let count = if band_of(species, dbh) >= 1 {
+        species.form.leader_count.1
     } else {
-        2
+        species.form.leader_count.0
     };
     let l_phase = rng.unit() * TAU;
     #[allow(clippy::cast_precision_loss)]

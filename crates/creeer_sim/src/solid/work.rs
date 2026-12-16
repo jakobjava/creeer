@@ -66,6 +66,7 @@ pub struct WorkOutcome {
 
 mod calibration;
 mod chip_out;
+mod flake_geom;
 mod hot;
 mod patch;
 mod sizing;
@@ -220,3 +221,7 @@ impl VecFallback for DVec3 {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "work_bite_flake_tests.rs"]
+mod bite_flake_tests;

@@ -130,15 +130,15 @@ fn stone_axe() -> (f64, Option<Edge>) {
         radius: 5e-6,
     });
     let stick = |radius, length| Piece::solid("spruce_green", 800.0, Form::Rod { radius, length });
-    // A bast strip as a peel lays it (0.9 m of 1.5 mm bast, 63 mm wide).
+    // A bast strip as a peel lays it (0.9 m of spruce-law bast, 8 mm, 63 mm wide).
     let binding = Piece::solid(
         "spruce_bast",
         600.0,
         Form::Block {
-            size: DVec3::new(0.9, 0.0628, making::BARK),
+            size: DVec3::new(0.9, 0.0628, 0.008), // spruce law bark_thickness (8 mm, packs)
         },
     );
-    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6).unwrap();
+    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6, 0.4).unwrap();
     let w = made.swinging();
     let s = strike::swing_of(w.mass, w.gyration, w.carry, w.strike);
     let edge = made.parts[w.head].piece.edge;

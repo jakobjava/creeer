@@ -17,8 +17,7 @@ use std::{collections::HashMap, sync::Arc};
 pub const DT: f64 = 1.0 / TICK_RATE as f64;
 pub const REACH: f64 = 500.0; // how far from a player's avatar a command may act (m)
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
-/// The longest tunnel an edit may bore (m) (likewise the log's limit).
-pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH;
+pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH; // longest tunnel an edit may bore (m)
 /// A planet's terrain from its file `planet` in the packs `data`; errors if invalid.
 pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
     let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
@@ -32,25 +31,20 @@ pub struct ServerWorld {
     pub world: World,
     pub planet: String,
     pub tick: u64,
-    /// Per body: its id, and the player whose avatar it is.
-    ids: Vec<EntityId>,
+    ids: Vec<EntityId>, // per body: its id
     players: Vec<Option<String>>,
     index: HashMap<EntityId, usize>,
     next_id: u32,
     spawn: DVec3,
     surroundings: Surroundings,
-    /// Resting islands far from every player, returning a few each tick (F7.2).
     parked: creeer_sim::lod::Parked<regions::Tag>,
     returning: std::collections::VecDeque<(Body, regions::Tag)>,
-    /// Its machines (F7.4), and the next id for one.
     machines: Vec<machines::Placed>,
     next_machine: u32,
-    /// Legs' reactions this step, and the players' characters as people.
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
-    ages: ageing::Ages,
-    /// How each player's character looks, by name (G1.3e, `looks.rs`).
+    ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
     tools: Vec<creeer_sim::tools::Recipe>,
     history: history::History,
@@ -63,8 +57,7 @@ pub struct ServerWorld {
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
-    /// Its trees (G1.7), editable solids (ADR-0046), what was dug (G1.5) and built (G2.3).
-    trees: trees::Trees,
+    trees: trees::Trees, // its trees (G1.7); then editable solids (ADR-0046), dug (G1.5), built (G2.3)
     solids: solids::Solids,
     digging: digging::Digging,
     building: building::Building,
@@ -75,6 +68,7 @@ pub struct ServerWorld {
     pub creative: bool,
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    heat_live: heat_live::HeatLive,
 }
 impl ServerWorld {
     fn reindex(&mut self) {
@@ -91,17 +85,14 @@ impl ServerWorld {
         self.lift_clear(index);
         id
     }
-    /// Adds `body` where it is (a load put in the hands passes the body holding it).
     fn add_unlifted(&mut self, body: Body) -> EntityId {
         self.add_unlifted_as(body, None)
     }
-    /// Hands out the next id without adding a body (compound pieces still need ids).
     pub(super) fn alloc_id(&mut self) -> EntityId {
         let id = EntityId(self.next_id);
         self.next_id += 1;
         id
     }
-    /// Adds `body` under pre-allocated `id` (a compound piece root keeps its solid id).
     pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
         let idx = self.ids.len();
         self.world.add(body);
@@ -118,7 +109,6 @@ impl ServerWorld {
         self.index.insert(id, idx);
         self.ids.push(id);
         if player.is_some() {
-            // Avatars are in the air and sea as every body is (ADR-0023).
             self.people.insert(id, people::Person::default());
         }
         self.players.push(player);
@@ -226,6 +216,8 @@ mod contact_work_flake_tests;
 #[cfg(test)]
 mod contact_work_peel_tests;
 #[cfg(test)]
+mod contact_work_peel_tests2;
+#[cfg(test)]
 mod contact_work_tests;
 mod courses;
 mod digging;
@@ -234,6 +226,14 @@ mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;
 mod hands;
+mod heat_live;
+mod heat_live_enclosure;
+mod heat_live_form;
+mod heat_live_shaft;
+#[cfg(test)]
+mod heat_live_tests;
+#[cfg(test)]
+mod heat_live_tests2;
 pub mod heat_scene;
 mod holes;
 #[cfg(test)]

@@ -114,6 +114,18 @@ impl ServerWorld {
             self.note(by, format!("no material data for {}", species.wood));
             return Some((porigin + pturn * hit.point, member));
         };
+        // A peel that cannot be laid refuses before any mass moves.
+        if law.bark_thickness.is_some()
+            && let Err(why) = Self::check_peel_layable(
+                self.items.densities.as_ref(),
+                &species.wood,
+                law.bark_thickness,
+                grown.density,
+            )
+        {
+            self.note(by, why);
+            return Some((standing.base + leaned_turn * hit.point, member));
+        }
         let contact = Contact {
             profile: locked.profile,
             hardness_pa: locked.hardness_pa,
@@ -168,9 +180,20 @@ impl ServerWorld {
 
         // Spawn exact mass-conserving chips or bark strip from what was removed: per blow,
         // from the volume this blow actually took (the fall lays no summary chips any more).
-        if matches!(outcome.cut, SolidCut::Peel { .. }) && outcome.removed_m3 > 0.0 {
-            self.lay_bark_strip(&species.wood, outcome.removed_m3 * grown.density, hit_world);
-            self.note(by, "a strip of bark came off".into());
+        if let SolidCut::Peel { radius, .. } = &outcome.cut
+            && outcome.removed_m3 > 0.0
+        {
+            match self.lay_bark_strips(
+                &species.wood,
+                outcome.removed_m3 * grown.density,
+                hit_world,
+                *radius,
+                law.bark_thickness,
+                Some(grown.density),
+            ) {
+                Ok(()) => self.note(by, "a strip of bark came off".into()),
+                Err(why) => self.note(by, why),
+            }
             return Some((hit_world, member));
         }
         if outcome.removed_m3 > 0.0 {

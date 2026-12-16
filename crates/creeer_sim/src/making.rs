@@ -90,12 +90,6 @@ pub fn piece_of(solid: &SolidBody, grain_m: f64) -> Piece {
     piece.edge = edge_of(solid, grain_m);
     piece
 }
-/// Inner bark's thickness on a laid strip (m): the thickness a peeled bast strip
-/// is laid at (the server's bark laying), a hand-work process constant.
-pub const BARK: f64 = 0.0015;
-/// Bark on bark and wood, wound and pulled tight: friction.
-const FRICTION: f64 = 0.5;
-
 /// One turn of binding about `haft` and `head` together (m of strip): twice
 /// across haft-plus-head and twice along the head's middle extent, from the
 /// pieces' actual extents (a rod haft's diameter is its middle extent).
@@ -116,12 +110,22 @@ fn haft_extents(haft: &Piece) -> (f64, f64, f64) {
 /// it): an axe or an adze. Its grip is the haft's other end; the head stands out on the side its
 /// edge is, a quarter of its length behind. Lengths are the pieces' actual extents, whatever
 /// their forms (GS-14): a rod haft's diameter is its middle extent, a strip binding's length
-/// its longest.
+/// its longest. `friction` is the Coulomb coefficient (dimensionless) between the binding's
+/// material and the haft's, resolved by the caller from the packs (`Densities::friction`):
+/// the hold the lashing gets by friction is the strip's tension times its wraps times this
+/// pair value, never a constant here.
 ///
 /// # Errors
-/// If the haft's extents take no winding, or the binding is too short for two wraps.
-pub fn bind(haft: Piece, head: Piece, binding: Piece, strength: f64) -> Result<Assembly, String> {
-    bind_split(haft, head, binding, strength, None)
+/// If the haft's extents take no winding, the binding is too short for two wraps, or
+/// `friction` is non-finite or negative.
+pub fn bind(
+    haft: Piece,
+    head: Piece,
+    binding: Piece,
+    strength: f64,
+    friction: f64,
+) -> Result<Assembly, String> {
+    bind_split(haft, head, binding, strength, None, friction)
 }
 
 /// As [`bind`], the haft's wood `across` its grain this strong (Pa): a head no thicker than the
@@ -140,7 +144,16 @@ pub fn bind_split(
     binding: Piece,
     strength: f64,
     across: Option<f64>,
+    friction: f64,
 ) -> Result<Assembly, String> {
+    // Boundary guard: a pair value from pack data must be a friction coefficient
+    // before it can hold anything. Zero is lawful (no friction hold; a wedged
+    // head can still be held by the split walls).
+    if !friction.is_finite() || friction < 0.0 {
+        return Err(format!(
+            "friction {friction} is no friction coefficient: finite and at least 0"
+        ));
+    }
     let (length, diameter, _) = haft_extents(&haft);
     if !(length > 0.0 && diameter > 0.0 && length.is_finite() && diameter.is_finite()) {
         return Err(format!(
@@ -161,7 +174,7 @@ pub fn bind_split(
         ));
     }
     let tension = strength * strip_wid * strip_thick;
-    let lashed = 2.0 * wraps * tension * FRICTION;
+    let lashed = 2.0 * wraps * tension * friction;
     let wedged = match across {
         Some(across) if thin < diameter => across * 2.0 * diameter * mid,
         _ => 0.0,

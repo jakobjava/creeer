@@ -7,6 +7,7 @@
 
 use super::VecFallback;
 use super::calibration::*;
+use super::flake_geom::flake_plane;
 use super::patch::*;
 use crate::items::ContactProfile;
 use crate::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
@@ -131,20 +132,9 @@ pub(super) fn plan(
         if c.hardness_pa < CHIP_HARDNESS_RATIO * law.hardness {
             return Err("too soft to chip this stone");
         }
-        // Flake length: crack area A = CRACK_SHARE·E/G_c over two L×0.8L faces gives L = √(A/1.6) (a fifth as thick); capped by the solid (0.6× extent, edge span, swept box ≤⅓ vol).
-        let mut flake = (CRACK_SHARE * c.energy_j / law.g_split.max(1.0) / 1.6).sqrt();
-        let vol = solid.volume();
-        let ext = solid.bounds().map_or(DVec3::splat(0.2), |(lo, hi)| hi - lo);
-        let edge_span = ext.x * edge.x.abs() + ext.y * edge.y.abs() + ext.z * edge.z.abs();
-        flake = flake.min(0.6 * ext.max_element()).min(edge_span.max(0.0));
-        let swept = flake * flake * (0.2 * flake);
-        if swept > vol / 3.0 && swept > 0.0 {
-            flake *= det::cbrt((vol / 3.0) / swept);
-        }
-        let thick = 0.2 * flake;
-        let plane_n = (into + across_edge * 0.55).normalize();
+        // Flake shape and extent: the law's flake fields (flake_geom.rs).
+        let (thick, plane_n, span) = flake_plane(solid, law, c.energy_j, edge, into, across_edge);
         let p = hit.point + into * (thick * 0.4);
-        let span = CHIP_EXTENT_FACTOR * flake * 0.5;
         return Ok(SolidCut::Plane {
             point: p,
             normal: plane_n,
@@ -193,22 +183,18 @@ pub(super) fn plan(
     }
 
     // 5. Tangential work on bark lifts it (spud push, drawknife pull,
-    // grazing edge): the grazing seam `|aim · normal| < 0.42` with a real
-    // travel direction, for a wedge edge and a blunt face alike — what
-    // travels along the surface pays the cambium shear, whatever profile
-    // travels. Depth is the workpiece law's bark thickness (the species'
-    // own layer, pack data) scaled by what the tangential work pays
-    // toward separating that layer over the patch: fraction =
-    // clamp(W_tangential / (bark_separation x pi r^2), 0, 1), W_tangential
-    // the tangential share E(1-(aim.normal)^2) of the stroke (the
-    // complement of the wedge branch's E cos^2 bite below). A law stating
-    // no bark thickness never peels here and the contact falls through to
-    // the ordinary rules (a square blunt blow still only bruises at the
-    // wedge gate); a directionless contact (zero aim) likewise falls
-    // through — with nothing travelling tangentially, nothing shears.
+    // grazing edge), wedge or blunt alike — what travels along the
+    // surface pays the cambium shear. Entry and depth are work-driven
+    // (T02 remainder 1 + round-1 B1; no angle seam): fraction prices
+    // the EXCESS of tangential work over the normal share,
+    // clamp((W_tang - W_norm) / (bark_separation x pi r^2), 0, 1) with
+    // W_tang the share E(1-(aim.normal)^2) (complement of the wedge
+    // branch's E cos^2 bite) — only the shear excess over the press/
+    // bite share separates bark. Peel iff fraction > 0; depth = bark
+    // thickness x fraction, shrinking continuously to 0 at the
+    // equal-work boundary and square-on. No bark (or zero aim) falls through.
     if aim != DVec3::ZERO
         && hit.surface == FaceSurface::Bark
-        && aim.dot(hit.normal).abs() < 0.42
         && let Some(thickness) = law.bark_thickness
         && thickness > 0.0
         && thickness.is_finite()
@@ -221,23 +207,29 @@ pub(super) fn plan(
             ContactProfile::Toothed { .. } | ContactProfile::Auger { .. } => 0.0,
         };
         let radius = (width * 1.6).clamp(0.10, 0.28);
-        // Fraction of the layer this stroke's tangential work separates
-        // (LAWS 3: energy pays for separation; a pat cannot take the
-        // whole layer). No stated separation: the pass pays its way.
+        // Fraction of the layer the EXCESS tangential work separates
+        // (LAWS 3: only work past the normal share shears cambium; a
+        // pat cannot take the whole layer). A law stating a thickness
+        // states its separation too (validator pairs them); the
+        // unstated branch prices the excess share (2 share - 1), also
+        // 0 at the boundary and square-on.
+        let cos = aim.dot(hit.normal);
+        let share = (1.0 - cos * cos).clamp(0.0, 1.0);
+        let excess = c.energy_j * (2.0 * share - 1.0);
         let fraction = match law.bark_separation {
             Some(g) if g > 0.0 && g.is_finite() => {
-                let cos = aim.dot(hit.normal);
-                let w_tangential = c.energy_j * (1.0 - cos * cos).clamp(0.0, 1.0);
                 let area = std::f64::consts::PI * radius * radius;
-                (w_tangential / (g * area)).clamp(0.0, 1.0)
+                (excess / (g * area)).clamp(0.0, 1.0)
             }
-            _ => 1.0,
+            _ => (2.0 * share - 1.0).clamp(0.0, 1.0),
         };
-        return Ok(SolidCut::Peel {
-            point: hit.point,
-            radius,
-            depth: thickness * fraction,
-        });
+        if fraction > 0.0 {
+            return Ok(SolidCut::Peel {
+                point: hit.point,
+                radius,
+                depth: thickness * fraction,
+            });
+        }
     }
 
     // 6. Continuous cutting wedge (axe, adze, chisel, knapped flint flake) on wood.
@@ -266,7 +258,8 @@ pub(super) fn plan(
     // Glance-off on fresh surfaces, every orientation: the blade skates
     // when tanθ > μ + bite/m_r. Inside a notch the walls guide the wedge.
     if fresh {
-        let bite = BITE_ACROSS + (BITE_WITH_GRAIN - BITE_ACROSS) * grain_align * grain_align;
+        let bite =
+            law.bite_across + (law.bite_with_grain - law.bite_across) * grain_align * grain_align;
         let mu_eff = c.friction + bite / m_r;
         let crit_cos = 1.0 / (1.0 + mu_eff * mu_eff).sqrt();
         if normal_cos < crit_cos {

@@ -2104,3 +2104,95 @@ Limits / deferrals (also in `docs/future-improvements.md`):
   staged around with a feller's push + lean-ahead pick).
 - `Trees.cuts` field, `SavedTrees` legacy fields, and the sim
   save-migration `standing_stem_solid` remain until GS-11/GS-12.
+
+## Addendum: fragment step perf (2026-12-16, engine-fragment-step-perf)
+
+The g3-hand-strokes drag test (154-cell slab, worst tick 51.4 ms
+isolated+serial in-gate 78.2 ms) still had its physics leg after the two
+addenda above removed hull derivation and the cut handler: pure
+`creeer_physics` stepping of the multi-hull slab plus the fresh fragment
+island a severing stroke spawns. This addendum profiles and fixes that leg
+generically (LAWS 1/5/11/12: the ordinary stepping path, no slab special
+case, outcomes bit-identical).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Gregorius (GDC 2013), the separating-axis test already in `hull_sat.rs` | Face axes + Gauss-map-crossing edge pairs only | Kept algorithm; the win is hoisting per-edge quantities (below), not a new test |
+| Box2D / Bullet narrowphase practice | Pairs are tested against cached, precomputed per-shape data (`Placed` here); box corners become a cached hull instead of a rebuild per pair | Adapted the caching half: a shared memoised cuboid hull (pure value) |
+| House clean-window estimator (`sim/solid/tests_hulls.rs`, engine-incremental-hull addendum) | Smallest per-window worst over repeated windows on a shared machine | Adopted for the new `tick_budget` test; raw overall worst printed for the record |
+| Warm-start/memoised contacts in TGS (existing `WarmMap`) | Reuse last tick's impulses | Already in tree; measured cheap, left untouched |
+
+### Step-0 profile (base f1c085cf, isolated+serial, `--features profile`)
+
+Staged inside `creeer_physics` only (`world/step_perf_tests.rs`): one slab
+body with 16 chamfered hulls (36 edges each — a merged slab hull is
+many-faced, not a cuboid) resting on a bench box, settled 60 ticks, then 8
+fresh born fragments (4 on the slab top, 4 leaning on its side on the bench)
+in contact. 9 bodies, 24 shapes, 160 contacts/tick. Cell counts are a
+sim-level notion; hull count/sizes replicate the round-9 measurement
+(154-cell slab → 16 hulls).
+
+| Phase | Base ms (median tick) | Range over 31 ticks |
+|---|---|---|
+| detect (broad+sweep+narrow) | ~0.8 | 0.39–3.15 |
+| pass setup | ~0.25 | 0.19–0.33 |
+| TGS group solve | ~0.75 | 0.60–1.17 |
+| after (anchors/sleep) | ~0.06 | 0.05–0.14 |
+| **World::step total** | **2.16 median** | **worst 4.43** |
+
+Detect indicted, two exact causes: `edge_query` rebuilt both edges'
+directions, lengths and Gauss-map crosses for every one of the
+edges² pairs (36×36 per slab–fragment pair, 36×12 per slab–bench pair,
+~48 pairs/tick); and every box–hull pair rebuilt the box's hull from
+scratch (`Hull::cuboid` per call in `narrow::shapes`).
+
+### The fix (all value-preserving)
+
+- `hull_sat.rs::edge_query`: per-edge direction, length and Gauss cross
+  computed once per edge; the Minkowski sign conditions tested with early
+  refusal (same products, same order). The dead `minkowski_face` helper
+  is deleted with its only caller.
+- `hull.rs::cuboid_arc` + `narrow.rs`: the cuboid hull is a pure function
+  of its half extents, memoised in a bounded (256-entry, clear-on-full)
+  shared cache; box–hull pairs reuse one `Arc<Hull>`. `Hull::cuboid`
+  keeps its API (clone of the shared hull).
+- `tgs/contact.rs` prepare + `tgs/contact/friction.rs`: contacts with a
+  zero rolling lever no longer compute rolling inertias or slip/spin
+  (read only under a nonzero lever). Untouched otherwise: the TGS solve
+  itself measured ~0.75 ms and stays.
+
+### Measured after
+
+Same staging, isolated+serial: detect median ~0.22 ms (was ~0.8), total
+median ~1.25 ms, clean-window worst (5 windows × 31 ticks from the spawn
+tick) 1.47 ms on an unloaded machine — inside the 2 ms `World::step`
+budget with the handler's 2–4.5 ms headroom restored under the 5 ms
+worst-tick law. Outcome pins: all 9 bodies' final poses/velocities after
+120 ticks and the scene energy reproduced **bit-for-bit** on base vs
+fixed (fix stashed, pins re-run, every digit matched); slab drift under
+the fragments 1.05e-10 m over 120 ticks both ways (LAWS 9). All 269
+`creeer_physics` tests pass unchanged.
+
+### Measured and rejected
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Reuse resting-contact narrowphase results across ticks (skip pairs whose poses barely moved) | Would change which contacts are found at the margin (speculative margin is load-bearing for fast bodies) and risks breaking bit-identical poses for ≤0.2 ms after the hoists | Rejected — recorded as a future row |
+| Lower TGS iteration counts / early-out threshold for resting groups | Buys speed by loosening convergence (the branch experiment ADR-0071 already rejected) | Rejected (LAWS 11) |
+| Cache `Placed` hull transforms per detect item and pass into `hull_hull` | Measured remainder after the hoists is ~0.2 ms detect total; the refactor touches every narrow caller for a fraction of it | Deferred (future-improvements row) |
+| Serial detect for small item counts | Parallel detect measured 0.22 ms idle; serial would be slower on the target machine, though more predictable under neighbour load (spikes observed are pool contention, not work) | Rejected |
+
+### Limits (engine-fragment-step-perf)
+
+- **Timing-test load sensitivity** (as before): on this shared machine,
+  neighbour load inflates the parallel detect phase alone to 2–6 ms on
+  individual ticks (pass/TGS unchanged ~1.0 ms in the same ticks); the
+  budget test is judged by the house clean-window estimator in the
+  `tick_budget` serial lane, raw worst printed.
+- **The real g3 drag tick is not re-measured here** (physics-only staging
+  per brief): the drafting lane re-verifies its ≤5 ms assert once this
+  merges. The staged scene replicates hull count and contact shape, not
+  the server's saw/player bodies.
+- No save/protocol change (pure stepping perf, identical outcomes).
