@@ -150,6 +150,71 @@ fn a_budget_shares_the_bytes_and_every_body_gets_its_turn() {
 }
 
 #[test]
+fn removals_are_spread_to_fit_the_budget() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let budget = 256;
+    // An acknowledged baseline of 2000 entities.
+    let v: Vec<(EntityId, BodyState, f64)> = (1..=2000u32)
+        .map(|i| (EntityId(i), state(f64::from(i), 0.0, false), 1.0))
+        .collect();
+    let first = sender.write(2, 0, &v, (usize::MAX, &[]));
+    receiver.read(&first).expect("a baseline");
+    sender.ack(2);
+    // The whole view leaves at once: every round must stay within budget, and
+    // the receiver must reach empty within 60 rounds.
+    let mut emptied = None;
+    for round in 1..=60u32 {
+        let tick = 2 + 2 * round;
+        let bytes = sender.write(tick, 0, &[], (budget, &[]));
+        assert!(
+            bytes.len() <= budget,
+            "round {round}: {} bytes over a {budget} byte budget",
+            bytes.len()
+        );
+        let got = receiver.read(&bytes).expect("a snapshot").clone();
+        sender.ack(tick);
+        if got.states.is_empty() {
+            emptied = Some(round);
+            break;
+        }
+    }
+    let emptied = emptied.expect("the receiver never reached empty");
+    assert!(emptied <= 60, "took {emptied} rounds");
+}
+
+#[test]
+fn a_body_back_in_view_before_its_removal_drains_is_never_removed() {
+    let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
+    let budget = 24;
+    let v: Vec<(EntityId, BodyState, f64)> = (1..=10u32)
+        .map(|i| (EntityId(i), state(f64::from(i), 0.0, false), 1.0))
+        .collect();
+    let first = sender.write(2, 0, &v, (usize::MAX, &[]));
+    receiver.read(&first).expect("a baseline");
+    sender.ack(2);
+    // Round one: only some removals fit (ids 1-4); the rest are still held.
+    let bytes = sender.write(4, 0, &[], (budget, &[]));
+    assert!(bytes.len() <= budget, "{} bytes", bytes.len());
+    let got = receiver.read(&bytes).expect("a snapshot").clone();
+    sender.ack(4);
+    let held: Vec<u32> = got.states.keys().map(|id| id.0).collect();
+    assert_eq!(held, vec![5, 6, 7, 8, 9, 10]);
+    // Entity 7 comes back into view, unchanged, before its removal drains.
+    let back = vec![v[6]];
+    let bytes = sender.write(6, 0, &back, (budget, &[]));
+    assert!(bytes.len() <= budget, "{} bytes", bytes.len());
+    let got = receiver.read(&bytes).expect("a snapshot").clone();
+    sender.ack(6);
+    let held: Vec<u32> = got.states.keys().map(|id| id.0).collect();
+    assert_eq!(held, vec![7, 10], "7 was never removed, 10 is still queued");
+    // The last queued removal drains; only the returned body remains.
+    let bytes = sender.write(8, 0, &back, (budget, &[]));
+    assert!(bytes.len() <= budget, "{} bytes", bytes.len());
+    let got = receiver.read(&bytes).expect("a snapshot").clone();
+    assert_eq!(got.states, expected(&back));
+}
+
+#[test]
 fn the_budget_lists_what_it_left_out_near_the_client() {
     let (mut sender, mut receiver) = (Sender::default(), Receiver::default());
     let budget = 1024;
