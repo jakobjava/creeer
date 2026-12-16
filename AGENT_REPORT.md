@@ -41,3 +41,9 @@
 - **Finding to rule on:** released at 1.0 rad the leaf stays at ~0.94 rad (does not fall): joint friction 2 N·m (data estimate) exceeds the 4.3 kg leaf's gravity torque there (~1.9 N·m). Lower the friction estimate if a leaf should fall shut.
 - Flush planks have range (-pi, pi) (faces fold flat onto each other at pi); a test of a stop short of pi needs planks meeting at an angle (not done).
 - **What save support needs:** the hinge joint list for built bodies (body ids, node ids, at/frames or axis+reference+point, kind range, friction, damping, collide=false), written with the bodies; on load, rebuild `ImplicitSolver` per body before `world.join` (join resets solver history) and keep `Built.woods` sized to the elements. Save/protocol not touched.
+
+## Task 4: hinge save support (this worker)
+- **Finding: no save code needed.** A hinge between built bodies is an ordinary world joint and `WRLD` already writes every joint (frames, kind and range, damping, friction, collide) with the bodies' structures and solver history. Save VERSION stays 37 (no format change, no fixture renewal); protocol unchanged (clients never get joints). The report's "Save/protocol not touched" line above was right to say hinges were *not touched*, but wrong that they were lost on reload.
+- Test: `crates/creeer_server/src/world/building_hinge_save_tests.rs` (saved mid-swing: hinge bytes equal, bodies bit-equal, re-save identical, 40 ticks alike within 1e-4 m). Helpers in `building_hinge_tests.rs` made `pub(super)`.
+- ADR: `docs/adr/00XX-hinge-fastener.md`.
+- Observed (not save related): a released leaf hangs at ~0.94 rad for ~45 ticks then slips; a 0.5 rad drop shattered the leaf in the unsaved world once; the original lost its hinge when its leaf broke at ~380 ticks after a 1.0 rad drop.

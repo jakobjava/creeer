@@ -16,6 +16,9 @@ use creeer_sim::items::{Item, Piece};
 #[path = "building_hinge.rs"]
 mod hinge;
 #[cfg(test)]
+#[path = "building_hinge_save_tests.rs"]
+mod hinge_save_tests;
+#[cfg(test)]
 #[path = "building_hinge_tests.rs"]
 mod hinge_tests;
 

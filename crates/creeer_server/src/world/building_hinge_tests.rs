@@ -50,7 +50,7 @@ fn two_planks() -> (ServerWorld, EntityId, EntityId, EntityId, DVec3) {
     (w, ada, a, b, point)
 }
 
-fn hinges(w: &ServerWorld) -> usize {
+pub(super) fn hinges(w: &ServerWorld) -> usize {
     (w.world.joints().iter())
         .filter(|j| matches!(j.kind, JointKind::Hinge { .. }))
         .count()
@@ -100,7 +100,7 @@ fn a_resting_hinged_pair_does_not_drift() {
 /// Ada grabs leaf `b` at `grip` (world), then her hands bring it round the line (`at`, `axis`) as a
 /// player turns a thing about an edge: its grip along the arc and its turn with it, to `angle`
 /// (rad) over `ticks`, and hold it there for `hold` more.
-fn swing_leaf(
+pub(super) fn swing_leaf(
     w: &mut ServerWorld,
     ada: EntityId,
     b: EntityId,
@@ -151,7 +151,7 @@ fn turn(w: &ServerWorld) -> f64 {
 }
 
 /// Elements of body `id`'s structure.
-fn elements(w: &ServerWorld, id: EntityId) -> usize {
+pub(super) fn elements(w: &ServerWorld, id: EntityId) -> usize {
     w.world.bodies[w.index(id).expect("there")]
         .structure
         .element_count()
@@ -159,7 +159,7 @@ fn elements(w: &ServerWorld, id: EntityId) -> usize {
 
 /// A hinged pair, settled: the world, Ada, both ids, the hinge's point, its axis (turned so the
 /// leaf's far edge rises with a positive turn) and the point on the leaf's far edge to grip.
-fn hinged() -> (
+pub(super) fn hinged() -> (
     ServerWorld,
     EntityId,
     EntityId,
