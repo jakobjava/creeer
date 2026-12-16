@@ -199,3 +199,160 @@ fn a_species_added_as_data_only_grows_and_stands() {
     }
     assert_eq!(forest.species.len(), 4);
 }
+
+/// The base pack with its `flora/trees.ron` rewritten by `mutate`, loaded through the real
+/// species loader (the in-memory-pack pattern of the server's trees tests).
+fn load_with_trees(mutate: &dyn Fn(&str) -> String) -> Result<Vec<Species>, String> {
+    let mut pack = Data::base().packs()[0].clone();
+    let text = pack
+        .files
+        .get("flora/trees.ron")
+        .expect("the base's trees")
+        .clone();
+    let mutated = mutate(&text);
+    assert_ne!(mutated, text, "the mutation must bite");
+    pack.files.insert("flora/trees.ron".to_string(), mutated);
+    let data = Data::from_packs(pack, Vec::new()).expect("the packs");
+    species::load(&data)
+}
+
+#[test]
+fn species_load_rejects_a_missing_or_out_of_range_crown_drag() {
+    // A missing `drag` fails the parse: the field is required, with no default.
+    let missing = load_with_trees(&|t| t.replace(", drag: 0.59", ""));
+    let err = missing.expect_err("no drag, no load");
+    assert!(err.contains("drag"), "{err}");
+    // Zero, negative and over-2 drags are out of range; the error names the species.
+    for bad in ["0.0", "-0.1", "2.01"] {
+        let err = load_with_trees(&|t| t.replace("drag: 0.59", &format!("drag: {bad}")))
+            .expect_err("out-of-range drag");
+        assert!(
+            err.contains("spruce") && err.contains("drag"),
+            "drag {bad}: {err}"
+        );
+    }
+    // The inclusive upper edge (2.0] loads, at the row's stated value.
+    let edge = load_with_trees(&|t| t.replace("drag: 0.59", "drag: 2.0")).expect("2.0 loads");
+    let spruce = edge.iter().find(|s| s.name == "spruce").expect("spruce");
+    assert_eq!(spruce.crown.drag, 2.0);
+}
+
+#[test]
+fn wind_on_crown_obeys_the_species_drag() {
+    let (forest, _) = forest();
+    // The shipped rows state the cited values (ADR 00XX): Norway spruce in-situ,
+    // a measured pine, and the hardwood band's low end and mid-band.
+    for (name, want) in [
+        ("spruce", 0.59),
+        ("pine", 0.47),
+        ("birch", 0.15),
+        ("oak", 0.19),
+    ] {
+        let sp = forest.species.iter().find(|s| s.name == name).expect(name);
+        assert_eq!(sp.crown.drag, want, "{name}");
+    }
+    let spruce = forest
+        .species
+        .iter()
+        .find(|s| s.name == "spruce")
+        .expect("spruce");
+    let tree = Tree::grow(spruce, 7, 0.3);
+    let wind = DVec3::new(12.0, 5.0, 4.0);
+    let (force, at) = tree.wind_on_crown(spruce, wind);
+    // First principles: F = ½·ρ·C_d·A·|v|·v across the stem, A the outline's still-air
+    // frontal area (cone: length × widest radius), ρ = 1.2 kg/m³ (air).
+    let flat = DVec3::new(wind.x, wind.y, 0.0);
+    let length = tree.height - tree.crown_base;
+    let widest = spruce.crown.radius.0 + spruce.crown.radius.1 * tree.dbh;
+    let want = flat * (0.5 * 1.2 * spruce.crown.drag * length * widest * flat.length());
+    assert!(
+        (force - want).length() < 1e-12 * want.length(),
+        "{force} vs {want}"
+    );
+    assert_eq!(at, tree.crown_base + 0.5 * length);
+    // Identical outline and radius, only the drag halved: the force halves exactly.
+    let mut half = spruce.clone();
+    half.crown.drag *= 0.5;
+    let (force2, at2) = tree.wind_on_crown(&half, wind);
+    assert_eq!(at2, at);
+    assert!(
+        (force2 - force * 0.5).length() < 1e-12 * force.length(),
+        "{force2} vs {}",
+        force * 0.5
+    );
+}
+
+#[test]
+fn an_invented_species_takes_wind_at_its_own_drag() {
+    // LAWS 2: the law-2 pack's invented species states its own drag in its flora row
+    // and takes wind at that rate, with no code change.
+    let data = Data::open(&repository("data"), &[repository("tests/packs/law2")]).unwrap();
+    let species = species::load(&data).unwrap();
+    let testpine = species
+        .iter()
+        .find(|s| s.name == "testpine")
+        .expect("the invented species");
+    assert_eq!(testpine.crown.drag, 1.3, "the invented row's drag");
+    let tree = Tree::grow(testpine, 3, 0.3);
+    let wind = DVec3::new(9.0, -4.0, 2.0);
+    let (force, _) = tree.wind_on_crown(testpine, wind);
+    // Paraboloid outline area over the widest radius: (4/3)·length·widest.
+    let flat = DVec3::new(wind.x, wind.y, 0.0);
+    let length = tree.height - tree.crown_base;
+    let widest = testpine.crown.radius.0 + testpine.crown.radius.1 * tree.dbh;
+    let want = flat * (0.5 * 1.2 * 1.3 * (4.0 / 3.0) * length * widest * flat.length());
+    assert!(
+        (force - want).length() < 1e-12 * want.length(),
+        "{force} vs {want}"
+    );
+}
+
+#[test]
+fn species_load_rejects_missing_growth_form_or_leader_count() {
+    // Every field is pack data (LAWS 2): omitting `growth` fails the parse, naming it.
+    let err = load_with_trees(&|t| {
+        t.replace(
+            "        growth: (ring_width: 0.0018, sapwood: 0.09, bark: 0.008),\n",
+            "",
+        )
+    })
+    .expect_err("no growth, no load");
+    assert!(err.contains("growth"), "{err}");
+    // Omitting the whole `form` block fails the parse, naming it.
+    let err = load_with_trees(&|t| {
+        let start = t.find("        form: (").expect("spruce form");
+        let end = start
+            + t[start..]
+                .find("        ),\n        branch_mass")
+                .expect("spruce form end");
+        let after = end + "        ),\n".len();
+        format!("{}{}", &t[..start], &t[after..])
+    })
+    .expect_err("no form, no load");
+    assert!(err.contains("form"), "{err}");
+    // Omitting `leader_count` from `form` fails the parse, naming it.
+    let err = load_with_trees(&|t| t.replace("            leader_count: (0, 0),\n", ""))
+        .expect_err("no leader_count, no load");
+    assert!(err.contains("leader_count"), "{err}");
+}
+
+#[test]
+fn species_load_rejects_leader_counts_that_break_the_split_rule() {
+    // (0, 0) is the single-leader species' mark: only at crown_split >= 0.94, where
+    // the generator takes its early return and the counts are never read.
+    let err = load_with_trees(&|t| t.replace("crown_split: 1.0", "crown_split: 0.8"))
+        .expect_err("(0, 0) below the split threshold");
+    assert!(
+        err.contains("spruce") && err.contains("leader_count"),
+        "{err}"
+    );
+    // No count above 4 in either band.
+    let err = load_with_trees(&|t| t.replace("leader_count: (3, 3)", "leader_count: (5, 3)"))
+        .expect_err("a count of 5");
+    assert!(err.contains("leader_count"), "{err}");
+    // A mixed zero/non-zero pair is refused: zero on the split path would end the
+    // trunk with no leader to carry the crown.
+    let err = load_with_trees(&|t| t.replace("leader_count: (2, 3)", "leader_count: (0, 3)"))
+        .expect_err("mixed zero/non-zero");
+    assert!(err.contains("leader_count"), "{err}");
+}

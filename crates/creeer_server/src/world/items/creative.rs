@@ -55,8 +55,18 @@ impl ServerWorld {
         let strength = densities
             .strength(&bast.material)
             .ok_or("a binding of what?")?;
+        // The lashing's friction pair, from the packs, as a hand binding resolves
+        // it: no pair, no binding — named, never a silent default.
+        let friction = densities
+            .friction(&bast.material, &haft.material)
+            .ok_or_else(|| {
+                format!(
+                    "no friction pair for {} on {}",
+                    bast.material, haft.material
+                )
+            })?;
         let across = densities.across(&haft.material);
-        let made = creeer_sim::making::bind_split(haft, flake, bast, strength, across)?;
+        let made = creeer_sim::making::bind_split(haft, flake, bast, strength, across, friction)?;
         Ok(Item::Made(Box::new(made)))
     }
 }

@@ -156,6 +156,56 @@ impl ServerWorld {
     }
 }
 
+/// The notch's own opening (rad) read from the played solid's cells (GS-8): the
+/// area-weighted tilt of its cut-wood faces on the notch side near the cut height,
+/// doubled — a wedge groove's two walls meet at twice the angle each wall's normal
+/// tilts from the stem axis (measured on a played spruce notch: walls at 22.6° from
+/// vertical, opening 45.2°). The fall's sever plane and hinge stop take this angle,
+/// never a constant: a notch carved by a different edge closes at its own angle.
+/// Faces counted are those on the fall side (`toward`, tree frame, horizontal unit),
+/// beside the cut (within 1.5 radii of `cut_z`), whose plane contains the hinge
+/// (across) direction; horizontal ring faces (tilt ~0) are not walls. Zero where the
+/// cells carry no such face (no measured opening, hence no angular stop).
+pub(in crate::world) fn notch_opening_from_cells(
+    solid: &SolidBody,
+    grown: &creeer_sim::trees::Tree,
+    cut_z: f64,
+    toward: DVec3,
+) -> f64 {
+    let radius = grown.surface_radius(cut_z).max(0.02);
+    let across = DVec3::Z.cross(toward);
+    let (mut tilt_sum, mut weight) = (0.0_f64, 0.0_f64);
+    for cell in solid.cells().iter() {
+        for (fi, face) in cell.faces.iter().enumerate() {
+            if face.surface != FaceSurface::CutWood || cell.face_area(fi) <= 1e-6 {
+                continue;
+            }
+            #[allow(clippy::cast_precision_loss)]
+            let cen = face.ring.iter().map(|&vi| cell.vertices[vi]).sum::<DVec3>()
+                / face.ring.len() as f64;
+            if (cen.z - cut_z).abs() > 1.5 * radius + 0.05 {
+                continue;
+            }
+            let off = cen - grown.centreline_at(cen.z.clamp(0.0, grown.height));
+            if off.dot(toward) <= 0.25 * radius || face.normal.dot(across).abs() > 0.6 {
+                continue;
+            }
+            let nz = face.normal.z.abs();
+            let tilt = creeer_math::det::atan2(face.normal.dot(toward).abs(), nz);
+            if tilt < 0.05 || nz < 0.2 {
+                continue;
+            }
+            let area = cell.face_area(fi);
+            tilt_sum += area * tilt;
+            weight += area;
+        }
+    }
+    if weight <= 0.0 {
+        return 0.0;
+    }
+    (2.0 * tilt_sum / weight).min(std::f64::consts::FRAC_PI_2)
+}
+
 /// Signed area and centroid ((u, v)) of a polygon (Green's theorem).
 fn polygon_moments(poly: &[DVec2]) -> (f64, f64, f64) {
     let (mut a2, mut cu, mut cv) = (0.0, 0.0, 0.0);

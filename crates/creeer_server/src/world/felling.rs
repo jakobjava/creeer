@@ -1,8 +1,10 @@
 //! Felling (G1.7, ADR-0031 decisions 5 and 6): a player swings at a standing tree; each blow
 //! takes out the wood its energy and its edge can (`creeer_sim::trees::chop`), deepening a notch
 //! on the side the player stands; when what is left of the stem no longer carries the tree above
-//! it (`Tree::at_cut`), that part becomes a rigid body on a hinge where the cut went over, and
-//! falls. The hinge lets go when the tree has leant through the notch's opening.
+//! it (`Tree::at_cut`), the played solid is severed at the failing section and the part above
+//! becomes one born compound (stem piece + branch pieces, GS-8) on a hinge where the cut went
+//! over, and falls. The hinge tears by load on its remaining fibres; its angular stop and the
+//! sever plane's incline are the notch opening the played cells themselves carry.
 
 use super::strikes::Aim;
 use super::*;
@@ -11,7 +13,7 @@ use creeer_physics::world::joint::{Joint, Kind as JointKind};
 use creeer_sim::items::{Bulk, Item};
 use creeer_sim::reach;
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut};
-use creeer_sim::trees::{Cut, Part, Tree, chop, spine};
+use creeer_sim::trees::{Cut, Tree, spine};
 
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
 const CHIPS_SOLID: f64 = 0.35;
@@ -112,11 +114,18 @@ impl ServerWorld {
         let pivot3 = DVec3::new(pivot2.x, pivot2.y, cut.z);
         let toward3 = DVec3::new(toward2.x, toward2.y, 0.0).normalize_or(DVec3::X);
         // The sever plane contains the hinge line and rises toward the fall at the notch's
-        // opening — the butt's bottom is the ramp the old hull faked, now real faces, so the
-        // stem turns on its hinge until the notch closes without clipping the stump.
+        // own opening (rad), read from the played cells' notch faces — no constant is
+        // read (GS-8): the butt's bottom is the ramp the old hull faked, now real faces,
+        // so the stem turns on its hinge until the notch closes without clipping the
+        // stump. Measured before the sever parts the solid (afterwards the faces are
+        // in neither fragment at the cut).
+        let opening = if hinge.is_some() {
+            super::solids::notch_opening_from_cells(&solid, grown, cut.z, toward3)
+        } else {
+            0.0
+        };
         let normal = if hinge.is_some() {
-            DVec3::Z * creeer_math::det::cos(chop::OPENING)
-                - toward3 * creeer_math::det::sin(chop::OPENING)
+            DVec3::Z * creeer_math::det::cos(opening) - toward3 * creeer_math::det::sin(opening)
         } else {
             DVec3::Z
         };
@@ -153,7 +162,7 @@ impl ServerWorld {
         }
         let sever_z = if hinge.is_some() {
             let dtoward = (grown.centreline_at(cut.z).truncate() - pivot2).dot(toward2);
-            cut.z + dtoward * creeer_math::det::tan(chop::OPENING)
+            cut.z + dtoward * creeer_math::det::tan(opening)
         } else {
             cut.z
         };
@@ -194,6 +203,10 @@ impl ServerWorld {
         let stem_id = self.alloc_id();
         self.solids.bodies.insert(stem_id, butt);
         self.solids.stems.insert(stem_id, tree);
+        // Born attached: every branch of every node at or above the cut (the stem
+        // span enumeration, GS-8 — no saved-part record decides attachment; the node
+        // bonds created here do, and a blow severing one parts that piece).
+        let born = grown.branches_between(cut.z, grown.height);
         self.attach_branches(
             grown,
             standing.species,
@@ -201,14 +214,7 @@ impl ServerWorld {
             pos,
             leaned_turn,
             (standing.base, leaned_turn, standing.seed),
-            &Part {
-                species: standing.species,
-                seed: standing.seed,
-                dbh: grown.dbh,
-                from: cut.z,
-                to: grown.height,
-                cut: Vec::new(),
-            },
+            &born,
         );
         let Some((body, _centre)) = super::solids::body_for_compound(
             &mut self.solids,
@@ -229,13 +235,15 @@ impl ServerWorld {
         if hinge.is_some() {
             let across = DVec3::new(-toward2.y, toward2.x, 0.0);
             let at = standing.base + leaned_turn * pivot3;
+            // The stop is the measured notch opening (closing angle); unmeasured
+            // (no notch faces in the cells) the hinge has no angular stop and its
+            // fibres tear by load alone.
+            let range = (opening > 0.0).then_some((-opening, opening));
             let joint = Joint::new(
                 &self.world,
                 ((self.index(stem_id).expect("just added"), 0), None),
                 (at, leaned_turn * across, leaned_turn * DVec3::Z),
-                JointKind::Hinge {
-                    range: Some((-chop::OPENING, chop::OPENING)),
-                },
+                JointKind::Hinge { range },
             );
             self.world.join(joint);
             self.trees.hinged.insert(stem_id);
@@ -283,13 +291,14 @@ impl ServerWorld {
         self.solids.bonds.retain(|b| b.stem != root);
     }
 
-    /// The kept branches of `part` (its span and its off-counts honoured —
-    /// migration of a legacy part must not resurrect branches already off),
-    /// each born a solid piece of compound `root_id` bonded at its node and
-    /// posed in the root piece's frame (`root_origin`/`root_turn` place that
-    /// frame in the world; `placement` places the tree frame). A branch that
-    /// cannot be born a solid (no tube, no wood) lays its wood and foliage
-    /// where it hung: matter only changes form.
+    /// The branches in `kept` — (node, branch) pairs the caller enumerated (the
+    /// fall-birth span, or a legacy save's still-kept list at load migration) —
+    /// each born a solid piece of compound `root_id` bonded at its node and posed
+    /// in the root piece's frame (`root_origin`/`root_turn` place that frame in
+    /// the world; `placement` places the tree frame). This fn decides nothing
+    /// about attachment: the caller lists the pairs, the bonds created here are
+    /// the attachment (GS-8). A branch that cannot be born a solid (no tube, no
+    /// wood) lays its wood and foliage where it hung: matter only changes form.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn attach_branches(
         &mut self,
@@ -299,7 +308,7 @@ impl ServerWorld {
         root_origin: DVec3,
         root_turn: DQuat,
         placement: (DVec3, DQuat, u64),
-        part: &Part,
+        kept: &[(usize, usize)],
     ) {
         let (origin, turn_world, seed) = placement;
         let Some(forest) = self.trees.forest.clone() else {
@@ -308,7 +317,7 @@ impl ServerWorld {
         let species = &forest.species[usize::from(species_idx)];
         let law = self.workpiece_law(&species.wood);
         let back = root_turn.conjugate();
-        for (k, b) in grown.kept(part) {
+        for &(k, b) in kept {
             let branch = &grown.nodes[k].branches[b];
             let base_world = origin + turn_world * grown.centreline_at(grown.nodes[k].z);
             let Some((mut bsolid, base_tree, turn_local, r_base)) =

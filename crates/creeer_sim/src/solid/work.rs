@@ -9,7 +9,7 @@
 
 use super::{SolidBody, SolidCut, SolidHit};
 use crate::items::ContactProfile;
-use creeer_materials::MatterLaw;
+use creeer_materials::{HotWork, MatterLaw};
 use creeer_math::glam::DVec3;
 
 /// What touches the matter in one contact (ARCHITECTURE §2): the striking
@@ -53,10 +53,20 @@ pub struct WorkOutcome {
     /// Chips split off between this notch and a cut beside it along the grain, applied after
     /// `cut` (`chip_out`): a receiver needs these too (or the whole shape).
     pub chips: Vec<SolidCut>,
+    /// Trapped phase shed by a hot blow's compaction (`hot::compact`):
+    /// (constituent name, kg) that left the solid as droplets, mass
+    /// booked against the slag share the solid lost. Empty on every
+    /// non-hot contact.
+    pub shed: Vec<(String, f64)>,
+    /// Whether compaction reshaped the solid beyond `cut` (pores closed,
+    /// cells shrunk): a receiver cannot follow from `cut` alone and
+    /// needs the whole shape.
+    pub reshaped: bool,
 }
 
 mod calibration;
 mod chip_out;
+mod hot;
 mod patch;
 mod sizing;
 
@@ -81,6 +91,12 @@ mod tests6;
 #[cfg(test)]
 #[path = "work_tests7.rs"]
 mod tests7;
+#[cfg(test)]
+#[path = "work_tests8.rs"]
+mod tests8;
+#[cfg(test)]
+#[path = "work_tests9.rs"]
+mod tests9;
 
 /// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume
 /// (m³) a head of hardness `hardness_pa` (Pa) loses to a blow of
@@ -122,12 +138,52 @@ pub fn apply_contact(
     hit: SolidHit,
     c: &Contact,
 ) -> Result<WorkOutcome, &'static str> {
-    let cut = sizing::plan(solid, law, hit, c)?;
+    apply_contact_inner(solid, law, None, hit, c)
+}
+
+/// [`apply_contact`] with the solid's resolved hot-work data (S7): a
+/// blunt blow above the flow-stress knee dents and compacts through the
+/// same sizing, shed phase included in the outcome. Hand and powered
+/// (Cam) callers both resolve it the same way (`hot_for_solid` beside
+/// `law_for_solid`); `None` is exactly [`apply_contact`]'s behaviour.
+pub fn apply_contact_hot(
+    solid: &mut SolidBody,
+    law: &MatterLaw,
+    hot: Option<&HotWork>,
+    hit: SolidHit,
+    c: &Contact,
+) -> Result<WorkOutcome, &'static str> {
+    apply_contact_inner(solid, law, hot, hit, c)
+}
+
+fn apply_contact_inner(
+    solid: &mut SolidBody,
+    law: &MatterLaw,
+    hot: Option<&HotWork>,
+    hit: SolidHit,
+    c: &Contact,
+) -> Result<WorkOutcome, &'static str> {
+    let cut = sizing::plan(solid, law, hot, hit, c)?;
     let res = solid.apply(cut.clone());
     let (chips, chipped) = if res.changed && matches!(cut, SolidCut::Wedge { .. }) {
         chip_out::release(solid, law, &cut, c.energy_j)
     } else {
         (Vec::new(), 0.0)
+    };
+    // Hot compaction: the dent volume this blow removed is the plastic
+    // strain that closes pores (`hot::compact`). Only the hot branch's
+    // own dent cut reaches here — a cold chip or any other cut under
+    // hot data compacts nothing, exactly as without it.
+    let hot_dent = matches!(
+        cut,
+        SolidCut::Plane {
+            surface: super::FaceSurface::Natural,
+            ..
+        }
+    ) && hot.is_some_and(|h| h.is_hot(solid.heat.surface_k));
+    let (shed, reshaped, dropped_m3) = match (hot, res.changed && hot_dent) {
+        (Some(hot), true) => hot::compact(solid, hot, res.removed_volume),
+        _ => (Vec::new(), false, 0.0),
     };
     // The severing path's former 0.1 GPa hardness floor lives here, at
     // this call site only — not in the law (round-1 blocker fix).
@@ -143,9 +199,11 @@ pub fn apply_contact(
     Ok(WorkOutcome {
         cut,
         changed: res.changed,
-        removed_m3: res.removed_volume + chipped,
+        removed_m3: res.removed_volume + chipped + dropped_m3,
         wear_m3,
         chips,
+        shed,
+        reshaped,
     })
 }
 

@@ -142,6 +142,19 @@ impl ServerWorld {
             .densities
             .as_ref()
             .and_then(|d| d.across(&haft.material));
+        // The lashing's friction pair, from the packs: no pair, no binding —
+        // named, never a silent default.
+        let friction = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.friction(&contact.bast_material, &haft.material))
+            .ok_or_else(|| {
+                format!(
+                    "no friction pair for {} on {}",
+                    contact.bast_material, haft.material
+                )
+            })?;
         // The bast by mass: whole pocket pieces of the contact's material
         // until the reserved mass is met, wound as one strip of their mass.
         let mut taken: Vec<(usize, usize, Piece)> = Vec::new();
@@ -183,7 +196,7 @@ impl ServerWorld {
                 size: DVec3::new(mass / section, wid, thick),
             },
         );
-        let made = making::bind_split(haft, head_piece, binding, strength, across)?;
+        let made = making::bind_split(haft, head_piece, binding, strength, across, friction)?;
         // The bast goes into the winding, whole pieces out of the pockets.
         let mut remove: Vec<(usize, usize)> = taken.iter().map(|(p, k, _)| (*p, *k)).collect();
         remove.sort_unstable_by(|a, b| b.cmp(a));

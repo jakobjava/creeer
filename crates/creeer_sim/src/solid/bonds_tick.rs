@@ -9,7 +9,8 @@
 //! sees a world frame, so the ADR-0047 frame bug cannot recur here.
 
 use super::bonds::cell_groups;
-use super::{Bond, CrossSection, SolidBody};
+use super::section::slice_section_of;
+use super::{Bond, ConvexCell, CrossSection, SolidBody};
 use creeer_materials::MatterLaw;
 use creeer_math::glam::{DVec2, DVec3};
 
@@ -58,6 +59,14 @@ impl SolidBody {
             return Vec::new();
         }
         let intact: Vec<&Bond> = bonds.iter().filter(|b| b.damage < 1.0).collect();
+        // Per-cell axial coordinates, computed once: centroid stations
+        // below read `cent_ax` (the same dot products `crosses` made per
+        // bond per station), and the section slicer is handed only the
+        // cells whose AABB range straddles the station plane (a cell
+        // outside that range slices to nothing, so the section — sums
+        // and all — is identical).
+        let cent_ax: Vec<f64> = cells.iter().map(|c| c.centroid.dot(axis)).collect();
+        let box_ax: Vec<(f64, f64)> = cells.iter().map(|c| axial_box(c.bounds, axis)).collect();
         let stations = stations(&intact, axis);
         let mut severed: Vec<(u16, u16)> = Vec::new();
         let mut out: Vec<Severance> = Vec::new();
@@ -67,7 +76,10 @@ impl SolidBody {
                 .iter()
                 .filter(|b| {
                     let key = cell_key(b);
-                    !severed.contains(&key) && crosses(&cells, b, axis, s)
+                    if severed.contains(&key) {
+                        return false;
+                    }
+                    crosses_ax(cent_ax[usize::from(key.0)], cent_ax[usize::from(key.1)], s)
                 })
                 .copied()
                 .collect();
@@ -75,7 +87,16 @@ impl SolidBody {
                 continue;
             }
             let plane_p = axis * s;
-            let Some(sec) = self.slice_section(plane_p, axis) else {
+            let straddling: Vec<&ConvexCell> = cells
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| {
+                    let (alo, ahi) = box_ax[i];
+                    alo - s <= 1e-9 && ahi - s > 1e-9
+                })
+                .map(|(_, c)| c)
+                .collect();
+            let Some(sec) = slice_section_of(straddling.into_iter(), plane_p, axis) else {
                 continue;
             };
             let load2 = project(load_at, &sec);
@@ -141,16 +162,28 @@ fn cell_key(b: &Bond) -> (u16, u16) {
 /// seam tolerance (a cell centred on the station bridges through it —
 /// strict straddle missed those bonds, and the station float itself sits
 /// an ulp off the exact plane). A bond with both centroids on the plane
-/// lies in it and bridges nothing across it.
-fn crosses(cells: &[super::ConvexCell], b: &Bond, axis: DVec3, s: f64) -> bool {
+/// lies in it and bridges nothing across it. `ca`/`cb` are the cells'
+/// centroid coordinates along `axis` (the same dots, precomputed).
+fn crosses_ax(ca: f64, cb: f64, s: f64) -> bool {
     const EPS: f64 = 1e-6;
-    let (x, y) = cell_key(b);
-    let (ca, cb) = (
-        cells[usize::from(x)].centroid.dot(axis) - s,
-        cells[usize::from(y)].centroid.dot(axis) - s,
-    );
+    let (ca, cb) = (ca - s, cb - s);
     let (lo, hi) = (ca.min(cb), ca.max(cb));
     lo <= EPS && hi >= -EPS && hi - lo > EPS
+}
+
+/// `(min, max)` of `axis · x` over an AABB (m): the exact box range
+/// (componentwise extrema), a proven superset of the range over any
+/// points inside the box — so a cell whose box range misses a station
+/// plane (beyond the slicer's own 1e-9 m seam tolerance) cannot be
+/// sliced by it and contributes no polygon there.
+fn axial_box(bounds: (DVec3, DVec3), axis: DVec3) -> (f64, f64) {
+    let (lo, hi) = bounds;
+    let at_lo = |a: f64, l: f64, h: f64| if a >= 0.0 { a * l } else { a * h };
+    let at_hi = |a: f64, l: f64, h: f64| if a >= 0.0 { a * h } else { a * l };
+    (
+        at_lo(axis.x, lo.x, hi.x) + at_lo(axis.y, lo.y, hi.y) + at_lo(axis.z, lo.z, hi.z),
+        at_hi(axis.x, lo.x, hi.x) + at_hi(axis.y, lo.y, hi.y) + at_hi(axis.z, lo.z, hi.z),
+    )
 }
 
 /// A body-local point in the section's `(u, v)` coordinates.

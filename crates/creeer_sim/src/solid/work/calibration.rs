@@ -27,6 +27,18 @@ pub const BLOW_TRANSFER: f64 = 0.28;
 /// axe's ground edge (`data/tools.ron`, tip 10 µm). A normalisation scale
 /// for the √r law, not a material property.
 pub const HONED_RADIUS: f64 = 1.0e-5;
+/// Reference tooth pitch (m) the toothed sizing's pitch factor is
+/// normalised at: the catalogue bow saw's teeth (`data/tools.ron`, pitch
+/// 8 mm -- the ADR-0048-pinned hand saw, whose numbers this preserves
+/// exactly at factor 1). The factor itself is √(`TOOTH_PITCH_REF_M` /
+/// pitch) on the workpiece's `u_saw`: coarser teeth carry bigger chips
+/// per tooth, so at the same energy a joule plans more removed volume
+/// (the exponent ½ is the top of the fitted band β ∈ [0, 0.5] in
+/// `docs/research/g3-hand-lumber.md` L2, and a square root is the
+/// deterministic-arithmetic form of it). A normalisation scale like
+/// `HONED_RADIUS`, not a material property: every tooth pitch in play
+/// still comes from its tool/blade data.
+pub const TOOTH_PITCH_REF_M: f64 = 0.008;
 /// Tangential bite resistance (dimensionless, added to the pair friction)
 /// from fibres splitting ahead of a honed edge across the grain (Franz
 /// Type I). FITTED — no measured axe glance angle exists — to a

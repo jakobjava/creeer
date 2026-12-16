@@ -336,6 +336,33 @@ fn drawing_past_the_sheet_cap_is_refused_with_a_status() {
     assert!(pad.drag_start.is_none(), "the stroke ends");
 }
 
+/// Fix round 1 item 12: a print queued with no world aim point sends
+/// nothing (and is consumed — a later aim must not fire it).
+#[test]
+fn a_print_with_no_aim_point_sends_nothing() {
+    use creeer_math::glam::DVec3;
+    fn print_pad() -> DraftPad {
+        DraftPad {
+            request_print: Some(creeer_building::radial_pattern::RadialPattern::gear_guide(
+                12,
+            )),
+            ..Default::default()
+        }
+    }
+    let mut pad = print_pad();
+    assert!(pad.print_at(None).is_none(), "sky aim: no command is built");
+    assert!(
+        pad.request_print.is_none(),
+        "the queued print is consumed, not fired at a later aim"
+    );
+    let mut pad = print_pad();
+    let print = pad
+        .print_at(Some(DVec3::new(1.0, 2.0, 3.0)))
+        .expect("an aimed print builds the command payload");
+    assert_eq!(print.at, DVec3::new(1.0, 2.0, 3.0));
+    assert_eq!(print.symmetry, 12);
+}
+
 #[test]
 fn a_non_finite_sheet_offset_is_ignored() {
     let mut pad = DraftPad::default();

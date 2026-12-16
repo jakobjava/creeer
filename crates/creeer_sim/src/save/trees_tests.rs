@@ -78,6 +78,60 @@ fn node_bonds_round_trip_and_old_saves_have_none() {
     assert!(trees_scene().trees.bonds.is_empty());
 }
 
+/// Audit save-net m3: a `TREE` section holding only one field must survive
+/// `Save::to_bytes`/`from_bytes` — the section is written iff `is_empty` is
+/// false, so every field of `SavedTrees` must feed the predicate.
+fn trees_round_trip(trees: SavedTrees) -> SavedTrees {
+    let mut save = scene();
+    save.trees = trees;
+    Save::from_bytes(&save.to_bytes()).unwrap().trees
+}
+
+#[test]
+fn a_trees_section_with_only_edits_seen_round_trips() {
+    let trees = SavedTrees {
+        edits: 7,
+        ..SavedTrees::default()
+    };
+    assert_eq!(trees_round_trip(trees.clone()), trees);
+}
+
+#[test]
+fn a_trees_section_with_only_hinged_round_trips() {
+    let trees = SavedTrees {
+        hinged: vec![42],
+        ..SavedTrees::default()
+    };
+    assert_eq!(trees_round_trip(trees.clone()), trees);
+}
+
+#[test]
+fn a_trees_section_with_only_cut_counters_round_trips() {
+    let trees = SavedTrees {
+        cut_counters: vec![(42, Cut::at(0.6))],
+        ..SavedTrees::default()
+    };
+    assert_eq!(trees_round_trip(trees.clone()), trees);
+}
+
+#[test]
+fn a_trees_section_with_only_node_counters_round_trips() {
+    let trees = SavedTrees {
+        node_counters: vec![(42, 3, 1.5e-5)],
+        ..SavedTrees::default()
+    };
+    assert_eq!(trees_round_trip(trees.clone()), trees);
+}
+
+#[test]
+fn an_all_default_trees_section_still_round_trips_empty() {
+    assert!(SavedTrees::default().is_empty());
+    assert_eq!(
+        trees_round_trip(SavedTrees::default()),
+        SavedTrees::default()
+    );
+}
+
 #[test]
 fn the_version_11_fixture_keeps_its_trees_exactly() {
     let save = crate::save::decoded::reads_as_before("v11_g1_world");

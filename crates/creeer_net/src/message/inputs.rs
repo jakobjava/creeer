@@ -112,46 +112,54 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
 pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, DecodeError> {
     let (mut seq, mut walk, mut thrust) = (0u32, Quantised::default(), Quantised::default());
     let mut held = (Quantised::default(), Quantised::default());
-    (0..r.count(1)?)
-        .map(|_| {
-            let flags = r.u8()?;
-            let step = if flags & NEXT != 0 {
-                1
-            } else {
-                u32::try_from(r.varint()?).map_err(|_| r.error("input number"))?
-            };
-            seq = seq
-                .checked_add(step)
-                .filter(|_| step > 0)
-                .ok_or_else(|| r.error("inputs out of order"))?;
-            if flags & SAME_WALK == 0 {
-                walk = Quantised::read(r, walk)?;
-            }
-            if flags & THRUST != 0 {
-                thrust = Quantised::read(r, thrust)?;
-            }
-            let holding = flags & HOLDING != 0;
-            if flags & (SAME_HOLD | STEADY) != 0 && !holding {
-                return Err(r.error("a hold's flags without a hold"));
-            }
-            if holding && flags & SAME_HOLD == 0 {
-                held = (Quantised::read(r, held.0)?, Quantised::read(r, held.1)?);
-            }
-            let hold = holding.then(|| Hold {
-                offset: held.0.value(OFFSET_SCALE),
-                turn: turn_of(held.1.value(TURN_SCALE)),
-                steady: flags & STEADY != 0,
-            });
-            Ok(AvatarInput {
-                seq,
-                walk: walk.value(WALK_SCALE),
-                jump: flags & JUMP != 0,
-                thrust: thrust.value(THRUST_SCALE),
-                stopping: flags & STOPPING != 0,
-                hold,
-            })
-        })
-        .collect()
+    let n = r.count(1)?;
+    // As `Vec::decode` in the codec: the count bounds how many inputs there
+    // are, never how much memory the decode may ask for first. The initial
+    // capacity in inputs is capped so the reservation in bytes cannot exceed
+    // the bytes actually left to read, however large a crafted count claims;
+    // inputs smaller on the wire than in memory grow the vector geometrically
+    // as they decode.
+    let capacity = n.min(r.remaining() / core::mem::size_of::<AvatarInput>().max(1));
+    let mut inputs = Vec::with_capacity(capacity);
+    for _ in 0..n {
+        let flags = r.u8()?;
+        let step = if flags & NEXT != 0 {
+            1
+        } else {
+            u32::try_from(r.varint()?).map_err(|_| r.error("input number"))?
+        };
+        seq = seq
+            .checked_add(step)
+            .filter(|_| step > 0)
+            .ok_or_else(|| r.error("inputs out of order"))?;
+        if flags & SAME_WALK == 0 {
+            walk = Quantised::read(r, walk)?;
+        }
+        if flags & THRUST != 0 {
+            thrust = Quantised::read(r, thrust)?;
+        }
+        let holding = flags & HOLDING != 0;
+        if flags & (SAME_HOLD | STEADY) != 0 && !holding {
+            return Err(r.error("a hold's flags without a hold"));
+        }
+        if holding && flags & SAME_HOLD == 0 {
+            held = (Quantised::read(r, held.0)?, Quantised::read(r, held.1)?);
+        }
+        let hold = holding.then(|| Hold {
+            offset: held.0.value(OFFSET_SCALE),
+            turn: turn_of(held.1.value(TURN_SCALE)),
+            steady: flags & STEADY != 0,
+        });
+        inputs.push(AvatarInput {
+            seq,
+            walk: walk.value(WALK_SCALE),
+            jump: flags & JUMP != 0,
+            thrust: thrust.value(THRUST_SCALE),
+            stopping: flags & STOPPING != 0,
+            hold,
+        });
+    }
+    Ok(inputs)
 }
 
 impl Encode for AvatarInput {

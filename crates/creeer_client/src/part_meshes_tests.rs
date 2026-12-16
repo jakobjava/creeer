@@ -98,7 +98,7 @@ fn a_felled_crown_wears_the_trees_own_tone() {
     use crate::tree_draw::Placing;
     use creeer_math::glam::{DQuat, DVec3};
     use creeer_render::Material;
-    use creeer_sim::trees::{Part, Tree};
+    use creeer_sim::trees::Tree;
     let data = creeer_data::Data::base();
     let palette = Palette::from_data(&data).expect("the palette");
     let species = creeer_sim::trees::species::load(&data).expect("the species");
@@ -109,14 +109,6 @@ fn a_felled_crown_wears_the_trees_own_tone() {
         .expect("birch");
     let seed = 42u64;
     let tree = Tree::grow(sp, seed, 0.5);
-    let part = Part {
-        species: u16::try_from(idx).expect("few species"),
-        seed,
-        dbh: tree.dbh,
-        from: 0.0,
-        to: tree.height,
-        cut: Vec::new(),
-    };
     let mut snap = PhysicsSnapshot::default();
     let at = Placing {
         place: |p: DVec3| p,
@@ -124,7 +116,15 @@ fn a_felled_crown_wears_the_trees_own_tone() {
         species: u16::try_from(idx).expect("few species"),
         key: 7,
     };
-    crate::tree_draw::branches(&mut snap, &tree, &part, &at, sp, true, DVec3::ZERO);
+    crate::tree_draw::branches(
+        &mut snap,
+        &tree,
+        (0.0, tree.height, seed),
+        &at,
+        sp,
+        true,
+        DVec3::ZERO,
+    );
     assert!(!snap.foliage.is_empty(), "the felled crown draws foliage");
     let meshes = PartMeshes::register(&mut MeshArena::default(), &palette, &species);
     let mut scene = creeer_render::Scene::default();

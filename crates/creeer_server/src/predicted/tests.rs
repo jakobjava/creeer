@@ -6,8 +6,12 @@
 use crate::server::tests::Game;
 use crate::world::tests::world;
 use creeer_math::glam::DVec3;
+use creeer_net::entity::{EntityId, Kind};
 use creeer_net::link::Conditions;
 use creeer_net::message::Command;
+use creeer_net::quant::BodyState;
+use creeer_net::snapshot::Snapshot;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// 100–130 ms each way, one packet in twenty lost.
@@ -158,6 +162,158 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
     assert_eq!(chosen, [EntityId(3)]);
 }
 
+/// A prediction with no bodies yet, its avatar id, and the avatar centre standing at the
+/// spawn (ground plus its centre's height above the feet, m): stage snapshots from these.
+fn staged() -> (super::Predicted, EntityId, DVec3) {
+    let w = world();
+    let ground = w.spawn();
+    let at = ground + ground.normalize() * creeer_sim::character::heights().0;
+    let data = creeer_data::Data::base();
+    let p = super::Predicted::new(crate::world::tests::terrain(), None, &data);
+    (p, EntityId(7), at)
+}
+
+fn snap(
+    tick: u32,
+    last_input: u32,
+    avatar: EntityId,
+    state: BodyState,
+    stale: Vec<EntityId>,
+) -> Snapshot {
+    Snapshot {
+        tick,
+        last_input,
+        states: BTreeMap::from([(avatar, state)]),
+        stale,
+    }
+}
+
+/// The standing orientation at `at` (its up along the planet radius there) and no motion.
+fn still_state(at: DVec3) -> BodyState {
+    let up = at.normalize();
+    let turn = creeer_math::glam::DQuat::from_rotation_arc(DVec3::Y, up);
+    BodyState::new(at, turn, (DVec3::ZERO, DVec3::ZERO), false)
+}
+
+#[test]
+fn reconcile_skips_a_snapshot_that_left_the_avatar_stale() {
+    let (mut p, avatar, at) = staged();
+    let kinds: BTreeMap<EntityId, Kind> = BTreeMap::new();
+    let east = creeer_terrain::geology::deposits::tangent_frame(at.normalize()).0;
+    let baseline = still_state(at);
+    let rec = |p: &mut super::Predicted, s: &Snapshot| p.reconcile(s, (avatar, &kinds), |_| None);
+    rec(&mut p, &snap(90, 0, avatar, baseline, Vec::new()));
+    assert_eq!(p.reconciled_tick(), Some(90), "staging at tick 90");
+    for _ in 0..30 {
+        p.input(east * 3.0, false, DVec3::ZERO);
+    }
+    let before = p.avatar_position().expect("avatar after walking inputs");
+    let (count, rewinds, pending) = (p.corrections.count, p.corrections.rewinds, p.pending());
+    // Tick 100, but the budget left the avatar out: its state is still the tick-90 baseline
+    // (input 0) while the server has applied inputs up to 20. Reconciling to it would replay
+    // only inputs 21.. from that baseline and throw away the walk of inputs 1..20 (~0.8 m at
+    // 5 m/s over 10 ticks in the audit; here the same drop over 20 walked ticks).
+    rec(&mut p, &snap(100, 20, avatar, baseline, vec![avatar]));
+    let after = p
+        .avatar_position()
+        .expect("avatar after the stale snapshot");
+    let jump = (after - before).length();
+    assert_eq!(
+        p.reconciled_tick(),
+        Some(90),
+        "stale tick-100 reconciled (jump {jump:.3} m)"
+    );
+    assert_eq!(after, before, "pose moved {jump:.3} m on a stale snapshot");
+    assert_eq!(
+        p.corrections.count, count,
+        "stale snapshot counted a correction"
+    );
+    assert_eq!(p.corrections.rewinds, rewinds, "stale snapshot rewound");
+    assert_eq!(
+        p.pending(),
+        pending,
+        "stale snapshot dropped pending inputs"
+    );
+    // The next included snapshot (tick 101, the predicted motion after input 30) reconciles:
+    // on the agreeing fast path the pose does not move, within one quantisation step (1/1024 m)
+    // of the state it carried.
+    let agreed = p.avatar_body_state().expect("avatar to snapshot");
+    let pose = p
+        .avatar_position()
+        .expect("avatar before the included snapshot");
+    rec(&mut p, &snap(101, 30, avatar, agreed, Vec::new()));
+    assert_eq!(
+        p.reconciled_tick(),
+        Some(101),
+        "included snapshot did not reconcile"
+    );
+    assert_eq!(
+        p.avatar_position(),
+        Some(pose),
+        "agreeing snapshot moved the pose"
+    );
+    let off = (pose - agreed.position()).length();
+    assert!(
+        off < 1.0 / 1024.0,
+        "pose {off} m from reconciled state (over 1/1024 m)"
+    );
+    assert_eq!(
+        p.corrections.count,
+        count + 1,
+        "agreeing snapshot not counted once"
+    );
+    assert_eq!(p.corrections.rewinds, rewinds, "agreeing snapshot rewound");
+}
+
+#[test]
+fn an_agreeing_snapshot_applies_new_gas_and_load() {
+    let (mut p, avatar, at) = staged();
+    let kinds: BTreeMap<EntityId, Kind> = BTreeMap::new();
+    let rec = |p: &mut super::Predicted, s: &Snapshot| p.reconcile(s, (avatar, &kinds), |_| None);
+    rec(&mut p, &snap(90, 0, avatar, still_state(at), Vec::new()));
+    assert_eq!(p.reconciled_tick(), Some(90), "staging at tick 90");
+    for _ in 0..5 {
+        p.input(DVec3::ZERO, false, DVec3::ZERO);
+    }
+    // The motion after input 5, quantised as a snapshot carries it: a snapshot with it agrees
+    // (the fast path), however the mass fields changed since.
+    let agreed = p.avatar_body_state().expect("avatar to snapshot");
+    let (before, count, rewinds) = (p.avatar_mass(), p.corrections.count, p.corrections.rewinds);
+    // Carried matter is carried mass (LAWS 3): +20 kg in the pockets, tank still full.
+    p.set_load(20.0);
+    rec(&mut p, &snap(91, 5, avatar, agreed, Vec::new()));
+    let loaded = p.avatar_mass();
+    assert!(
+        (loaded - before - 20.0).abs() <= 1.0,
+        "mass {before} -> {loaded} kg after load"
+    );
+    assert_eq!(
+        p.corrections.count,
+        count + 1,
+        "agreeing snapshot not counted once"
+    );
+    assert_eq!(p.corrections.rewinds, rewinds, "agreeing snapshot rewound");
+    assert_eq!(p.reconciled_tick(), Some(91));
+    // The gas leg: burning 2 kg of the 3 kg tank (kg) lowers the carried mass by the same.
+    p.set_gas(1.0);
+    rec(&mut p, &snap(92, 5, avatar, agreed, Vec::new()));
+    let gassed = p.avatar_mass();
+    assert!(
+        (gassed - loaded + 2.0).abs() <= 1.0,
+        "mass {loaded} -> {gassed} kg after gas"
+    );
+    assert_eq!(
+        p.corrections.count,
+        count + 2,
+        "second agreeing snapshot not counted"
+    );
+    assert_eq!(
+        p.corrections.rewinds, rewinds,
+        "second agreeing snapshot rewound"
+    );
+    assert_eq!(p.reconciled_tick(), Some(92));
+}
+
 #[test]
 #[ignore = "slow: measures the corrections walking into crates and the client's cost"]
 fn measure_walking_into_crates() {
@@ -190,6 +346,36 @@ impl super::Predicted {
     /// The inputs not yet applied by the server (for probes).
     pub(crate) fn pending(&self) -> usize {
         self.log.pending().count()
+    }
+
+    /// The tick of the snapshot last set back to (for probes); none before the first.
+    pub(crate) fn reconciled_tick(&self) -> Option<u32> {
+        self.reconciled
+    }
+
+    /// The avatar body's mass (kg: dry mass, jetpack gas and load); 0 before it has come.
+    pub(crate) fn avatar_mass(&self) -> f64 {
+        self.world
+            .bodies
+            .first()
+            .map_or(0.0, |b| b.structure.masses()[0])
+    }
+
+    /// The avatar body's own position (m, not as drawn); none before it has come.
+    pub(crate) fn avatar_position(&self) -> Option<DVec3> {
+        self.world.bodies.first().map(|b| b.structure.position[0])
+    }
+
+    /// The avatar body as a snapshot would carry it now, quantised (for probes).
+    pub(crate) fn avatar_body_state(&self) -> Option<BodyState> {
+        let b = self.world.bodies.first()?;
+        let s = &b.structure;
+        Some(BodyState::new(
+            s.position[0],
+            s.orientation[0],
+            (s.velocity[0], s.angular_velocity[0]),
+            b.sleep.asleep,
+        ))
     }
 
     /// The bodies awake in the prediction world, the avatar's included (for probes).

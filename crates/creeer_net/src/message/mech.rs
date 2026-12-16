@@ -9,8 +9,10 @@ mod codec;
 #[path = "mech_tests.rs"]
 mod tests;
 
-/// Compact specification of one of the eight mechanical primitives.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Compact specification of one of the eight mechanical primitives. GS-13:
+/// a saw/cam head's material id rides on the spec (pack data named at
+/// mount), so the spec is `Clone` but no longer `Copy`.
+#[derive(Clone, Debug, PartialEq)]
 pub enum MechSpec {
     Axle {
         radius: f64,
@@ -40,11 +42,17 @@ pub enum MechSpec {
         lift: f64,
         hammer_mass: f64,
         arm_len: f64,
+        /// The hammer head's material id (pack data, GS-13).
+        head_material: String,
     },
     Saw {
         radius: f64,
         /// The blade's kerf width (m): the material its tooth set removes.
         kerf: f64,
+        /// Tooth pitch along the rim (m, GS-13).
+        pitch: f64,
+        /// The blade teeth's material id (pack data, GS-13).
+        head_material: String,
     },
     /// Crank pin on a shaft: pin centre `offset` (m, the crank radius) from
     /// the shaft axis (g3-gate-mount).
@@ -112,7 +120,7 @@ pub enum MechCommand {
 }
 
 /// One mounted mechanical part as replicated to clients for rendering and crosshair telemetry.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MechPartView {
     pub id: u32,
     pub spec: MechSpec,

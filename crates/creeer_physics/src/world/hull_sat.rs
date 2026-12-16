@@ -175,22 +175,46 @@ fn face_query(reference: &Placed<'_>, other: &Placed<'_>) -> (f64, usize) {
 /// pointing out of a).
 fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec3)> {
     let centre = a.inside();
+    // Each edge's own quantities, taken once: the outer loop used to rebuild the
+    // inner edge's direction and both Gauss-map crosses for every pair, so a
+    // many-faced pair paid edges² crosses where edges suffice. The values are
+    // the same ones, computed the same way; only the repetition is gone.
+    type EdgeBits = (DVec3, DVec3, DVec3, DVec3, DVec3, f64);
+    let bits = |p: &Placed<'_>, mirror: bool| -> Vec<EdgeBits> {
+        p.hull
+            .edges()
+            .iter()
+            .map(|e| {
+                let (pa, qa) = (p.vertices[e.ends[0]], p.vertices[e.ends[1]]);
+                let (f1, f2) = (p.normals[e.faces[0]], p.normals[e.faces[1]]);
+                // B's Gauss map is mirrored: the Minkowski difference A − B.
+                let (n1, n2) = if mirror { (-f1, -f2) } else { (f1, f2) };
+                let d = qa - pa;
+                (pa, d, n1, n2, n2.cross(n1), d.length())
+            })
+            .collect()
+    };
+    let (edges_a, edges_b) = (bits(a, false), bits(b, true));
     let mut best: Option<(f64, usize, usize, DVec3)> = None;
-    for (i, ea) in a.hull.edges().iter().enumerate() {
-        let (pa, qa) = (a.vertices[ea.ends[0]], a.vertices[ea.ends[1]]);
-        let (u1, u2) = (a.normals[ea.faces[0]], a.normals[ea.faces[1]]);
-        for (j, eb) in b.hull.edges().iter().enumerate() {
-            let (pb, qb) = (b.vertices[eb.ends[0]], b.vertices[eb.ends[1]]);
-            // B's Gauss map is mirrored: the Minkowski difference A − B.
-            let (w1, w2) = (-b.normals[eb.faces[0]], -b.normals[eb.faces[1]]);
-            if !minkowski_face(u1, u2, w1, w2) {
+    for (i, &(pa, da, u1, u2, a_cross, len_a)) in edges_a.iter().enumerate() {
+        for (j, &(pb, db, w1, w2, dxc, len_b)) in edges_b.iter().enumerate() {
+            // The Gauss-map arcs cross (the Minkowski-face test), each sign
+            // tested as soon as its products are known; a failed sign is the
+            // same refusal the combined test gave.
+            let (cba, dba) = (w1.dot(a_cross), w2.dot(a_cross));
+            let p = cba * dba;
+            if p >= 0.0 || p.is_nan() {
                 continue;
             }
-            let (da, db) = (qa - pa, qb - pb);
+            let (adc, bdc) = (u1.dot(dxc), u2.dot(dxc));
+            let (p, q) = (adc * bdc, cba * bdc);
+            if p >= 0.0 || p.is_nan() || q <= 0.0 || q.is_nan() {
+                continue;
+            }
             let cross = da.cross(db);
             let length = cross.length();
             // Parallel edges: their faces' axes cover them.
-            if length < 1e-6 * (da.length() * db.length()) {
+            if length < 1e-6 * (len_a * len_b) {
                 continue;
             }
             let mut axis = cross / length;
@@ -204,15 +228,6 @@ fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec
         }
     }
     best
-}
-
-/// Whether the arcs a–b and c–d on the unit sphere (each between the normals of an edge's
-/// two faces) cross: then the edges' cross product is a face of the Minkowski difference.
-fn minkowski_face(a: DVec3, b: DVec3, c: DVec3, d: DVec3) -> bool {
-    let (bxa, dxc) = (b.cross(a), d.cross(c));
-    let (cba, dba) = (c.dot(bxa), d.dot(bxa));
-    let (adc, bdc) = (a.dot(dxc), b.dot(dxc));
-    cba * dba < 0.0 && adc * bdc < 0.0 && cba * bdc > 0.0
 }
 
 /// A face of the reference hull, the incident hull's face that presses on it, and the part

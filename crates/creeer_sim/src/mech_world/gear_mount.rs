@@ -106,8 +106,8 @@ impl MechWorld {
         if !phase.is_finite() || entity == 0 || !along.is_finite() || !measured_sane(measured) {
             return Err(MeasuredMountError::InvalidMeasured);
         }
-        let shaft_radius = match self.parts.get(&axle_id).map(|p| p.kind) {
-            Some(MechKind::Axle { radius, .. }) => radius,
+        let shaft_radius = match self.parts.get(&axle_id).map(|p| &p.kind) {
+            Some(MechKind::Axle { radius, .. }) => *radius,
             _ => return Err(MeasuredMountError::NoAxle),
         };
         fit_check(shaft_radius, measured.bore_radius, band)?;
@@ -163,8 +163,8 @@ impl MechWorld {
         let Some(axle_id) = part.axle else {
             return false;
         };
-        let shaft_radius = match self.parts.get(&axle_id).map(|p| p.kind) {
-            Some(MechKind::Axle { radius, .. }) => radius,
+        let shaft_radius = match self.parts.get(&axle_id).map(|p| &p.kind) {
+            Some(MechKind::Axle { radius, .. }) => *radius,
             _ => return false,
         };
         if fit_check(shaft_radius, measured.bore_radius, band).is_err() {
@@ -192,7 +192,7 @@ impl MechWorld {
     /// a missing/non-gear part or an entity already linked elsewhere.
     pub fn link_measured_gear(&mut self, part_id: MechId, link: MeasuredLink) -> bool {
         let is_gear = matches!(
-            self.parts.get(&part_id).map(|p| p.kind),
+            self.parts.get(&part_id).map(|p| &p.kind),
             Some(MechKind::Gear { .. })
         );
         if !is_gear

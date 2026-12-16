@@ -1530,3 +1530,591 @@ cut — no such solid exists in play today (visual coalescing and the
 hand-stroke scale sit at ~200). `translate_cells`/`recenter` shifts
 every point, so no group reuses (full eight rebuilds, ~1 ms at blank
 scale, at commit time). Both recorded in `docs/future-improvements.md`.
+
+## Addendum: GS-6 compound registry verification on staged compounds (2026-12-15)
+
+GS-6's plan was written before W3-7 merged; at `1d60c2be` the compound
+machinery already exists, tree-flavoured. Step 0 therefore inventoried
+the plan steps against the merged tree and proved each one on a
+*staged* compound (ordinary stick solids bonded in the registry — no
+tree, no fall, no `felling.rs`) before rewriting anything. Outcome:
+most of GS-6 was already generic and is now pinned by staged tests;
+one hull-cap inconsistency was fixed; the remaining tree flavour is
+naming and the fall-side caller, both GS-8's to delete. No
+save/protocol change (the registry is derived server state; version
+numbers untouched).
+
+### Step-0 inventory: plan step → in-tree reality
+
+| GS-6 plan step | Already exists on `1d60c2be` | Tree-specific residue | Genuinely missing |
+|---|---|---|---|
+| 1. `piece_pose`, bonds, severance cache | `Solids.piece_pose` (`solids.rs`:100, root id + origin + turn in the root frame); `Solids.bonds: Vec<NodeBond>` — the server's `CompoundBond` (root/branch piece ids, anchor in each piece frame, `foliage_kg` = carried kg, base radius + break stress for junction pricing); `CompoundCache` per root (total mass, centre, inertia in the root frame; per piece revision + mass incl. carried + centre + AABB), refreshed by `rebuild_compound_body` and checked by `compound_cache_fresh` on every piece revision. Pinned earlier by `trees_tests_f` cache tests (green on the base). | Field names say stem/branch/foliage; the sim `Bond.carried_kg/drag_area` (GS-7) is a parallel record for internal bonds, not the server compound bond. | Nothing structural. Renaming `NodeBond{stem,branch,foliage_kg}` → compound-bond names touches `felling.rs`, `trees_sever.rs`, `trees_save.rs` — this task's NOT-touch files — so it is deferred to GS-8 (which deletes `attach_branches`) / GS-10, per the brief's stop rule. |
+| 2. `body_for_compound` summed mass/inertia + carried point masses; rebuild preserving rigid motion; ≤2 hulls/piece | `compound_mass` sums each piece's exact `mass_properties` (turned + parallel-axis) plus each bond's carried kg as a point mass at the branch centre — 1e-9-exact in the new staged test. `compound_snapshot`/`rebuild_compound_body` snapshot pose/velocity/spin and restore the rigid field at the new centre. Non-root pieces capped at `PIECE_HULLS = 2`; the root piece keeps `MAX_PHYSICS_HULLS = 8`. Cached per-piece hulls keyed by (revision, pose, cap) make rebuilds microseconds. | Carried mass rides at the branch *centre*, not the bond anchor (GS-7's sim bond carries at the anchor); for foliage hanging on a branch the centre is the honest point. Body friction/restitution are tagged from the root piece only (physics `Body` carries scalar tags) — a heterogeneous compound's other pieces share the root's surface values. | One inconsistency, fixed below (severed outer pieces). Root-piece hull cap deviation recorded under Deviations. |
+| 3. Commit dispatch: carving a piece rebuilds its compound; split by components follows bonds; severed piece its own root; carried foliage by wood-mass share | `commit_solid` dispatches on registry membership (`piece_pose` or a bonded root) to `commit_solid_compound`. Branch piece: single fragment rebuilds in place (pose recentring compensated, bond anchor remapped); parted branch — stub keeps the bond and its remaining carried share, outer fragments spawn as free solids with their wood-mass share of carried laid as `Bulk`. Root piece: fragments each become a compound root, branches following the fragment holding their `stem_local` anchor; dust fragments lay chips and sever their bonds. All proved on staged compounds below. | `commit_root_pieces` also carries the tree hinge (`hinged_pivots`) remap — inert for a compound with no hinge. | Nothing for staged compounds. Cut notes: a compound piece's commit deliberately re-tells the whole root kind (`changed` push + redrawn pieces) instead of a per-piece cut message — by design (entity.rs comment), replication verified by the existing wire suites. |
+| 4. Aim resolution world point → piece via piece poses | `resolve_compound` (GS-5's handler) casts every piece at its `piece_world_pose` and takes the hit nearest the aim anchor; the client names only the root id. Proved end-to-end below by player blows on a staged compound. | None found. | Nothing. Client changes: none. |
+
+### Staged proofs added (tests first)
+
+`crates/creeer_server/src/world/compound_registry_tests.rs` and
+`compound_commit_tests.rs` stage compounds by the registry's own
+writes (bodies + `piece_pose` + one bond per non-root piece +
+`body_for_compound`), the same writes `felling.rs` performs, with no
+tree involved:
+
+- `a_compound_moves_collides_and_sleeps_as_one_body` — mass and
+  inertia vs first-principles summed pieces (parallel axis + carried
+  point mass) to 1e-9 relative; dropped 0.4 m, asleep within 2 s
+  (measured tick depends on drop; the assert is the plan's ≤120
+  ticks); no cell vertex below the surface beyond 0.02 m after rest.
+- `cutting_one_piece_rebuilds_the_compound_without_moving_it` (plan
+  name used `carving…`; renamed — see Deviations) — a wedge worked
+  into the branch piece through `commit_solid`: root piece pose
+  unchanged, branch *material* unmoved (its centroid's world point
+  invariant to <1e-6 m; the piece frame itself recentres by design),
+  spin bit-identical, rigid velocity field at the root origin
+  invariant, wood ledger closes on the wedge's removed volume to
+  1e-9 relative, carried load still riding, cache fresh, hull count
+  ≤ root cap + per-piece cap.
+- `a_severed_piece_becomes_its_own_compound_and_lays_its_carried_load`
+  — a plane through the branch piece: stub keeps the bond, the outer
+  fragment stands as its own compound root with its exact fragment
+  mass and ≤2 hulls, its wood-mass share of carried kg laid loose
+  (1e-9), stub + laid = the bond's carried kg (1e-9).
+- `a_root_split_sends_each_piece_with_the_fragment_holding_its_node`
+  — a plane through the root piece: each branch follows the fragment
+  holding its anchor (different stems, poses and caches consistent),
+  carried loads conserved, wood conserved less the plane's kerf slab
+  (2 µm × section area, laid as chips by the strike handler in play;
+  the removed volume is the applied cut's own account).
+- `a_blow_on_a_staged_compounds_piece_works_that_piece_only` — player
+  `Strike` commands aimed at the root id on the branch piece (avatar
+  restaged per blow): the branch loses wood, the root piece's mass is
+  bit-unchanged. Aim resolution (step 4) VERIFIED, no client change.
+
+Two first-run reds were test-accounting errors, not code: the worked
+piece's *frame* origin moves by the recentring shift (material points
+are the invariant — corrected the assert and justified it in the
+test), and a plane sever's kerf slab leaves the wood ledger (the
+handler lays it; the direct-commit test now closes on
+`removed_volume`).
+
+### Step-0 bench (before any production change here)
+
+Ignored bench `staged_compound_tick_measure`
+(`compound_bench_tests.rs`): a 2-piece compound and a 100-piece
+compound (3 m root stick + 99 side sticks, carried loads on every
+bond), each dropped 0.3 m over flat ground, 600 ticks timed; physics
+profile slot split from a second run built with
+`--features creeer_physics/profile`. Machine shared with sibling
+agents (compile queue busy during the runs) — wall numbers carry
+that contention; the slot split is the load-bearing measurement.
+
+| Scene | Shapes | Build (one-off) | p50 tick | p99 | Worst tick | Asleep |
+|---|---|---|---|---|---|---|
+| 2-piece | 4 | — | 0.01 ms | 1.0–1.7 ms | 2.2–4.0 ms across runs | tick 84 (1.40 s) |
+| 100-piece | 200 | 53–62 ms (hulls for 100 pieces, once) | 0.41–0.70 ms | 4.2–5.4 ms | 5.97–7.60 ms | tick 112 (1.87 s) |
+
+Profile split, worst 100-piece tick (tick 11, landing): **detect
+5.585 ms of 5.97 ms wall**; mean detect 0.991 ms/tick over the 600
+ticks. The 2-piece worst tick is solver-pass-bound (pass 2.65 ms,
+detect 0.18 ms). So the 100-piece worst tick is **detect-bound, not
+hull-rebuild-bound**: per-piece hull rebuilds are cached (the 53 ms
+above is the one-off first build for 100 pieces), while contact
+detection tests ~200 shapes against ground and neighbours every
+awake tick.
+
+**AABB-cull decision:** none added server-side this slice. The cull
+would live inside physics detection (per-shape broadphase), which is
+the sibling `engine-incremental-hull` task's files — touching it here
+was out of bounds, and a server-side shape reduction would trade
+collision truth for speed (LAWS 11 forbids the trade). Recorded
+honestly instead: worst tick 5.97 ms > 5 ms budget on a contended
+machine (p50 0.7 ms, asleep 1.87 s), detect-bound — see
+`docs/future-improvements.md` (Editable solids) for the deferred
+physics-side cull / per-compound shape budget. No existing assert
+was weakened; the bench is a measuring test (`#[ignore]`), not a gate.
+
+### Generalisations made
+
+One, in `world/solids/commit_compound.rs`: a branch piece parted by a
+cut spawned its outer fragments through `body_for_solid` (full
+8-hull cap), while the sibling sever path (`spawn_severed_piece`)
+and `build.rs`'s stated invariant keep a severed piece at
+`PIECE_HULLS = 2` so a freed piece does not multiply its hull count
+at severance. The outer-fragment spawn now uses
+`body_for_solid_capped(..., PIECE_HULLS)` — the same cap, the same
+comment's intent, one less special case. (In the staged sever test
+the fragment's merged hulls were already ≤2 both ways; the fix makes
+the invariant structural, not coincidental.)
+
+Everything else in steps 1–4 is marked VERIFIED-existing by the
+staged tests above — no rewrites. Single-solid paths are untouched
+(`commit_solid_single` verbatim); the existing suites are the pin.
+
+### Deviations from the plan steps, with reasons
+
+| Plan item | Deviation | Reason |
+|---|---|---|
+| Test name `carving_one_piece_…` | Renamed `cutting_one_piece_…` | The banned-words gate (LAWS 7, `xtask/src/banned.rs`) bans `carving` as an inflection of `carve`; adding an allowlist entry for a new test would be new debt. "Cutting" names the same geometry. |
+| Step 2 "per-piece hulls ≤2/piece" | Root piece keeps `MAX_PHYSICS_HULLS = 8`; non-root pieces ≤2 | Pre-existing measured design (`build.rs:11` comment): the root is the compound's main member and its collision outline is law-4 truth; hull *derivation* is the sibling task's and was not to be changed. Recorded, not silently widened. |
+| Step 1 bonds as `Vec<CompoundBond>` | Kept `Vec<NodeBond>` (stem/branch/foliage_kg names) | Renaming forces touches in NOT-touch files (`felling.rs` birth path is GS-8's). The record already carries the generic fields (anchors, carried kg, base section); GS-8/GS-10 rename when the tree caller dies. |
+| Step 0 staging API | No new production birth API; tests stage by raw registry writes | `felling.rs` (the only production caller that births compounds) is GS-8's to re-point; a second birth path here would violate one-path (LAWS 12) until GS-8 deletes the first. The generic seams are the registry fields + `body_for_compound` + commit dispatch, proved caller-free. |
+| Step 4 aim | No client change; server resolution already existed (GS-5) | Inventory showed it present and correct for staged compounds; the player-blow test proves it. Brief: only if missing/wrong. |
+
+### Limits (GS-6)
+
+- **Detect-bound worst tick at crown scale** (above): physics-side
+  per-shape detection over ~200 shapes; deferred with measurement.
+- **Heterogeneous compounds share the root piece's surface tags**
+  (friction/restitution): physics `Body` tags are scalar per body.
+- **`NodeBond` naming and the sim/server bond-record duality**:
+  server compound bonds (`NodeBond`) and sim internal bonds (`Bond`
+  with GS-7's `carried_kg`) are two records for two jobs (between
+  pieces vs between cells); unifying their names/shape is GS-8/GS-10
+  cleanup, not this slice.
+- **A `piece_pose` entry with no bond is not a legal compound state**
+  in the current registry (`commit_branch_pieces` finds no bond and
+  commits nothing): production writers always write the pair
+  (`felling.rs`, load migration, the staged tests); no producer
+  creates the unpaired state. Recorded so GS-8's birth path keeps
+  writing them together (or the registry gains a constructor that
+  cannot split them).
+
+## Addendum: powered contacts finish -- heads from spec data (2026-12-15, GS-13; audit row 21 remainder)
+
+**Step-0 inventory (verified at `1d60c2be`).** `HEAD_STEEL` (`world/mech_saw.rs:23`,
+used for both heads) and the hard-coded `pitch: 0.0` are deleted. `MechKind::Saw { radius, kerf }`
+and `MechKind::Cam { lift, hammer_mass, arm_len }` carried no head data; nor did their
+`MechSpec` mirrors. The crown refusal lived in **two** places, one more than the brief's
+inventory listed: the `has_kept_branches` guard in `apply_saw_hits`, and the sim engagement
+gate — `mech_body_probes` sets `is_timber` from `is_sawable_timber`, whose first check was
+the same branch refusal (`solids.rs:226`), so a full-step sawbench never even presented a
+crowned stem to the server. Both are gone (deviation flagged below).
+
+**Where the data lives now.** `MechKind::Saw` gains `pitch` (m, tooth pitch along the rim)
+and `head_material` (pack material id); `MechKind::Cam` gains `head_material` (the hammer
+head's own material id); `MechSpec` mirrors both. `MechKind`/`MechSpec`/`MechPartView` are
+`Clone`, no longer `Copy` (a material id is a string). The server resolves each head's law
+per hit from its own spec row (`workpiece_law`): an unknown id presents no contact, a
+copper blade's row cuts wood exactly as its law says — no material constant remains in
+server code for heads (LAWS 2). Defaults reproduce today's numbers: every pre-existing
+placement (palette, showcase, staging) names the catalogue hardened tool steel at the
+8 mm reference pitch, so existing saw/cam bands are unchanged.
+
+**Pitch enters the one sizing.** The `Toothed` branch of `apply_contact` ignored pitch
+everywhere (hand and powered alike). It now scales the workpiece's `u_saw` by
+√(8 mm / pitch) — coarser teeth carry bigger chips per tooth, so a joule plans more kerf
+(research `g3-hand-lumber.md` L2's pitch factor, exponent ½ = the fitted band's top,
+written as a square root for exact deterministic arithmetic; the 8 mm reference is the
+ADR-0048-pinned bow saw, at factor 1, so hand pins stand). The sim's saw load
+(`14·R` resisting torque) and disc inertia density are untouched (pre-existing rows in
+future-improvements).
+
+**Pitch direction decision (fix round 1, review item 4).** Research L2 writes the factor
+as `f(pitch) = (pitch/pitch_ref)^β` multiplying `u(θ)`, which read literally makes a
+coarser pitch *raise* specific energy and remove less — contradicting L2's own named
+fail-first test (`a_coarser_pitch_removes_more_per_stroke_at_the_same_energy`). The
+implementation keeps the test's direction: removed volume per joule ∝ `(pitch/ref)^0.5`
+(coarser teeth, thicker chips per tooth, lower specific energy; finer teeth rub and
+choke sooner), i.e. `u_saw` scaled by the inverse √(ref/pitch). Numbers (`u` = law's
+`u_saw`): 2 mm → 2.00·u (removal ×0.50, reach ×0.71), 4 mm → 1.41·u (×0.71, ×0.84),
+6 mm → 1.15·u, 8 mm → 1.00·u (reference), 16 mm → 0.71·u (removal ×1.41, reach ×1.19),
+32 mm → 0.50·u (×2.0). The 4→8 mm removal factor is 1.41 = (2)^0.5, the top of L2's
+fitted band, and a finer pitch never beats the rip endpoint (it raises `u`). Measured
+hand-saw effect at catalogue pitches: bow saw 8 mm ×1.00 (ADR-0048 pin unchanged),
+frame saw 6 mm removal ×0.87, pit saw 7 mm ×0.94, crosscut 4 mm removal ×0.71 (reach
+×0.84 per stroke); all hand-saw suites stayed green in the gate. The research formula
+line is the wrong side if read as a `u` multiplier; L2's test name is the binding
+statement and the code follows it.
+
+**Crown disposition.** `apply_saw_hits` no longer refuses branched stems, and
+`is_sawable_timber`'s branch check is deleted with it (the engagement probe then presents
+crowned grain matter like any other). `has_kept_branches` itself is **deleted**: its last
+production caller was that check, and the remaining callers were test staging, re-pointed
+to the bonds query with no band changes. (The brief expected the fn to survive for
+`solids.rs:226`; removing the check there was necessary for the player-visible goal --
+sawmills working crowned stems in full-step play, not only under direct presentation —
+and is flagged here as the deviation. `mech_step.rs` itself is untouched.)
+
+**Cam head.** The striking head is the cam part's own spec material: hardness gates the
+chip and density sizes the head from `hammer_mass`. The equivalent-sphere radius
+(`∛(3m/4πρ)`) is retained as the one stated geometric approximation — no hammer-head
+solid entity exists in the world to measure sections from, and building a measured-hammer
+mount path is future work (future-improvements, "Hammer-head data"), not a second contact
+path smuggled into this slice. ADR-0049's conservation bands are unchanged (staging names
+the same steel the bands were paid on).
+
+**Save/protocol.** Save **36** (entered as 36 on the branch above g3's 35; a sibling heat
+task in flight also takes 36 — the merge seam renumbers) and protocol **61** (above g3's
+60): `MECH` `Saw` kinds trail pitch + head id, `Cam` kinds their head id, gated `>= 36`.
+Pre-36 heads read as catalogue hardened steel at the reference pitch — the steel and
+pitch-blind behaviour those blades actually had, named in the one migration place
+(`save/mech.rs`, LAWS 12). `MechSpec` carries the same fields on the wire, hence the
+protocol bump. Decoded fixture references renewed with the save module's own
+`write_decoded_references` tool (fix round 1): the 20 fixture tests failed pre-renewal
+(`reads otherwise than its reference`) and pass after. Byte verification against the
+parent tree: 16 references differ only in the stamp byte (offset 8, 35→36, sizes
+unchanged); `v16/v17/v18_g3_world` grow by exactly 38 bytes and `v30_g3_world` by 15 —
+one cam head string (15 B) plus one saw pitch+head (23 B) in those scenes, the format's
+own additions; input `.bin` fixtures untouched. At the merge seam (save renumbered to
+next-free above g3's v36) re-run the same tool and re-verify the same way.
+
+**Prior work.** ADR-0049/0062 (powered contacts through the one sizing; the spherical
+hammer assumption recorded there), ADR-0045 (mech primitives as spec data), audit row 21
+(`audit-special-cases.md`), research `g3-hand-lumber.md` L2 (pitch factor model),
+`g3-sawmill.md` (powered saw energy from shaft power).
+
+**Validation.** `the_powered_saw_cuts_a_crowned_stem_by_contact_energy` (direct fed
+presentation: dust laid, branch pieces whole, solids+laid ledger within the measured
+~0.09% one-time commit-rebuild drift (2e-3 rel pin, as on the fed-rod bench; the drift
+itself is the pre-existing future-improvements row, not this path); the pre-fix tree
+refuses it whole),
+`a_spinning_disc_cuts_a_part_still_carrying_its_crown` (the same
+through full sim engagement — the probe gate's proof), `saw_pitch_changes_the_kerf_it_can_plan`
+(two pitch rows differ in dust at identical energy; a copper row cuts; an unknown id cuts
+nothing), and the ADR-0049 cam suites unchanged. The two pre-GS-13 crown-refusal tests are
+replaced by the first two (their staging — felling, crown location, crank reach — kept;
+their refusal assertions were the behaviour this task deletes).
+
+**Limits (GS-13).** (i) Disc inertia still sizes the blade from a steel density and the
+sim's saw load is still the constant `14·R` resisting torque — neither reads the spec's
+`head_material` yet (audit row 20's remaining half; feed/stall following workpiece
+resistance is the pre-existing future-improvements row). (ii) Full-step presentation
+stays timber-gated in the sim engagement probe (`is_timber`): the handler works any
+resolved solid, but a blade is only *presented* with grain matter in ordinary play;
+the palette mounts stock hardened-steel 8 mm heads as mount-time data defaults
+(changeable by spec). Futures row added for the presentation gate.
+## Addendum: GS-8 the fall births a compound (2026-12-15; rows 4, 5, 14)
+
+Re-baselined at `9259818b` (GS-6 merged): W3-7 had already landed the
+sever-the-played-solid fall, the born compound with branch hulls, the one
+GS-5 handler, `Kind::Tree`'s deletion (proto 53) and `tree_parts()`
+returning `solids.stems` keys. Step 0 therefore inventoried what was
+*left* and GS-8 deletes/closes exactly that; the fall itself was not
+rewritten. Proven already-generic, untouched: `go_over`'s plane sever of
+the played solid (2 µm kerf laid as chips, notch faces shared —
+`a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`, ledger
+1e-9), `body_for_compound` with ≤2 hulls per non-root piece (GS-6),
+`spawn::tree_parts`, wire replication as `Solid` compound pieces, and
+`building_parts::part_geometry`, whose refusal is already bond state
+(hinged or joined stem/branch solids are not yet members — a physical
+state, LAWS 7; no `crowned` check exists to re-point).
+
+### Step-0 inventory and disposition
+
+| Remnant | Users at `9259818b` | Disposition |
+|---|---|---|
+| `sim::trees::Part` + `kept()`/`off()`/`cut_order` | `felling::attach_branches` (birth, empty cut list), `trees_save::migrate_saved_parts` (load), client canopy draw (empty cut list), sim oracle test | Runtime users deleted (below). Save/load kept **migration-only**: a pre-v24 save's off-counts must be honoured at load or already-cut branches resurrect with duplicated mass (`a_migrated_part_keeps_only_its_still_kept_branches`). GS-11 deletes the record with its save bump. |
+| `part_mass` | migration centre only + sim oracle test | Migration-only, documented; no runtime caller. |
+| `felling.rs` reading `chop::OPENING` for sever incline, stump ramp, hinge stop | fall path | Deleted: incline and stop are measured from the cells (below). `OPENING` survives only in the analytic notch-volume oracle, the save-replay wedge (`spawn.rs`) and the standing cast — GS-9/GS-11 deletions, not this task's files. |
+| `contact_work.rs` "compound hook lands with GS-6" | comment only; GS-5's handler + GS-6's `commit_solid_compound` already serve born compounds | Comment reconciled; no pre-emption path exists to delete (`try_limb_or_buck_crowned` &c. already gone, verified by grep). |
+| `has_kept_branches` saw refusal (`solids.rs`, `mech_saw.rs`) | powered saw | **Left for GS-13** (owns `mech_saw*` this wave; brief: do not touch). Existing refusal tests (`mech_saw_tests2`, `mech_powered_tests`) keep pinning it; the GS-5 handler path on a crowned compound is proved by the hand-blow tests below. Flagged at the merge seam. |
+| `Trees.{parts,bucks,limbing}` server fields | — | Already gone (grep-clean); nothing to delete. |
+
+### What changed
+
+- **Birth by span enumeration.** `go_over` no longer constructs a `Part`:
+  it enumerates `Tree::branches_between(cut.z, height)` (new sim fn: every
+  branch of every node in the span, record order) and `attach_branches`
+  takes that explicit `(node, branch)` list. It decides nothing about
+  attachment — the `NodeBond`s it creates are the attachment, and a blow
+  severing one parts that piece through GS-6's commit. Load migration
+  passes `grown.kept(&part)` instead: the one justified migration-only
+  use of off-counts. `Part` is now documented migration-only in
+  `trees/felled.rs`; `part_mass` likewise (its test stays as the
+  migration-centre pin, plus a new assert that `branches_between` is the
+  unfiltered span).
+- **Sever incline from the cells.** `notch_opening_from_cells`
+  (`solids/hinge.rs`): area-weighted tilt of the played solid's cut-wood
+  faces on the fall side near the cut, doubled (a wedge groove's walls
+  meet at twice each wall normal's tilt from the stem axis). Measured on
+  a played spruce notch: walls at 22.6° from vertical, opening **0.781
+  rad** after the half notch and **0.788 rad** at the fall (after the
+  back cut) — against the old constant's 0.785. The sever plane, the
+  stump-ramp height and the hinge joint's angular stop all take the
+  measured angle; unmeasured (no wall faces in the cells) the stop is
+  unbounded and the hinge tears by fibre load pricing alone (already
+  in-tree, `hinge_strength`/`release_hinges`). A notch carved by a
+  different edge now closes at its own angle.
+- **Client draw.** `tree_canopy::branches` takes a span tuple
+  `(from, to, seed)` and enumerates `branches_between`; the notched
+  standing upper (`tree_draw`) passes its span directly. No client code
+  constructs or reads a `Part`. (Down crowns already draw as `Solid`
+  compound pieces with foliage seeds via `solid_view` — verified, no
+  change needed there; the canopy fn draws only the notched upper.)
+- **Save format unchanged, byte-compatible.** `SavedTrees.parts` was
+  already written empty (born solids in `SOLI` + bonds/pieces in `TREE`
+  carry the state); no `VERSION` bump (v36 on this base; GS-11 owns the
+  bump when it deletes the legacy fields). No protocol change.
+
+### Tests (assertions unchanged; staging re-staged per blow)
+
+- New `a_crowned_stem_lands_on_its_branches` (`trees_tests_g.rs`): after
+  rest, no vertex of stem or bonded branch pieces below ground −0.02 m
+  (measured worst +0.006 m), hinge released. Passes on the base too
+  (+0.005 m) — it pins row 14 closing, it does not claim new behaviour.
+- New `the_sever_incline_is_the_notch_opening_the_cells_carry`: opening
+  measured from a played notch in band (0.6..1.0) rad ≈ twice the groove
+  walls' tilt from first principles (edge half-angle), measured 0.781.
+- Existing, unchanged assertions: `a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt`
+  (shared sever vertices, ledger 1e-9), `a_blow_on_a_down_branch_cuts_the_branch_where_it_lands`
+  (stub keeps bond, whole-tree ledger 1e-9), `a_trunk_with_its_crown_is_cut_piece_by_piece_without_losing_mass`
+  (ledger constant 1e-9), `a_migrated_part_keeps_only_its_still_kept_branches`.
+  The branch-blow test's *staging* now re-stands per refused blow (the
+  plan's staging lesson; on GS-8's birth order its once-staging failed —
+  `160 blows did not part it` — while the base passed; assertions
+  untouched). The piece-by-piece test passes as staged. Likewise
+  `a_branch_bond_holds_under_load_and_severs_above_its_strength` now stages
+  the bonded branch reaching 2× break stress under the gentlest total load
+  (measured: base first bond 85 kN ≈ 15 g severs; GS-8 record-order first
+  bond 170 kN ≈ 31 g lets crown drag cancel the sustained count) —
+  staging only, its 0.3×/2×/ledger assertions unchanged.
+- Powered saw on a crowned stem: still refused by GS-13's
+  `has_kept_branches` guard (existing tests pin it); the GS-5 handler
+  half is proved above. Saw leg flagged for the GS-13 merge seam.
+
+### Before/after numbers (this machine, shared with sibling agents)
+
+| Measure | Before (`9259818b`) | After (GS-8) |
+|---|---|---|
+| Crown-rest bench (`crown_rest_measure`, ignored): bonds, asleep | 155/155, tick 649 | 155/155, tick 455 |
+| Crown-rest worst tick | 4.50 ms (p50 0.96) | 3.30 ms clean rerun (p50 0.92); first contended run 6.22 ms — recorded miss under contention, detect-bound as in GS-6, no assert weakened (measuring bench) |
+| Lumberjack scene test | ok, 4 down | ok, 4 down (identical counts) |
+| `--play-bench fell --seconds 6` | server p50 1.94 / worst 24.86 ms, trees down 0 in 6 s | see AGENT_REPORT (same 6 s params) |
+| Crown clearance after rest | +0.0053 m | +0.0064 m |
+
+### Measured and rejected
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Keep birth order thinnest-first (`cut_order`) in `branches_between` to preserve entity-id allocation | Birth order is presentation; bonds (sorted by ids at insert) are the truth. The one staging failure it caused is the documented moving-target staging fragility, fixed by re-staging | **Rejected** — record order; staging fixed |
+| Derive the opening from one face's normal tilt (not ×2) | A groove's closing angle is wall-to-wall; measured walls tilt 22.6° from vertical on both sides, closing 45.2° ≈ the notch geometry the sever ramp was built for | **Rejected** — doubled, area-weighted |
+| Fall back to the `OPENING` constant when no wall faces are found | Reintroduces the const read this task deletes; unmeasured means no angular stop exists in the cells, so load pricing alone decides | **Rejected** — unbounded stop fallback |
+| Delete `Part` from the save format now (bump VERSION) | `parts` is already written empty; deleting the field shifts every trailing `TREE` record and belongs with GS-11's migration bump (v36 taken; renumber at that seam) | **Deferred to GS-11** — migration-only until then |
+
+### Limits (GS-8)
+
+- **Opening measurement assumes wedge-groove walls** near the cut on the
+  fall side (faces containing the hinge direction, tilt ≥0.05 rad). A
+  notch carved chiefly by splits/peels (no clean walls) measures 0: the
+  sever is horizontal and the hinge has no angular stop, tearing by load
+  alone. Recorded in `docs/future-improvements.md`.
+- **Saw on a crowned compound still refused** by `has_kept_branches`
+  until GS-13 routes powered contacts to the pieces (merge seam above).
+- **`NodeBond` naming** (`stem`/`branch`/`foliage_kg`) unchanged — GS-8
+  did not rename GS-6's record; the duality stands as GS-6 recorded it.
+- **Stump-ramp flat-top**: the down stump's fixed collision still tops
+  out at the hinge line (`cut.z`), below the ramp's front rise, as
+  before (recorded limit in `felling.rs`).
+## Addendum: grooved-blank cut ticks inside the budget (2026-12-15, engine-cut-tick-perf)
+
+### Prior work
+
+- The sibling `engine-incremental-hull` addendum above: least-bloat
+  greedy grouping with per-group best-partner caching, and reuse of a
+  previous group hull only when its exact input point sequence
+  survives bit-identically (warm hulls equal a fresh body's hulls).
+  Its blank (162 cells, grid of through bores) with *small local*
+  wedge strokes measured 1.6 ms clean-worst derivation, because
+  local strokes leave most groups' membership (hence point
+  sequences) untouched.
+- The incremental hull kernel (`creeer_physics/world/hull_build.rs`):
+  tetrahedron seed, then per exterior point a visible-region walk
+  plus horizon fan, triangles merged per plane. This slice changes
+  only how its edge-owner maps are stored/looked up, never the
+  construction order or the arithmetic.
+
+### Step 0: where the ms went (211-cell grooved blank, base code)
+
+Staged deterministically by ordinary saw contacts (`apply_contact`,
+toothed profile, 4 mm kerf) on two faces until the blank held 211
+cells — no hand-placed cells. Measured ticks: full-depth 4 mm kerf
+strokes severing a slice per tick, largest fragment re-engaged,
+isolated and serial (`--test-threads=1`), 30 ticks over 3 restaged
+windows. Phase probes on clones; temporary instrumentation in the
+hull derivation for the greedy/Hull::new split (removed after).
+
+| Phase (per tick) | Median | Worst sampled | Calls | Cells touched |
+|---|---|---|---|---|
+| 1. Contact/cut apply (`apply_contact`: sizing + `apply`: clone scan, clip/subtract, coalesce past 48 cells, sliver settle) | ~0.25 ms | 0.84 ms (load spike; ~0.35 quiet) | 1 stroke | 211 scanned, patch cells split (net +1–2 cells/tick) |
+| 2. Server commit (`commit_solid`: bonds/components, recenter, body rebuild) | ~3.9 ms | 4.95 ms | 1 | 211 (bond derivation over ~22k pairs, 418 bonds) |
+| 2a. Hull derivation inside commit (greedy regroup + `Hull::new` ×8) | ~2.9 ms fresh-probe median | 4.3 ms | 8 hulls | 211 grouped; reuse hits **0 of 8** every regroup |
+| 2b. Bonds/components inside commit | 0.3–0.55 ms | 0.69 ms | 1 derivation | 418 bonds |
+| 2c. Mass properties | 0.03 ms | 0.03 ms | 2 | 211 |
+| 3. Severance sweep (`structural_severances` on the connected pre-cut solid; **not in the ordinary tick** — the server helper is test-only/dead code) | ~18 ms | 22 ms | 1 sweep, every bond-row station sliced + plastic-priced | 211 per station slice scan |
+| Greedy grouping alone (instrumented) | ~0.45 ms | 0.55 ms | 1 | 211 |
+| `Hull::new` loop alone (instrumented: triangles ~80%, merge ~18%, rest ~2%) | ~2.0 ms | 2.6 ms | 8 | ~120–320 points per group hull |
+
+Whole sampled tick on base: **worst 5.245 ms**, median ≈ 3.9 ms —
+over the 5 ms worst-tick budget (LAWS 11), dominated by phase 2a.
+The 1.6 ms figure from the earlier addendum holds for its local-
+stroke workload; a through-cut renumbers enough cells that the
+greedy regroup produces different groups every tick and the
+exact-input reuse never fires (membership churn, not order churn:
+instrumented reuse hits were 0/8 on every tick).
+
+### The fix (exact-preserving; outcomes bit-identical)
+
+No grouping, pricing, or outcome change anywhere: same cells, same
+masses, same severances in the same tick — pinned by
+`grooved_blank_cut_ticks_stay_in_tick_budget` (outcome pins recorded
+from base code pass unchanged).
+
+- `hull_build.rs`: directed-edge owner maps are sorted vecs built by
+  collect+stable-sort+dedup-keep-last (the identical key→face
+  contents a `BTreeMap` insertion sequence holds), looked up by
+  binary search; the horizon `seen` set likewise; scratch buffers
+  reused across exterior points instead of rebuilt; `merge` buckets
+  triangles by root in one ascending pass (same member order).
+  Hull outputs are unchanged (the physics hull suites are the pin).
+- `plastic.rs`: the bisection's clipped-polygon area/first-moment
+  sums are streamed from the Sutherland–Hodgman emission instead of
+  materialising each clipped polygon (same vertices, same order,
+  same arithmetic; 49 zone evaluations × 2 clips × every polygon
+  were allocating per station). Bit-identical utilisation.
+- `section.rs` + `bonds_tick.rs` (sweep only): `slice_section_of`
+  takes an explicit cell iterator; the sweep precomputes per-cell
+  axial centroid/box coordinates once and slices only cells whose
+  AABB axial range straddles the station (cells outside it slice to
+  no polygon — proven-empty exclusion, same section sums).
+- Sim `solid/hulls.rs` grouping and its cache were **not** changed
+  (see rejected table); server commit files were not changed (the
+  profile clears them: commit minus hull derivation is ~0.6 ms).
+
+### Measured after
+
+Same staging/ticks, isolated+serial: **worst sampled tick
+4.008 ms** (3.816 ms on the tree after merging local `g3`), typical
+tick 3.0–3.5 ms; hull fresh-derivation probe median ~2.6 ms;
+severance-sweep probe on the connected solid 6.7–7.2 ms (was
+15–22 ms). Outcome pins (staged 211 cells; per-tick cell counts,
+total masses to 1e-9, fragment counts, severing tick) identical
+before and after.
+
+### Measured and rejected
+
+| Experiment | Verdict | Reason (measured) |
+|---|---|---|
+| Seed hull regrouping from previous groups (stable incremental grouping in `solid/hulls.rs`) | Rejected | Breaks the pinned invariant warm hulls == fresh-body hulls (`hull_cache_warm_matches_fresh_body`); the file is also the just-merged sibling's — escalated here instead of forked. Kernel-side exact wins taken instead. |
+| Canonicalise (sort) group point sequences for the cache key | Rejected | Instrumented reuse misses are membership churn under through-cuts, not order churn: hits would stay ~0, and reordering `Hull::new` inputs risks fresh-hull drift for no measured gain. |
+| Drop interior points via a subset hull before `Hull::new` | Deferred (future-improvements row) | Geometry-identical in theory and survivor order can be preserved, but degenerate coplanar triangulations make bit-identical output a study, not an assumption; current worst tick is inside budget without it. |
+| Priority-queue greedy grouping (replace best-partner cache) | Rejected | Grouping measures ~0.45 ms of the ~3 ms commit; a merge-sequence rewrite risks drift for ≤0.2 ms. |
+| Polar-comparator sort replacing `atan2` in `slice_cell_2d` | Rejected | Zero-vector/signed-zero angle classes make exact reproduction of the `atan2` order fragile; a ulp-different section sum could flip a severance at the boundary. |
+| Cheap utilisation bounds to skip station slicing | Deferred (future-improvements row) | No rigorous cheap bound found (resisting moment has no positive lower bound without the section); the plastic bisection stays the authority. The sweep is unwired from the tick today. |
+
+### Limits (engine-cut-tick-perf)
+
+- **Hull derivation still re-runs eight `Hull::new` builds per cut
+  tick** on through-cuts (reuse hits 0): ~2.6 ms median at 211
+  cells. Inside budget today; the subset pre-filter row above is
+  the next lever if blank scale grows.
+- **The severance sweep remains ~7 ms** on a connected 211-cell
+  solid (station slicing + 48-step bisection). It is not in the
+  ordinary tick (server helper unwired, test-only); wiring it
+  (W3-9) needs its own budget work — recorded in
+  `docs/future-improvements.md`.
+- **Timing-test load sensitivity**: this machine runs parallel
+  agents; single-sample spikes of tens of ms were measured on
+  unrelated timing tests under neighbour load (and 36–45 ms spikes
+  inside this test's own probes during compile storms). The budget
+  test is meant to run isolated+serial (its name puts it in the
+  `tick_budget` serial lane); the pins are exact regardless.
+- **Merge seams (flagged for the lead)**: `world/solids.rs` gains
+  three lines registering the test module (GS-8/GS-13 also touch
+  that file — disjoint region, trivial seam);
+  `creeer_physics/src/world/hull_build.rs` and sim `section.rs` /
+  `plastic.rs` were touched outside the brief's expected list,
+  justified by the phase table above (the measured bottleneck
+  lives there; all changes preserve outputs bit-for-bit).
+
+## Addendum: fragment step perf (2026-12-16, engine-fragment-step-perf)
+
+The g3-hand-strokes drag test (154-cell slab, worst tick 51.4 ms
+isolated+serial in-gate 78.2 ms) still had its physics leg after the two
+addenda above removed hull derivation and the cut handler: pure
+`creeer_physics` stepping of the multi-hull slab plus the fresh fragment
+island a severing stroke spawns. This addendum profiles and fixes that leg
+generically (LAWS 1/5/11/12: the ordinary stepping path, no slab special
+case, outcomes bit-identical).
+
+### Prior work
+
+| Source | What it does | For Creëer |
+|---|---|---|
+| Gregorius (GDC 2013), the separating-axis test already in `hull_sat.rs` | Face axes + Gauss-map-crossing edge pairs only | Kept algorithm; the win is hoisting per-edge quantities (below), not a new test |
+| Box2D / Bullet narrowphase practice | Pairs are tested against cached, precomputed per-shape data (`Placed` here); box corners become a cached hull instead of a rebuild per pair | Adapted the caching half: a shared memoised cuboid hull (pure value) |
+| House clean-window estimator (`sim/solid/tests_hulls.rs`, engine-incremental-hull addendum) | Smallest per-window worst over repeated windows on a shared machine | Adopted for the new `tick_budget` test; raw overall worst printed for the record |
+| Warm-start/memoised contacts in TGS (existing `WarmMap`) | Reuse last tick's impulses | Already in tree; measured cheap, left untouched |
+
+### Step-0 profile (base f1c085cf, isolated+serial, `--features profile`)
+
+Staged inside `creeer_physics` only (`world/step_perf_tests.rs`): one slab
+body with 16 chamfered hulls (36 edges each — a merged slab hull is
+many-faced, not a cuboid) resting on a bench box, settled 60 ticks, then 8
+fresh born fragments (4 on the slab top, 4 leaning on its side on the bench)
+in contact. 9 bodies, 24 shapes, 160 contacts/tick. Cell counts are a
+sim-level notion; hull count/sizes replicate the round-9 measurement
+(154-cell slab → 16 hulls).
+
+| Phase | Base ms (median tick) | Range over 31 ticks |
+|---|---|---|
+| detect (broad+sweep+narrow) | ~0.8 | 0.39–3.15 |
+| pass setup | ~0.25 | 0.19–0.33 |
+| TGS group solve | ~0.75 | 0.60–1.17 |
+| after (anchors/sleep) | ~0.06 | 0.05–0.14 |
+| **World::step total** | **2.16 median** | **worst 4.43** |
+
+Detect indicted, two exact causes: `edge_query` rebuilt both edges'
+directions, lengths and Gauss-map crosses for every one of the
+edges² pairs (36×36 per slab–fragment pair, 36×12 per slab–bench pair,
+~48 pairs/tick); and every box–hull pair rebuilt the box's hull from
+scratch (`Hull::cuboid` per call in `narrow::shapes`).
+
+### The fix (all value-preserving)
+
+- `hull_sat.rs::edge_query`: per-edge direction, length and Gauss cross
+  computed once per edge; the Minkowski sign conditions tested with early
+  refusal (same products, same order). The dead `minkowski_face` helper
+  is deleted with its only caller.
+- `hull.rs::cuboid_arc` + `narrow.rs`: the cuboid hull is a pure function
+  of its half extents, memoised in a bounded (256-entry, clear-on-full)
+  shared cache; box–hull pairs reuse one `Arc<Hull>`. `Hull::cuboid`
+  keeps its API (clone of the shared hull).
+- `tgs/contact.rs` prepare + `tgs/contact/friction.rs`: contacts with a
+  zero rolling lever no longer compute rolling inertias or slip/spin
+  (read only under a nonzero lever). Untouched otherwise: the TGS solve
+  itself measured ~0.75 ms and stays.
+
+### Measured after
+
+Same staging, isolated+serial: detect median ~0.22 ms (was ~0.8), total
+median ~1.25 ms, clean-window worst (5 windows × 31 ticks from the spawn
+tick) 1.47 ms on an unloaded machine — inside the 2 ms `World::step`
+budget with the handler's 2–4.5 ms headroom restored under the 5 ms
+worst-tick law. Outcome pins: all 9 bodies' final poses/velocities after
+120 ticks and the scene energy reproduced **bit-for-bit** on base vs
+fixed (fix stashed, pins re-run, every digit matched); slab drift under
+the fragments 1.05e-10 m over 120 ticks both ways (LAWS 9). All 269
+`creeer_physics` tests pass unchanged.
+
+### Measured and rejected
+
+| Proposal | Measurement / reason | Verdict |
+|---|---|---|
+| Reuse resting-contact narrowphase results across ticks (skip pairs whose poses barely moved) | Would change which contacts are found at the margin (speculative margin is load-bearing for fast bodies) and risks breaking bit-identical poses for ≤0.2 ms after the hoists | Rejected — recorded as a future row |
+| Lower TGS iteration counts / early-out threshold for resting groups | Buys speed by loosening convergence (the branch experiment ADR-0071 already rejected) | Rejected (LAWS 11) |
+| Cache `Placed` hull transforms per detect item and pass into `hull_hull` | Measured remainder after the hoists is ~0.2 ms detect total; the refactor touches every narrow caller for a fraction of it | Deferred (future-improvements row) |
+| Serial detect for small item counts | Parallel detect measured 0.22 ms idle; serial would be slower on the target machine, though more predictable under neighbour load (spikes observed are pool contention, not work) | Rejected |
+
+### Limits (engine-fragment-step-perf)
+
+- **Timing-test load sensitivity** (as before): on this shared machine,
+  neighbour load inflates the parallel detect phase alone to 2–6 ms on
+  individual ticks (pass/TGS unchanged ~1.0 ms in the same ticks); the
+  budget test is judged by the house clean-window estimator in the
+  `tick_budget` serial lane, raw worst printed.
+- **The real g3 drag tick is not re-measured here** (physics-only staging
+  per brief): the drafting lane re-verifies its ≤5 ms assert once this
+  merges. The staged scene replicates hull count and contact shape, not
+  the server's saw/player bodies.
+- No save/protocol change (pure stepping perf, identical outcomes).

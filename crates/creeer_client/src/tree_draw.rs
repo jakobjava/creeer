@@ -263,15 +263,15 @@ pub(crate) fn notched_tree_upper(
         key: t.id,
     };
     felled_stem(out, tree, (cut_top, tree.height), &at, 0.0);
-    let upper = creeer_sim::trees::Part {
-        species: t.species,
-        seed: t.seed,
-        dbh: t.dbh,
-        from: cut_top,
-        to: tree.height,
-        cut: Vec::new(),
-    };
-    branches(out, tree, &upper, &at, species, true, eye);
+    branches(
+        out,
+        tree,
+        (cut_top, tree.height, t.seed),
+        &at,
+        species,
+        true,
+        eye,
+    );
 }
 
 /// Felled log stem, progressively revealing clean peeled sapwood (`Made::Built`) along

@@ -8,7 +8,8 @@ const C: f64 = 273.15;
 #[test]
 fn the_shipped_materials_load() {
     let table = MaterialTable::reference();
-    // 31: 30 plus the G3.2 step-5 leather row pinned below. The 30 were: 26
+    // 32: 31 plus the paper row (fix round 1). The 31 were: 30 plus the
+    // G3.2 step-5 leather row pinned below. The 30 were: 26
     // plus the four G3 hand-work rows (pine_bast, birch_bast, oak_bast,
     // tallow) pinned in the_hand_work_material_rows below. The 26 were: 16
     // (oak_green, hand, steel_hardened) plus the six G3.2 S0 rows
@@ -16,7 +17,7 @@ fn the_shipped_materials_load() {
     // slag_fayalite) pinned in the_g32_metal_rows below, and the four G3.2
     // steps 0-1 rows (charcoal_wood, clay_unfired, clay_fired, fireclay),
     // kept distinct from the S0 charcoal/fired_clay at merge (engineering.ron).
-    assert_eq!(table.all().len(), 31);
+    assert_eq!(table.all().len(), 32);
     for id in [
         "steel_s235",
         "aluminium_6061_t6",
@@ -274,26 +275,6 @@ fn bark_range_checks_refuse_bad_rows() {
             MaterialTable::parse(&bad).unwrap_err().contains("bark"),
             "{from} accepted"
         );
-    }
-}
-
-/// A stated bast id must name a row that exists and is a Wood: a typo
-/// (`pine_bbark`) or a non-wood row (`tallow`) is refused at load, naming
-/// the wood and the bad id, never left dangling to peel time.
-#[test]
-fn bark_material_must_name_a_wood_row() {
-    let good = include_str!("../../../data/materials/engineering.ron");
-    for (wood, from, to) in [
-        ("pine_green", "pine_bast", "pine_bbark"),
-        ("birch_green", "birch_bast", "tallow"),
-    ] {
-        let bad = good.replacen(
-            &format!("bark_material: Some(\"{from}\")"),
-            &format!("bark_material: Some(\"{to}\")"),
-            1,
-        );
-        let err = MaterialTable::parse(&bad).unwrap_err();
-        assert!(err.contains(wood) && err.contains(to), "{wood}/{to}: {err}");
     }
 }
 

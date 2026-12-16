@@ -99,4 +99,50 @@
     // estimate shape for the lumped gate in items/casting.rs.
     niyama_critical: Some([(0.1, 800.0), (1.0, 1000.0), (10.0, 1200.0), (100.0, 1500.0), (1000.0, 2000.0)]),
     sources: Some("Porosity knockdowns and the Niyama critical curve: flagged estimates (research 1.9/1.10 notes; Flemings Niyama criterion order), to be replaced by cast test data when a rig measures them"),
+    // Hot-flow entries (G3.2 S7): flow stress (Pa) vs temperature (K) at
+    // hammer strain rates, the knee share of the sound yield, and the
+    // compaction exponent (pore volume closed per unit mean plastic
+    // strain). Flow points are flagged estimates on handbook orders:
+    // structural-steel strength-vs-temperature reduction (EN 1993-1-2
+    // table 3.1, the same shape the steel_s235 row carries) scaled to
+    // bloom iron's 210 MPa yield, cross-checked against ASM Handbook
+    // vol. 14 forging flow stresses for mild steel (tens of MPa at
+    // 1100-1200 C); copper and tin-bronze points on hot-working handbooks
+    // (copper forges 700-900 C, flow stress near 10 MPa there). The knee
+    // share (0.25 of sound yield) puts iron's knee near 900 C (research
+    // 1.4.4 welding heat 1100-1250 C reheat, ~900 C flow onset).
+    // Compaction exponents are flagged estimates: powder-forging
+    // densification closes pores several times faster than the
+    // volume-average strain (pore stress concentration and die-zone
+    // localisation); iron 15, copper alloys 12, to be fitted by a
+    // measured rig (docs/future-improvements.md). A family entry's curve
+    // is composition-independent in v1 (flagged); its knee share reads
+    // against the composition's sound yield. `shed` names the trapped
+    // phase a consolidating solid expels (bloom slag); alloys shed none.
+    hot_flow: Some([
+        (
+            id: "iron_bloom",
+            flow: [(293.15, 210.0e6), (673.15, 165.0e6), (873.15, 105.0e6), (1073.15, 68.0e6), (1173.15, 46.0e6), (1273.15, 33.0e6), (1373.15, 25.0e6), (1423.15, 21.0e6), (1473.15, 17.0e6), (1573.15, 10.0e6)],
+            knee_fraction: 0.25,
+            compaction_k: 15.0,
+            shed: Some("slag_fayalite"),
+            sources: "EN 1993-1-2 strength reduction scaled to the iron_bloom row yield; ASM Handbook vol. 14 forging flow-stress order; knee share and compaction exponent flagged estimates (research 1.4.4/4 S7)",
+        ),
+        (
+            id: "copper_c11000",
+            flow: [(293.15, 70.0e6), (573.15, 52.0e6), (773.15, 34.0e6), (973.15, 17.0e6), (1173.15, 9.0e6), (1273.15, 5.5e6), (1357.75, 3.0e6)],
+            knee_fraction: 0.25,
+            compaction_k: 12.0,
+            shed: None,
+            sources: "Copper hot-working handbook order (ASM vol. 14 forging ranges), flagged estimates; knee share and compaction exponent flagged estimates (research 4 S7)",
+        ),
+        (
+            id: "Cu-Sn",
+            flow: [(293.15, 150.0e6), (773.15, 62.0e6), (973.15, 30.0e6), (1173.15, 15.0e6), (1273.15, 9.0e6), (1357.75, 6.0e6)],
+            knee_fraction: 0.25,
+            compaction_k: 12.0,
+            shed: None,
+            sources: "Tin-bronze hot-working order between the copper points and the cast yield band (research 1.10), flagged estimates; composition-independent curve in v1 (flagged), knee share and compaction exponent flagged estimates (research 4 S7)",
+        ),
+    ]),
 )

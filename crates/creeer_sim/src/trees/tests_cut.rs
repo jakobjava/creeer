@@ -138,7 +138,7 @@ fn stone_axe() -> (f64, Option<Edge>) {
             size: DVec3::new(0.9, 0.0628, making::BARK),
         },
     );
-    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6).unwrap();
+    let made = making::bind(stick(0.016, 0.65), head, binding, 20e6, 0.4).unwrap();
     let w = made.swinging();
     let s = strike::swing_of(w.mass, w.gyration, w.carry, w.strike);
     let edge = made.parts[w.head].piece.edge;
@@ -315,6 +315,13 @@ fn a_felled_part_is_its_stem_and_the_branches_still_on_it() {
         .sum();
     assert!((tree.part_mass(&limbed).0 - (mass - gone)).abs() < 1e-9 * mass);
     assert_eq!(tree.kept(&limbed).len(), tree.kept(&whole).len() - 2);
+    // GS-8: the runtime span enumeration is every branch of the whole span (the
+    // migration `kept` above only removes a saved part's off-counts from it).
+    let mut span = tree.branches_between(whole.from, whole.to);
+    let mut kept = tree.kept(&whole);
+    span.sort_unstable();
+    kept.sort_unstable();
+    assert_eq!(span, kept, "branches_between is the whole span, unfiltered");
     // (The analytic stem hull this pinned was deleted with W3-7: a felled stem is born
     // a solid from `stem_solid`, whose rings `felled_tests` pins instead.)
 }

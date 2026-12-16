@@ -33,6 +33,7 @@ fn cam_rig(mw: &mut MechWorld) -> (MechId, MechId, MechId) {
                 lift: 0.35,
                 hammer_mass: 12.0,
                 arm_len: 0.7,
+                head_material: "steel_hardened".into(),
             },
             0.0,
         )

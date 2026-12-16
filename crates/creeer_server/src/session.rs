@@ -359,8 +359,9 @@ impl Session {
             })
             .collect();
         view.sort_by_key(|v| v.0);
-        // Less the message's tag.
-        let budget = self.pacer.snapshot_budget() - 1;
+        // Less the message's tag (saturating: while a large reliable head is waiting the
+        // budget may yield to 1 byte, leaving 0 for snapshot entries that round).
+        let budget = self.pacer.snapshot_budget().saturating_sub(1);
         // The bodies the client may predict, near its avatar (`predict::NEARBY`).
         let near: Vec<_> = (view.iter())
             .filter(|(id, ..)| {

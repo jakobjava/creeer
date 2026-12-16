@@ -177,7 +177,7 @@ pub(super) fn build_island(
     }
     for &id in comp {
         let p = &parts[&id];
-        let node = if let MechKind::Slider { mass, pitman_len } = p.kind {
+        let node = if let MechKind::Slider { mass, pitman_len } = &p.kind {
             let node = dt.slider(mass.max(0.01), p.world_axis);
             // Driven: place on x(θ) of the crank's saved angle, speed as
             // saved (a fresh mount onto a turning shaft is an engagement

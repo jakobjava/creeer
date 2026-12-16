@@ -358,8 +358,8 @@ impl ServerWorld {
                 let Ok(band) = self.measured_fit_band(&solid.material, m.bore_radius) else {
                     continue;
                 };
-                let shaft_radius = match self.mech.world.part(axle_id).map(|p| p.kind) {
-                    Some(MechKind::Axle { radius, .. }) => radius,
+                let shaft_radius = match self.mech.world.part(axle_id).map(|p| &p.kind) {
+                    Some(MechKind::Axle { radius, .. }) => *radius,
                     _ => continue,
                 };
                 let clearance = m.bore_radius - shaft_radius;

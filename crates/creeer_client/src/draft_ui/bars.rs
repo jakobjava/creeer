@@ -96,6 +96,10 @@ impl DraftPad {
                 if ink_link(ui, "Blank", GRAPHITE) {
                     self.with_pattern_edit(|p| p.sector_points.clear());
                 }
+                if ink_link(ui, "Print", RED_PENCIL) {
+                    self.request_print = Some(self.effective_pattern().clone());
+                    self.open = false;
+                }
             }
 
             if self.tool == DraftTool::Ring {
