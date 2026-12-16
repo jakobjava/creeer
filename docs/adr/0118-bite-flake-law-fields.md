@@ -1,4 +1,4 @@
-# ADR-00XX — Bite and brittle-chip geometry read from the material law (audit rows 33, 36)
+# ADR-0118 — Bite and brittle-chip geometry read from the material law (audit rows 33, 36)
 
 Status: accepted (T03 step B). Number literal `00XX` until the lead renumbers it.
 

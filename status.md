@@ -96,11 +96,11 @@ Loop: measure a site, draft on white paper, stake guides in 3D, power it with co
 
 ## Next
 
-1. User playtests tonight's work (list above) and answers the decisions. No G3.1 or G3.2 playtest has happened yet.
+1. A first user playtest once the forge or the carving bench is playable (none of G3.1 or G3.2 played yet).
 2. G3.1: finish `g3-hand-strokes` with the hole-preserving hull ADR, then `g3-boring`, then GS-9 to GS-12 and GS-15, then hand-lumber Phase 4.
 3. G3.2: make the forge player-playable. Build the hinge fastener, then friction heat, then sparks, then tinder ignition. Then the board solids the scan can read.
 4. G3.3 play scenes and demo, after G3.2 is playable; then squash-merge `g3` into `main`.
-5. Restart the PC; resume the paused branches; then W3-6, W3-10 and the spine W3-7 → W3-8 → W3-9 (plans in `docs/plans/`).
+5. Paused tree work after the GS spine: W3-6, W3-10, then W3-8 → W3-9 (W3-7 merged; plans in `docs/plans/`).
 
 ## Rules in brief
 
