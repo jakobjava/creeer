@@ -102,8 +102,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
                     .total_cmp(&(b.base - spawn).length())
                     .then(a.id.cmp(&b.id))
             });
-            // GS-9 staging: pick the corridor-clear spruce whose mass centre
-            // stands farthest ahead of its cut, falling along its lean.
+            // GS-9 staging: corridor-clear spruce leaning farthest ahead.
             let mut best: Option<(f64, creeer_sim::trees::Standing, DVec3)> = None;
             for cand in &pool {
                 if cand.species != 0 || !(0.20..0.28).contains(&cand.dbh) {
@@ -176,9 +175,7 @@ fn a_thick_hinge_holds_longer_than_a_thin_one() {
         let area = solid
             .slice_section(pivot, DVec3::Z)
             .map_or(0.0, |sec| sec.area);
-        // The hinge line the section itself names (its back edge against the
-        // fall way), as the standing handler computes it — on conjugate
-        // sever faces a hand pivot east of the section blocks rotation.
+        // The section's own hinge line (back edge), as the handler computes it.
         let (_w, load_at) = tree.load_at(species, 0.7, DVec3::ZERO);
         let (hinge2, way2) = solid
             .slice_section(pivot, DVec3::Z)
