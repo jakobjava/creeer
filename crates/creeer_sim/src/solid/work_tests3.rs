@@ -25,7 +25,7 @@ fn wood_law(id: &str) -> MatterLaw {
 /// 241 J its catalogue swing carries (`strike::swing` on `data/tools.ron`).
 const STEEL_E: f64 = 241.0;
 
-fn log30() -> SolidBody {
+fn log30(bark: bool) -> SolidBody {
     SolidBody::from_base(
         SolidBase::CurvedStem {
             rings: vec![
@@ -39,7 +39,7 @@ fn log30() -> SolidBody {
                 },
             ],
             sides: 12,
-            bark: true,
+            bark,
             r#gen: crate::solid::STEM_GEN,
         },
         "spruce_green",
@@ -113,9 +113,16 @@ fn contact_cut(
 
 #[test]
 fn a_shallow_blow_glances_off_instead_of_notching() {
-    let log = log30();
+    let log = log30(true);
     let hit = side_hit(&log);
     let mat = wood_law("spruce_green");
+    // Ratio legs run under a bark-less copy of the law (seasoned timber
+    // states no bark): under work-driven peel entry a 20° blow on bark
+    // peels first, so cos^2 notch transfer is measured with the peel
+    // branch ineligible; geometry/numbers/band unchanged (ADR-00XX).
+    let mut bare = mat;
+    bare.bark_thickness = None;
+    bare.bark_separation = None;
     // 70° from the normal on a fresh natural surface: beyond the honed
     // across-grain glance threshold (≈65°, near-tangential). (On bark the
     // same blow peels instead — see work_tests2.)
@@ -155,7 +162,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
     let angled = notch_depth(
         &contact_cut(
             &log,
-            &mat,
+            &bare,
             hit,
             at20,
             DVec3::Y,
@@ -166,7 +173,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
     let square = notch_depth(
         &contact_cut(
             &log,
-            &mat,
+            &bare,
             hit,
             DVec3::NEG_X,
             DVec3::Y,
@@ -180,7 +187,7 @@ fn a_shallow_blow_glances_off_instead_of_notching() {
 
 #[test]
 fn along_the_grain_it_cleaves_and_at_45_degrees_it_notches() {
-    let log = log30();
+    let log = log30(true);
     let hit = side_hit(&log);
     let mat = wood_law("spruce_green");
     // Edge parallel to the grain (Z): Mode-I split along the fibres.
@@ -241,7 +248,7 @@ fn a_bow_saw_stroke_removes_a_kerf_of_the_researched_size() {
             .friction("steel_s235", "spruce_green")
             .expect("steel pair"),
     };
-    let mut log = log30();
+    let mut log = log30(true);
     let plan = contact_cut(
         &log,
         &wood_law("spruce_green"),
@@ -300,7 +307,7 @@ fn stone_tool() -> Contact {
 /// re-pointing of the suite around this test, assertions unchanged.
 #[test]
 fn apply_contact_matches_the_old_plans() {
-    let log = log30();
+    let log = log30(true);
     let spruce = wood_law("spruce_green");
     let hit = side_hit(&log);
     // Steel penetration at the catalogue swing energy, in band.

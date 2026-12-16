@@ -278,3 +278,55 @@ fn peel_inset_tracks_law_thickness_at_fixed_patch() {
         "inset ratio {ratio} vs thickness ratio 2.5"
     );
 }
+
+/// T02 remainder 1: no 0.42 angle cliff. A graze steeper than the old seam
+/// (`|aim . normal| = 0.8`, well past 0.42) still peels when its tangential
+/// work pays part of the separation cost over the patch — partially
+/// (fraction < 1 at this energy), by exactly the work formula, and the
+/// depth shrinks continuously with the tangential share toward square-on
+/// (share 0 there: the square blunt bruise above). Same 1 J, wide patch
+/// (r = 0.28 m): cost 12 x pi x 0.28^2 = 2.956 J on oak.
+#[test]
+fn a_work_paying_graze_beyond_the_old_seam_peels_partially_by_its_work() {
+    let log = stem("oak_green", 1000.0);
+    let hit = side_hit(&log);
+    let law = wood_law("oak_green");
+    let steep = DVec3::new(-0.8, 0.0, 0.6);
+    assert!(
+        steep.dot(hit.normal).abs() > 0.42,
+        "precondition: beyond the old seam, got {}",
+        steep.dot(hit.normal)
+    );
+    let depth_at = |aim: DVec3| {
+        let plan = contact_cut(&log, &law, hit, aim, DVec3::Y, wide_wedge("oak_green", 1.0))
+            .expect("a work-paying graze peels at any angle");
+        assert!(matches!(plan.cut, SolidCut::Peel { .. }), "{aim:?}");
+        peel_depth(&plan)
+    };
+    let share = |aim: DVec3| {
+        let cos = aim.dot(hit.normal);
+        (1.0 - cos * cos).clamp(0.0, 1.0)
+    };
+    let cost = 12.0 * std::f64::consts::PI * 0.28 * 0.28;
+    let steep_depth = depth_at(steep);
+    let expect = 0.020 * (1.0 * share(steep) / cost).clamp(0.0, 1.0);
+    println!("steep graze depth {steep_depth:.6} m (expect {expect:.6})");
+    assert!(
+        (steep_depth - expect).abs() <= 1e-12,
+        "{steep_depth} vs {expect}"
+    );
+    assert!(
+        steep_depth > 0.0 && steep_depth < 0.020,
+        "partial (fraction < 1), no cliff: {steep_depth} m"
+    );
+    // Continuity across the old seam: the tangential graze at the same
+    // energy peels deeper in exact proportion to its tangential share,
+    // with no jump at |aim . normal| = 0.42.
+    let tang_depth = depth_at(tangential());
+    let ratio = tang_depth / steep_depth;
+    let expect_ratio = share(tangential()) / share(steep);
+    assert!(
+        (ratio - expect_ratio).abs() <= 1e-9 * expect_ratio,
+        "depth ratio {ratio} vs share ratio {expect_ratio} (no cliff)"
+    );
+}
