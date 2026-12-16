@@ -31,6 +31,8 @@ pub(super) const CONTACT_BAND_M: f64 = 0.03;
 /// tick/load; nothing here persists (save 36 stands).
 #[derive(Debug)]
 pub(super) struct HeatLive {
+    /// Friction heat the physics drained and where it went (`friction_heat.rs`).
+    pub(super) friction: super::friction_heat::FrictionHeat,
     /// Modelling bounds from pack data (loaded once; refuse loud).
     pub(super) defaults: super::heat_live_enclosure::HeatDefaults,
     /// Shaft-chamber nozzle moles booked since the last hot step.
@@ -56,6 +58,7 @@ pub(super) struct HeatLive {
 impl HeatLive {
     pub(super) fn new(defaults: super::heat_live_enclosure::HeatDefaults) -> Self {
         Self {
+            friction: Default::default(),
             defaults,
             shaft_pending_mol: BTreeMap::new(),
             shaft_nozzle: BTreeMap::new(),

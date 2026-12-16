@@ -227,6 +227,7 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod felling;
+mod friction_heat;
 mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;

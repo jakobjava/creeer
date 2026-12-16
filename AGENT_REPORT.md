@@ -53,3 +53,27 @@ Not done (next steps):
 - Bit-identical proof: the accumulated values are never written back into body state, so outcomes are
   unchanged by construction; existing physics tests in the gate are the check.
 - Doubt: friction work inside the deformable/impact `substep` path in `stepping.rs` is not booked.
+
+## Status 2026-12-16 (step 2 done: server booking)
+Done:
+- `creeer_sim/src/heat_state/contact.rs`: `effusivity` (sqrt(k rho c) from the material's
+  conductivity, density and specific-heat curves at the surface temperature), `contact_share`
+  (e_a/(e_a+e_b), Carslaw and Jaeger contact-temperature split), `book_surface_joules` (adds joules
+  to the surface shell's enthalpy; one-node solids take them in the whole mass).
+- `creeer_server/src/world/friction_heat.rs`: `step` drains `World::drain_friction_heat()` after
+  `world.step()` and books each pair's work into the two solids by effusivity. A pair with a body
+  that is not a solid with a material row (terrain, ground, avatars) drops its whole share into
+  `FrictionHeat::dropped_j`, counted, no crash. Tally: `drained_j`, `booked_j`, `dropped_j`.
+- Tests `world/friction_heat_tests.rs`: a granite block sliding on a granite board (2 m/s) closes
+  booked + dropped = drained to 1e-9 and both surfaces warm; a block that lands and rests books
+  nothing (temperatures and drained work frozen over 300 rest ticks).
+
+Doubts (step 2):
+- The board rests on the ground, so the ground's share of that contact is dropped (about 66 J of
+  the sliding run). Terrain has no SolidHeat; a real split needs the ground's effusivity.
+- A 2 mm drop onto the board books a small landing slip: the block ends about 0.0002 K above
+  ambient, so "exactly ambient" is only true after landing (test reflects this).
+- Blocks of chert were not in the density table (test uses granite for both).
+
+Left (step 3): inward conduction and the active list (Lump stepping for solids outside enclosures),
+the tick_budget perf test (200 resting solids + one sliding pair), ADR-0065 addendum.

@@ -17,6 +17,7 @@ impl ServerWorld {
         self.chambers_before();
         self.mech_before();
         self.world.step();
+        self.book_friction_heat();
         // (Elements the step appended by splitting a compressed member take their wood
         // before anything reads the records this tick.)
         self.sync_woods();
