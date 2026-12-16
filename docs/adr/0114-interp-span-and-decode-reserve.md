@@ -1,8 +1,8 @@
-# ADR-00XX — Interpolation span edges and vec decode reservation (audit m8 + m9)
+# ADR-0114 — Interpolation span edges and vec decode reservation (audit m8 + m9)
 
-Status: accepted (mechanism audit fix slice; the lead renumbers this file at merge).
+Status: accepted (mechanism audit fix slice).
 Closes `docs/audits/audit-save-net.md` §m8 and §m9. No save or protocol change:
-base save 33 / protocol 57 stand (rationale at the end).
+base save 37 / protocol 62 stand (rationale at the end; branch base was 33/57).
 
 ## Prior work
 
@@ -142,8 +142,8 @@ added — there is no honest-traffic work change to measure; worst-tick budget
 
 Neither change touches the wire format or any save: honest bytes decode to
 identical values, crafted bytes that used to over-reserve now fail with the
-same `DecodeError` type, and client sampling is internal. Save 33 /
-protocol 57 stand.
+same `DecodeError` type, and client sampling is internal. Save 37 /
+protocol 62 stand.
 
 ## Downstream effect found by the full gate (STOP item for the lead)
 
