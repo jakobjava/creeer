@@ -246,10 +246,8 @@ impl TreeView {
         format!("tree, {:.0} cm thick", t.dbh * 100.0)
     }
 
-    /// The trunks within `radius` of `p` as round segments, the down ones' stumps:
-    /// client prediction statics only, on the drawn centreline in the leaned
-    /// frame (the server's rooted stem stands at that same transform; GS-10's
-    /// wire replaces these with the replicated compound's own hulls).
+    /// Prediction statics within `radius` of `p`: round segments on the drawn
+    /// centreline in the leaned frame (GS-10's wire replaces these).
     pub fn trunks(&self, c: &creeer_server::Connection, p: DVec3, radius: f64) -> Vec<StaticShape> {
         let down: BTreeMap<u64, f64> = (c.trees.values())
             .filter(|t| t.down)
