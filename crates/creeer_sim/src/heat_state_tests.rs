@@ -3,7 +3,9 @@
 //! (B.8 for the hot-surroundings log) and the ADR-0010 analytic-exponential
 //! method; energy is exact, checked against the network ledger.
 
-use crate::heat_state::{AmbientLink, Lump, SolidHeat, enthalpy_joules, surface_area};
+use crate::heat_state::{
+    AmbientLink, Lump, SolidHeat, book_surface_joules, enthalpy_joules, surface_area,
+};
 use crate::items::Bulk;
 use crate::solid::{FaceSurface, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing};
 use creeer_materials::MaterialTable;
@@ -312,3 +314,6 @@ fn bulk_of_reads_specific_heat_from_the_row() {
     );
     assert!((warm.mass - 2.0).abs() < 1e-12);
 }
+
+#[path = "conduction_tests.rs"]
+mod conduction_tests;

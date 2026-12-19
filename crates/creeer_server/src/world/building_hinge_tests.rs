@@ -268,3 +268,53 @@ fn a_released_leaf_comes_to_rest() {
     );
     assert!(w.take_notes().iter().all(|(_, n)| !n.contains("broke")));
 }
+
+/// Both hinged leaves carry physical part solids (the chamber detector's first
+/// step): the detector's own board measure, read straight off each leaf's real
+/// part solid, gives local dimensions that match the planks they came from.
+/// No board is registered and nothing is fabricated: the leaves are only asked
+/// to be measurable matter.
+#[test]
+fn hinged_board_geometry() {
+    let (w, _ada, a, b, _, _) = hinged();
+    let size = match plank() {
+        Item::Piece(p, _) => match &p.form {
+            Form::Block { size } => *size,
+            _ => panic!("the fixture plank is a block"),
+        },
+        _ => panic!("the fixture plank is a piece"),
+    };
+    let mut dims = [size.x, size.y, size.z];
+    dims.sort_by(|x, y| y.total_cmp(x));
+    let (want_len, want_wid, want_thi) = (dims[0], dims[1], dims[2]);
+    for id in [a, b] {
+        let parts = w
+            .building
+            .part_solids
+            .get(&id)
+            .expect("the hinged leaf has part solids");
+        assert!(!parts.is_empty(), "leaf {id:?} has a physical part solid");
+        for part in parts {
+            let m = creeer_sim::chamber::form::measure_board(&part.solid)
+                .expect("the leaf's part solid measures as a board");
+            assert!(
+                (m.board_length_m - want_len).abs() < 1e-6,
+                "leaf {id:?} board length {:.6} m, plank {want_len} m",
+                m.board_length_m
+            );
+            assert!(
+                (m.thickness_m - want_thi).abs() < 1e-6,
+                "leaf {id:?} thickness {:.6} m, plank {want_thi} m",
+                m.thickness_m
+            );
+            assert_eq!(m.stations.len(), 5, "five outline stations");
+            for s in &m.stations {
+                assert!(
+                    (s.width_m - want_wid).abs() < 1e-6,
+                    "leaf {id:?} station width {:.6} m, plank {want_wid} m",
+                    s.width_m
+                );
+            }
+        }
+    }
+}
