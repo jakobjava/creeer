@@ -1,6 +1,6 @@
-# ADR-00XX — The hinge fastener (G3 hinge tasks 1-4)
+# ADR-0120 — The hinge fastener (G3 hinge tasks 1-4)
 
-Status: accepted (hinge tasks 1-4). Number literal `00XX` until the lead renumbers it.
+Status: accepted (hinge tasks 1-4).
 
 ## Context
 
