@@ -5,45 +5,57 @@ use super::hull::{Edge, Face, HullError};
 use creeer_math::glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Directed-edge owner map as a sorted vec: the same key→face contents a
-/// `BTreeMap` built by inserting faces in order holds (a duplicate
-/// directed edge keeps its last inserter), without per-insert tree
-/// allocation on every exterior point. Lookups only; the order entries
-/// are visited in is never observed, so the hull built is unchanged.
-/// `out` is scratch the caller reuses across points (cleared, refilled,
-/// sorted, run-deduped keeping each key's last inserter, in place).
-fn owner_map_into(faces: &[[usize; 3]], out: &mut Vec<((usize, usize), usize)>) {
-    out.clear();
-    out.reserve(faces.len() * 3);
-    for (f, t) in faces.iter().enumerate() {
-        for k in 0..3 {
-            out.push(((t[k], t[(k + 1) % 3]), f));
-        }
-    }
-    out.sort_by_key(|a| a.0);
-    let mut w = 0usize;
-    for r in 0..out.len() {
-        let entry = out[r];
-        if w > 0 && out[w - 1].0 == entry.0 {
-            out[w - 1] = entry;
-        } else {
-            out[w] = entry;
-            w += 1;
-        }
-    }
-    out.truncate(w);
+/// Directed edges indexed by their starting vertex. Each triangle
+/// contributes three entries in face order. Looking up the newest
+/// matching edge first retains the old map's last-inserter rule.
+struct Owners {
+    head: Vec<usize>,
+    links: Vec<(usize, usize)>,
 }
 
-fn owner_map(faces: &[[usize; 3]]) -> Vec<((usize, usize), usize)> {
-    let mut map = Vec::new();
-    owner_map_into(faces, &mut map);
-    map
+impl Owners {
+    fn new(vertices: usize) -> Self {
+        Self {
+            head: vec![usize::MAX; vertices],
+            links: Vec::new(),
+        }
+    }
+
+    fn rebuild(&mut self, faces: &[[usize; 3]]) {
+        self.head.fill(usize::MAX);
+        self.links.clear();
+        self.links.reserve(faces.len() * 3);
+        for &[a, b, c] in faces {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                let previous = std::mem::replace(&mut self.head[from], self.links.len());
+                self.links.push((to, previous));
+            }
+        }
+    }
+
+    fn get(&self, from: usize, to: usize) -> Option<usize> {
+        let mut i = self.head[from];
+        while let Some(&(end, previous)) = self.links.get(i) {
+            if end == to {
+                return Some(i / 3);
+            }
+            i = previous;
+        }
+        None
+    }
 }
 
-fn owner_get(map: &[((usize, usize), usize)], key: (usize, usize)) -> Option<usize> {
-    map.binary_search_by_key(&key, |e| e.0)
-        .ok()
-        .map(|i| map[i].1)
+#[test]
+fn edge_owners_keep_the_last_face_and_forget_removed_edges() {
+    let mut owners = Owners::new(6);
+    owners.rebuild(&[[0, 1, 2], [0, 1, 3], [0, 4, 5], [1, 0, 5]]);
+    assert_eq!(owners.get(0, 1), Some(1));
+    assert_eq!(owners.get(1, 0), Some(3));
+    assert_eq!(owners.get(2, 0), Some(0));
+    owners.rebuild(&[[2, 3, 4], [4, 3, 5]]);
+    assert_eq!(owners.get(0, 1), None);
+    assert_eq!(owners.get(3, 4), Some(0));
+    assert_eq!(owners.get(4, 3), Some(1));
 }
 
 /// The hull's triangles (corners counter-clockwise seen from outside), by incremental
@@ -74,7 +86,7 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
     }
     let mut planes: Vec<(DVec3, f64)> = faces.iter().map(plane).collect();
     // Scratch for the per-exterior-point edge maps (reused, not rebuilt).
-    let mut owner_scratch: Vec<((usize, usize), usize)> = Vec::new();
+    let mut owner_scratch = Owners::new(points.len());
     let mut seen_scratch: Vec<(usize, usize)> = Vec::new();
     for (i, &p) in points.iter().enumerate() {
         if start.contains(&i) {
@@ -82,14 +94,18 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
         }
         // The face `p` sees best, if any lies more than `eps` beyond it:
         // interior points stop here, never building the edge map below.
-        let above = |f: usize| planes[f].0.dot(p) - planes[f].1;
-        let Some(best) = (0..faces.len()).max_by(|&a, &b| above(a).total_cmp(&above(b))) else {
+        let Some((best, height)) = planes
+            .iter()
+            .map(|(n, d)| n.dot(p) - d)
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
             continue;
         };
-        if above(best) <= eps {
+        if height <= eps {
             continue;
         }
-        owner_map_into(&faces, &mut owner_scratch);
+        owner_scratch.rebuild(&faces);
         let visible = visible_region(&faces, &planes, &owner_scratch, p, eps, best);
         seen_scratch.clear();
         seen_scratch.extend(visible.iter().flat_map(|&f| {
@@ -133,7 +149,7 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
 fn visible_region(
     faces: &[[usize; 3]],
     planes: &[(DVec3, f64)],
-    owner: &[((usize, usize), usize)],
+    owner: &Owners,
     p: DVec3,
     eps: f64,
     best: usize,
@@ -147,7 +163,7 @@ fn visible_region(
         region.push(f);
         let t = faces[f];
         for k in 0..3 {
-            if let Some(g) = owner_get(owner, (t[(k + 1) % 3], t[k]))
+            if let Some(g) = owner.get(t[(k + 1) % 3], t[k])
                 && !seen[g]
                 && above(g) > eps
             {
@@ -197,11 +213,12 @@ pub(super) fn merge(
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
         (b - a).cross(c - a).normalize()
     };
-    let owner = owner_map(triangles);
+    let mut owner = Owners::new(points.len());
+    owner.rebuild(triangles);
     for (f, t) in triangles.iter().enumerate() {
         let n = normal(t);
         for k in 0..3 {
-            let Some(g) = owner_get(&owner, (t[(k + 1) % 3], t[k])) else {
+            let Some(g) = owner.get(t[(k + 1) % 3], t[k]) else {
                 continue;
             };
             let in_plane = triangles[g]

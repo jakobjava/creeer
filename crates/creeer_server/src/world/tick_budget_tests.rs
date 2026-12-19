@@ -120,7 +120,7 @@ fn world_totals(w: &ServerWorld) -> (usize, f64, usize) {
 
 /// One full restaged scenario: stage the blank, place it, cut 10 ticks.
 /// Returns the per-tick total ms (apply + commit).
-fn scenario(window: usize, step: bool) -> Vec<f64> {
+fn scenario(window: usize, mut steps: Option<&mut Vec<f64>>) -> Vec<f64> {
     let mut w = crate::world::tests::world();
     let friction = w
         .items
@@ -242,10 +242,10 @@ fn scenario(window: usize, step: bool) -> Vec<f64> {
             t_commit.as_secs_f64() * 1e3,
             total.as_secs_f64() * 1e3,
         );
-        if step {
+        if let Some(hosted) = &mut steps {
             let start = Instant::now();
             w.step();
-            *times.last_mut().expect("cut timed") = start.elapsed().as_secs_f64() * 1e3;
+            hosted.push(start.elapsed().as_secs_f64() * 1e3);
         }
         if window == 0 && k < 6 {
             // Phase probes on clones (untimed against the tick): where
@@ -338,7 +338,7 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
     // 10-tick scenario (the pins inside `scenario` are unchanged).
     let mut all_ms: Vec<f64> = Vec::new();
     for window in 0..8 {
-        let times = scenario(window, false);
+        let times = scenario(window, None);
         let window_worst = times.iter().copied().reduce(f64::max).unwrap_or(0.0);
         all_ms.extend(times);
         eprintln!("window {window}: worst tick {window_worst:.3} ms");
@@ -358,16 +358,22 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
 #[test]
 fn hosted_tick_after_each_severance_stays_in_tick_budget() {
     let mut samples = Vec::new();
+    let mut combined = Vec::new();
     for window in 0..8 {
-        let hosted = scenario(window, true);
+        let mut hosted = Vec::with_capacity(10);
+        let cuts = scenario(window, Some(&mut hosted));
+        assert_eq!((cuts.len(), hosted.len()), (10, 10));
+        combined.extend(cuts.iter().zip(&hosted).map(|(cut, step)| cut + step));
         eprintln!("window {window}: hosted ticks {hosted:.3?} ms");
         samples.extend(hosted);
     }
-    let clean = clean_window_worst_ms(&samples, 10);
-    let worst = samples.into_iter().fold(0.0, f64::max);
-    eprintln!("post-severance worst {clean:.3} ms, raw worst {worst:.3} ms");
-    assert!(
-        clean <= 5.0,
-        "hosted tick after severance took {clean:.3} ms"
-    );
+    for (name, timings) in [("post-severance", samples), ("cut and step", combined)] {
+        let clean = clean_window_worst_ms(&timings, 10);
+        let worst = timings.into_iter().fold(0.0, f64::max);
+        eprintln!("{name} worst {clean:.3} ms, raw worst {worst:.3} ms");
+        assert!(
+            clean <= 5.0,
+            "{name} took {clean:.3} ms in the clean window (raw worst {worst:.3} ms)"
+        );
+    }
 }

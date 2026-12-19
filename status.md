@@ -81,7 +81,7 @@ The audit lists every duplicate path still alive and the next five steps (W3-5, 
 Loop: measure a site, draft on white paper, stake guides in 3D, power it with composable mechanical primitives, smelt and cast metal (`docs/milestones/g3-plan.md`).
 
 - G3.0 pen-and-paper drafting, staking, measuring tape: **done** (ADR-0044).
-- G3.1 composable mechanical power and unified physical solids: **core merged, still in progress** (ADR-0045, ADR-0046; `--mech` showcase, `--play-bench fell`). Marks, gear mount, transfer, compound registry (GS-6/8), powered finishes (GS-13) and peel/bind (GS-14) are merged. Open: `g3-hand-strokes` is blocked on a worst tick. The cause is that at most 8 convex hulls bridge holes and kerfs; a hole-preserving hull design is in progress (ADR-0117 and ADR-0119 on the unmerged branch `agent/hole-preserving-hulls`, see `HANDOFF.md`). Then `g3-boring`. GS-9 is merged; GS-10 to GS-12 and GS-15 are left. Hand-lumber Phase 4 is not started.
+- G3.1 composable mechanical power and unified physical solids: **core merged, still in progress** (ADR-0045, ADR-0046; `--mech` showcase, `--play-bench fell`). Marks, gear mount, transfer, compound registry (GS-6/8), powered finishes (GS-13) and peel/bind (GS-14) are merged. Loose solids preserve holes and kerfs in body contacts (ADR-0121). `g3-hand-strokes` still needs its slowest tick remeasured with these changes. The cause of chip spin is unproven. Then `g3-boring`. GS-9 is merged; GS-10 to GS-12 and GS-15 are left. Hand-lumber Phase 4 is not started.
 - G3.2 physical heat, smelting and casting: **steps 0–9 and S0–S7 merged, with the live hook** (chamber formation, nozzle routing, enclosure feed). **Not yet player-playable.** The hinge fastener (ADR-0120) and friction heat steps 1-2 are merged. Missing: boards and hinges that the forge scan can read, friction heat step 3, and ignition (sparks, tinder). The kit has charcoal, clay and leather as raw matter only.
 - G3.3 play scenes and demo: **not started.**
 - No user playtest of G3.1 or G3.2 yet.
@@ -97,7 +97,7 @@ Loop: measure a site, draft on white paper, stake guides in 3D, power it with co
 ## Next
 
 1. A first user playtest once the forge or the carving bench is playable (none of G3.1 or G3.2 played yet).
-2. G3.1: finish `g3-hand-strokes` with the hole-preserving hull ADR, then `g3-boring`, then GS-10 to GS-12 and GS-15, then hand-lumber Phase 4.
+2. G3.1: recheck chip spin with ADR-0121 and finish `g3-hand-strokes`, then `g3-boring`, then GS-10 to GS-12 and GS-15, then hand-lumber Phase 4.
 3. G3.2: make the forge player-playable. Friction heat step 3, then boards and hinges the forge scan can read, then sparks and tinder ignition.
 4. G3.3 play scenes and demo, after G3.2 is playable; then squash-merge `g3` into `main`.
 5. Paused tree work after the GS spine: W3-6, W3-10, then W3-8 → W3-9 (W3-7 merged; plans in `docs/plans/`).

@@ -37,9 +37,13 @@ run anything that keeps the PC awake.
 
 ## 3. State of `g3`
 
-Save version 38, protocol 62. The last full check (`cargo xtask fast`) passed on `d61c312f`; only
-documents changed after it. Next free ADR number: **0121** (0117 and 0119 are taken by the unmerged
-collision-shape branch).
+Save version 38, protocol 62. The collision changes on `g3` passed `cargo xtask fast`.
+Next free ADR number is **0122** (0117 and 0119 are taken by the unmerged collision-shape branch).
+
+Loose solids now check the polygons inside the eight hulls (ADR-0121). Tests cover shaft clearance,
+saw slots, a moving shaft, save/load, log splitting and the server step after a slice breaks off.
+Compound parts, structure rebuilds and ground contacts still use coarser shapes. Hand strokes need
+their own measurement.
 
 | Part | State |
 |---|---|
@@ -58,11 +62,12 @@ Merged on 2026-12-16: GS-9, hinge fastener (ADR-0120), friction heat steps 1-2, 
 Both branches are backed up on GitHub (2026-12-19): `origin/agent/hole-preserving-hulls` and
 `origin/agent/g3-hand-strokes`. Neither is ready to merge.
 
-### Collision shapes that keep holes open (most important)
-- Local branch `worktree-agent-a58786a7e0b9e4779` (on GitHub: `agent/hole-preserving-hulls`), head `de0098ae`, 9 commits ahead of `g3`, 43 behind.
+### Earlier collision experiment (superseded for loose solids)
+
+These results and blockers belong to the unmerged experiment. Keep it separate from ADR-0121.
+- Local branch `worktree-agent-a58786a7e0b9e4779` (on GitHub: `agent/hole-preserving-hulls`), head `de0098ae`.
 - Folder `.claude/worktrees/agent-a58786a7e0b9e4779`. Read `docs/adr/0119-hole-preserving-hulls.md` there.
-- Why: on `g3` a carved solid gets at most 8 convex hulls, and they bridge holes and saw kerfs. A bored
-  axle hole is closed for collisions, and chips are born inside other matter.
+- The old eight-hull approximation bridged axle holes and saw kerfs. This branch removed the cap.
 - Done: holes stay open; re-deriving the hulls takes about 1.4 ms after a cut; a resting 203-hull piece
   went from 3.5 to 0.56 ms. These timings come from a busy machine: measure again.
 - **Blocker 1:** `a_clean_log_cleaves_along_grain_into_two_solid_halves` fails. The 40 crack planes
@@ -74,11 +79,11 @@ Both branches are backed up on GitHub (2026-12-19): `origin/agent/hole-preservin
   cut face. ADR-0119 lists three options.
 
 ### Hand strokes
-- Branch `agent/g3-hand-strokes`, head `a22155df`, 62 ahead, 109 behind, in
+- Branch `agent/g3-hand-strokes`, head `a22155df`, in
   `C:\Users\jakmo\dev\creeer-agents\g3-hand-strokes`.
 - Blocked: worst tick 18-25 ms while carving. The slow ticks come from spinning chips, which force up to
   6 physics substeps on the whole group (ADR-0117 on the branch above). The exact source of the spin was
-  not proven; overlapping hulls are the likely cause. Re-measure once the collision shapes land.
+  not proven. Re-measure with the new collision shapes on `g3`.
 - It carries protocol 63; renumber at merge. `g3-boring` comes after it.
 
 Nothing is left to save in `.claude/worktrees/agent-a3b6399da007adf95` (merged) or
@@ -100,8 +105,8 @@ Source: ADR-0065, section R-B1, checked against what has merged since.
 
 ## 6. Suggested order
 
-1. Collision shapes: research and fix the crack rule, then the 16.4 ms tick, then merge.
-2. Hand strokes, then boring.
+1. Reproduce the hand-stroke chip spin with ADR-0121. Check initial overlap and worst tick.
+2. Finish hand strokes, then boring.
 3. Friction heat step 3, the forge scan link, then sparks and tinder.
 4. **A first user playtest as soon as the carving bench or the forge is playable.** Earlier playtests
    changed the plan a lot, so do not build far ahead of one.
