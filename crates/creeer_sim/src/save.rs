@@ -266,7 +266,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     m.end()?;
     let edits = Edits::from_bytes(edits.ok_or_else(|| missing("EDIT"))?)
         .map_err(|e| SaveError::Damaged(e.0))?;
-    let world = World::from_bytes_of(world.ok_or_else(|| missing("WRLD"))?, version)?;
+    let mut world = World::from_bytes_of(world.ok_or_else(|| missing("WRLD"))?, version)?;
     let mut e = Reader::new(ents.ok_or_else(|| missing("ENTS"))?);
     let entities = (0..e.count(5)?)
         .map(|_| {
@@ -278,7 +278,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     if entities.len() != world.bodies.len() {
         return Err(SaveError::Damaged("entities and bodies disagree".into()));
     }
-    let parked = match park {
+    let mut parked = match park {
         Some(bytes) => park_from(bytes, version)?,
         None => Vec::new(),
     };
@@ -325,6 +325,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(b) => solids::solids_from(b, version),
         None => Ok(SavedSolids::default()),
     }?;
+    solids.restore_surfaces(&mut world, &entities, &mut parked);
     // Version 35+: live hearth state. Older saves carry no section and
     // their sites rebuild from persisted bulks (the one migration site).
     let hearths = match hots {

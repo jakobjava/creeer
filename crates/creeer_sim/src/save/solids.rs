@@ -53,6 +53,51 @@ pub struct SavedSolids {
 }
 
 impl SavedSolids {
+    /// WRLD and PARK store the envelopes. Restore their derived polygons
+    /// from SOLI only for matching loose bodies (compounds have other frames).
+    pub(super) fn restore_surfaces(
+        &self,
+        world: &mut super::World,
+        entities: &[(u32, Option<String>)],
+        parked: &mut [Vec<super::ParkedBody>],
+    ) {
+        use crate::solid::MAX_PHYSICS_HULLS;
+        use creeer_physics::world::shape::Shape;
+        let detailed: std::collections::BTreeMap<_, _> = self
+            .bodies
+            .iter()
+            .filter(|(_, s)| match &s.shape {
+                crate::solid::Shape::Cells(c) => c.len() > MAX_PHYSICS_HULLS,
+                crate::solid::Shape::Recipe(SolidBase::CurvedStem { rings, .. }) => {
+                    rings.len() > MAX_PHYSICS_HULLS + 1
+                }
+                crate::solid::Shape::Recipe(_) => false,
+            })
+            .map(|(id, spec)| (*id, spec))
+            .collect();
+        if detailed.is_empty() {
+            return;
+        }
+        let live = entities.iter().map(|e| e.0).zip(&mut world.bodies);
+        let sleeping = parked.iter_mut().flatten().map(|p| (p.id, &mut p.body));
+        for (id, body) in live.chain(sleeping) {
+            let Some(spec) = detailed.get(&id) else {
+                continue;
+            };
+            let solid = SolidBody::from_spec((*spec).clone());
+            let hulls = solid.physics_hulls(solid.mass_properties().1);
+            if hulls.len() == body.shapes.len()
+                && body.shapes.iter().zip(&hulls).all(|((node, s), h)| {
+                    *node == 0 && matches!(s, Shape::Hull(old) if old.vertices() == h.vertices())
+                })
+            {
+                for ((_, shape), hull) in body.shapes.iter_mut().zip(hulls) {
+                    *shape = Shape::Hull(std::sync::Arc::new(hull));
+                }
+            }
+        }
+    }
+
     /// Whether there is nothing to keep.
     pub fn is_empty(&self) -> bool {
         self.bodies.is_empty() && self.standing.is_empty() && self.parts.is_empty()
@@ -219,6 +264,60 @@ pub fn standing_stem_solid(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_opening_survives_live_and_parked_saves() {
+        use crate::save::{
+            Save,
+            tests::{parked_scene, scene},
+        };
+        use creeer_physics::world::shape::Shape;
+        let mut block = SolidBody::from_base(
+            SolidBase::Box {
+                half: DVec3::splat(0.25),
+                surface: FaceSurface::CutWood,
+            },
+            "spruce_green",
+            800.0,
+            Some(DVec3::Z),
+        );
+        assert!(
+            block
+                .apply(SolidCut::Bore {
+                    point: DVec3::new(0.0, 0.0, -0.28),
+                    axis: DVec3::Z,
+                    radius: 0.03,
+                    depth: 0.56,
+                    sides: 16,
+                    surface: FaceSurface::CutWood
+                })
+                .changed
+        );
+        assert!(block.cells().len() > crate::solid::MAX_PHYSICS_HULLS);
+        let shapes: Vec<_> = block
+            .physics_hulls(block.mass_properties().1)
+            .into_iter()
+            .map(|h| (0, Shape::Hull(std::sync::Arc::new(h))))
+            .collect();
+        for (mut save, parked) in [(scene(), false), (parked_scene(), true)] {
+            let body = if parked {
+                &mut save.parked[0][0].body
+            } else {
+                &mut save.world.bodies[0]
+            };
+            body.shapes.clone_from(&shapes);
+            save.solids.bodies.push((1, block.spec()));
+            let bytes = save.to_bytes();
+            let back = Save::from_bytes(&bytes).unwrap();
+            let restored = if parked {
+                &back.parked[0][0].body
+            } else {
+                &back.world.bodies[0]
+            };
+            assert_eq!(restored.shapes, shapes);
+            assert_eq!(bytes, back.to_bytes());
+        }
+    }
 
     fn one_part() -> SavedSolids {
         let solid = SolidBody::from_base(

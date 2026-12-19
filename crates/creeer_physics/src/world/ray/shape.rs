@@ -60,6 +60,9 @@ impl Shape {
                 q.max(DVec3::ZERO).length() + q.max_element().min(0.0)
             }
             Self::Hull(hull) => {
+                if hull.detail.is_some() {
+                    return super::super::hull_narrow::nearest_surface(local, hull).0;
+                }
                 let plane_max = (hull.faces().iter())
                     .map(|f| f.normal.dot(local) - f.offset)
                     .fold(f64::NEG_INFINITY, f64::max);

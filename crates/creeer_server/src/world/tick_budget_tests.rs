@@ -120,7 +120,7 @@ fn world_totals(w: &ServerWorld) -> (usize, f64, usize) {
 
 /// One full restaged scenario: stage the blank, place it, cut 10 ticks.
 /// Returns the per-tick total ms (apply + commit).
-fn scenario(window: usize) -> Vec<f64> {
+fn scenario(window: usize, step: bool) -> Vec<f64> {
     let mut w = crate::world::tests::world();
     let friction = w
         .items
@@ -242,6 +242,11 @@ fn scenario(window: usize) -> Vec<f64> {
             t_commit.as_secs_f64() * 1e3,
             total.as_secs_f64() * 1e3,
         );
+        if step {
+            let start = Instant::now();
+            w.step();
+            *times.last_mut().expect("cut timed") = start.elapsed().as_secs_f64() * 1e3;
+        }
         if window == 0 && k < 6 {
             // Phase probes on clones (untimed against the tick): where
             // the ms inside apply/commit actually go.
@@ -333,7 +338,7 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
     // 10-tick scenario (the pins inside `scenario` are unchanged).
     let mut all_ms: Vec<f64> = Vec::new();
     for window in 0..8 {
-        let times = scenario(window);
+        let times = scenario(window, false);
         let window_worst = times.iter().copied().reduce(f64::max).unwrap_or(0.0);
         all_ms.extend(times);
         eprintln!("window {window}: worst tick {window_worst:.3} ms");
@@ -346,5 +351,23 @@ fn grooved_blank_cut_ticks_stay_in_tick_budget() {
     assert!(
         clean_ms <= 5.0,
         "clean-window worst sampled cut tick {clean_ms:.3} ms exceeds the 5 ms tick budget (LAWS 11; raw worst {worst_ms:.3} ms)"
+    );
+}
+
+/// ADR-0119's blocked scenario, with the original cut-only run kept separate.
+#[test]
+fn hosted_tick_after_each_severance_stays_in_tick_budget() {
+    let mut samples = Vec::new();
+    for window in 0..8 {
+        let hosted = scenario(window, true);
+        eprintln!("window {window}: hosted ticks {hosted:.3?} ms");
+        samples.extend(hosted);
+    }
+    let clean = clean_window_worst_ms(&samples, 10);
+    let worst = samples.into_iter().fold(0.0, f64::max);
+    eprintln!("post-severance worst {clean:.3} ms, raw worst {worst:.3} ms");
+    assert!(
+        clean <= 5.0,
+        "hosted tick after severance took {clean:.3} ms"
     );
 }

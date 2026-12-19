@@ -17,10 +17,15 @@ use super::sat::{ACROSS, BIAS, closest_points};
 use super::shape::{Follows, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::DVec3;
+mod sweep;
+pub(super) use sweep::{Sweep, with_sweep};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
 pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) -> Vec<RawContact> {
-    let (a, b) = (Placed::new(a, pose_a), Placed::new(b, pose_b));
+    with_sweep((pose_a, a), (pose_b, b), margin, None)
+}
+
+fn contacts(a: Placed<'_>, b: Placed<'_>, margin: f64, sweep: Option<&Sweep>) -> Vec<RawContact> {
     let (separation_a, face_a) = face_query(&a, &b);
     if separation_a > margin {
         return Vec::new();
@@ -28,6 +33,16 @@ pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) ->
     let (separation_b, face_b) = face_query(&b, &a);
     if separation_b > margin {
         return Vec::new();
+    }
+    if let Some(s) = sweep {
+        let axis = if separation_a >= separation_b {
+            a.normals[face_a]
+        } else {
+            -b.normals[face_b]
+        };
+        if s.apart(&a, &b, axis, separation_a.max(separation_b)) {
+            return Vec::new();
+        }
     }
     let edges = edge_query(&a, &b);
     if edges.is_some_and(|(separation, ..)| separation > margin) {
@@ -47,7 +62,7 @@ pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) ->
         && separation > face + BIAS
     {
         let ends = |p: &Placed<'_>, e: usize| {
-            let [u, v] = p.hull.edges()[e].ends;
+            let [u, v] = p.edges()[e].ends;
             (p.vertices[u], p.vertices[v])
         };
         let ((pa, qa), (pb, qb)) = (ends(&a, i), ends(&b, j));
@@ -96,7 +111,7 @@ fn edge_on_face(
     (separation, axis): (f64, DVec3),
     margin: f64,
 ) -> Option<Vec<RawContact>> {
-    let beside = |p: &Placed<'_>, e: usize| p.hull.edges()[e].faces;
+    let beside = |p: &Placed<'_>, e: usize| p.edges()[e].faces;
     let mut best: Option<(f64, Pressing, bool)> = None;
     for (reference, edge, incident, other, is_a) in [(a, i, b, j, true), (b, j, a, i, false)] {
         // The face beside one edge, pressed by a face beside the edge lying across it.
@@ -181,8 +196,7 @@ fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec
     // the same ones, computed the same way; only the repetition is gone.
     type EdgeBits = (DVec3, DVec3, DVec3, DVec3, DVec3, f64);
     let bits = |p: &Placed<'_>, mirror: bool| -> Vec<EdgeBits> {
-        p.hull
-            .edges()
+        p.edges()
             .iter()
             .map(|e| {
                 let (pa, qa) = (p.vertices[e.ends[0]], p.vertices[e.ends[1]]);

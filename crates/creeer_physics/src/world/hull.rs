@@ -12,8 +12,11 @@
 use super::hull_build::{edges, merge, triangles};
 use super::hull_narrow::rectangle;
 
+mod detail;
 mod sound;
 use creeer_math::glam::{DMat3, DVec3};
+pub use detail::CellSurface;
+pub(super) use detail::Surface;
 use sound::{mass_props, sound};
 
 /// A face of a hull.
@@ -52,6 +55,8 @@ pub struct Hull {
     /// ∫ x·xᵀ dV / V about the centroid (m²).
     spread: DMat3,
     radius: f64,
+    /// Derived cut surfaces in their source frame, and the node origin in that frame.
+    pub(super) detail: Option<(std::sync::Arc<[CellSurface]>, DVec3)>,
 }
 
 /// Why points make no hull.
@@ -89,6 +94,7 @@ impl Hull {
             volume: 0.0,
             spread: DMat3::ZERO,
             radius: 0.0,
+            detail: None,
         };
         let centroid = hull.centre();
         Ok((hull, centroid))
@@ -133,6 +139,9 @@ impl Hull {
     /// mass is not spread evenly through its shape, its node at its centre of mass (a felled
     /// tree, its crown's mass above its stem's hull). Its `inertia` stays about the centroid.
     pub fn about(mut self, origin: DVec3) -> Self {
+        if let Some((_, centre)) = &mut self.detail {
+            *centre += origin;
+        }
         for v in &mut self.vertices {
             *v -= origin;
         }
@@ -285,6 +294,7 @@ impl creeer_math::codec::Decode for Hull {
             volume,
             spread,
             radius,
+            detail: None,
         })
     }
 }

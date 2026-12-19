@@ -12,6 +12,8 @@ use rayon::prelude::*;
 /// geometry), and its geometry.
 pub(super) type Found = (usize, NodeId, Option<(usize, NodeId)>, RawContact);
 
+const SKIN: f64 = 0.005;
+
 /// A collision shape at its current place.
 struct Item {
     body: usize,
@@ -115,6 +117,34 @@ fn ball(shape: &Shape) -> (DVec3, f64) {
 }
 
 impl World {
+    /// Only a free rigid pair can use constant centre velocities and
+    /// spins for the relative sweep. A joint, a controlled hand or a
+    /// deforming member can drive a node independently during this solve.
+    fn free_motion(&self) -> Vec<bool> {
+        let mut free: Vec<_> = self
+            .bodies
+            .iter()
+            .map(|b| {
+                !b.held
+                    && b.structure.node_count() == 1
+                    && b.structure.element_count() == 0
+                    && !b.structure.is_anchored()
+            })
+            .collect();
+        let joints = self.joints.iter().map(|j| (j.a, j.b));
+        let struts = self.struts.iter().map(|s| (s.a, s.b));
+        for (a, b) in joints.chain(struts) {
+            free[a.0] = false;
+            if let Some((i, _)) = b {
+                free[i] = false;
+            }
+        }
+        for grip in &self.grips {
+            free[grip.a.0] = false;
+        }
+        free
+    }
+
     /// Whether two shapes of one body meet each other (G2.5, ADR-0034): a structure's members
     /// on nodes apart in its rest shape. A built structure is one body, and its members folding
     /// through themselves as it collapses are stopped by the same contact laws as any other.
@@ -158,7 +188,7 @@ impl World {
                     s.velocity[node].length() + s.angular_velocity[node].length() * radius
                 };
                 // Far enough to meet anything this body could reach in this step, twice over.
-                let margin = 0.005 + 2.0 * speed * self.dt;
+                let margin = SKIN + 2.0 * speed * self.dt;
                 let pose = Pose {
                     position: s.position[node],
                     rotation: s.orientation[node],
@@ -199,6 +229,7 @@ impl World {
         // Bodies joined do not collide with each other, unless their joint says so; nor do
         // bodies let pass.
         let unjoined = self.unjoined_pairs();
+        let free = self.free_motion();
         // Fixed shapes' AABBs once for the whole step (the statics midphase cull).
         let static_boxes: Vec<Option<(DVec3, DVec3)>> =
             self.statics.iter().map(static_bounds).collect();
@@ -221,7 +252,31 @@ impl World {
                 if !overlaps(a.bounds, b.bounds, margin) {
                     continue;
                 }
-                for raw in narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin) {
+                // Pay for the tighter sweep where multiple shapes can
+                // multiply the same speculative contact across a body.
+                // An isolated shape pair already takes just one SAT query.
+                let contacts = if free[a.body]
+                    && free[b.body]
+                    && (self.bodies[a.body].shapes.len() > 1
+                        || self.bodies[b.body].shapes.len() > 1)
+                    && let (Shape::Hull(ha), Shape::Hull(hb)) = (&a.shape, &b.shape)
+                {
+                    let motion = |i: &Item| {
+                        let s = &self.bodies[i.body].structure;
+                        (s.velocity[i.node], s.angular_velocity[i.node])
+                    };
+                    let ((va, wa), (vb, wb)) = (motion(a), motion(b));
+                    let sweep = super::hull_sat::Sweep {
+                        dt: self.dt,
+                        relative_velocity: vb - va,
+                        spin: [wa, wb],
+                        skin: 2.0 * SKIN,
+                    };
+                    super::hull_sat::with_sweep((a.pose, ha), (b.pose, hb), margin, Some(&sweep))
+                } else {
+                    narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin)
+                };
+                for raw in contacts {
                     local.push((a.body, a.node, Some((b.body, b.node)), raw));
                 }
             }
@@ -272,6 +327,7 @@ impl World {
         for local in chunks {
             found.extend(local);
         }
+
         found
     }
 }

@@ -122,7 +122,7 @@ fn faces(
     let mut feet = Feet::new(ground);
     let mut out = Vec::new();
     let mut patched = Vec::new();
-    for f in 0..placed.hull.faces().len() {
+    for f in 0..placed.surface.len() {
         let rect = placed.rectangle(f);
         let ring = placed.ring(f);
         let points = domain(&rect, &ring);

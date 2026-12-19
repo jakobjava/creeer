@@ -22,6 +22,161 @@
 use super::*;
 use std::time::Instant;
 
+#[test]
+fn a_shaft_clears_every_opening_and_meets_the_wall() {
+    use creeer_math::glam::DQuat;
+    use creeer_physics::world::{
+        narrow,
+        shape::{Pose, Shape},
+    };
+    let blank = bored_blank();
+    let (_, centre, _) = blank.mass_properties();
+    let hulls = blank.physics_hulls(centre);
+    assert!(hulls.len() <= MAX_PHYSICS_HULLS);
+    let rotation = DQuat::from_rotation_y(0.61);
+    let origin = DVec3::new(1.0, -4.0, 3.0);
+    let at = |p: DVec3| Pose {
+        position: origin + rotation * p,
+        rotation,
+    };
+    let shaft = Shape::Box {
+        half: DVec3::new(0.010, 0.010, 0.35),
+    };
+    let shapes: Vec<_> = hulls
+        .into_iter()
+        .map(|h| Shape::Hull(std::sync::Arc::new(h)))
+        .collect();
+    let gap = |p| {
+        shapes
+            .iter()
+            .flat_map(|s| narrow::shapes((at(centre), s), (at(p), &shaft), 0.01))
+            .map(|c| c.gap())
+            .fold(f64::INFINITY, f64::min)
+    };
+    for i in -3..=3 {
+        for j in -3..=3 {
+            let p = DVec3::new(f64::from(i) * 0.062, f64::from(j) * 0.062, 0.0);
+            // The hexagon's inradius exceeds the shaft's half-diagonal by >3 mm.
+            assert!(shapes.iter().all(|s| {
+                s.ray(
+                    at(centre).position,
+                    rotation,
+                    at(p - DVec3::Z).position,
+                    rotation * DVec3::Z,
+                )
+                .is_none()
+            }));
+            let distance = shapes
+                .iter()
+                .map(|s| s.distance(at(centre).position, rotation, at(p).position))
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                (distance - 0.020 * (3.0_f64).sqrt() * 0.5).abs() < 1e-9,
+                "distance {distance}"
+            );
+            let d = gap(p);
+            assert!(d > 0.003, "opening {i},{j}: gap {d} m");
+            let d = gap(p + DVec3::X * 0.012);
+            assert!(d < 0.0 && d > -0.008, "wall {i},{j}: gap {d} m");
+        }
+    }
+}
+
+#[test]
+fn a_thin_body_fits_a_partial_cut_but_the_uncut_bottom_stops_it() {
+    use creeer_math::glam::DQuat;
+    use creeer_physics::world::{
+        hull::Hull,
+        narrow,
+        shape::{Pose, Shape},
+    };
+    let mut blank = bored_blank();
+    let p = DVec3::new(0.25, 0.0, 0.0);
+    assert!(
+        blank
+            .apply(SolidCut::Plane {
+                point: p,
+                normal: DVec3::Z,
+                kerf: 0.004,
+                extent: Some(PlaneExtent {
+                    center: p,
+                    along: DVec3::X,
+                    half_along: 0.03,
+                    across: DVec3::Y,
+                    half_across: 0.10,
+                }),
+                surface: FaceSurface::CutWood
+            })
+            .changed
+    );
+    let centre = blank.mass_properties().1;
+    let shapes: Vec<_> = blank
+        .physics_hulls(centre)
+        .into_iter()
+        .map(|h| Shape::Hull(std::sync::Arc::new(h)))
+        .collect();
+    let at = |position| Pose {
+        position,
+        rotation: DQuat::IDENTITY,
+    };
+    let thin = Shape::Hull(std::sync::Arc::new(Hull::cuboid(DVec3::new(
+        0.02, 0.08, 0.001,
+    ))));
+    let gap = |point| {
+        shapes
+            .iter()
+            .flat_map(|s| narrow::shapes((at(point), &thin), (at(centre), s), 0.002))
+            .map(|c| c.gap())
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!((gap(p) - 0.001).abs() < 1e-9);
+    assert!(gap(p - DVec3::X * 0.012) < 0.0);
+    assert!(gap(p + DVec3::Z * 0.0015) < 0.0);
+}
+
+#[test]
+fn a_free_shaft_crosses_a_cut_solid_without_being_deflected() {
+    use creeer_physics::world::{Body, World, shape::Shape};
+    use std::sync::Arc;
+    let dt = 1.0 / 60.0;
+    let blank = bored_blank();
+    let (mass, centre, inertia) = blank.mass_properties();
+    let mut shapes = blank
+        .physics_hulls(centre)
+        .into_iter()
+        .map(|h| Shape::Hull(Arc::new(h)));
+    let mut block = Body::rigid_with(shapes.next().unwrap(), mass, inertia, centre, dt);
+    block.shapes.extend(shapes.map(|s| (0, s)));
+    block.structure.gravity = DVec3::ZERO;
+    let mut world = World::new(dt);
+    world.add(block);
+    let start = DVec3::new(-0.186, -0.186, -0.65);
+    let mut shaft = Body::rigid(
+        Shape::Box {
+            half: DVec3::new(0.010, 0.010, 0.35),
+        },
+        1.0,
+        start,
+        dt,
+    );
+    shaft.structure.gravity = DVec3::ZERO;
+    shaft.structure.velocity[0] = DVec3::Z;
+    let id = world.add(shaft);
+    for frame in 1..=80 {
+        world.step();
+        let state = &world.bodies[id].structure;
+        let expected = start + DVec3::Z * (f64::from(frame) * dt);
+        assert!(
+            state.position[0].distance(expected) < 1e-9,
+            "deflected on step {frame}"
+        );
+        assert!(
+            state.angular_velocity[0].length() < 1e-9,
+            "spun on step {frame}"
+        );
+    }
+}
+
 /// A 0.5 m block punched with a 7x7 grid of through hexagonal bores (the
 /// `bore_prism` pattern at bench scale): a many-cell solid whose cells are
 /// slices between and around the bore walls.

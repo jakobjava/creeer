@@ -17,7 +17,7 @@
 
 use super::{ConvexCell, MAX_PHYSICS_HULLS, SolidBody};
 use creeer_math::glam::DVec3;
-use creeer_physics::world::hull::Hull;
+use creeer_physics::world::hull::{CellSurface, Hull};
 use std::sync::Arc;
 
 /// One derived group hull, centred on its centroid as `Hull::new` left it,
@@ -70,7 +70,11 @@ impl SolidBody {
             .take()
             .map_or_else(Vec::new, |c| c.groups);
         let mut built: Vec<CachedGroup> = Vec::new();
-        for points in group_points(&cells) {
+        for members in groups_of(&cells) {
+            let points: Vec<_> = members
+                .iter()
+                .flat_map(|&i| cells[i].vertices.iter().copied())
+                .collect();
             if let Some(reused) = previous.iter().find(|g| g.points == points) {
                 built.push(reused.clone());
             } else if let Ok((hull, centroid)) = Hull::new(&points) {
@@ -79,9 +83,30 @@ impl SolidBody {
                     hull,
                     centroid,
                 });
+            } else {
+                continue;
             }
-            // A group with no volume drops out, exactly as the former
-            // `filter_map` derivation dropped it.
+            // Same point cloud need not mean the same cut faces. Derive
+            // the mask from the current partition even on hull cache hits.
+            let group = built.last_mut().expect("group just built");
+            let surfaces = if members.len() > 1 {
+                members
+                    .into_iter()
+                    .map(|i| {
+                        let cell = &cells[i];
+                        CellSurface::new(
+                            &cell.vertices,
+                            cell.faces
+                                .iter()
+                                .map(|f| (f.normal, f.ring.clone()))
+                                .collect(),
+                        )
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            group.hull.set_surfaces(surfaces, group.centroid);
         }
         let out: Vec<Hull> = built
             .iter()
@@ -95,11 +120,11 @@ impl SolidBody {
     }
 }
 
-/// The derivation's groups as point sequences, in hull order: one per cell
+/// The derivation's groups as cell indices, in hull order: one per cell
 /// within the cap, otherwise the least-bloat greedy merge down to it.
-fn group_points(cells: &[ConvexCell]) -> Vec<Vec<DVec3>> {
+fn groups_of(cells: &[ConvexCell]) -> Vec<Vec<usize>> {
     if cells.len() <= MAX_PHYSICS_HULLS {
-        return cells.iter().map(|c| c.vertices.clone()).collect();
+        return (0..cells.len()).map(|i| vec![i]).collect();
     }
     greedy_groups(cells)
 }
@@ -177,7 +202,7 @@ fn compute_best(x: usize, groups: &[Option<MergeGroup>], versions: &[u32]) -> Be
 /// merged last recomputes against every live group). Only member indices
 /// move during the merges; vertex lists are materialised once at the
 /// end, in member order — the identical point sequences the rescan built.
-fn greedy_groups(cells: &[ConvexCell]) -> Vec<Vec<DVec3>> {
+fn greedy_groups(cells: &[ConvexCell]) -> Vec<Vec<usize>> {
     let n = cells.len();
     let mut groups: Vec<Option<MergeGroup>> = cells
         .iter()
@@ -230,17 +255,7 @@ fn greedy_groups(cells: &[ConvexCell]) -> Vec<Vec<DVec3>> {
         live -= 1;
         best[a] = compute_best(a, &groups, &versions);
     }
-    groups
-        .into_iter()
-        .flatten()
-        .map(|g| {
-            let mut pts = Vec::new();
-            for &member in &g.members {
-                pts.extend_from_slice(&cells[member].vertices);
-            }
-            pts
-        })
-        .collect()
+    groups.into_iter().flatten().map(|g| g.members).collect()
 }
 
 /// Least-bloat score of merging two groups: combined box volume minus

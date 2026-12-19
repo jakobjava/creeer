@@ -93,9 +93,22 @@ fn hit_hull(
 ) -> Option<(f64, DVec3)> {
     let inv = turn.conjugate();
     let (lo, ld) = (inv * (o - centre), inv * d);
+    hull.surfaces()
+        .filter_map(|s| hit_surface(lo + s.origin(), ld, s, skip_inside))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(t, n)| (t, turn * n))
+}
+
+fn hit_surface(
+    lo: DVec3,
+    ld: DVec3,
+    surface: super::hull::Surface<'_>,
+    skip_inside: bool,
+) -> Option<(f64, DVec3)> {
     let (mut near, mut far, mut normal) = (f64::NEG_INFINITY, f64::INFINITY, DVec3::ZERO);
-    for face in hull.faces() {
-        let (dn, on) = (face.normal.dot(ld), face.normal.dot(lo) - face.offset);
+    for i in 0..surface.len() {
+        let (n, d) = surface.plane(i);
+        let (dn, on) = (n.dot(ld), n.dot(lo) - d);
         if dn.abs() < 1e-15 {
             if on > 0.0 {
                 return None;
@@ -105,23 +118,22 @@ fn hit_hull(
         let t = -on / dn;
         if dn < 0.0 {
             if t > near {
-                (near, normal) = (t, face.normal);
+                (near, normal) = (t, n);
             }
         } else {
             far = far.min(t);
         }
     }
     if near <= far && near >= 0.0 {
-        Some((near, turn * normal))
+        Some((near, normal))
     } else if near < 0.0 && far >= 0.0 && near <= far && !skip_inside {
         // Inside (`far` is the exit ahead, so the origin is within the hull, not
         // merely before it): the face whose plane the origin is closest behind.
-        let face = hull
-            .faces()
-            .iter()
-            .max_by(|a, b| (a.normal.dot(lo) - a.offset).total_cmp(&(b.normal.dot(lo) - b.offset)))
+        let face = (0..surface.len())
+            .map(|i| surface.plane(i))
+            .max_by(|a, b| (a.0.dot(lo) - a.1).total_cmp(&(b.0.dot(lo) - b.1)))
             .expect("a hull has faces");
-        Some((0.0, turn * face.normal))
+        Some((0.0, face.0))
     } else {
         None
     }

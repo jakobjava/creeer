@@ -7,14 +7,15 @@
 //! The rectangle's corners move with the hull, as material points of it.
 
 use super::contact::law::FACING;
-use super::hull::Hull;
+use super::hull::{Edge, Hull, Surface};
 use super::shape::{Domain, Follows, PatchVertex, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::{DMat3, DVec3};
 
 /// A hull at a pose: its corners, and its faces' normals and offsets, in the world.
 pub(super) struct Placed<'a> {
-    pub hull: &'a Hull,
+    pub surface: Surface<'a>,
+    edges: std::cell::OnceCell<Vec<Edge>>,
     pub pose: Pose,
     pub vertices: Vec<DVec3>,
     pub normals: Vec<DVec3>,
@@ -23,21 +24,33 @@ pub(super) struct Placed<'a> {
 
 impl<'a> Placed<'a> {
     pub fn new(hull: &'a Hull, pose: Pose) -> Self {
+        Self::place(Surface::Outer(hull), pose)
+    }
+
+    pub fn edges(&self) -> &[Edge] {
+        match self.surface {
+            Surface::Outer(h) => h.edges(),
+            Surface::Cut(c, _) => self.edges.get_or_init(|| c.edges()),
+        }
+    }
+
+    pub fn place(surface: Surface<'a>, pose: Pose) -> Self {
         let r = DMat3::from_quat(pose.rotation);
-        let vertices: Vec<DVec3> = hull
+        let origin = surface.origin();
+        let vertices: Vec<DVec3> = surface
             .vertices()
             .iter()
-            .map(|&v| pose.position + r * v)
+            .map(|&v| pose.position + r * (v - origin))
             .collect();
-        let normals: Vec<DVec3> = hull.faces().iter().map(|f| r * f.normal).collect();
-        let offsets = hull
-            .faces()
+        let normals: Vec<DVec3> = (0..surface.len()).map(|i| r * surface.face(i).0).collect();
+        let offsets = normals
             .iter()
-            .zip(&normals)
-            .map(|(f, n)| n.dot(vertices[f.ring[0]]))
+            .enumerate()
+            .map(|(i, n)| n.dot(vertices[surface.face(i).1[0]]))
             .collect();
         Self {
-            hull,
+            surface,
+            edges: std::cell::OnceCell::new(),
             pose,
             vertices,
             normals,
@@ -47,8 +60,9 @@ impl<'a> Placed<'a> {
 
     /// The corners of face `f`, in order around it.
     pub fn ring(&self, f: usize) -> Vec<DVec3> {
-        self.hull.faces()[f]
-            .ring
+        self.surface
+            .face(f)
+            .1
             .iter()
             .map(|&i| self.vertices[i])
             .collect()
@@ -56,8 +70,8 @@ impl<'a> Placed<'a> {
 
     /// The rectangle of face `f` (`hull::Face::rectangle`), in order around it.
     pub fn rectangle(&self, f: usize) -> [DVec3; 4] {
-        self.hull.faces()[f]
-            .rectangle
+        self.surface
+            .rectangle(f)
             .map(|c| self.pose.position + self.pose.rotation * c)
     }
 
@@ -224,22 +238,37 @@ pub fn sphere_hull(c: DVec3, radius: f64, pose: Pose, hull: &Hull, margin: f64) 
 pub(super) fn closest_on_hull(c: DVec3, pose: Pose, hull: &Hull) -> (DVec3, DVec3, Feature) {
     let r = DMat3::from_quat(pose.rotation);
     let local = r.transpose() * (c - pose.position);
-    let faces = hull.faces();
-    let distance = |f: usize| faces[f].normal.dot(local) - faces[f].offset;
-    let (nearest, outermost) = (0..faces.len())
+    let (_, point, normal, feature) = nearest_surface(local, hull);
+    (pose.position + r * point, r * normal, feature)
+}
+
+pub(super) fn nearest_surface(local: DVec3, hull: &Hull) -> (f64, DVec3, DVec3, Feature) {
+    hull.surfaces()
+        .map(|s| closest(local + s.origin(), s))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("nonempty surface")
+}
+
+fn closest(local: DVec3, surface: Surface<'_>) -> (f64, DVec3, DVec3, Feature) {
+    let distance = |f: usize| {
+        let (n, d) = surface.plane(f);
+        n.dot(local) - d
+    };
+    let (nearest, outermost) = (0..surface.len())
         .map(|f| (f, distance(f)))
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .expect("a hull has faces");
     let (point, normal, feature) = if outermost <= 0.0 {
         // Centre inside: push out through the nearest face.
-        let n = faces[nearest].normal;
+        let n = surface.face(nearest).0;
         (local - n * outermost, n, Feature::Face)
     } else {
         // The closest point of the faces the centre is outside of.
         let mut best = (f64::INFINITY, DVec3::ZERO, Feature::Face);
-        for f in (0..faces.len()).filter(|&f| distance(f) > 0.0) {
-            let ring: Vec<DVec3> = hull.ring(f).collect();
-            let (point, feature) = closest_on_face(&ring, faces[f].normal, local);
+        for f in (0..surface.len()).filter(|&f| distance(f) > 0.0) {
+            let (n, indices) = surface.face(f);
+            let ring: Vec<_> = indices.iter().map(|&i| surface.vertices()[i]).collect();
+            let (point, feature) = closest_on_face(&ring, n, local);
             let d = (local - point).length_squared();
             if d < best.0 {
                 best = (d, point, feature);
@@ -247,7 +276,12 @@ pub(super) fn closest_on_hull(c: DVec3, pose: Pose, hull: &Hull) -> (DVec3, DVec
         }
         (best.1, (local - best.1).normalize(), best.2)
     };
-    (pose.position + r * point, r * normal, feature)
+    let gap = if outermost <= 0.0 {
+        outermost
+    } else {
+        (point - local).length()
+    };
+    (gap, point - surface.origin(), normal, feature)
 }
 
 /// The point of the convex polygon `ring` (normal `normal`) closest to `p`, and whether it
