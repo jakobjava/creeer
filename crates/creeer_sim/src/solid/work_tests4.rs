@@ -253,3 +253,6 @@ fn gs4_endpoint_pins_match_the_tip() {
         println!("{wood}: 90 deg depth {depth:.4} m, 0 deg half-reach {half_along:.4} m");
     }
 }
+
+#[path = "rotary_tests.rs"]
+mod rotary_tests;

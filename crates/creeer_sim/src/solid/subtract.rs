@@ -8,6 +8,70 @@ use creeer_math::glam::DVec3;
 
 pub(super) type Plane = (DVec3, f64);
 
+/// A regular prism has cyclic side planes followed by the two end caps.
+/// If sequential splits make dust, try a partition that keeps the backing
+/// intact and shares the surrounding material between the walls.
+pub(super) fn prism(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> Subtraction {
+    if is_disjoint(&cell, planes) {
+        return subtract_k(cell, planes, surface);
+    }
+    let mut result = subtract_k(cell.clone(), planes, surface);
+    if (result.culled
+        || result
+            .kept
+            .iter()
+            .any(|c| c.volume < super::ops::SLIVER_VOL))
+        && let Some(parts) = sectors(cell, planes, surface)
+    {
+        result.kept = parts;
+    }
+    result
+}
+
+fn sectors(
+    mut cell: ConvexCell,
+    planes: &[Plane],
+    surface: FaceSurface,
+) -> Option<Vec<ConvexCell>> {
+    let (walls, caps) = planes.split_at(planes.len() - 2);
+    let mut parts = Vec::with_capacity(planes.len());
+    for &(n, d) in caps {
+        let (inside, outside) = split_cell(&cell, n, d, surface);
+        let SplitHalf::Cell(inner) = inside else {
+            return None;
+        };
+        cell = inner;
+        match outside {
+            SplitHalf::Empty => (),
+            SplitHalf::Cell(c) => parts.push(c),
+            SplitHalf::Culled => return None,
+        }
+    }
+    for (i, &(n, d)) in walls.iter().enumerate() {
+        // Keep only the region where this wall's signed distance is
+        // positive and maximal. For cyclic normals its two neighbours
+        // bound that sector. Adjacent sectors share the same bisector.
+        let SplitHalf::Cell(mut piece) = split_cell(&cell, n, d, surface).1 else {
+            return None;
+        };
+        for j in [(i + walls.len() - 1) % walls.len(), (i + 1) % walls.len()] {
+            let (m, e) = walls[j];
+            let scale = (m - n).length();
+            let SplitHalf::Cell(c) =
+                split_cell(&piece, (m - n) / scale, (e - d) / scale, surface).0
+            else {
+                return None;
+            };
+            piece = c;
+        }
+        parts.push(piece);
+    }
+    parts
+        .iter()
+        .all(|c| c.volume >= super::ops::SLIVER_VOL)
+        .then_some(parts)
+}
+
 /// Result of subtracting one convex `K` from one cell.
 pub(super) struct Subtraction {
     /// Pieces of the cell outside `K` (the whole cell, unsplit, when disjoint).

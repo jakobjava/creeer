@@ -38,7 +38,7 @@ run anything that keeps the PC awake.
 ## 3. State of `g3`
 
 Save version 38, protocol 62. The collision changes on `g3` passed `cargo xtask fast`.
-Next free ADR number is **0122** (0117 and 0119 are taken by the unmerged collision-shape branch).
+Next free ADR number is **0123** (0117 and 0119 are taken by the unmerged collision-shape branch).
 
 Loose solids now check the polygons inside the eight hulls (ADR-0121). Tests cover shaft clearance,
 saw slots, a moving shaft, save/load, log splitting and the server step after a slice breaks off.

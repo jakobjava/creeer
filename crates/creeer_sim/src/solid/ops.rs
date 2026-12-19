@@ -62,7 +62,7 @@ impl SolidBody {
                 else {
                     return CutResult::default();
                 };
-                subtract_convex(cells, &planes, Some((lo, hi)), *surface)
+                subtract_convex(cells, &planes, Some((lo, hi)), *surface, subtract_k)
             }
             SolidCut::Plane {
                 point,
@@ -74,7 +74,7 @@ impl SolidBody {
                 let Some((planes, aabb)) = plane_slab(*point, *normal, *kerf, *extent) else {
                     return CutResult::default();
                 };
-                subtract_convex(cells, &planes, aabb, *surface)
+                subtract_convex(cells, &planes, aabb, *surface, subtract_k)
             }
             SolidCut::Peel {
                 point,
@@ -94,7 +94,13 @@ impl SolidBody {
                 else {
                     return CutResult::default();
                 };
-                subtract_convex(cells, &planes, Some((lo, hi)), *surface)
+                subtract_convex(
+                    cells,
+                    &planes,
+                    Some((lo, hi)),
+                    *surface,
+                    super::subtract::prism,
+                )
             }
         };
         if !changed {
@@ -143,6 +149,7 @@ fn subtract_convex(
     planes: &[(DVec3, f64)],
     aabb: Option<(DVec3, DVec3)>,
     cut_surface: FaceSurface,
+    subtract: impl Fn(ConvexCell, &[Plane], FaceSurface) -> super::subtract::Subtraction,
 ) -> (bool, f64) {
     let mut next: Vec<ConvexCell> = Vec::with_capacity(cells.len() + 8);
     let mut changed = false;
@@ -154,7 +161,7 @@ fn subtract_convex(
             next.push(cell);
             continue;
         }
-        let sub = subtract_k(cell, planes, cut_surface);
+        let sub = subtract(cell, planes, cut_surface);
         if sub.removed.is_some() || sub.culled {
             changed = true;
         }
