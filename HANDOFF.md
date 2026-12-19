@@ -55,10 +55,11 @@ Merged on 2026-12-16: GS-9, hinge fastener (ADR-0120), friction heat steps 1-2, 
 
 ## 4. Unmerged work
 
-**Both branches exist only on this PC. They are not on GitHub.**
+Both branches are backed up on GitHub (2026-12-19): `origin/agent/hole-preserving-hulls` and
+`origin/agent/g3-hand-strokes`. Neither is ready to merge.
 
 ### Collision shapes that keep holes open (most important)
-- Branch `worktree-agent-a58786a7e0b9e4779`, head `de0098ae`, 9 commits ahead of `g3`, 43 behind.
+- Local branch `worktree-agent-a58786a7e0b9e4779` (on GitHub: `agent/hole-preserving-hulls`), head `de0098ae`, 9 commits ahead of `g3`, 43 behind.
 - Folder `.claude/worktrees/agent-a58786a7e0b9e4779`. Read `docs/adr/0119-hole-preserving-hulls.md` there.
 - Why: on `g3` a carved solid gets at most 8 convex hulls, and they bridge holes and saw kerfs. A bored
   axle hole is closed for collisions, and chips are born inside other matter.
