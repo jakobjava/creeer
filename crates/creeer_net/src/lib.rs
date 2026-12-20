@@ -75,4 +75,8 @@ pub use renet;
 /// `MechSpec::Saw` trails its tooth pitch (m) and head material id, and
 /// `MechSpec::Cam` its hammer head's material id -- a powered head's law
 /// comes from its spec's pack row, never a server constant.)
-pub const PROTOCOL_VERSION: u32 = 62;
+/// 63, hand-work drag strokes (entered as 61 on the branch above g3's 60,
+/// tag 34 there; renumbered at merge above g3's 62 to the next free
+/// protocol/tag after `PrintPattern`'s 34, save unchanged at g3's v37):
+/// `Command::DragAim` (tag 35) + `ItemLook::drag_engages`.
+pub const PROTOCOL_VERSION: u32 = 63;

@@ -35,6 +35,7 @@ impl ServerWorld {
                 | Command::Mech(_)
                 | Command::WantSolid(_)
                 | Command::Stance { .. }
+                | Command::DragAim { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -64,6 +65,9 @@ impl ServerWorld {
             Command::Grab(target) => self.grab(by.ok_or("only a player grabs")?, target)?,
             Command::Stance { target, on } => {
                 self.stance(by.ok_or("only a player works at a bench")?, target, *on)?
+            }
+            Command::DragAim { target, held } => {
+                self.drag_aim(by.ok_or("only a player drags")?, target, *held)?
             }
             Command::PrintPattern(print) => {
                 within(print.at)?;

@@ -26,6 +26,7 @@ enum Commit {
 const ZERO_DONE: WorkDone = WorkDone {
     removed_m3: 0.0,
     pieces: 1,
+    wedge_depth_m: 0.0,
 };
 
 impl ServerWorld {
@@ -274,6 +275,10 @@ impl ServerWorld {
         Some(WorkDone {
             removed_m3: outcome.removed_m3,
             pieces,
+            wedge_depth_m: match &outcome.cut {
+                SolidCut::Wedge { depth, .. } => *depth,
+                _ => 0.0,
+            },
         })
     }
 }

@@ -17,11 +17,7 @@ pub const DT: f64 = 1.0 / TICK_RATE as f64;
 pub const REACH: f64 = 500.0; // how far from a player's avatar a command may act (m)
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH; // longest tunnel an edit may bore (m)
-/// A planet's terrain from its file `planet` in the packs `data`; errors if invalid.
-pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
-    let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
-    Ok(Arc::new(Terrain::new(planet)))
-}
+pub use boot::load_terrain;
 #[derive(Debug)]
 pub struct ServerWorld {
     /// The data packs (clients must have the same) and the terrain.
@@ -68,6 +64,7 @@ pub struct ServerWorld {
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
+    drag_sessions: drag::DragSessions,
 }
 impl ServerWorld {
     fn reindex(&mut self) {
@@ -220,6 +217,9 @@ mod contact_work_peel_tests2;
 mod contact_work_tests;
 mod courses;
 mod digging;
+mod drag;
+#[cfg(test)]
+mod drag_tests;
 mod felling;
 mod friction_heat;
 mod grip_told;

@@ -51,6 +51,7 @@ impl ServerWorld {
             players: Vec::new(),
             index: HashMap::new(),
             next_id: 1,
+            drag_sessions: drag::DragSessions::new(),
             spawn,
             surroundings,
             parked: creeer_sim::lod::Parked::default(),
@@ -84,4 +85,10 @@ impl ServerWorld {
             heat_live: heat_live::HeatLive::new(heat_defaults),
         }
     }
+}
+
+/// A planet's terrain from its file `planet` in the packs `data`; errors if invalid.
+pub fn load_terrain(data: &Data, planet: &str) -> Result<Arc<Terrain>, String> {
+    let planet = Planet::load(data, planet).map_err(|e| e.to_string())?;
+    Ok(Arc::new(Terrain::new(planet)))
 }

@@ -81,6 +81,13 @@ pub enum Command {
     /// Take (or leave) a working stance at the aimed surface (bench view):
     /// transient, no physics change; `on: false` leaves it.
     Stance { target: Target, on: bool },
+    /// Streamed aim while Use is held with a tool engaged (research
+    /// `g3-drafting-jig` §4 step 6, ADR-00XX): the aim the crosshair rests
+    /// on this tick (`held: true`, sent per tick), and its end on release
+    /// (`held: false`, target unused). The one aim-stream transport a
+    /// dragged saw/wedge, a scribe drag and later auger turns all ride;
+    /// the server turns successive aims' travel into ordinary contacts.
+    DragAim { target: Target, held: bool },
     /// Print a draft-pad radial pattern as a paper sheet at its point
     /// (research §4 step 5): the pad's own hand action, as staking is; the
     /// server makes the sheet a solid with the contour marked on it.
@@ -290,6 +297,11 @@ impl Encode for Command {
                 w.put(target);
                 w.u8(u8::from(*on));
             }
+            Self::DragAim { target, held } => {
+                w.u8(35);
+                w.put(target);
+                w.u8(u8::from(*held));
+            }
             Self::PrintPattern(print) => {
                 w.u8(34);
                 w.put(print);
@@ -362,6 +374,10 @@ impl Decode for Command {
                 on: r.u8()? != 0,
             },
             34 => Self::PrintPattern(r.get()?),
+            35 => Self::DragAim {
+                target: r.get()?,
+                held: r.u8()? != 0,
+            },
             _ => return Err(r.error("unknown command")),
         })
     }

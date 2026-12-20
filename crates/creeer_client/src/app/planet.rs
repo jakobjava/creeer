@@ -133,14 +133,9 @@ impl Running {
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
-            // Left click held on a swing: the next blow as soon as the last one is done
-            // (never under the open wheel, B1).
-            if planet.swing_held
-                && planet.mech.left_held
-                && !planet.mech.wheel.open
-                && planet.session.connection.ready_to_swing()
-            {
-                planet.use_tool(&self.camera);
+            // Held Use: stream only for engaging heads on solids, paced.
+            if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
+                drag_stream::held_use(planet, &self.camera, &mut self.drag_pacer);
             }
             drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);
@@ -169,9 +164,7 @@ impl Running {
             // Round 1/item 1: the fly branch drains too — a crank stop queued
             // by the walk->fly toggle (or focus loss) reaches the server now,
             // not when walking resumes.
-            drain_mech_queue(&mut planet.mech.queue, |cmd| {
-                planet.session.command(cmd);
-            });
+            drain_fly_queue(planet);
             planet.session.update(dt, (DVec3::ZERO, false, DVec3::ZERO));
             planet.constrain_camera(&mut self.camera);
         }
@@ -374,6 +367,11 @@ pub(super) fn fly_move_and_draft_refresh(
     fly.update(camera, dt);
     fly.speed = base;
     draft.update(camera, connection);
+}
+
+/// The fly branch's queue drain (round 3 item 2, restored from g3).
+pub(super) fn drain_fly_queue(planet: &mut PlanetView) {
+    drain_mech_queue(&mut planet.mech.queue, |cmd| planet.session.command(cmd));
 }
 
 pub(super) fn drain_mech_queue(

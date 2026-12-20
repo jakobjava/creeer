@@ -136,6 +136,10 @@ pub struct ItemLook {
     pub mass: f64,
     pub grip: Option<DVec3>,
     pub swing: Option<SwingParams>,
+    /// Whether this item's head engages a drag stroke (the sim's
+    /// `items::engages_drag` on its head piece): the minimum profile
+    /// fact the client needs to stream aims only for heads that drag.
+    pub drag_engages: bool,
 }
 
 impl Encode for ItemLook {
@@ -146,6 +150,7 @@ impl Encode for ItemLook {
         w.put(&self.grip.is_some());
         w.put(&self.grip.unwrap_or_default());
         w.put(&self.swing);
+        w.put(&self.drag_engages);
     }
 }
 
@@ -159,6 +164,7 @@ impl Decode for ItemLook {
             mass,
             grip: held.then_some(grip),
             swing: r.get()?,
+            drag_engages: r.get()?,
         })
     }
 }

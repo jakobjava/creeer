@@ -26,6 +26,7 @@ impl ServerWorld {
         character::release(&mut self.world, &mut self.reactions);
         self.mech_after();
         self.carry_after();
+        self.drag_strokes();
         self.chambers_after();
         self.chambers_reservoir_after();
         let scope = profile::scope("people");

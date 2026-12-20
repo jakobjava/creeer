@@ -70,10 +70,14 @@ mod flake_geom;
 mod hot;
 mod patch;
 mod sizing;
+mod stroke;
 
 #[cfg(test)]
 #[path = "work_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "work_tests10.rs"]
+mod tests10;
 #[cfg(test)]
 #[path = "work_tests2.rs"]
 mod tests2;
@@ -98,6 +102,31 @@ mod tests8;
 #[cfg(test)]
 #[path = "work_tests9.rs"]
 mod tests9;
+
+/// One tick of a dragged/pushed stroke's delivered energy (J): see
+/// `stroke::stroke_energy` (ADR-00XX). The motion source (a hand
+/// dragging a saw or pushing a wedge) prices its tick here and emits
+/// the resulting [`Contact`] into [`apply_contact`] exactly as a
+/// powered source does — one cut path, priced at the source.
+pub fn stroke_energy(
+    law: &MatterLaw,
+    profile: crate::items::ContactProfile,
+    friction: f64,
+    engaged_m: f64,
+    edge_span_m: f64,
+    travel_m: f64,
+    arm_n: f64,
+) -> f64 {
+    stroke::stroke_energy(
+        law,
+        profile,
+        friction,
+        engaged_m,
+        edge_span_m,
+        travel_m,
+        arm_n,
+    )
+}
 
 /// The one head-wear law (Archard 1953, GS-2 audit row 44): the volume
 /// (m³) a head of hardness `hardness_pa` (Pa) loses to a blow of

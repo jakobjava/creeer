@@ -3,6 +3,7 @@
 use super::*;
 
 mod content_reload;
+mod drag_stream;
 mod input;
 pub(crate) mod menu;
 mod planet;
@@ -36,8 +37,7 @@ struct Running {
     egui_state: egui_winit::State,
     sim: SimThread<OrbitSandbox>,
     physics: physics_view::PhysicsView,
-    /// F6's benches: circuits (F6.3), drivetrains (F6.4), the chemistry lab (F6.5), pipes
-    /// (F6.6), the control panel (F6.7) and the powerhouse (F6.8).
+    /// F6's benches: circuits, drivetrains, the lab, water and controls.
     circuit: crate::circuit_bench::CircuitBench,
     drive: crate::drive_bench::DriveBench,
     lab: crate::lab::Lab,
@@ -52,6 +52,7 @@ struct Running {
     planet: Option<crate::planet_view::PlanetView>,
     /// The solar-system sandbox, when it is open.
     system: Option<crate::system_view::SystemView>,
+    drag_pacer: drag_stream::DragPacer,
     meshes: DemoMeshes,
     scene: Scene,
     lines: DebugLines,
@@ -68,8 +69,7 @@ struct Running {
     started: Instant,
     last_frame: Instant,
     settings: Settings,
-    /// The player's settings (G2.11 A3: `settings.rs`) and their file; the menu, debug view and
-    /// kit shown (`menu.rs`); the mouse captured to look (walking); the menu asked to quit.
+    /// The player's settings and their file; menu/debug/kit state is beside it.
     game: crate::settings::GameSettings,
     game_file: Option<std::path::PathBuf>,
     screen: crate::menu::Screen,
@@ -236,6 +236,7 @@ impl Running {
             profiler: crate::profiler_ui::ProfilerWindow::default(),
             planet: None,
             system: None,
+            drag_pacer: drag_stream::DragPacer::default(),
             people,
             meshes,
             scene: Scene::default(),
@@ -264,9 +265,7 @@ impl Running {
     }
 
     fn frame(&mut self) {
-        // m5: occluded/minimized, no frame is built at all (the surface is
-        // never presented); the loop still wakes, and occluded_tick re-bases
-        // the clock each wake so un-occluding passes no hidden span as dt.
+        // m5: occluded — no frame built; occluded_tick re-bases the clock.
         if occluded_tick(&mut self.last_frame, self.occluded) {
             return;
         }
