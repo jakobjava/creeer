@@ -17,7 +17,7 @@
 //! its severances once.
 
 use super::*;
-use creeer_sim::solid::{DragPoint, Severance, WeightedPoint, compound_load};
+use creeer_sim::solid::{Severance, WeightedPoint};
 
 impl ServerWorld {
     /// One structural tick: every dirty awake bonded compound root priced
@@ -71,7 +71,7 @@ impl ServerWorld {
 
     /// Prices compound root `root` under load and commits whatever severs.
     fn tick_compound_root(&mut self, root: EntityId) {
-        let Some(idx) = self.index(root) else {
+                let Some(idx) = self.index(root) else {
             return;
         };
         if self.world.bodies[idx].sleep.asleep {
@@ -144,12 +144,6 @@ impl ServerWorld {
                 bond.stem_local,
             ));
         }
-        let wind_world = self
-            .surroundings
-            .sky
-            .as_ref()
-            .map_or(DVec3::ZERO, |s| s.wind);
-        let wind = turn.conjugate() * wind_world;
         let scale = g_root.length() / creeer_sim::solid::GRAVITY_M_S2;
         let g_unit = g_root.normalize();
         let axial = -g_unit.dot(axis);
@@ -188,11 +182,11 @@ impl ServerWorld {
                         }
                     }
                 }
-                let drags: Vec<DragPoint> = Vec::new();
                 let station = axis * s;
+                let drags: Vec<creeer_sim::solid::DragPoint> = Vec::new();
                 let (weight_n, load_at) =
-                    compound_load(&masses, &carried, &drags, station, axis, wind);
-                (weight_n, load_at)
+                    creeer_sim::solid::compound_load(&masses, &carried, &drags, station, axis, DVec3::ZERO);
+                (weight_n * axial, load_at)
             },
         );
         if severances.is_empty() {
