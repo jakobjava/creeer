@@ -278,3 +278,13 @@ Validation (`raising_tests.rs`):
 ## Superseded in G2.10 (2026-10-28): holding by hand
 
 The user's play of G2: carrying was "absolutely horrible: things float, are not properly grabbed by the hand, start spinning for some reason, go through the player". G1.4f's compliant hands (445 N/m applied as the step's load) and this raising controller (`raising.rs`, removed) are replaced by ADR-0036: a grip solved in the body's group by frequency, its pull and torque within one or two hands' strength, steered where the player means it. A long thing is raised by one end because one hand's or two hands' torque cannot hold it level, not by a test of its own. A made tool is still held at the body's side when not steered, the fist's hold of a handle's axis (G1.7) is kept (`twist.rs`), and `raising_tests.rs` now walks the pole up as the player steers it.
+## Addendum (contact-geometry branch): creative keys hand row-declared kit pieces
+
+**Context.** Audit row 48 (`docs/audits/audit-special-cases.md`): the creative hand path branched on the tool's name (`if recipe.name == "axe"`) to hand one bespoke assembly with hard-coded kit-piece names — LAWS 7 verbatim, logic asking *which tool this is*.
+
+**Prior work.** The one making path a hand binding already takes (`creeer_sim::making::bind_split`, ADR-0030) and the kit's pieces by name (`data/kit.ron`, ADR-0028): the fix adapts both — a row declares its parts, the existing binding assembles them, nothing new is invented.
+
+**Decision.** `Recipe.kit_made: Option<KitMade { haft, head, binding }>` (serde-defaulted, so old packs parse) states a row's parts as kit piece names; `hand_tool` builds any such row through the same `bind_split` path a hand binding takes, at the materials' own strengths with the pack friction pair named (no name branch, no hard-coded piece names). The axe row carries the stone axe's parts; every other row is untouched. `problems()` and the catalogue swing tests are unchanged (the row's blocks still build through `Recipe::item`).
+
+**Measured and rejected.** Keeping the name branch with the pieces in data only for the axe: refused, the branch itself is the breach. Building every row from kit pieces: refused, only rows that declare parts hand them.
+

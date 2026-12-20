@@ -108,7 +108,7 @@ fn a_hand_bound_kit_axe_cuts_a_log_as_the_supplied_key_axe_does() {
     let made_notes = w2.take_notes();
     assert!(
         (made - sup).abs() <= 1e-9 * sup.abs().max(1e-12) + 1e-15,
-        "supplied {sup:.3e} vs hand-bound {made:.3e} m3"
+        "supplied {sup:.3e} vs hand-bound {made:.3e} m3 notes {made_notes:?}"
     );
 }
 
