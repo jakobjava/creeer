@@ -115,3 +115,84 @@ fn resting_supports_hold_still() {
         (t1 - t0).length()
     );
 }
+
+#[test]
+fn the_same_motion_cuts_equivalent_spots_alike() {
+    let (mut w, ada, slab, _e, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
+    wait(&mut w, ada, 60);
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    // Spot A near one end, spot B near the other: the same short path, the same blank.
+    let path_a = top_path(pose, 0.026, 0.0, -0.10, -0.06, 0.02);
+    let path_b = top_path(pose, 0.026, 0.0, 0.06, 0.10, 0.02);
+    for at in &path_a {
+        stream_tick(&mut w, ada, slab, *at);
+    }
+    stream_release(&mut w, ada);
+    let mid_a = super::world_at(&w, slab, DVec3::new(-0.08, 0.0, 0.026));
+    let depth_a = super::depth_at(&w, slab, mid_a, up);
+    for at in &path_b {
+        stream_tick(&mut w, ada, slab, *at);
+    }
+    stream_release(&mut w, ada);
+    let mid_b = super::world_at(&w, slab, DVec3::new(0.08, 0.0, 0.026));
+    let depth_b = super::depth_at(&w, slab, mid_b, up);
+    assert!(
+        depth_a > 1e-4 && depth_b > 1e-4,
+        "the spots did not cut: {depth_a} vs {depth_b}"
+    );
+    assert!(
+        (depth_a - depth_b).abs() <= 0.05 * depth_a.max(depth_b) + 1e-4,
+        "equivalent spots cut differently: {depth_a} vs {depth_b}"
+    );
+}
+
+#[test]
+fn a_ring_of_cuts_frees_its_centre_as_a_hole() {
+    let (mut w, ada, slab, _e, up, pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
+    wait(&mut w, ada, 60);
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    let before = slab_mass(&w);
+    // A square ring of through cuts around the centre, side 60 mm.
+    let ring: Vec<Vec<DVec3>> = vec![
+        top_path(pose, 0.026, -0.03, -0.03, 0.03, 0.01),
+        top_path(pose, 0.026, 0.03, 0.03, -0.03, -0.01),
+        vec![
+            DVec3::new(-0.03, -0.03, 0.026),
+            DVec3::new(-0.03, 0.03, 0.026),
+        ],
+        vec![
+            DVec3::new(0.03, 0.03, 0.026),
+            DVec3::new(0.03, -0.03, 0.026),
+        ],
+    ];
+    let mut freed = false;
+    for _round in 0..8 {
+        for side in &ring {
+            for at in side {
+                if !w.solids.bodies.contains_key(&slab) {
+                    break;
+                }
+                stream_tick(&mut w, ada, slab, *at);
+            }
+            stream_release(&mut w, ada);
+        }
+        let ids: Vec<EntityId> = w.solids.bodies.keys().copied().collect();
+        freed = ids.iter().any(|&id| id != slab);
+        if freed || !w.solids.bodies.contains_key(&slab) {
+            break;
+        }
+    }
+    // The centre piece came away, or the ring never closed: either way the blank is holed
+    // or split, never whole with an unsevered ring.
+    assert!(
+        freed || !w.solids.bodies.contains_key(&slab),
+        "the ring did not free its centre"
+    );
+    let after = slab_mass(&w);
+    assert!(
+        (after - before).abs() <= 0.05 * before,
+        "the ring moved too much mass: {before} -> {after}"
+    );
+}
