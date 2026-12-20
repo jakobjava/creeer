@@ -27,6 +27,8 @@
 //! convex, being the infimal convolution of convex energies, and its gradient is the
 //! material's force at the minimising depths.
 
+mod geometry;
+pub(crate) use geometry::Geometry;
 mod material;
 mod measured;
 mod stiffness;
@@ -108,33 +110,15 @@ impl Patch {
         modulus: f64,
     ) -> Self {
         let at = |w: [f64; 4]| (0..4).map(|k| corners[k] * w[k]).sum::<DVec3>();
-        // The domain in triangles: as given over curved ground, else fanned from its centre.
-        let given: Vec<[[f64; 4]; 3]> = match domain.sampled() {
-            Some(sampled) => sampled
-                .triangles
-                .iter()
-                .map(|t| t.map(|i| weights(sampled.vertices[i])))
-                .collect(),
-            None => {
-                let points: Vec<[f64; 4]> = domain.points().iter().copied().map(weights).collect();
-                let n = f64::from(u32::try_from(points.len()).expect("a few corners"));
-                let centre: [f64; 4] =
-                    std::array::from_fn(|k| points.iter().map(|w| w[k]).sum::<f64>() / n);
-                (0..points.len())
-                    .map(|i| [centre, points[i], points[(i + 1) % points.len()]])
-                    .collect()
-            }
-        };
-        let (mut own, mut projected) = (0.0, 0.0);
-        let mut triangles = Vec::with_capacity(given.len());
-        for w in given {
-            let half = (at(w[1]) - at(w[0])).cross(at(w[2]) - at(w[0])) * 0.5;
-            let area = half.dot(normal).abs();
-            own += half.length();
-            projected += area;
-            triangles.push((area, w));
-        }
-        let facing = ((projected / own.max(1e-30) - FACING) / FACING).clamp(0.0, 1.0);
+        let Geometry {
+            triangles,
+            area: projected,
+            own,
+            punch,
+            modulus,
+            ..
+        } = Geometry::new(first, corners, domain, normal, modulus);
+
         // The face's coordinates (s, t) at a point from its corner weights.
         let st = |w: &[f64; 4]| [w[1] + w[2], w[2] + w[3]];
         // ∫ g·h over a triangle for g, h linear: A/12·(Σ gⱼhⱼ + Σg·Σh).
@@ -170,10 +154,10 @@ impl Patch {
             .collect();
         let corner_st = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         let rigid = corner_st.map(|[s, t]| [1.0, s - mean[0], t - mean[1]]);
-        let punch = facing * facing * (3.0 - 2.0 * facing) * 2.0 * modulus;
+
         Self {
             first,
-            modulus: punch / (std::f64::consts::PI * own.max(1e-12)).sqrt(),
+            modulus,
             punch,
             own,
             area: projected,

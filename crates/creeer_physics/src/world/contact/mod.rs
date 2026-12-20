@@ -242,6 +242,8 @@ pub struct Contacts {
     pub list: Vec<Contact>,
     /// The patches their [`Law::Patch`] vertices belong to.
     pub patches: Vec<Patch>,
+    /// For rigid groups the patch indices address geometry directly.
+    pub(crate) rigid_faces: Vec<patch::Geometry>,
     /// For each contact of the step, its carried friction points (contacts with spheres;
     /// `friction.rs`). Kept beside the contacts: most contacts have none, and a larger
     /// `Contact` made every step slower.
@@ -300,6 +302,7 @@ impl Contacts {
         Self {
             list,
             patches,
+            rigid_faces: Vec::new(),
             carried: Vec::new(),
             friction_j: Vec::new(),
             measures,

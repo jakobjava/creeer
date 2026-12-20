@@ -122,12 +122,18 @@ impl Contacts {
     pub(super) fn measured_depths(&self, states: &[MemberState<'_>]) -> Vec<Vec<f64>> {
         self.patches
             .iter()
-            .map(|p| {
-                let Some(s) = p.sampled() else {
+            .map(|p| (p.first, p.sampled()))
+            .chain(
+                self.rigid_faces
+                    .iter()
+                    .map(|p| (p.first, p.sampled.as_deref())),
+            )
+            .map(|(first, sampled)| {
+                let Some(s) = sampled else {
                     return Vec::new();
                 };
                 let corners: [DVec3; 4] =
-                    std::array::from_fn(|k| point(self.list[p.first + k].a, states).0);
+                    std::array::from_fn(|k| point(self.list[first + k].a, states).0);
                 s.vertices
                     .iter()
                     .zip(&s.feet)

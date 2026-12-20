@@ -1,8 +1,9 @@
 //! One pass of a world step: join the awake bodies into groups by their contacts and step
 //! every group (in parallel).
 
+mod assembly;
 use super::contact::law::Hertz;
-use super::contact::patch::Patch;
+use super::contact::patch::{Geometry, Patch};
 use super::contact::turning::Turning;
 use super::contact::{Contact, Contacts, Law, Measure, Side};
 use super::detect::Found;
@@ -61,23 +62,20 @@ impl World {
             group_of[body] = group_of[r];
             groups[group_of[r]].push(body);
         }
-        #[allow(clippy::type_complexity)] // one group's parts, built side by side
-        let mut contacts: Vec<(Vec<Contact>, Vec<Patch>, Vec<Measure>, Vec<Shape>)> =
-            vec![(Vec::new(), Vec::new(), Vec::new(), Vec::new()); groups.len()];
-        let mut counts = vec![0; groups.len()];
-        for (a, ..) in found {
-            counts[group_of[*a]] += 1;
-        }
-        for ((list, _, measures, _), n) in contacts.iter_mut().zip(counts) {
-            list.reserve_exact(n);
-            measures.reserve_exact(n);
-        }
+        let mut contacts = assembly::allocate(&groups, &self.bodies, &group_of, found);
         let left = self.left_by_group(&groups, &group_of);
         let anchors = anchor::Index::new(anchors);
         let mut corners = [DVec3::ZERO; 4];
         for entry @ (a, na, b, raw) in found {
             let (a, na, b) = (*a, *na, *b);
-            let (list, patches, measures, shapes) = &mut contacts[group_of[a]];
+            let assembly::Parts {
+                list,
+                patches,
+                faces,
+                measures,
+                shapes,
+                rigid,
+            } = &mut contacts[group_of[a]];
             // A ball against a box or a hull: measured to its closest point at every evaluation.
             let shape_of = |body: usize, node: NodeId| {
                 self.bodies[body]
@@ -133,9 +131,13 @@ impl World {
                         let first = list.len() - 3;
                         // On the ground, the face weighs its facing as it was found turned.
                         let normal = v.facing.unwrap_or(raw.normal);
-                        patches.push(Patch::new(first, corners, &v.domain, normal, modulus));
+                        if *rigid {
+                            faces.push(Geometry::new(first, corners, &v.domain, normal, modulus));
+                        } else {
+                            patches.push(Patch::new(first, corners, &v.domain, normal, modulus));
+                        }
                     }
-                    let patch = patches.len() - usize::from(last);
+                    let patch = patches.len() + faces.len() - usize::from(last);
                     Law::Patch {
                         patch,
                         vertex: usize::from(v.index),
@@ -164,15 +166,19 @@ impl World {
             .zip(left)
             .zip(members)
             .zip(joints)
-            .map(
-                |((((g, (c, p, measures, shapes)), left), bodies), joints)| {
-                    let mut contacts = Contacts::new(c, p, measures, (ground.clone(), shapes));
-                    contacts.set_left(left);
-                    contacts.set_born(bodies.iter().map(|b| b.born).collect());
-                    contacts.joints = joints;
-                    (bodies, contacts, Vec::new(), g, Vec::new())
-                },
-            )
+            .map(|((((g, parts), left), bodies), joints)| {
+                let mut contacts = Contacts::new(
+                    parts.list,
+                    parts.patches,
+                    parts.measures,
+                    (ground.clone(), parts.shapes),
+                );
+                contacts.rigid_faces = parts.faces;
+                contacts.set_left(left);
+                contacts.set_born(bodies.iter().map(|b| b.born).collect());
+                contacts.joints = joints;
+                (bodies, contacts, Vec::new(), g, Vec::new())
+            })
             .collect();
         setup.stop(crate::profile::Slot::PassSetup);
         work.par_iter_mut()

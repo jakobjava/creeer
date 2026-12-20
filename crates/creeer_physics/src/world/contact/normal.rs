@@ -155,6 +155,15 @@ impl Contacts {
                 out.push(((node(c.a), node(c.b)), h.energy(-gaps[i])));
             }
         }
+        if !self.rigid_faces.is_empty() {
+            debug_assert!(self.patches.is_empty());
+            for (p, m) in self.rigid_faces.iter().zip(measured) {
+                let depths = std::array::from_fn(|k| -gaps[p.first + k]);
+                let c = &self.list[p.first];
+                out.push(((node(c.a), node(c.b)), p.energy(depths, m)));
+            }
+            return out;
+        }
         // A face's as its law was last evaluated, where that was at these depths (the step's
         // last trial: its end), else evaluated again.
         let memo = self.memo.lock();

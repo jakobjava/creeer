@@ -105,7 +105,7 @@ pub(super) fn build(
                 if vertex != 0 {
                     continue;
                 }
-                let p = &contacts.patches[patch];
+                let p = &contacts.rigid_faces[patch];
                 let first = p.first;
                 let base = &contacts.list[first];
                 let (Some(a), _) = side_parts(base.a) else {
