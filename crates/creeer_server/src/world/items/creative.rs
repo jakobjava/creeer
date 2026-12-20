@@ -17,56 +17,41 @@ impl ServerWorld {
         let recipe = (self.tools.get(usize::from(tool)))
             .ok_or_else(|| format!("no tool {tool} ({} known)", self.tools.len()))?;
         let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        // The axe is a stone axe made as a player makes it (the user, 2026-12-11).
-        let item = if recipe.name == "axe" {
-            self.stone_axe()?
-        } else {
-            recipe.item(densities)?
+        // A row that names its kit pieces hands the tool as a player makes it,
+        // assembled through the one bind_split path (row data, LAWS 7).
+        let item = match &recipe.kit_made {
+            Some(k) => self.kit_tool(k)?,
+            None => recipe.item(densities)?,
         };
         self.hands_free(by)?;
         self.put_in_hands(by, item)
     }
 
-    /// A stone axe as a player makes it: the kit's chert flake (with knapping's edge) bound into
-    /// the split end of its haft with its bast strip, at the materials' own strengths, as
-    /// `bind` binds a head on.
-    fn stone_axe(&self) -> Result<Item, String> {
+    /// The row's kit pieces (haft, head, binding by name) bound as a hand
+    /// binding binds a head on: at the materials' own strengths, the lashing's
+    /// pack friction pair named, never a silent default.
+    fn kit_tool(&self, k: &creeer_sim::tools::KitMade) -> Result<Item, String> {
         let piece = |name: &str| match self.kit_named(name) {
             Some(Item::Piece(p, _)) => Ok(p),
             _ => Err(format!("the kit has no {name}")),
         };
-        let (haft, mut flake, bast) = (
-            piece("axe haft")?,
-            piece("chert flake")?,
-            piece("bast strip")?,
-        );
+        let (haft, head, binding) = (piece(&k.haft)?, piece(&k.head)?, piece(&k.binding)?);
         let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        // The kit flake's edge, as a chipped margin leaves it: along its
-        // long side, as sharp as the rock's grain lets it be.
-        let grain = densities
-            .breaks(&flake.material)
-            .ok_or("the flake is no rock")?
-            .grain;
-        flake.edge = Some(creeer_sim::items::Edge {
-            angle: creeer_sim::making::FLAKE_ANGLE,
-            length: flake.form.extents()[0],
-            radius: (0.5 * grain).max(1e-9),
-        });
+        // The head's edge is its shape's own (the kit makes it so, LAWS 4):
+        // no recipe names a working end here.
         let strength = densities
-            .strength(&bast.material)
+            .strength(&binding.material)
             .ok_or("a binding of what?")?;
-        // The lashing's friction pair, from the packs, as a hand binding resolves
-        // it: no pair, no binding — named, never a silent default.
         let friction = densities
-            .friction(&bast.material, &haft.material)
+            .friction(&binding.material, &haft.material)
             .ok_or_else(|| {
                 format!(
                     "no friction pair for {} on {}",
-                    bast.material, haft.material
+                    binding.material, haft.material
                 )
             })?;
         let across = densities.across(&haft.material);
-        let made = creeer_sim::making::bind_split(haft, flake, bast, strength, across, friction)?;
+        let made = creeer_sim::making::bind_split(haft, head, binding, strength, across, friction)?;
         Ok(Item::Made(Box::new(made)))
     }
 }

@@ -42,6 +42,7 @@ fn a_tool_without_its_model_is_a_problem() {
         auger: None,
         mark: None,
         legs: None,
+        kit_made: None,
         tip: -1.0,
         hold_n: 50_000.0,
         head_dims: (0.1, 0.1, 0.1),
