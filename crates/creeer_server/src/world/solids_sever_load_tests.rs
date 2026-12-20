@@ -323,3 +323,40 @@ fn a_precut_stem_severs_in_the_tick_without_a_blow_toward_its_notch() {
         );
     }
 }
+
+#[test]
+fn an_applied_hang_severs_supported_and_loose_twins_above_strength() {
+    // Strong bonds (break stress 4e5 Pa): the hung load alone must drive the
+    // severance in both twins — supported clamped foot and loose alike — so
+    // the pair is physically equivalent under the same load.
+    let hang = |w: &mut ServerWorld, root: EntityId, up: DVec3| -> bool {
+        w.solids.prev_motion.insert(root, (DVec3::ZERO, DVec3::ZERO));
+        for _ in 0..300 {
+            if let Some(i) = w.index(root) {
+                w.world.bodies[i].structure.load[0] = -up * 3000.0;
+                w.world.bodies[i].sleep.asleep = false;
+                w.world.bodies[i].wake();
+            }
+            w.step();
+            if !w.solids.bonds.iter().any(|b| b.stem == root) {
+                return true;
+            }
+        }
+        false
+    };
+    let mut sup = world();
+    let (root_s, _branch_s, up_s) = airborne(&mut sup, 3.0);
+    for b in sup.solids.bonds.iter_mut() {
+        b.break_stress = 4.0e5;
+    }
+    support(&mut sup, root_s);
+    let severed_s = hang(&mut sup, root_s, up_s);
+    let mut loo = world();
+    let (root_l, _branch_l, up_l) = airborne(&mut loo, 3.0);
+    for b in loo.solids.bonds.iter_mut() {
+        b.break_stress = 4.0e5;
+    }
+    let severed_l = hang(&mut loo, root_l, up_l);
+    assert!(severed_s, "supported twin: the applied hang severs above strength");
+    assert!(severed_l, "loose twin: the applied hang severs above strength");
+}
