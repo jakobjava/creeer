@@ -119,6 +119,9 @@ impl ServerWorld {
             s.velocity[0],
             s.angular_velocity[0],
         );
+        let anchored_root = s.is_anchored();
+        let applied_root: DVec3 = s.load.iter().copied().sum();
+        let total_root = s.total_mass();
         if self.world.bodies[idx].sleep.asleep {
             self.solids.prev_motion.insert(root, (vel, spin));
             return;
@@ -237,7 +240,14 @@ impl ServerWorld {
             let com = root_origin + turn * piece.3;
             let r = com - pos;
             let a_point = accel + alpha.cross(r) + spin.cross(spin.cross(r));
-            let f_inertial = (a_point - gravity) * m_branch;
+            let mut f_inertial = (a_point - gravity) * m_branch;
+            // A rooted compound held by its support carries an applied load
+            // through its fibres even though the support's reaction cancels
+            // the acceleration: the load's mass share rides the junction
+            // exactly as the loose twin's acceleration share does.
+            if anchored_root && total_root > 0.0 {
+                f_inertial += applied_root * (m_branch / total_root);
+            }
             let base = root_origin + turn * bond.stem_local;
             let (f_contact, m_about_centre) = contact_loads
                 .get(&bond.branch)

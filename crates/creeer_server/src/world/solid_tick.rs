@@ -99,7 +99,7 @@ impl ServerWorld {
         // junction pass; every other loose or clamped root by the per-step
         // loose pass (base behaviour for untouched anchored builds) — one
         // owner per bond per step, never both, so nothing commits twice.
-        if self.supported_root(root) && self.is_rooted_root(root) {
+        if self.is_rooted_root(root) {
             self.sever_compound_bonds(root, SEVER_OVER_TICKS);
         }
         let axis = solid.grain.unwrap_or(DVec3::Z);
@@ -118,7 +118,22 @@ impl ServerWorld {
             .map_or(DVec3::ZERO, |p| p.acceleration(origin));
         // Net load the fibres carry: gravity less the compound's own
         // acceleration (`g − a`; at rest the weight, in free fall nothing).
-        let net_world = gravity - accel;
+        let mut net_world = gravity - accel;
+        // An anchored rooted compound held by its support carries an applied
+        // load through its fibres although the support's reaction cancels the
+        // acceleration: the load rides the station pricing as its mass share.
+        {
+            if let Some(idxr) = self.index(root) {
+                let sr = &self.world.bodies[idxr].structure;
+                if sr.is_anchored() {
+                    let applied: DVec3 = sr.load.iter().copied().sum();
+                    let total = sr.total_mass();
+                    if total > 0.0 {
+                        net_world += applied / total;
+                    }
+                }
+            }
+        }
         let g_root = turn.conjugate() * net_world;
         if g_root.length_squared() <= 1e-24 {
             return;
@@ -198,8 +213,6 @@ impl ServerWorld {
     }
 }
 
-/// Wind change that re-ticks every root (m/s): a gust beyond this since the
-/// last tick's snapshot re-prices every awake compound once.
 impl ServerWorld {
     /// Marks the compound root owning solid `id` dirty for the structural
     /// tick: a blow landed, a bond severed, a fastening changed or any
@@ -210,21 +223,6 @@ impl ServerWorld {
         if self.is_compound(root) {
             self.structural.dirty_set.insert(root);
         }
-    }
-}
-
-impl ServerWorld {
-    /// Whether `root`'s body node is held by a support (clamped or pinned):
-    /// supported compounds are priced by the structural tick, loose bodies by
-    /// the per-step loose pass, so a bond has exactly one owner per step.
-    /// Read from the physics support masks — generic, no tree knowledge: a
-    /// player-built clamped bonded body prices exactly like a rooted one.
-    pub(super) fn supported_root(&self, root: EntityId) -> bool {
-        let Some(idx) = self.index(root) else {
-            return false;
-        };
-        let s = &self.world.bodies[idx].structure;
-        s.is_anchored()
     }
 }
 
