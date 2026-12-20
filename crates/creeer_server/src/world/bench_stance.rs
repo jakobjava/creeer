@@ -8,8 +8,10 @@
 //! normally), leaves it.
 
 use super::*;
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_net::message::{StanceView, Target};
-use creeer_sim::bench_top::{BenchTop, bench_top};
+use creeer_physics::world::shape::Shape;
+use creeer_sim::bench_top::{BenchTop, bench_top, bench_top_box, bench_top_boxes};
 
 impl ServerWorld {
     /// The stance `by` currently holds, as told to its player.
@@ -75,21 +77,62 @@ impl ServerWorld {
         }
         let id = target.body.ok_or("nothing there to work at")?;
         let reached = self.reached(by, Some(id), target.at, target.seen)?;
-        let (solid, align) = self.ensure_solid(id).ok_or("not a worked surface there")?;
         let idx = self.index(id).ok_or("gone")?;
-        let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
-        let a = &self.world.bodies[i].structure;
-        let centre = a.position[0];
+        let centre = self.world.bodies[i].structure.position[0];
         let up = character::plumb(&self.world, centre);
         let feet = centre - up * character::heights().0;
         let shoulders = creeer_sim::reach::shoulders(centre, up);
-        let top = bench_top(&solid, pos, turn, reached.point, feet, shoulders)
-            .ok_or("not a surface to work at")?;
+        let (pos, turn) = {
+            let s = &self.world.bodies[idx].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let top = if let Some(solid) = self.solids.bodies.get(&id) {
+            bench_top(solid, pos, turn, reached.point, feet, shoulders)
+        } else if self.world.bodies[idx].structure.element_count() > 0 {
+            let boxes = structure_boxes(&self.world.bodies[idx].structure);
+            bench_top_boxes(&boxes, reached.point, feet, shoulders)
+        } else if let [(0, Shape::Box { half })] = self.world.bodies[idx].shapes.as_slice() {
+            bench_top_box(pos, turn, *half, reached.point, feet, shoulders)
+        } else {
+            let (solid, align) = self.ensure_solid(id).ok_or("not a worked surface there")?;
+            let aligned = (turn * align).normalize();
+            bench_top(&solid, pos, aligned, reached.point, feet, shoulders)
+        }
+        .ok_or("not a surface to work at")?;
         self.solids.stances.insert(by, (id, top));
         self.solids.stance_notes.push((by, Some(view_of(id, &top))));
         Ok(())
     }
+}
+
+/// World-space oriented boxes for each unbroken rectangular member of `s`
+/// (matching the wire `Frame` geometry sent to clients in `replicate.rs`).
+fn structure_boxes(s: &creeer_physics::structure::Structure) -> Vec<(DVec3, DQuat, DVec3)> {
+    let rects = s.member_boxes();
+    s.members()
+        .into_iter()
+        .zip(rects)
+        .filter_map(|((ma, mb, r, broken), rect)| {
+            if broken || r <= 0.0 {
+                return None;
+            }
+            let ([hy, hz], y_local) = rect?;
+            let wa = s.position[ma];
+            let wb = s.position[mb];
+            let along = wb - wa;
+            let len = along.length();
+            if len <= 1e-6 {
+                return None;
+            }
+            let x = along / len;
+            let yh = s.orientation[0] * y_local;
+            let y = (yh - x * yh.dot(x))
+                .try_normalize()
+                .unwrap_or_else(|| x.any_orthonormal_vector());
+            let rot = DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y)));
+            Some((0.5 * (wa + wb), rot, DVec3::new(0.5 * len, hy, hz)))
+        })
+        .collect()
 }
 
 /// The wire form of a measured surface.

@@ -27,20 +27,24 @@ pub(crate) fn game_screen(
     (game, screen): (&mut GameSettings, &mut Screen),
     (seen, tick): (&creeer_server::world::site::Inspection, u64),
 ) -> (Request, crate::menu::Asked) {
-    screen.failed = (crate::stress_view::told(seen, tick).iter())
-        .map(|(f, _)| f.words.clone())
-        .collect();
+    let stress_scale = planet
+        .stress
+        .heatmap_when(planet.session.inspection_available());
+    screen.failed = if stress_scale.is_some() {
+        (crate::stress_view::told(seen, tick).iter())
+            .map(|(f, _)| f.words.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
     let request = draw(ctx, planet, camera, shown, (&*game, &mut *screen));
     let asked = crate::menu::draw(ctx, screen, game, Some(&mut *planet));
     // (Not over the menu, as the rest of the HUD: the legend's window was drawn over the dimmed
     // world and beside the menu, G2.11 Q.)
-    if screen.menu.is_none() {
-        if let Some(scale) = planet
-            .stress
-            .heatmap_when(planet.session.inspection_available())
-        {
-            legend(ctx, &scale);
-        }
+    if screen.menu.is_none()
+        && let Some(scale) = stress_scale
+    {
+        legend(ctx, &scale);
         crate::stress_view::hud(ctx, camera, seen, tick);
     }
     (request, asked)

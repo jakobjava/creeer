@@ -301,3 +301,81 @@ fn a_refused_entry_retells_the_current_stance_so_the_prediction_is_corrected() {
         "the refusal re-tells the current stance (None), bumping the client's seq"
     );
 }
+
+#[test]
+fn stance_works_on_built_bench_unpromoted_slab_and_promoted_blank() {
+    let (mut w, site) = crate::play::cog::cog_world(super::tests::terrain());
+    let ada = w.avatar_of("ada");
+    let c = site.slab_centre();
+    let feet = w.ground_under(site.at(c.x, 0.0, -0.54));
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 40);
+    w.apply(&Command::HandTool { tool: 0 }, Some(ada)).unwrap();
+    let held = w.carried(ada).expect("holding a tool");
+
+    // (a) Built workbench structure (slatted top with hook batten).
+    let bench_at = site.at(c.x - 0.24, 0.90, -0.20);
+    w.apply(
+        &Command::Stance {
+            target: target_at(&w, site.bench, bench_at),
+            on: true,
+        },
+        Some(ada),
+    )
+    .expect("built workbench top qualifies");
+    assert_eq!(w.stance_of(ada).map(|s| s.body), Some(site.bench));
+    w.apply(
+        &Command::Stance {
+            target: target_at(&w, site.bench, bench_at),
+            on: false,
+        },
+        Some(ada),
+    )
+    .unwrap();
+    assert_eq!(w.carried(ada), Some(held), "leaving keeps the held tool");
+
+    // (b) Unpromoted loose wooden slab (Kind::Body / Shape::Box).
+    assert!(
+        !w.solids.bodies.contains_key(&site.slab),
+        "slab not yet promoted"
+    );
+    let slab_pos = w.world.bodies[w.index(site.slab).unwrap()]
+        .structure
+        .position[0];
+    let slab_at = slab_pos + site.up() * (crate::play::cog::CogSite::SLAB_THICK * 0.5);
+    w.apply(
+        &Command::Stance {
+            target: target_at(&w, site.slab, slab_at),
+            on: true,
+        },
+        Some(ada),
+    )
+    .expect("unpromoted loose slab qualifies");
+    assert_eq!(w.stance_of(ada).map(|s| s.body), Some(site.slab));
+    assert!(
+        !w.solids.bodies.contains_key(&site.slab),
+        "stance does not promote"
+    );
+    w.apply(
+        &Command::Stance {
+            target: target_at(&w, site.slab, slab_at),
+            on: false,
+        },
+        Some(ada),
+    )
+    .unwrap();
+
+    // (c) Promoted blank solid.
+    w.prepare_workpiece(site.slab).unwrap();
+    assert!(w.solids.bodies.contains_key(&site.slab), "slab promoted");
+    w.apply(
+        &Command::Stance {
+            target: target_at(&w, site.slab, slab_at),
+            on: true,
+        },
+        Some(ada),
+    )
+    .expect("promoted blank qualifies");
+    assert_eq!(w.stance_of(ada).map(|s| s.body), Some(site.slab));
+    assert_eq!(w.carried(ada), Some(held), "tool stays held throughout");
+}

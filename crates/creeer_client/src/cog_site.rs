@@ -16,7 +16,8 @@ use creeer_server::world::load_terrain;
 
 /// The sun's height when the game starts (°): mid-morning, long shadows across the bench.
 const SUN: f64 = 35.0;
-/// Stand outside the bench, close enough to work at the near edge.
+/// Stand cleanly clear of the bench front and stone pad, with the whole blank
+/// and bench top inside leaning reach (`reach::stooped`).
 const STAND: f64 = 0.625;
 
 /// A creative game on the reference planet with the cog bench staged at its spawn.
@@ -60,11 +61,7 @@ pub fn camera(site: &CogSite) -> Camera {
         up,
     );
     let c = site.slab_centre();
-    let target = site.at(
-        c.x,
-        c.y + CogSite::SLAB_THICK * 0.5,
-        c.z - CogSite::SLAB * 0.24,
-    );
+    let target = site.at(c.x, c.y + CogSite::SLAB_THICK * 0.5, c.z);
     crate::planet_camera::place(eye, (target - eye).normalize())
 }
 
@@ -125,6 +122,7 @@ mod tests {
                 let c = &view.session.connection;
                 if c.status() == &Status::Joined
                     && c.avatar().is_some()
+                    && c.poses().contains_key(&site.bench)
                     && c.poses().contains_key(&site.slab)
                     && c.solids.contains_key(&site.slab)
                 {
@@ -183,12 +181,20 @@ mod tests {
             Some("bow saw")
         );
         let centre = view.session.connection.avatar().unwrap().position;
-        cam.position = creeer_sim::reach::eye(centre, centre.normalize());
+        let eye = creeer_sim::reach::eye(centre, centre.normalize());
+        let c_local = site.slab_centre();
+        let blank_top = site.at(c_local.x, c_local.y + CogSite::SLAB_THICK * 0.5, c_local.z);
+        cam = crate::planet_camera::place(eye, (blank_top - eye).normalize());
         let away = crate::planet_camera::place(cam.position, -cam.forward());
         view.act(Action::Take, &away);
         assert!(!view.bench.is_active());
         let target = view.aimed_now(&cam).unwrap();
-        assert_eq!(target.aimed.body, Some(site.slab));
+        assert_eq!(
+            target.aimed.body,
+            Some(site.slab),
+            "target={target:?}, slab_pose={:?}, eye={eye:?}, blank_top={blank_top:?}",
+            view.session.connection.poses().get(&site.slab)
+        );
         assert!(crate::app::drag_stream::streamable(
             &view.session.connection,
             target.aimed.body
@@ -200,5 +206,38 @@ mod tests {
         let c = &view.session.connection;
         assert_eq!(c.stance.as_ref().map(|s| s.body), Some(site.slab));
         assert_eq!(c.own_load(), Some(held));
+        // Pressing G leaves focus cleanly without dropping the held tool.
+        let before = view.session.connection.stance_seq;
+        view.act(Action::Take, &cam);
+        assert!(view.bench.exiting(), "G starts leaving focus");
+        wait(&mut view, &|v| v.session.connection.stance_seq != before);
+        assert!(view.session.connection.stance.is_none(), "stance cleared");
+        assert_eq!(view.session.connection.own_load(), Some(held));
+        let mut tmp = crate::planet_camera::place(cam.position, cam.forward());
+        assert!(
+            view.follow_bench(&mut tmp, 0.25, (cam.position, cam.forward()))
+                .is_none()
+        );
+        assert!(!view.bench.is_active());
+        // Pressing G on the built workbench top beside the blank focuses on site.bench.
+        let c_local = site.slab_centre();
+        let bench_pt = site.at(c_local.x - 0.24, 0.90, -0.20);
+        let bench_cam =
+            crate::planet_camera::place(cam.position, (bench_pt - cam.position).normalize());
+        let bench_target = view.aimed_now(&bench_cam).expect("aims at bench top");
+        assert_eq!(bench_target.aimed.body, Some(site.bench));
+        let before = view.session.connection.stance_seq;
+        view.act(Action::Take, &bench_cam);
+        assert!(view.bench.is_active(), "predicted focus on built bench");
+        wait(&mut view, &|v| v.session.connection.stance_seq != before);
+        let c = &view.session.connection;
+        assert_eq!(c.stance.as_ref().map(|s| s.body), Some(site.bench));
+        assert_eq!(c.own_load(), Some(held));
+        let before = view.session.connection.stance_seq;
+        view.act(Action::Take, &bench_cam);
+        assert!(view.bench.exiting());
+        wait(&mut view, &|v| v.session.connection.stance_seq != before);
+        assert!(view.session.connection.stance.is_none());
+        assert_eq!(view.session.connection.own_load(), Some(held));
     }
 }

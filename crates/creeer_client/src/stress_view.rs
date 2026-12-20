@@ -75,11 +75,11 @@ impl StressView {
         seen: &Inspection,
         available: bool,
     ) {
-        if !available {
+        if !available || !self.on {
             return;
         }
         let poses = c.poses_shared();
-        for (id, kind) in c.kinds.iter().filter(|_| self.on) {
+        for (id, kind) in &c.kinds {
             let (Kind::Structure(frame), Some(pose)) = (kind, poses.get(id)) else {
                 continue;
             };
@@ -325,5 +325,30 @@ mod tests {
         assert_eq!(snapshot.beams.len(), 1, "members survive in survival");
         view.leave_out_when(&mut snapshot, true);
         assert_eq!(snapshot.beams.len(), 0, "removed only where it draws");
+    }
+
+    #[test]
+    fn failure_spheres_only_draw_when_stress_overlay_is_on() {
+        let mut arena = creeer_render::MeshArena::default();
+        let meshes = DemoMeshes::register(&mut arena);
+        let (end, _other) = creeer_net::link::memory();
+        let c = Connection::memory(end, "stress-test", 0);
+        let seen = Inspection {
+            shares: Vec::new(),
+            failures: vec![failure(10, "a joint broke")],
+        };
+        let mut scene = Scene::default();
+        StressView { on: false }.draw_when(&mut scene, &meshes, &c, &seen, true);
+        assert_eq!(
+            scene.instances_of(meshes.sphere).len(),
+            0,
+            "no failure spheres when stress overlay is off"
+        );
+        StressView { on: true }.draw_when(&mut scene, &meshes, &c, &seen, true);
+        assert_eq!(
+            scene.instances_of(meshes.sphere).len(),
+            1,
+            "failure sphere drawn when stress overlay is on"
+        );
     }
 }

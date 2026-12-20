@@ -290,3 +290,60 @@ fn a_fallen_player_does_not_stay_in_the_bench_view() {
     let _ = view.follow_bench(&mut camera, 0.016, live);
     assert!(view.bench.exiting(), "falling leaves the bench view");
 }
+
+#[test]
+fn frame_boxes_measures_slatted_structure_and_skips_broken_members() {
+    let mut nodes = Vec::new();
+    let mut members = Vec::new();
+    let mut radii = Vec::new();
+    let mut boxes = Vec::new();
+    // 10 slatted top boards (0.11 x 0.055 x 0.56 m) at y = 0.90 m top.
+    for i in 0u8..10 {
+        let x = -0.595 + f64::from(i) * 0.132;
+        let a = u32::try_from(nodes.len()).unwrap();
+        nodes.push(DVec3::new(x, 0.8725, -0.28));
+        nodes.push(DVec3::new(x, 0.8725, 0.28));
+        members.push([a, a + 1]);
+        radii.push(0.055);
+        boxes.push(Some(([0.055, 0.0275], DVec3::X)));
+    }
+    // Small hook batten at y = 0.92 m top (area 0.011 m² < 0.10 m²).
+    let h = u32::try_from(nodes.len()).unwrap();
+    nodes.push(DVec3::new(-0.225, 0.91, -0.2675));
+    nodes.push(DVec3::new(0.225, 0.91, -0.2675));
+    members.push([h, h + 1]);
+    radii.push(0.0125);
+    boxes.push(Some(([0.0125, 0.01], DVec3::Z)));
+    // One broken board above the bench that must be ignored.
+    let b = u32::try_from(nodes.len()).unwrap();
+    nodes.push(DVec3::new(0.0, 0.95, -0.28));
+    nodes.push(DVec3::new(0.0, 0.95, 0.28));
+    members.push([b, b + 1]);
+    radii.push(0.055);
+    boxes.push(Some(([0.2, 0.02], DVec3::X)));
+    let frame = Frame {
+        nodes,
+        members,
+        radius: 0.055,
+        radii,
+        boxes,
+    };
+    let pose = Pose {
+        position: DVec3::ZERO,
+        orientation: DQuat::IDENTITY,
+    };
+    let mut broken = BTreeSet::new();
+    broken.insert(11);
+    let measured = frame_boxes(&frame, pose, Some(&broken));
+    assert_eq!(measured.len(), 11, "broken member skipped");
+    let top = bench_top_boxes(
+        &measured,
+        DVec3::new(0.0, 0.90, -0.10),
+        DVec3::ZERO,
+        DVec3::new(0.0, 1.45, -0.50),
+    )
+    .expect("slatted structure frame qualifies");
+    assert!((top.point.y - 0.90).abs() < 1e-9);
+    assert!((top.area - 0.616).abs() < 1e-6);
+    assert!(top.tangent.x.abs() > 0.99);
+}

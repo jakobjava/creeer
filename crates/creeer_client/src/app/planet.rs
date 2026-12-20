@@ -204,7 +204,9 @@ impl Running {
         );
         let c = &planet.session.connection;
         stress.draw_when(&mut self.scene, &self.meshes, c, &seen, available);
-        if planet.walking {
+        let (walk, carry) = (planet.walking, planet.carrying());
+        let (tool, bench) = (planet.tool_in_hand(), planet.bench.is_active());
+        if crate::crossings::should_draw_crossings(walk, carry, tool, bench) {
             crate::crossings::draw_crossings(&mut self.lines, &self.camera, c);
         }
         planet.draft.draw_world(&mut self.lines, c);
