@@ -143,6 +143,7 @@ impl ServerWorld {
             self.solids.foliage.insert(new_id, seed);
         }
         self.changed.push(new_id);
+        self.mark_compound_dirty(new_id);
         self.world.wake_near(pose.0, 1.0);
         Some(new_id)
     }

@@ -39,6 +39,13 @@ pub struct ServerWorld {
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
+    /// Compounds dirty for the structural tick since their last pricing
+    /// (ADR-0071 D3): a blow landed, a bond severed, a fastening changed or
+    /// any commit moved a piece's revision marks its root here.
+    structural_dirty_set: std::collections::BTreeSet<EntityId>,
+    /// The wind the structural tick last priced under (m/s): a change past
+    /// `WIND_EPS` re-ticks every root once.
+    structural_wind_seen: DVec3,
     ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
     tools: Vec<creeer_sim::tools::Recipe>,

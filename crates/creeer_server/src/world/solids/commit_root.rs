@@ -270,6 +270,7 @@ impl ServerWorld {
                 ),
             );
             self.changed.push(frag_pids[fi]);
+            self.mark_compound_dirty(frag_pids[fi]);
             built += 1;
         }
         if !root_alive {

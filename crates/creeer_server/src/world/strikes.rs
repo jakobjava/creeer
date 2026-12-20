@@ -304,6 +304,9 @@ impl ServerWorld {
         if !reach::within(centre, up, at) {
             return None;
         }
+        if let Some((id, _)) = on {
+            self.mark_compound_dirty(id);
+        }
         // The head's way: across the radius from the shoulders, forward and down, in the
         // plane of up and the point.
         let r = (at - reach::shoulders(centre, up)).normalize();

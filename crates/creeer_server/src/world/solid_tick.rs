@@ -1,39 +1,72 @@
 //! The structural tick wired into an actual world step (ADR-0071 D3, the
-//! GS-10 increment): every awake bonded compound root — supported (rooted,
-//! clamped at its foot) or loose — is priced under its own loads, and
-//! load-driven bond failure commits through the one shared commit, with no
-//! strike handler deciding the outcome. Loads come from the pieces
+//! GS-10 increment): every dirty awake bonded compound root — supported
+//! (rooted, clamped at its foot) or loose — is priced under its own loads,
+//! and load-driven bond failure commits through the one shared commit, with
+//! no strike handler deciding the outcome. Loads come from the pieces
 //! themselves: gravity over piece wood masses at their centres and bonded
-//! carried mass at its bond's stem anchor, the line of action through the
-//! mass centre along gravity met at the root ring's station plane — the
-//! GS-7 `compound_load` lumps, handed in the root (axis) frame. Wind rides
-//! bond drag areas; none exist server-side yet, so no area is invented
+//! carried mass at its bond's stem anchor, priced per station with only the
+//! mass above the station plane (ADR-0071 D3 stem stations) — a column's
+//! base carries its crown's weight, its crown carries almost nothing of it.
+//! The load is the net of gravity and the compound's own acceleration
+//! `g − a`: a body at rest prices its weight, a free-falling body prices
+//! nothing (its fibres carry no load), a hung body prices the hang. Wind
+//! rides bond drag areas; none exist server-side yet, so no area is invented
 //! (LAWS 2) and wind shifts nothing until they do. The pure sim tick
-//! (`structural_severances`) decides which cell bonds let go; this module
-//! only converts world loads into its body-local contract and commits its
-//! severances once, then lets the shared commit split the entity.
+//! (`structural_severances_stations`) decides which cell bonds let go; this
+//! module only converts world loads into its body-local contract and commits
+//! its severances once.
 
 use super::*;
-use creeer_sim::solid::{DragPoint, WeightedPoint, compound_load};
+use creeer_sim::solid::{DragPoint, Severance, WeightedPoint, compound_load};
 
 impl ServerWorld {
-    /// One structural tick: every awake bonded compound root priced under
-    /// load. Sleeping compounds are not priced (the wake gate, ADR-0059
-    /// rule d); single solids keep their own paths.
+    /// One structural tick: every dirty awake bonded compound root priced
+    /// under load. Sleeping compounds are not priced (the wake gate,
+    /// ADR-0059 rule d); single solids keep their own paths. Untouched
+    /// compounds never tick: a root ticks only when a blow landed on it, a
+    /// bond severed, a fastening changed, its revision moved, or the wind
+    /// changed since its last tick (ADR-0071 D3 dirty gating).
     pub(super) fn structural_tick(&mut self) {
-        let mut roots: Vec<EntityId> = self
+        let wind = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map(|s| s.wind)
+            .unwrap_or(DVec3::ZERO);
+        let wind_changed = (wind - self.structural_wind_seen).length_squared()
+            > WIND_EPS * WIND_EPS;
+        self.structural_wind_seen = wind;
+        let dirty: Vec<EntityId> = self
             .solids
             .bodies
             .keys()
             .filter(|id| !self.solids.piece_pose.contains_key(id))
             .filter(|id| self.is_compound(**id))
+            .filter(|id| {
+                wind_changed
+                    || self.structural_dirty_set.contains(id)
+                    || self.structural_loaded(**id)
+            })
             .copied()
             .collect();
-        roots.sort();
-        roots.dedup();
-        for root in roots {
+        self.structural_dirty_set.clear();
+        for root in dirty {
             self.tick_compound_root(root);
         }
+    }
+
+    /// Whether `root` carries an applied load right now (the loaded gate,
+    /// ADR-0059 rule d): a hung or powered load prices the compound it
+    /// hangs from even with no blow, cut or fastening touching it.
+    fn structural_loaded(&self, root: EntityId) -> bool {
+        let Some(idx) = self.index(root) else {
+            return false;
+        };
+        self.world.bodies[idx]
+            .structure
+            .load
+            .iter()
+            .any(|f| f.length_squared() > 1e-18)
     }
 
     /// Prices compound root `root` under load and commits whatever severs.
@@ -47,6 +80,14 @@ impl ServerWorld {
         let solid = match self.solids.bodies.get(&root).cloned() {
             Some(s) => s,
             None => return,
+        };
+        let Some(law) = self
+            .items
+            .densities
+            .as_ref()
+            .and_then(|d| d.law_for_solid(&solid))
+        else {
+            return;
         };
         // Supported compounds' piece bonds are priced here by the junction
         // pass; loose roots' by the per-step loose pass — one owner per bond
@@ -62,78 +103,120 @@ impl ServerWorld {
         let Some((origin, turn)) = self.root_world_pose(root) else {
             return;
         };
+        let s = &self.world.bodies[idx].structure;
+        let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
+        let (prev_vel, _) = self
+            .solids
+            .prev_motion
+            .get(&root)
+            .copied()
+            .unwrap_or((vel, spin));
+        let accel = (vel - prev_vel) / DT;
         let gravity = self
             .world
             .planet
             .as_ref()
             .map_or(DVec3::ZERO, |p| p.acceleration(origin));
-        let g_root = turn.conjugate() * gravity;
+        // Net load the fibres carry: gravity less the compound's own
+        // acceleration (`g − a`; at rest the weight, in free fall nothing).
+        let net_world = gravity - accel;
+        let g_root = turn.conjugate() * net_world;
         if g_root.length_squared() <= 1e-24 {
             return;
         }
-        // Loads above the root ring: every piece's wood mass at its centre
-        // in the root frame, bonded carried mass at its bond's stem anchor.
+        // The masses the load sums over, in the root frame, once: the root
+        // piece's cells above the station are read per station below.
         let pieces = super::solids::compound_pieces(&self.solids, root);
-        let mut masses: Vec<WeightedPoint> = Vec::new();
-        let mut carried: Vec<WeightedPoint> = Vec::new();
-        for (pid, pos, rel) in &pieces {
-            let Some(piece) = self.solids.bodies.get(pid) else {
+        let mut branch_loads: Vec<(EntityId, f64, DVec3, f64, DVec3)> = Vec::new();
+        for bond in self.solids.bonds.iter().filter(|b| b.stem == root) {
+            let Some((_, pos, rel)) = pieces.iter().find(|(pid, _, _)| *pid == bond.branch) else {
                 continue;
             };
-            let (m, cen, _) = piece.mass_properties();
-            if m > 0.0 {
-                masses.push(WeightedPoint {
-                    mass_kg: m,
-                    centre: *pos + *rel * cen,
-                });
-            }
+            let (m, cen, _) = match self.solids.bodies.get(&bond.branch) {
+                Some(p) => p.mass_properties(),
+                None => continue,
+            };
+            branch_loads.push((
+                bond.branch,
+                m,
+                *pos + *rel * cen,
+                bond.foliage_kg,
+                bond.stem_local,
+            ));
         }
-        for bond in self.solids.bonds.iter().filter(|b| b.stem == root) {
-            if bond.foliage_kg > 0.0 {
-                carried.push(WeightedPoint {
-                    mass_kg: bond.foliage_kg,
-                    centre: bond.stem_local,
-                });
-            }
-        }
-        let total: f64 = masses.iter().chain(carried.iter()).map(|p| p.mass_kg).sum();
-        if total <= 0.0 {
-            return;
-        }
-        // The root ring's station plane: the root piece's foot along the
-        // grain axis, in root-frame coordinates (the base station included).
-        let Some((blo, bhi)) = solid.bounds() else {
-            return;
-        };
-        let foot = axial_lo(blo, bhi, axis);
-        let station = axis * foot;
-        // Wind in the root frame; bond drag areas ride it (none staged).
         let wind_world = self
             .surroundings
             .sky
             .as_ref()
             .map_or(DVec3::ZERO, |s| s.wind);
         let wind = turn.conjugate() * wind_world;
-        let drags: Vec<DragPoint> = Vec::new();
-        let (weight_n, load_at) =
-            compound_load(&masses, &carried, &drags, station, axis, wind);
-        // The axial compressive resultant along the grain: the load line's
-        // own component. A grain across gravity prices nothing axially (its
-        // bending-only load is not this tick's axial contract).
+        let scale = g_root.length() / creeer_sim::solid::GRAVITY_M_S2;
         let g_unit = g_root.normalize();
         let axial = -g_unit.dot(axis);
         if !(axial > 1e-9) {
             return;
         }
-        let weight_axial = weight_n * axial;
-        self.commit_structural_severances(root, weight_axial, load_at, axis);
+        let cells = solid.cells().to_vec();
+        let density = solid.density;
+        let severances: Vec<Severance> = solid.structural_severances_stations(
+            &law,
+            axis,
+            &|s: f64| {
+                let mut masses: Vec<WeightedPoint> = Vec::new();
+                let mut carried: Vec<WeightedPoint> = Vec::new();
+                for c in &cells {
+                    if c.centroid.dot(axis) > s && c.volume > 0.0 {
+                        masses.push(WeightedPoint {
+                            mass_kg: c.volume * density * scale,
+                            centre: c.centroid,
+                        });
+                    }
+                }
+                for (_, m, centre, foliage, anchor) in &branch_loads {
+                    if anchor.dot(axis) > s {
+                        if *m > 0.0 {
+                            masses.push(WeightedPoint {
+                                mass_kg: m * scale,
+                                centre: *centre,
+                            });
+                        }
+                        if *foliage > 0.0 {
+                            carried.push(WeightedPoint {
+                                mass_kg: foliage * scale,
+                                centre: *anchor,
+                            });
+                        }
+                    }
+                }
+                let drags: Vec<DragPoint> = Vec::new();
+                let station = axis * s;
+                let (weight_n, load_at) =
+                    compound_load(&masses, &carried, &drags, station, axis, wind);
+                (weight_n, load_at)
+            },
+        );
+        if severances.is_empty() {
+            return;
+        }
+        self.commit_severance_set(root, solid, severances);
     }
 }
 
-/// The lowest coordinate along `axis` over an AABB (m): the root ring's foot.
-fn axial_lo(lo: DVec3, hi: DVec3, axis: DVec3) -> f64 {
-    let at = |a: f64, l: f64, h: f64| if a >= 0.0 { a * l } else { a * h };
-    at(axis.x, lo.x, hi.x) + at(axis.y, lo.y, hi.y) + at(axis.z, lo.z, hi.z)
+/// Wind change that re-ticks every root (m/s): a gust beyond this since the
+/// last tick's snapshot re-prices every awake compound once.
+const WIND_EPS: f64 = 1e-3;
+
+impl ServerWorld {
+    /// Marks the compound root owning solid `id` dirty for the structural
+    /// tick: a blow landed, a bond severed, a fastening changed or any
+    /// commit moved its revision (ADR-0071 D3). Single solids are not
+    /// compounds; they keep their own paths.
+    pub(super) fn mark_compound_dirty(&mut self, id: EntityId) {
+        let root = self.compound_root_of(id);
+        if self.is_compound(root) {
+            self.structural_dirty_set.insert(root);
+        }
+    }
 }
 
 impl ServerWorld {

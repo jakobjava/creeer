@@ -190,6 +190,7 @@ impl ServerWorld {
             .prev_motion
             .insert(root, (self.world.bodies[idx].structure.velocity[0], spin));
         self.changed.push(root);
+        self.mark_compound_dirty(root);
         self.refresh_compound_cache(root);
         true
     }

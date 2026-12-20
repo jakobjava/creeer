@@ -61,6 +61,8 @@ impl ServerWorld {
             reactions: Vec::new(),
             people: std::collections::BTreeMap::new(),
             changed: Vec::new(),
+            structural_dirty_set: std::collections::BTreeSet::new(),
+            structural_wind_seen: DVec3::ZERO,
             ages: ageing::Ages::default(),
             looks: std::collections::BTreeMap::new(),
             tools,

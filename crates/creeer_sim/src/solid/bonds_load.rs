@@ -13,7 +13,7 @@ use creeer_math::det;
 use creeer_math::glam::{DVec2, DVec3};
 
 /// Standard gravity (m/s²), as in `trees.rs` (`G`, trees.rs:53).
-const GRAVITY_M_S2: f64 = 9.806_65;
+pub const GRAVITY_M_S2: f64 = 9.806_65;
 /// Air density (kg/m³) for wind load, as `AIR` in `trees.rs` (trees.rs:59).
 const AIR_DENSITY_KG_M3: f64 = 1.2;
 /// Drag coefficient on a reference outline area, as `CROWN_DRAG` in

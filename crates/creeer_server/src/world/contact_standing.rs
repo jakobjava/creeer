@@ -31,6 +31,7 @@ impl ServerWorld {
         (swing, locked): (&Swing, &LockedHead),
     ) -> Option<(DVec3, creeer_net::message::StruckMember)> {
         let root = self.ensure_rooted(tree)?;
+        self.mark_compound_dirty(root);
         let (standing, grown) = self.standing(tree)?;
         let forest = Arc::clone(self.trees.forest.as_ref()?);
         let species = &forest.species[usize::from(standing.species)];
