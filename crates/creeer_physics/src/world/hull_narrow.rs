@@ -15,7 +15,7 @@ use creeer_math::glam::{DMat3, DVec3};
 /// A hull at a pose: its corners, and its faces' normals and offsets, in the world.
 pub(super) struct Placed<'a> {
     pub surface: Surface<'a>,
-    edges: std::cell::OnceCell<Vec<Edge>>,
+    edges: std::sync::OnceLock<Vec<Edge>>,
     pub pose: Pose,
     pub vertices: Vec<DVec3>,
     pub normals: Vec<DVec3>,
@@ -50,7 +50,7 @@ impl<'a> Placed<'a> {
             .collect();
         Self {
             surface,
-            edges: std::cell::OnceCell::new(),
+            edges: std::sync::OnceLock::new(),
             pose,
             vertices,
             normals,

@@ -15,11 +15,11 @@ pub(super) type Found = (usize, NodeId, Option<(usize, NodeId)>, RawContact);
 const SKIN: f64 = 0.005;
 
 /// A collision shape at its current place.
-struct Item {
-    body: usize,
-    node: NodeId,
-    shape: Shape,
-    pose: Pose,
+pub(in crate::world) struct Item {
+    pub body: usize,
+    pub node: NodeId,
+    pub shape: Shape,
+    pub pose: Pose,
     /// Bounding radius plus the speculative margin.
     reach: f64,
     margin: f64,
@@ -234,10 +234,12 @@ impl World {
         let static_boxes: Vec<Option<(DVec3, DVec3)>> =
             self.statics.iter().map(static_bounds).collect();
         let bumps = super::anchor::bumps(&self.anchors);
+        let surfs = super::hull_sat::surf_caches(&items);
         let joined = |a: usize, b: usize| unjoined.binary_search(&(a.min(b), a.max(b))).is_ok();
         let one = |(i, a): (usize, &Item)| {
             let mut local = Vec::new();
-            for b in &items[i + 1..] {
+            for (kb, b) in items[i + 1..].iter().enumerate() {
+                let j = i + 1 + kb;
                 if b.pose.position.x - b.reach > a.pose.position.x + a.reach {
                     break;
                 }
@@ -272,9 +274,38 @@ impl World {
                         spin: [wa, wb],
                         skin: 2.0 * SKIN,
                     };
-                    super::hull_sat::with_sweep((a.pose, ha), (b.pose, hb), margin, Some(&sweep))
+                    let (ca, cb) = (&surfs[i], &surfs[j]);
+                    match (ca, cb) {
+                        (Some(ca), Some(cb)) => super::hull_sat::with_sweep_cached(
+                            ca,
+                            cb,
+                            ha.bounding_radius(),
+                            hb.bounding_radius(),
+                            margin,
+                            Some(&sweep),
+                        ),
+                        _ => super::hull_sat::with_sweep(
+                            (a.pose, ha),
+                            (b.pose, hb),
+                            margin,
+                            Some(&sweep),
+                        ),
+                    }
                 } else {
-                    narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin)
+                    match (&a.shape, &b.shape) {
+                        (Shape::Hull(ha), Shape::Hull(hb)) => match (&surfs[i], &surfs[j]) {
+                            (Some(ca), Some(cb)) => super::hull_sat::with_sweep_cached(
+                                ca,
+                                cb,
+                                ha.bounding_radius(),
+                                hb.bounding_radius(),
+                                margin,
+                                None,
+                            ),
+                            _ => narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin),
+                        },
+                        _ => narrow::shapes((a.pose, &a.shape), (b.pose, &b.shape), margin),
+                    }
                 };
                 for raw in contacts {
                     local.push((a.body, a.node, Some((b.body, b.node)), raw));

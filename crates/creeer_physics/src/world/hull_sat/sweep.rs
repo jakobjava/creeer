@@ -1,6 +1,7 @@
 //! Reject a pair only if a rotating separating plane still separates its
 //! swept polygons. Both 5 mm skins and twice the step travel are retained.
 use super::{DVec3, Hull, Placed, Pose, RawContact, contacts};
+use crate::world::hull::Surface;
 
 pub(in crate::world) fn with_sweep(
     (pose_a, a): (Pose, &Hull),
@@ -17,8 +18,8 @@ pub(in crate::world) fn with_sweep(
     });
     if a.detail.is_none() && b.detail.is_none() {
         return contacts(
-            Placed::new(a, pose_a),
-            Placed::new(b, pose_b),
+            &Placed::new(a, pose_a),
+            &Placed::new(b, pose_b),
             margin,
             sweep,
         );
@@ -30,8 +31,8 @@ pub(in crate::world) fn with_sweep(
         for &(s, (min, max)) in &right {
             if (lo - max).max(min - hi).max_element() <= margin {
                 let raw = contacts(
-                    Placed::place(left, pose_a),
-                    Placed::place(s, pose_b),
+                    &Placed::place(left, pose_a),
+                    &Placed::place(s, pose_b),
                     margin,
                     sweep,
                 );
@@ -128,4 +129,72 @@ fn closing_and_rotating_faces_survive_the_sweep_in_either_order() {
         assert!(!meets(1.025, 1.0, 0.0));
         assert!(meets(1.025, 0.0, 2.0));
     }
+}
+
+/// Cached-surface twin of [`with_sweep`]: the placed surfaces and their bounds are built
+/// once per detect item and reused for every pair, instead of per pair per surface
+/// (equivalent computation, no reallocating; values identical to [`with_sweep`]).
+pub(in crate::world) fn with_sweep_cached<'a>(
+    a: &[SurfCache<'a>],
+    b: &[SurfCache<'a>],
+    ra: f64,
+    rb: f64,
+    margin: f64,
+    sweep: Option<&Sweep>,
+) -> Vec<RawContact> {
+    let margin = sweep.map_or(margin, |s| {
+        margin.min(s.reach(
+            b[0].placed.pose.position - a[0].placed.pose.position,
+            ra,
+            rb,
+        ))
+    });
+    let single_outer = |c: &[SurfCache<'a>]| c.len() == 1 && matches!(c[0].surf, Surface::Outer(_));
+    if single_outer(a) && single_outer(b) {
+        return contacts(&a[0].placed, &b[0].placed, margin, sweep);
+    }
+    let mut out = Vec::new();
+    let right: Vec<&SurfCache<'a>> = b.iter().collect();
+    for left in a {
+        for s in &right {
+            if (left.bounds.0 - s.bounds.1)
+                .max(s.bounds.0 - left.bounds.1)
+                .max_element()
+                <= margin
+            {
+                let raw = contacts(&left.placed, &s.placed, margin, sweep);
+                out.extend(raw);
+            }
+        }
+    }
+    out
+}
+
+/// One detect item's placed surface: the surface itself, its world Placed twin and bounds.
+pub(in crate::world) struct SurfCache<'a> {
+    pub surf: Surface<'a>,
+    pub placed: Placed<'a>,
+    pub bounds: (DVec3, DVec3),
+}
+
+/// Every hull item's placed surfaces, built once per detect call and reused by every pair
+/// that item takes part in (see [`with_sweep_cached`]).
+pub(in crate::world) fn surf_caches(
+    items: &[crate::world::detect::Item],
+) -> Vec<Option<Vec<SurfCache<'_>>>> {
+    items
+        .iter()
+        .map(|it| match &it.shape {
+            crate::world::shape::Shape::Hull(h) => Some(
+                h.surfaces()
+                    .map(|s| SurfCache {
+                        surf: s,
+                        placed: Placed::place(s, it.pose),
+                        bounds: s.bounds(it.pose),
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .collect()
 }

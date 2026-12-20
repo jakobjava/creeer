@@ -18,14 +18,14 @@ use super::shape::{Follows, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::DVec3;
 mod sweep;
-pub(super) use sweep::{Sweep, with_sweep};
+pub(super) use sweep::{SurfCache, Sweep, surf_caches, with_sweep, with_sweep_cached};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
 pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) -> Vec<RawContact> {
     with_sweep((pose_a, a), (pose_b, b), margin, None)
 }
 
-fn contacts(a: Placed<'_>, b: Placed<'_>, margin: f64, sweep: Option<&Sweep>) -> Vec<RawContact> {
+fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) -> Vec<RawContact> {
     let (separation_a, face_a) = face_query(&a, &b);
     if separation_a > margin {
         return Vec::new();
