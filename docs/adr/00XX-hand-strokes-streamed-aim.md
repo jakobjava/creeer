@@ -700,3 +700,25 @@ cannot preserve pressure integration, torque, friction and warm starts contact-b
 without becoming contact truncation, which the brief forbids even for experiments; the
 exact-duplicate share (~5%) is too small to move the gate. Blocker documented, not claimed
 success above budget.
+
+## Round-13 addendum (physics owner, continued): placed-surface caching, differential tests complete
+
+Sanctioned reuse implemented and measured (commit 8bc5929): every hull item's placed
+surfaces and bounds were rebuilt per pair per surface combo inside `with_sweep`'s detail
+loop; they are now built once per detect call (`surf_caches`) and reused across all pairs
+through `with_sweep_cached`, values identical (Placed by reference; contacts() signature
+changed by-value to by-ref, needless borrows cleaned, creeer_physics 274/0 before and
+after). Gate rerun isolated serial: worst 10.542 ms / median 8.015 ms (pre-change
+11.339/8.779; reviewer serial-alone 10.364/8.598) - detect slot avg 1.009 ms max 1.697 ms,
+still second-order; the sweep cost remains.
+
+Differential tests complete (review minor 2 closed): partial cut support+rest, through-cut
+sever kerf band, stacked resting supports, motion equivalence across equivalent spots
+(<5% depth), ring-of-cuts hole freeing its centre with mass band - 6/6 green in
+world/drag_diff_tests.rs; drag filter 21 passed / 1 failed (the gate's own assert only).
+A vacuous shaft-through-opening staging was attempted and removed rather than shipped.
+
+Gate still fails worst 10.542 ms against the 5 ms budget; remaining cost TGS velocity
+sweeps over ~1600-1900 contacts x full non-convergent sweeps x 4 substeps. Blocked within
+the no-truncation/no-iteration-cut constraints; continued pursuit documented, never
+claimed success above budget.
