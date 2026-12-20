@@ -18,7 +18,7 @@ use super::shape::{Follows, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::DVec3;
 mod sweep;
-pub(super) use sweep::{SurfCache, Sweep, surf_caches, with_sweep, with_sweep_cached};
+pub(super) use sweep::{Sweep, surf_caches, with_sweep, with_sweep_cached};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
 pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) -> Vec<RawContact> {
@@ -26,11 +26,11 @@ pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) ->
 }
 
 fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) -> Vec<RawContact> {
-    let (separation_a, face_a) = face_query(&a, &b);
+    let (separation_a, face_a) = face_query(a, b);
     if separation_a > margin {
         return Vec::new();
     }
-    let (separation_b, face_b) = face_query(&b, &a);
+    let (separation_b, face_b) = face_query(b, a);
     if separation_b > margin {
         return Vec::new();
     }
@@ -40,11 +40,11 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
         } else {
             -b.normals[face_b]
         };
-        if s.apart(&a, &b, axis, separation_a.max(separation_b)) {
+        if s.apart(a, b, axis, separation_a.max(separation_b)) {
             return Vec::new();
         }
     }
-    let edges = edge_query(&a, &b);
+    let edges = edge_query(a, b);
     if edges.is_some_and(|(separation, ..)| separation > margin) {
         return Vec::new();
     }
@@ -53,7 +53,7 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
     // face's patch whichever axis the test would take, so the contact does not change with it.
     if let Some((separation, i, j, axis)) = edges
         && separation > face - BIAS
-        && let Some(patch) = edge_on_face(&a, (i, j), &b, (separation, axis), margin)
+        && let Some(patch) = edge_on_face(a, (i, j), b, (separation, axis), margin)
     {
         return patch;
     }
@@ -65,7 +65,7 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
             let [u, v] = p.edges()[e].ends;
             (p.vertices[u], p.vertices[v])
         };
-        let ((pa, qa), (pb, qb)) = (ends(&a, i), ends(&b, j));
+        let ((pa, qa), (pb, qb)) = (ends(a, i), ends(b, j));
         let (point_a, point_b) = closest_points(pa, qa, pb, qb);
         // The axis points out of A, the normal from B to A.
         return vec![RawContact {
@@ -82,12 +82,12 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
         }];
     }
     let pressing = if separation_a >= separation_b {
-        pressing(&a, face_a, &b, &[], margin).map(|p| (p, true))
+        pressing(a, face_a, b, &[], margin).map(|p| (p, true))
     } else {
-        pressing(&b, face_b, &a, &[], margin).map(|p| (p, false))
+        pressing(b, face_b, a, &[], margin).map(|p| (p, false))
     };
     pressing.map_or_else(Vec::new, |(p, reference_is_a)| {
-        let (reference, incident) = if reference_is_a { (&a, &b) } else { (&b, &a) };
+        let (reference, incident) = if reference_is_a { (a, b) } else { (b, a) };
         clip_flat(reference, incident, &p, reference_is_a, margin)
     })
 }
