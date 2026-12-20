@@ -167,15 +167,14 @@ impl World {
             )
             .collect();
         setup.stop(crate::profile::Slot::PassSetup);
-        
+
         work.par_iter_mut()
             .for_each(|(bodies, contacts, anchors, group, warm_out)| {
                 let _scope = creeer_core::profile::scope("physics: group");
                 let timer = crate::profile::start();
                 stepping::step(bodies, contacts, dt, group, warm_in, warm_out);
                 *anchors = anchor::after_step(bodies, group, contacts);
-                
-                
+
                 timer.stop(crate::profile::Slot::GroupWorld);
             });
         // The joints' constraint forces, carried to the next step.

@@ -258,7 +258,6 @@ pub struct Hearth {
     warm_boud: Vec<Option<Vec<f64>>>,
 }
 
-
 impl Hearth {
     /// A hearth of `lumps` (one material bed: `reaction` is that material's
     /// row, `emissivity` its row value) over the gas `cfg` states. The gas

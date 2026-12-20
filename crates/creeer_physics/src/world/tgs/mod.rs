@@ -90,7 +90,7 @@ pub(super) fn step(
     #[allow(clippy::cast_precision_loss)] // constant 4
     let h = dt / SUBSTEPS as f64;
     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);
-    
+
     let mut jts = joints::build_joints(&contacts.joints.list, h);
     let mut struts = struts::build_struts(&tb, &contacts.joints.struts);
     let mut grips = struts::build_grips(&contacts.joints.grips);
@@ -168,7 +168,7 @@ pub(super) fn step(
 
     let vel_iters = VEL_ITERS.max(tb.len() * 2).min(64);
     let pos_iters = POS_ITERS.max(tb.len() / 2).min(16);
-    
+
     // Snapshots for the sweeps' convergence early-outs (reused every substep).
     let mut prev_vel = vec![DVec3::ZERO; tb.len()];
     let mut prev_ang = vec![DVec3::ZERO; tb.len()];
@@ -223,7 +223,7 @@ pub(super) fn step(
             }
             // Converged: the sweep moved nothing by more than the residual
             // tolerance (after at least one block solve, so chains are tight).
-            
+
             if iter >= 4 {
                 let mut delta = 0.0f64;
                 for (i, b) in tb.iter().enumerate() {
@@ -232,11 +232,9 @@ pub(super) fn step(
                         .max((b.ang - prev_ang[i]).length());
                 }
                 if delta < VEL_EPS {
-                    
                     break;
                 }
             }
-            
         }
         // One final normal-only pass so tilted-surface friction never leaves `vn < 0`.
         for c in &mut cm {

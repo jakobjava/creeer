@@ -157,7 +157,10 @@ pub fn cached(names: &[&str]) -> System {
     static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, System>>> =
         OnceLock::new();
     let key = names.join(",");
-    let mut cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new())).lock().expect("cache");
+    let mut cache = CACHE
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+        .lock()
+        .expect("cache");
     if let Some(sys) = cache.get(&key) {
         return sys.clone();
     }
