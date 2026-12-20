@@ -152,7 +152,6 @@ impl EnclosureRegistry {
         }
         let centres: Vec<DVec3> = lumps.iter().map(|l| l.centre).collect();
         let radii: Vec<f64> = lumps.iter().map(|l| l.radius_m).collect();
-        let __r0=std::time::Instant::now();
         let (coverage, per_lump_open) = measure_coverage(&centres, &radii, &cover);
         // Vent totals and the draft height.
         let (vent_in_area, vent_in_cd_area) = vent_totals(&inlet_vents);
@@ -169,7 +168,6 @@ impl EnclosureRegistry {
         // Lumps move into hearths by slot take (no unsafe, no dummy).
         let mut slots: Vec<Option<StackLump>> = lumps.into_iter().map(Some).collect();
         let mut enclosures: Vec<Enclosure> = Vec::new();
-        let __r1=std::time::Instant::now();
         for members in comps {
             if !members.iter().any(|&i| supported[i]) {
                 continue;
@@ -309,7 +307,6 @@ impl EnclosureRegistry {
                     radius_m: s.radius_m,
                 });
             }
-            let __hh=std::time::Instant::now();
             let hearth = Hearth::new(cfg, hlumps, reaction.clone(), emissivity);
             enclosures.push(Enclosure {
                 centres: members.iter().map(|&i| centres[i]).collect(),

@@ -46,7 +46,6 @@ impl World {
 
     pub(super) fn pass(&mut self, found: &[Found], anchors: &[anchor::Anchor]) -> Vec<Stepped> {
         let setup = crate::profile::start();
-        let __ps = std::time::Instant::now();
         // Groups: bodies joined by contacts, joints and struts, of those stepped now.
         let roots = self.roots(found);
         let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -173,10 +172,7 @@ impl World {
             .for_each(|(bodies, contacts, anchors, group, warm_out)| {
                 let _scope = creeer_core::profile::scope("physics: group");
                 let timer = crate::profile::start();
-                let __tg = std::time::Instant::now();
                 stepping::step(bodies, contacts, dt, group, warm_in, warm_out);
-                let __tge = std::time::Instant::now();
-                let __ta = std::time::Instant::now();
                 *anchors = anchor::after_step(bodies, group, contacts);
                 
                 

@@ -81,7 +81,6 @@ pub(super) fn step(
     warm_in: &WarmMap,
     warm_out: &mut Vec<(WarmKey, WarmEntry)>,
 ) {
-    let __tf = std::time::Instant::now();
     let mut tb: Vec<TgsBody> = bodies.iter().map(|b| TgsBody::from_body(b)).collect();
     // Share momentum with the added water once, before any substep; from here the
     // effective mass (dry + added) carries forces and impulses.
@@ -90,11 +89,8 @@ pub(super) fn step(
     }
     #[allow(clippy::cast_precision_loss)] // constant 4
     let h = dt / SUBSTEPS as f64;
-    let __tmb = std::time::Instant::now();
     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);
-    let __tmbe = std::time::Instant::now();
     
-    let __tj = std::time::Instant::now();
     let mut jts = joints::build_joints(&contacts.joints.list, h);
     let mut struts = struts::build_struts(&tb, &contacts.joints.struts);
     let mut grips = struts::build_grips(&contacts.joints.grips);
@@ -170,7 +166,6 @@ pub(super) fn step(
         return;
     }
 
-    let __tsub2 = std::time::Instant::now();
     let vel_iters = VEL_ITERS.max(tb.len() * 2).min(64);
     let pos_iters = POS_ITERS.max(tb.len() / 2).min(16);
     
@@ -181,21 +176,16 @@ pub(super) fn step(
     let mut prev_rot = vec![DQuat::IDENTITY; tb.len()];
     for sub in 0..SUBSTEPS {
         let last_sub = sub + 1 == SUBSTEPS;
-        let __tsub = std::time::Instant::now();
-        let __pb=std::time::Instant::now();
         for b in &mut tb {
             b.update_inertia();
             b.integrate_forces(h);
         }
-        let __tpre = std::time::Instant::now();
         for c in &mut cm {
             c.prepare_substep(&tb, h, last_sub);
         }
-        let __tw = std::time::Instant::now();
         for c in &mut cm {
             c.apply_warm_start(&mut tb);
         }
-        let __jp=std::time::Instant::now();
         for j in &mut jts {
             j.prepare_substep(&mut tb, h);
         }
@@ -208,7 +198,6 @@ pub(super) fn step(
         for g in &mut grips {
             g.prepare_substep(sub, SUBSTEPS, h);
         }
-        let __tvl = std::time::Instant::now();
         for iter in 0..vel_iters {
             for (i, b) in tb.iter().enumerate() {
                 prev_vel[i] = b.vel;
@@ -220,16 +209,12 @@ pub(super) fn step(
             for g in &mut grips {
                 g.solve_vel(&mut tb, h);
             }
-            let __t0 = std::time::Instant::now();
             for c in &mut cm {
                 c.solve_normal(&mut tb);
             }
-            let __t1 = std::time::Instant::now();
             for c in &mut cm {
                 c.solve_friction(&mut tb, h);
             }
-            let __t2 = std::time::Instant::now();
-            let __tj0=std::time::Instant::now();
             if jts.len() >= 2 && (iter % 4 == 0 || iter + 1 == vel_iters) {
                 joint_pos::solve_points_block(&mut jts, &mut tb, h, true);
             }
@@ -253,7 +238,6 @@ pub(super) fn step(
             }
             
         }
-        let __tfin = std::time::Instant::now();
         // One final normal-only pass so tilted-surface friction never leaves `vn < 0`.
         for c in &mut cm {
             c.solve_normal(&mut tb);
@@ -262,7 +246,6 @@ pub(super) fn step(
         // clamp friction to the new cap, then solve the joints once more, so the
         // substep's velocity solve ends consistent in contacts and joints alike
         // (not normal-last, joints-broken).
-        let __tsnap = std::time::Instant::now();
         for c in &mut cm {
             c.clamp_friction(&mut tb);
         }
@@ -319,18 +302,15 @@ pub(super) fn step(
                 }
             }
         }
-        let __tacc = std::time::Instant::now();
         for c in &mut cm {
             c.jn_total += c.jn;
         }
         for j in &mut jts {
             j.accumulate_totals();
         }
-        let __tip = std::time::Instant::now();
         for b in &mut tb {
             b.integrate_pose(h);
         }
-        let __tp = std::time::Instant::now();
         let mut __posfull = true;
         for _ in 0..pos_iters {
             for (i, b) in tb.iter().enumerate() {
@@ -351,7 +331,6 @@ pub(super) fn step(
                 break;
             }
         }
-        let __jpos=std::time::Instant::now();
         if !jts.is_empty() {
             for _ in 0..JOINT_POS_ITERS {
                 for (i, b) in tb.iter().enumerate() {

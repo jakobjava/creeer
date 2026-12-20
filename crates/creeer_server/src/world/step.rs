@@ -6,7 +6,6 @@ use super::*;
 impl ServerWorld {
     /// One step.
     pub fn step(&mut self) {
-        let __tot = std::time::Instant::now();
         let scope = profile::scope("machines");
         self.tick_machines();
         drop(scope);
@@ -17,8 +16,6 @@ impl ServerWorld {
         self.carry_before();
         self.chambers_before();
         self.mech_before();
-        let __pre = std::time::Instant::now();
-        let __ph = std::time::Instant::now();
         
         self.world.step();
         
@@ -32,15 +29,11 @@ impl ServerWorld {
         character::release(&mut self.world, &mut self.reactions);
         self.mech_after();
         self.carry_after();
-        let __dr = std::time::Instant::now();
         self.drag_strokes();
         
-        let __mid = std::time::Instant::now();
-        let __a = std::time::Instant::now();
         self.chambers_after();
         self.chambers_reservoir_after();
         
-        let __a = std::time::Instant::now();
         let scope = profile::scope("people");
         self.people_after(&pushes);
         drop(scope);
@@ -49,7 +42,6 @@ impl ServerWorld {
         drop(scope);
         
         self.tick += 1;
-        let __a = std::time::Instant::now();
         // Hot sites step at 10 Hz beside the tick (ADR-0016 multi-rate:
         // every sixth 60 Hz tick, the same 0.1 s island the research
         // budgets). Cold sites return at once (sleep rule in hot_site.rs).
@@ -64,23 +56,17 @@ impl ServerWorld {
         self.remember();
         drop(scope);
         
-        let __a = std::time::Instant::now();
         self.blows_fall();
         
-        let __a = std::time::Instant::now();
         self.fastenings_due();
         
-        let __a = std::time::Instant::now();
         self.tell_grips();
         
-        let __a = std::time::Instant::now();
         self.watch_failures();
         
         
-        let __ca = std::time::Instant::now();
         self.come_apart();
         
-        let __post = std::time::Instant::now();
         self.lay_resting();
         let scope = profile::scope("trees");
         self.trees_after_step();

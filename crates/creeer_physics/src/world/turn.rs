@@ -64,7 +64,6 @@ impl World {
 
     fn step_turned(&mut self) {
         let _scope = creeer_core::profile::scope("physics");
-        let __td = std::time::Instant::now();
         let found = self.detect_awake();
         
         let Plan {
