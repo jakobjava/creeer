@@ -64,10 +64,18 @@ impl World {
         #[allow(clippy::type_complexity)] // one group's parts, built side by side
         let mut contacts: Vec<(Vec<Contact>, Vec<Patch>, Vec<Measure>, Vec<Shape>)> =
             vec![(Vec::new(), Vec::new(), Vec::new(), Vec::new()); groups.len()];
+        let mut counts = vec![0; groups.len()];
+        for (a, ..) in found {
+            counts[group_of[*a]] += 1;
+        }
+        for ((list, _, measures, _), n) in contacts.iter_mut().zip(counts) {
+            list.reserve_exact(n);
+            measures.reserve_exact(n);
+        }
         let left = self.left_by_group(&groups, &group_of);
         let anchors = anchor::Index::new(anchors);
         let mut corners = [DVec3::ZERO; 4];
-        for (a, na, b, raw) in found {
+        for entry @ (a, na, b, raw) in found {
             let (a, na, b) = (*a, *na, *b);
             let (list, patches, measures, shapes) = &mut contacts[group_of[a]];
             // A ball against a box or a hull: measured to its closest point at every evaluation.
@@ -134,7 +142,7 @@ impl World {
                     }
                 }
             };
-            list.push(self.contact(&groups, &group_of, &anchors, (a, na, b, raw.clone()), law));
+            list.push(self.contact(&groups, &group_of, &anchors, entry, law));
         }
         // Step every group, in parallel, each borrowing its own bodies (in their order, as
         // its contacts number them): moving them out and back cost more than stepping 200
@@ -280,9 +288,10 @@ impl World {
         groups: &[Vec<usize>],
         group_of: &[usize],
         anchors: &anchor::Index<'_>,
-        (a, na, b, raw): Found,
+        (a, na, b, raw): &Found,
         law: Law,
     ) -> Contact {
+        let (a, na, b) = (*a, *na, *b);
         let member = |body: usize| {
             groups[group_of[body]]
                 .iter()
@@ -350,7 +359,7 @@ impl World {
         };
         contact.radius_a = raw.radius_a;
         contact.radius_b = raw.radius_b;
-        contact.bump = super::ground_rise::is_bump(&raw);
+        contact.bump = super::ground_rise::is_bump(raw);
         let kept = anchors.find((a, na), local_a, b);
         {
             // Every contact: anchor lies under A's surface point minus its carried stick

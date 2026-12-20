@@ -43,15 +43,15 @@ type Pair = ((usize, NodeId), Option<(usize, NodeId)>);
 /// as the square of the contacts (0.15 ms a tick for 400, F5).
 pub struct Index<'a> {
     anchors: &'a [Anchor],
-    by_pair: HashMap<Pair, Vec<usize>>,
+    by_pair: HashMap<Pair, Vec<(DVec3, usize)>>,
 }
 
 impl<'a> Index<'a> {
     /// The index of `anchors` (each pair's in their order).
     pub fn new(anchors: &'a [Anchor]) -> Self {
-        let mut by_pair: HashMap<Pair, Vec<usize>> = HashMap::new();
+        let mut by_pair: HashMap<Pair, Vec<(DVec3, usize)>> = HashMap::new();
         for (i, x) in anchors.iter().enumerate() {
-            by_pair.entry((x.a, x.b)).or_default().push(i);
+            by_pair.entry((x.a, x.b)).or_default().push((x.local_a, i));
         }
         Self { anchors, by_pair }
     }
@@ -63,10 +63,26 @@ impl<'a> Index<'a> {
         local_a: DVec3,
         b: Option<(usize, NodeId)>,
     ) -> Option<Kept> {
-        find(
-            self.by_pair.get(&(a, b))?.iter().map(|&i| &self.anchors[i]),
-            local_a,
-        )
+        // A squared distance can reject a candidate, but only rounded lengths
+        // decide the winner. Equal lengths keep the first point in input order.
+        let mut best = SAME_POINT;
+        let mut best_sq = f64::INFINITY;
+        let mut winner = None;
+        for &(point, i) in self.by_pair.get(&(a, b))? {
+            let sq = (point - local_a).length_squared();
+            if sq < best_sq {
+                let d = sq.sqrt();
+                if d < best {
+                    best = d;
+                    best_sq = sq;
+                    winner = Some(i);
+                    if d == 0.0 {
+                        break;
+                    }
+                }
+            }
+        }
+        winner.map(|i| self.anchors[i].kept)
     }
 }
 
@@ -86,15 +102,6 @@ pub fn bumps(anchors: &[Anchor]) -> HashMap<(usize, NodeId), Vec<(DVec3, f64)>> 
 /// bump: its points lie where a face's or an edge's grid puts them, centimetres apart, and
 /// come back to within rounding.
 pub const SAME_BUMP: f64 = 1.0e-4;
-
-/// The anchor among `candidates` (of the contact's pair) nearest its point, if one is near.
-fn find<'a>(candidates: impl Iterator<Item = &'a Anchor>, local_a: DVec3) -> Option<Kept> {
-    candidates
-        .map(|x| (x, (x.local_a - local_a).length()))
-        .filter(|(_, d)| *d < SAME_POINT)
-        .min_by(|p, q| p.1.total_cmp(&q.1))
-        .map(|(x, _)| x.kept)
-}
 
 /// The anchors after a group's step (moved where the contacts slid). `group` lists the
 /// global indices of the group's bodies.
@@ -149,5 +156,31 @@ impl Anchor {
             None => None,
         };
         Some(Self { a, b, ..*self })
+    }
+}
+
+#[test]
+fn indexed_lookup_matches_original_scan() {
+    let a = (0, 0);
+    let mut anchors = Vec::new();
+    for (i, x) in [SAME_POINT, -0.01, 0.01, 0.0, 0.0].into_iter().enumerate() {
+        anchors.push(Anchor {
+            a,
+            local_a: DVec3::X * x,
+            b: None,
+            kept: Kept(DVec3::splat(i as f64)),
+            bump: None,
+        });
+        let index = Index::new(&anchors);
+        for j in -40..=40 {
+            let at = DVec3::X * (j as f64 * 0.001);
+            let expected = anchors
+                .iter()
+                .map(|x| (x.kept, (x.local_a - at).length()))
+                .filter(|(_, d)| *d < SAME_POINT)
+                .min_by(|p, q| p.1.total_cmp(&q.1))
+                .map(|(kept, _)| kept);
+            assert_eq!(index.find(a, at, None), expected);
+        }
     }
 }

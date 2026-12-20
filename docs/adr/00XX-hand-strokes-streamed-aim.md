@@ -722,3 +722,34 @@ Gate still fails worst 10.542 ms against the 5 ms budget; remaining cost TGS vel
 sweeps over ~1600-1900 contacts x full non-convergent sweeps x 4 substeps. Blocked within
 the no-truncation/no-iteration-cut constraints; continued pursuit documented, never
 claimed success above budget.
+
+## Windows follow-up to round 13
+
+Based on 65487eb8. See ADR 0024 and ADR 0121 for the contact model and
+[Solver2D](https://box2d.org/posts/2024/02/solver2d/) for accumulated impulses.
+A diagnostic sweep had 1,693 points and 778 positive normal impulses. Keep
+testing every point every sweep. A separating point with no normal or
+tangential impulse has nothing to apply or undo. Cache the exact zero-matrix
+predicates on the body, refreshing rotational mobility on every inertia
+update. No changes to order, substeps, residuals or friction limits.
+
+A separate assembly change reserves the known number of contacts and
+measures, borrows the detection result and scans contiguous local points.
+A squared distance can reject a candidate because square root is monotone.
+Use the original rounded length for every possible improvement, so ties
+retain the earliest anchor. Compare with the original scan in a unit test.
+
+Native Windows release, serial saw drag, 31 ticks per run, 154 cells removed
+in 18 passes, 36 bytes/tick. Rows give worst and median in ms per run.
+Runs alternated base, candidate, candidate, base, base, candidate.
+
+| Change | Base | Candidate |
+|---|---|---|
+| Solver only | 14.525/9.534, 13.705/9.895, 14.123/9.871 | 12.928/9.223, 13.085/9.481, 13.453/9.449 |
+| Solver plus assembly, concurrent workers | 13.931/9.567, 16.956/10.419, 14.386/9.851 | 13.845/9.675, 15.288/9.464, 12.840/9.021 |
+
+Shared load makes the second comparison provisional. It cannot establish
+the incremental benefit of assembly alone. Physics library tests passed
+275 with four ignored. Drag tests passed 21 of 22. Worst tick in that run
+was 11.553 ms, median 8.461 ms. The 5 ms requirement remains open.
+These checks do not prove bit-for-bit equivalence of complete trajectories.
