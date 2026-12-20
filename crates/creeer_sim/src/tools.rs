@@ -25,6 +25,15 @@ pub const TABLE: &str = "tools.ron";
 /// catalogue swing test already accepts between built item and datum.
 pub const HEAD_MASS_TOLERANCE: f64 = 0.05;
 
+/// The kit pieces a row's creative key hands as a player-made tool, by
+/// name: haft, head, binding (row data, LAWS 7 — no tool name in code).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct KitMade {
+    pub haft: String,
+    pub head: String,
+    pub binding: String,
+}
+
 /// One hand tool as a spawn recipe (W3-4).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Recipe {
@@ -74,6 +83,12 @@ pub struct Recipe {
     /// mass. Absent on every single-head row.
     #[serde(default)]
     pub legs: Option<(f64, f64)>,
+    /// Its parts as the kit's pieces by name (haft, head, binding), assembled
+    /// through the one `bind_split` path a hand binding takes — a creative
+    /// key that hands the tool as a player makes it (row data; no tool is
+    /// named in code). Absent: the row's blocks build the tool.
+    #[serde(default)]
+    pub kit_made: Option<KitMade>,
     /// The radius of what strikes (m), for digging (G1.5) and its edge: a forged
     /// pick's point 3 mm, a shovel's blade 1 mm, a ground axe edge 10 µm, a saw's
     /// teeth 0.5 mm. Its head's hardness is its material law's, never this row's.
