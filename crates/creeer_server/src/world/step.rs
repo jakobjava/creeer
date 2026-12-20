@@ -55,6 +55,7 @@ impl ServerWorld {
         self.remember();
         drop(scope);
         self.blows_fall();
+        self.structural_tick();
         self.fastenings_due();
         self.tell_grips();
         self.watch_failures();

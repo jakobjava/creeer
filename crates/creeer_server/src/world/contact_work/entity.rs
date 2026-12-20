@@ -51,6 +51,7 @@ impl ServerWorld {
         edge_w: Option<DVec3>,
         lay: WorkLay,
     ) -> Option<WorkDone> {
+        self.mark_compound_dirty(id);
         let struck = match self.resolve_struck(id, at, way, &ray)? {
             Resolved::Struck(s) => *s,
             Resolved::ZeroAim => return Some(ZERO_DONE),

@@ -39,6 +39,7 @@ pub struct ServerWorld {
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
+    structural: solid_tick::StructuralTickState,
     ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
     tools: Vec<creeer_sim::tools::Recipe>,
@@ -74,41 +75,6 @@ impl ServerWorld {
             .enumerate()
             .map(|(i, id)| (*id, i))
             .collect();
-    }
-    fn add(&mut self, body: Body, player: Option<String>) -> EntityId {
-        let id = self.add_unlifted_as(body, player);
-        let index = self.index(id).expect("just added");
-        self.lift_clear(index);
-        id
-    }
-    fn add_unlifted(&mut self, body: Body) -> EntityId {
-        self.add_unlifted_as(body, None)
-    }
-    pub(super) fn alloc_id(&mut self) -> EntityId {
-        let id = EntityId(self.next_id);
-        self.next_id += 1;
-        id
-    }
-    pub(super) fn add_unlifted_with_id(&mut self, body: Body, id: EntityId) -> EntityId {
-        let idx = self.ids.len();
-        self.world.add(body);
-        self.index.insert(id, idx);
-        self.ids.push(id);
-        self.players.push(None);
-        id
-    }
-    fn add_unlifted_as(&mut self, body: Body, player: Option<String>) -> EntityId {
-        let id = EntityId(self.next_id);
-        self.next_id += 1;
-        let idx = self.ids.len();
-        self.world.add(body);
-        self.index.insert(id, idx);
-        self.ids.push(id);
-        if player.is_some() {
-            self.people.insert(id, people::Person::default());
-        }
-        self.players.push(player);
-        id
     }
     /// `player`'s avatar: the one they left, or a new one at the spawn point (its look chosen once, G1.3e).
     pub fn avatar_of(&mut self, player: &str) -> EntityId {
@@ -257,6 +223,7 @@ mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
 #[cfg(test)]
 mod hot_work_tests;
+mod ids;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
@@ -319,10 +286,13 @@ mod regions;
 mod rim_tests;
 mod server_world;
 pub mod site;
+mod solid_tick;
 #[cfg(test)]
 mod solid_wire_tests;
 mod solids;
 mod solids_sever;
+#[cfg(test)]
+mod solids_sever_load_tests;
 #[cfg(test)]
 mod solids_sever_tests;
 mod spawn;
@@ -359,6 +329,7 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_junction;
 mod trees_rooted;
 mod trees_rooted_body;
 #[cfg(test)]

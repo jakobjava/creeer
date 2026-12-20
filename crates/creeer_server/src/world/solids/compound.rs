@@ -222,6 +222,7 @@ impl ServerWorld {
             self.clamp_rooted_body(root);
         }
         self.changed.push(root);
+        self.mark_compound_dirty(root);
         self.refresh_compound_cache(root);
         true
     }

@@ -45,8 +45,23 @@ impl SolidBody {
         load_at: DVec3,
         axis: DVec3,
     ) -> Vec<Severance> {
+        self.structural_severances_stations(law, axis, &|_s| (weight_n, load_at))
+    }
+
+    /// Same sweep as [`structural_severances`] with the load priced per
+    /// station: `loads(s)` is the `(weight_n, load_at)` pair of everything
+    /// above the station plane at `s` (m along `axis`), so a column's own
+    /// weight prices its lower sections fully and its crown hardly at all
+    /// (ADR-0071 D3 stem stations). The mechanism — stations, plastic
+    /// block, tension-side-first order, split-moment stop — is unchanged.
+    pub fn structural_severances_stations(
+        &self,
+        law: &MatterLaw,
+        axis: DVec3,
+        loads: &dyn Fn(f64) -> (f64, DVec3),
+    ) -> Vec<Severance> {
         let axis = axis.normalize_or_zero();
-        if axis == DVec3::ZERO || !weight_n.is_finite() || weight_n <= 0.0 {
+        if axis == DVec3::ZERO {
             return Vec::new();
         }
         let cells = self.cells();
@@ -99,6 +114,10 @@ impl SolidBody {
             let Some(sec) = slice_section_of(straddling.into_iter(), plane_p, axis) else {
                 continue;
             };
+            let (weight_n, load_at) = loads(s);
+            if !weight_n.is_finite() || weight_n <= 0.0 {
+                continue;
+            }
             let load2 = project(load_at, &sec);
             if sec.utilisation(weight_n, load2, law.f_m_par, law.f_c_par) < 1.0 {
                 continue;

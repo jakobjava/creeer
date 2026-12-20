@@ -53,6 +53,7 @@ impl ServerWorld {
         solid: SolidBody,
         cut: Option<SolidCut>,
     ) -> (usize, DVec3) {
+        self.mark_compound_dirty(id);
         if self.solids.piece_pose.contains_key(&id) || self.is_compound(id) {
             return (self.commit_solid_compound(id, solid), DVec3::ZERO);
         }

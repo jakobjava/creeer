@@ -279,6 +279,7 @@ impl ServerWorld {
             .map(|(by, u)| (*by, u.clone()))
             .collect();
         for (by, u) in due {
+            self.mark_compound_dirty(u.part);
             self.building.under_way.remove(&by);
             self.building.hammer.remove(&by);
             if u.work == Work::Bind {
