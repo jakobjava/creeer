@@ -49,7 +49,10 @@ struct Entry {
 }
 
 /// The per-entity cache of conduction lumps and the sliding pairs that
-/// booked heat into them (runtime only; never saved).
+/// booked heat into them. The lump cache is runtime only; the sliding-pair
+/// gate's partners ride the save (`HTID`, version 39) so a hot pair that
+/// still touches after a load keeps its dissipated work in the surfaces
+/// until the pair separates.
 #[derive(Debug, Default)]
 pub(crate) struct Inward {
     lumps: std::collections::BTreeMap<EntityId, Entry>,
@@ -86,6 +89,24 @@ impl Inward {
     /// `id` slid against matter that is not a solid partner this tick.
     pub(crate) fn record_slid(&mut self, id: EntityId) {
         self.slid.insert(id);
+    }
+
+    /// The gate's partners as save pairs (solid id, partner ids): every
+    /// solid that slid against solids since it last equilibrated.
+    pub(crate) fn partners_saved(&self) -> Vec<(u32, Vec<u32>)> {
+        self.partners
+            .iter()
+            .map(|(id, vec)| (id.0, vec.iter().map(|p| p.0).collect()))
+            .collect()
+    }
+
+    /// Restores the gate's partners after a load (the cache rebuilds from
+    /// the saved heat state itself, never from this).
+    pub(crate) fn restore_partners(&mut self, pairs: Vec<(u32, Vec<u32>)>) {
+        self.partners = pairs
+            .into_iter()
+            .map(|(id, vec)| (EntityId(id), vec.into_iter().map(EntityId).collect()))
+            .collect();
     }
 }
 

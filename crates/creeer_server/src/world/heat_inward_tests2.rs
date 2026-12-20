@@ -189,3 +189,122 @@ fn a_hot_loose_solid_keeps_its_conducted_state_across_save_and_load() {
         "restore replays bit for bit"
     );
 }
+
+#[test]
+fn a_hot_sliding_pair_still_touching_keeps_the_gate_across_save_and_load() {
+    // The gate's partners rode runtime-only state, so a hot pair saved while still
+    // touching came back with the gate open and migrated inward while touching
+    // (REVIEW blocker). The partners ride the save (`HTID`, version 39) now; this
+    // test slides a real pair by contact physics, saves mid-contact, and replays.
+    let mut w = crate::world::tests::world();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let board = add_solid(
+        &mut w,
+        lump(DVec3::new(2.0, 0.05, 2.0), "granite", 2700.0),
+        feet + up * 0.05,
+        up,
+    );
+    let block = add_solid(
+        &mut w,
+        lump(DVec3::splat(0.10), "granite", 2700.0),
+        feet + up * (0.05 + 0.10 + 0.05),
+        up,
+    );
+    for _ in 0..60 {
+        w.step();
+    }
+    let i = w.index(block).expect("the block");
+    w.world.bodies[i].structure.velocity[0] = east * 1.0;
+    for _ in 0..40 {
+        w.step();
+    }
+    assert!(w.bodies_contact(block, board), "the pair rests touching");
+    assert!(w.heat_live.friction.booked_j > 0.0, "the slide booked heat");
+    let snap = |w: &ServerWorld| -> (u64, u64, u64, u64) {
+        let b = w.solids.bodies[&block].heat;
+        let d = w.solids.bodies[&board].heat;
+        (
+            b.surface_k.to_bits(),
+            b.core_k.to_bits(),
+            d.surface_k.to_bits(),
+            d.core_k.to_bits(),
+        )
+    };
+    let saved_bits = snap(&w);
+    let bytes = w.to_save().to_bytes();
+    let save = creeer_sim::save::Save::from_bytes(&bytes).expect("reads");
+    assert!(
+        save.slid_partners.iter().any(|(id, _)| *id == block.0),
+        "the sliding pair's gate is saved"
+    );
+    let restore = |bytes: &[u8]| -> ServerWorld {
+        ServerWorld::from_save(
+            w.data.clone(),
+            creeer_sim::save::Save::from_bytes(bytes).expect("reads"),
+            w.terrain.clone(),
+        )
+    };
+    let mut loaded = restore(&bytes);
+    let mut again = restore(&bytes);
+    // While the pair still touches, the gate stays closed after the load too: the
+    // dissipated work stays in the surfaces (no inward migration while touching).
+    for _ in 0..100 {
+        w.step();
+        loaded.step();
+        again.step();
+    }
+    assert!(
+        w.bodies_contact(block, board),
+        "uninterrupted still touches"
+    );
+    assert!(loaded.bodies_contact(block, board), "loaded still touches");
+    // Touching: no inward migration while the pair still touches (the surface may
+    // re-book equally in both twins; the core never warms, in either).
+    let core_bits = |w: &ServerWorld| -> (u64, u64) {
+        let b = w.solids.bodies[&block].heat;
+        let d = w.solids.bodies[&board].heat;
+        (b.core_k.to_bits(), d.core_k.to_bits())
+    };
+    assert_eq!(
+        core_bits(&loaded),
+        (saved_bits.1, saved_bits.3),
+        "touching: the gate holds after load"
+    );
+    assert_eq!(
+        core_bits(&w),
+        (saved_bits.1, saved_bits.3),
+        "touching: uninterrupted holds too"
+    );
+    assert_eq!(snap(&loaded), snap(&w), "twins replay alike while touching");
+    // Separate the pair: inward migration starts once they no longer touch.
+    let launch = up * 3.0 + east * 6.0;
+    for twin in [&mut w, &mut loaded, &mut again] {
+        let i = twin.index(block).expect("the block");
+        twin.world.bodies[i].structure.velocity[0] = launch;
+    }
+    let mut separated = false;
+    for _ in 0..300 {
+        w.step();
+        loaded.step();
+        again.step();
+        if !w.bodies_contact(block, board) {
+            separated = true;
+        }
+    }
+    assert!(separated, "the pair separates");
+    let final_bits = snap(&loaded);
+    assert_eq!(
+        snap(&w),
+        final_bits,
+        "uninterrupted and loaded replay alike"
+    );
+    assert_eq!(snap(&again), final_bits, "restore replays bit for bit");
+    let b = loaded.solids.bodies[&block].heat;
+    assert!(
+        b.core_k.to_bits() > saved_bits.1,
+        "inward migration ran after the separation"
+    );
+    let _ = east;
+}

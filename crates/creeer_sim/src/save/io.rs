@@ -20,7 +20,8 @@ impl Save {
             + u64::from(!self.built.is_empty())
             + u64::from(!self.mech.is_empty())
             + u64::from(!self.solids.is_empty())
-            + u64::from(!self.hearths.is_empty());
+            + u64::from(!self.hearths.is_empty())
+            + u64::from(!self.slid_partners.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -77,6 +78,9 @@ impl Save {
         if !self.hearths.is_empty() {
             section(&mut w, b"HOTS", &hots::hearths_bytes(&self.hearths));
         }
+        if !self.slid_partners.is_empty() {
+            section(&mut w, b"HTID", &slid_partners_bytes(&self.slid_partners));
+        }
         w.finish()
     }
 
@@ -91,4 +95,37 @@ impl Save {
             _ => Err(SaveError::NotASave),
         }
     }
+}
+
+/// The sliding-pair gate's solid partners as `HTID` section bytes: per solid its id and its
+/// partner ids (version 39; written only when a pair ever slid, empty otherwise).
+fn slid_partners_bytes(pairs: &[(u32, Vec<u32>)]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.varint(pairs.len() as u64);
+    for (id, partners) in pairs {
+        w.u32(*id);
+        w.varint(partners.len() as u64);
+        for p in partners {
+            w.u32(*p);
+        }
+    }
+    w.finish()
+}
+
+/// Reads `HTID` section bytes back.
+pub(super) fn slid_partners_from(bytes: &[u8]) -> Result<Vec<(u32, Vec<u32>)>, DecodeError> {
+    let mut r = Reader::new(bytes);
+    let n = r.count(1)?;
+    let mut pairs = Vec::with_capacity(n.min(4096));
+    for _ in 0..n {
+        let id = r.u32()?;
+        let m = r.count(1)?;
+        let mut partners = Vec::with_capacity(m.min(4096));
+        for _ in 0..m {
+            partners.push(r.u32()?);
+        }
+        pairs.push((id, partners));
+    }
+    r.end()?;
+    Ok(pairs)
 }

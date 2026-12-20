@@ -1,5 +1,9 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 39** (heat inward sliding-pair gate): as 38, plus optional `HTID` — each solid
+//! that slid against solids since it last equilibrated, and those partners (the `heat_inward`
+//! gate, server bookkeeping; no protocol change, nothing replicated). Older saves carry none
+//! and load with the gate open (pre-39 worlds never gated).
 //! **Version 38** (GS-9 rooted materialisation): as 37, plus trailing `TREE` roots (tree, rooted compound root entity, last notch height (m), root anchor in the root piece frame (m)) so a touched standing stem comes back as the rooted compound it was played on; `TREE` cuts and the `SOLI` standing specs are written empty (a standing stem's shape rides `SOLI` bodies like every solid's) and `TREE` trunks writes 0 (no static trunk tail any more). Older saves' standing specs and cut summaries migrate at load into rooted compounds (the one migration place, server `persist`).
 //! **Version 37** (GS-13 powered heads): as 36, plus each `MECH` `Saw` trails its tooth pitch (m) and head material id, each `Cam` its hammer head's material id (protocol 62; entered 36/61 on the branch above g3's 35/60, renumbered at merge above g3's 36/61 -- g3's 36 is fire step 9's `HOTS`, gate `>= 37`). Older heads were catalogue hardened steel at the reference pitch, read as such.
 //! **Version 36** (fire step 9): as 35, plus optional `HOTS` — each live hearth's exact continuation state by bed entity (`save/hots.rs`); older saves carry none and rebuild from bulks (no protocol change; renumbered from branch 35 above g3's GS-3 35).
@@ -101,8 +105,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (38: GS-9 rooted trees on 37; see header).
-pub const VERSION: u32 = 38;
+/// The version this game writes (39: heat inward gate on 38; see header).
+pub const VERSION: u32 = 39;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -149,6 +153,11 @@ pub struct Save {
     pub solids: SavedSolids,
     /// Each live hearth's exact continuation state (version 35).
     pub hearths: Vec<SavedHearth>,
+    /// The sliding-pair gate's solid partners (version 39, optional `HTID`): a solid's
+    /// partners since it last equilibrated, kept so a hot pair that still touches after a
+    /// load keeps its dissipated work in the surfaces until the pair separates
+    /// (`world/heat_inward.rs`); older saves carry none and rebuild cold-gated.
+    pub slid_partners: Vec<(u32, Vec<u32>)>,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -218,6 +227,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         mech: SavedMech::default(),
         solids: SavedSolids::default(),
         hearths: Vec::new(),
+        slid_partners: Vec::new(),
     })
 }
 
@@ -235,6 +245,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut mech_sec = None;
     let mut soli = None;
     let mut hots = None;
+    let mut htid = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -255,6 +266,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"MECH" => mech_sec = Some(body),
             b"SOLI" => soli = Some(body),
             b"HOTS" => hots = Some(body),
+            b"HTID" => htid = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -332,6 +344,12 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(b) => hots::hearths_from(b)?,
         None => Vec::new(),
     };
+    // Version 39+: the sliding-pair gate's partners. Older saves carry no section
+    // and load with the gate open (they never gated; the limit is the ADR's).
+    let slid_partners = match htid {
+        Some(b) => io::slid_partners_from(b)?,
+        None => Vec::new(),
+    };
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -358,6 +376,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         mech,
         solids,
         hearths,
+        slid_partners,
     })
 }
 
