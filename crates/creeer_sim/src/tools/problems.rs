@@ -1,7 +1,7 @@
 //! The catalogue's row problems (ADR-0027): every row checked against its
 //! model, its stated masses and its one working end, named per row.
 
-use super::{Class, Entry, Recipe, HEAD_MASS_TOLERANCE};
+use super::{Class, Entry, HEAD_MASS_TOLERANCE, Recipe};
 
 /// What is wrong with the recipes against the models and materials: each must have
 /// a tool's model, a head lighter than the whole, a grip and a carry within its
