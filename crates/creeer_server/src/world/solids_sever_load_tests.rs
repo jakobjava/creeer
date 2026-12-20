@@ -63,9 +63,6 @@ fn hang_until(w: &mut ServerWorld, root: EntityId, force: DVec3, ticks: u64) -> 
 
 #[test]
 fn load_driven_bond_failure_severs_supported_and_loose_twins_in_world_steps() {
-    let mut w = world();
-    let (feet, east, _north, up) = flat_spot(&w);
-    let _ = (feet, east, up);
     // Supported twin: clamped foot, weak bond, hang load.
     let mut sup = world();
     let (root_s, branch_s, up_s) = airborne(&mut sup, 3.0);

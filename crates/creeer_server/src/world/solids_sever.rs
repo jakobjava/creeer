@@ -33,7 +33,6 @@ impl ServerWorld {
             return 0;
         };
         let severances = solid.structural_severances(&law, weight_n, load_at, axis);
-        eprintln!("DBG sev count={} law={law:?} w={weight_n} load={load_at:?} axis={axis:?}", severances.len());
         if severances.is_empty() {
             return 0;
         }

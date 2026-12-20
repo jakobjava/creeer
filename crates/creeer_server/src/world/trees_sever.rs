@@ -254,7 +254,6 @@ impl ServerWorld {
             let area = std::f64::consts::PI * r_base * r_base;
             let section = area * r_base / 4.0;
             let stress = force.length() / area + moment.length() / section;
-            eprintln!("JUNC stress={stress} bs={} over={}", bond.break_stress, bond.over_ticks);
             if stress > bond.break_stress {
                 let over = bond.over_ticks.saturating_add(1);
                 self.solids.bonds[bi].over_ticks = over;
