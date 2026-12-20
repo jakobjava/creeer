@@ -238,6 +238,12 @@ impl IslandSolver {
         !self.sleep.asleep()
     }
 
+    /// Wakes its sleep (a change outside the network's own inputs: a caller that must keep
+    /// stepping a slowly equilibrating island).
+    pub(crate) fn wake(&mut self) {
+        self.sleep.wake();
+    }
+
     /// One step of `dt`, or none if it sleeps.
     pub fn step(&mut self, c: &Context<'_>, dt: f64) -> Option<Outcome> {
         if self.sleeping(c) {

@@ -17,6 +17,8 @@ use creeer_sim::fuel::{FuelLump, equiv_radius};
 use creeer_sim::items::kit::Densities;
 use std::collections::BTreeMap;
 
+mod sync;
+
 /// Quantised-centre scale for the rebuild key (2 cm grid, m).
 const KEY_QUANTUM_PER_M: f64 = 50.0;
 /// Quantised radius for the matter key (cm): mass changes cross a
@@ -75,23 +77,13 @@ impl ServerWorld {
             return;
         };
         self.enclosure_rebuild_clusters(&densities);
-        let mut syncs: Vec<(EntityId, creeer_sim::heat_state::SolidHeat)> = Vec::new();
         for cluster in &mut self.heat_live.clusters {
             if cluster.registry.is_empty() {
                 continue;
             }
             let _ = cluster.registry.step(step_dt);
-            let lookup: Vec<(DVec3, EntityId)> =
-                cluster.centres.iter().map(|(e, c)| (*c, *e)).collect();
-            for enc in cluster.registry.enclosures() {
-                let h = enc.hearth();
-                for (centre, hl) in enc.centres().iter().zip(&h.lumps) {
-                    if let Some(&(_, entity)) = lookup.iter().find(|(c, _)| c == centre) {
-                        syncs.push((entity, hl.lump.heat_state()));
-                    }
-                }
-            }
         }
+        let syncs = self.enclosure_synced_states();
         for (entity, heat) in syncs {
             if let Some(solid) = self.solids.bodies.get_mut(&entity) {
                 solid.heat = heat;

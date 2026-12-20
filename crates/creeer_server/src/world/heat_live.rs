@@ -16,6 +16,9 @@ use creeer_net::entity::EntityId;
 use creeer_sim::mech_world::ChamberFlow;
 use std::collections::BTreeMap;
 
+#[path = "heat_inward.rs"]
+pub(super) mod heat_inward;
+
 /// Ambient air (K): the thermal reference every hearth states.
 pub(super) const AMBIENT_K: f64 = 293.15;
 /// Ambient pressure (Pa).
@@ -53,6 +56,8 @@ pub(super) struct HeatLive {
     pub(super) clusters: Vec<super::heat_live_enclosure::Cluster>,
     /// Parked-style credit (s) toward the next 1 s enclosure step.
     pub(super) enclosure_credit_s: f64,
+    /// Cached internal-conduction lumps per solid (`heat_inward.rs`).
+    pub(super) inward: self::heat_inward::Inward,
 }
 
 impl HeatLive {
@@ -69,6 +74,7 @@ impl HeatLive {
             shaft_bound: BTreeMap::new(),
             clusters: Vec::new(),
             enclosure_credit_s: 0.0,
+            inward: self::heat_inward::Inward::default(),
         }
     }
 }
