@@ -35,23 +35,14 @@ impl ServerWorld {
             Some(Item::Piece(p, _)) => Ok(p),
             _ => Err(format!("the kit has no {name}")),
         };
-        let (haft, mut flake, bast) = (
+        let (haft, flake, bast) = (
             piece("axe haft")?,
             piece("chert flake")?,
             piece("bast strip")?,
         );
         let densities = self.items.densities.as_ref().ok_or("no materials")?;
-        // The kit flake's edge, as a chipped margin leaves it: along its
-        // long side, as sharp as the rock's grain lets it be.
-        let grain = densities
-            .breaks(&flake.material)
-            .ok_or("the flake is no rock")?
-            .grain;
-        flake.edge = Some(creeer_sim::items::Edge {
-            angle: creeer_sim::making::FLAKE_ANGLE,
-            length: flake.form.extents()[0],
-            radius: (0.5 * grain).max(1e-9),
-        });
+        // The flake's edge is its shape's own (the kit makes it so, LAWS 4):
+        // no recipe names a working end here.
         let strength = densities
             .strength(&bast.material)
             .ok_or("a binding of what?")?;

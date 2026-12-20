@@ -246,3 +246,11 @@ pub(super) fn fist() -> crate::world::locked_head::LockedHead {
         mark_style: None,
     }
 }
+
+#[cfg(test)]
+#[path = "supplied_made_equiv_tests.rs"]
+mod supplied_made_equiv_tests;
+
+#[cfg(test)]
+#[path = "scratch_probe.rs"]
+mod scratch_probe;

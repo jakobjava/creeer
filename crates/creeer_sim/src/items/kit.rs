@@ -191,6 +191,15 @@ impl Densities {
                 kit.name
             ));
         }
+        // A solid rock thin enough carries the knapped margin its shape gives
+        // it (LAWS 4/7: the face you see is the face that strikes, named by no
+        // recipe) — a supplied flake and a knapped one are the same matter.
+        if piece.edge.is_none()
+            && piece.working.is_none()
+            && let Some(breaks) = self.breaks(&kit.material)
+        {
+            piece.edge = crate::making::stone_margin(form, breaks.grain);
+        }
         Ok(Item::Piece(piece, Vec::new()))
     }
 }

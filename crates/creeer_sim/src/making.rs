@@ -70,6 +70,22 @@ pub fn edge_of(solid: &SolidBody, grain_m: f64) -> Option<Edge> {
     })
 }
 
+/// A pristine stone piece's knapped margin, from its shape alone (LAWS 4: the
+/// face you see is the face that strikes; LAWS 7: no recipe names it) —
+/// [`edge_of`]'s thin branch, with no scar to steepen it: thin grainless rock
+/// carries the keen flake margin along its long side, as sharp as half its
+/// grain; anything thicker stays blunt, as its shape says. `grain_m` (m) is
+/// the rock's grain from the packs; loose ground and metals are not rocks
+/// (`Breaks`) and never reach this.
+pub fn stone_margin(form: Form, grain_m: f64) -> Option<Edge> {
+    let ext = form.extents();
+    (ext[2] < 0.35 * ext[0]).then_some(Edge {
+        angle: FLAKE_ANGLE,
+        length: ext[0],
+        radius: (0.5 * grain_m).max(SHARPEST),
+    })
+}
+
 /// `solid` as a [`Piece`] of the same mass: its bounds lump scaled so
 /// the lump's volume is the solid's (scale 1 for an untouched lump;
 /// a few percent otherwise), with [`edge_of`]'s edge.
