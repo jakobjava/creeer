@@ -269,6 +269,7 @@ impl TgsContact {
         }
     }
 
+    #[inline]
     pub fn solve_normal(&mut self, tb: &mut [TgsBody]) {
         if self.kn <= 0.0 {
             return;
@@ -276,6 +277,10 @@ impl TgsContact {
         let va = tb[self.a].point_vel(self.arm_a);
         let vb = self.b.map_or(DVec3::ZERO, |b| tb[b].point_vel(self.arm_b));
         let vn = self.normal.dot(va - vb);
+        // A separating point with no accumulated impulse has nothing to release.
+        if vn >= self.vel_bias && self.jn == 0.0 && self.jt1 == 0.0 && self.jt2 == 0.0 {
+            return;
+        }
         let djn = self.kn * (self.vel_bias - vn);
         let old_jn = self.jn;
         self.jn = (old_jn + djn).max(0.0);

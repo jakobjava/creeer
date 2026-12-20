@@ -14,6 +14,9 @@ pub(super) struct TgsBody {
     pub mass: f64,
     pub inv_mass: f64,
     pub has_added: bool,
+    // These matrix predicates are shared by every impulse until the next inertia update.
+    translates: bool,
+    rotates: bool,
     /// `(m·I + M)⁻¹` masked by `free_t`: the inverse effective mass (dry plus added water).
     pub inv_mass_mat: DMat3,
     /// `(m·I + M)⁻¹` unmasked, for the momentum exchange with the added water.
@@ -134,6 +137,8 @@ impl TgsBody {
             mass,
             inv_mass,
             has_added,
+            translates: inv_mass_mat != DMat3::ZERO,
+            rotates: false,
             inv_mass_mat,
             eff_inv,
             added_momentum,
@@ -177,6 +182,7 @@ impl TgsBody {
     pub fn update_inertia(&mut self) {
         if self.inv_inertia_local == DMat3::ZERO {
             self.inv_inertia_world = DMat3::ZERO;
+            self.rotates = false;
             return;
         }
         let r = DMat3::from_quat(self.rot);
@@ -187,6 +193,7 @@ impl TgsBody {
             iw.y_axis * m * m.y,
             iw.z_axis * m * m.z,
         );
+        self.rotates = self.inv_inertia_world != DMat3::ZERO;
     }
 
     #[inline]
@@ -210,27 +217,27 @@ impl TgsBody {
 
     #[inline]
     pub fn apply_impulse(&mut self, imp: DVec3, arm: DVec3) {
-        if self.inv_mass_mat != DMat3::ZERO {
+        if self.translates {
             self.vel += self.inv_mass_mat * imp;
         }
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             self.ang += self.inv_inertia_world * arm.cross(imp);
         }
     }
 
     #[inline]
     pub fn apply_ang_impulse(&mut self, ang_imp: DVec3) {
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             self.ang += self.inv_inertia_world * ang_imp;
         }
     }
 
     #[inline]
     pub fn apply_pos_impulse(&mut self, imp: DVec3, arm: DVec3) {
-        if self.inv_mass_mat != DMat3::ZERO {
+        if self.translates {
             self.pos += self.inv_mass_mat * imp;
         }
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             let dtheta = self.inv_inertia_world * arm.cross(imp);
             if dtheta.length_squared() > 1e-30 {
                 self.rot = (DQuat::from_scaled_axis(dtheta) * self.rot).normalize();
@@ -240,7 +247,7 @@ impl TgsBody {
 
     #[inline]
     pub fn apply_ang_pos_impulse(&mut self, ang_imp: DVec3) {
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             let dtheta = self.inv_inertia_world * ang_imp;
             if dtheta.length_squared() > 1e-30 {
                 self.rot = (DQuat::from_scaled_axis(dtheta) * self.rot).normalize();
@@ -313,7 +320,7 @@ impl TgsBody {
 
     pub fn step_free(&mut self, h: f64) {
         let spin = self.planet_spin();
-        if self.inv_mass_mat != DMat3::ZERO {
+        if self.translates {
             let a0 = self.linear_accel(self.pos, self.vel);
             let v_half = self.vel + a0 * (0.5 * h);
             self.pos += v_half * (h * self.free_t);
@@ -321,7 +328,7 @@ impl TgsBody {
             self.vel = v_half + self.linear_accel(self.pos, v_pred) * (0.5 * h);
             self.apply_drag(h);
         }
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             let t0 = self.torque + frame_torque(self.ang, self.rot, self.inertia_local, spin);
             self.ang += self.inv_inertia_world * (t0 * (0.5 * h));
             self.rotate_pose(h);
@@ -333,11 +340,11 @@ impl TgsBody {
 
     pub fn integrate_forces(&mut self, h: f64) {
         let spin = self.planet_spin();
-        if self.inv_mass_mat != DMat3::ZERO {
+        if self.translates {
             self.vel += self.linear_accel(self.pos, self.vel) * h;
             self.apply_drag(h);
         }
-        if self.inv_inertia_world != DMat3::ZERO {
+        if self.rotates {
             let t = self.torque + frame_torque(self.ang, self.rot, self.inertia_local, spin);
             self.ang += self.inv_inertia_world * (t * h);
         }
@@ -350,7 +357,7 @@ impl TgsBody {
             let dw = self.ang - d.angular;
             let u = [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z];
             let f: [f64; 6] = std::array::from_fn(|r| (0..6).map(|c| d.matrix[r][c] * u[c]).sum());
-            if self.inv_mass_mat != DMat3::ZERO {
+            if self.translates {
                 let df = DVec3::new(f[0], f[1], f[2]);
                 let diag = DVec3::new(d.matrix[0][0], d.matrix[1][1], d.matrix[2][2]);
                 if self.has_added {
@@ -362,7 +369,7 @@ impl TgsBody {
                     self.vel -= df * (h * self.inv_mass) * scale * self.free_t;
                 }
             }
-            if self.inv_inertia_world != DMat3::ZERO {
+            if self.rotates {
                 let dtq = DVec3::new(f[3], f[4], f[5]);
                 let dw_imp = self.inv_inertia_world * (dtq * h);
                 let diag = DVec3::new(d.matrix[3][3], d.matrix[4][4], d.matrix[5][5]);
@@ -378,7 +385,7 @@ impl TgsBody {
     }
 
     pub fn integrate_pose(&mut self, h: f64) {
-        if self.inv_mass_mat != DMat3::ZERO {
+        if self.translates {
             self.pos += self.vel * (h * self.free_t);
         }
         self.rotate_pose(h);
