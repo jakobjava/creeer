@@ -17,14 +17,6 @@ impl ServerWorld {
         self.chambers_before();
         self.mech_before();
         self.world.step();
-        if std::env::var("SLOTDUMP").is_ok() {
-            let __sl = creeer_physics::profile::take();
-            for ((s, n), &v) in creeer_physics::profile::NAMES.iter().zip(__sl.iter()) {
-                if v > 0 {
-                    eprintln!("SLOT {} {}", n, v);
-                }
-            }
-        }
         self.book_friction_heat();
         // (Elements the step appended by splitting a compressed member take their wood
         // before anything reads the records this tick.)
