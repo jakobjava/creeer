@@ -662,3 +662,41 @@ cost on freshly severed fragment islands (many patch contacts between detailed
 cut surfaces, full non-convergent sweeps) on any contact path - strike, powered
 or drag pay it on the same blank. Every tick including the 1 Hz enclosure tick
 now fits except the physics sweeps themselves.
+
+## Round-12 addendum (physics owner: faster generic contact solving, intact results)
+
+Re-verified the workload before designing: raw contacts 1300-1906 per group step on the
+gate scene (probe, reverted); the main group carries ~1690-1944 manifold contacts with
+world-body pairs (2,21)=478, (21,23)=308, (2,23)=290 of them; 875 of 1693 contacts share
+one normal bucket (quantised 1e-3) - the coplanar multiplication between carved surfaces is
+real - but exact duplicates (same pair, same local point bits, same normal bits) are only
+53-131 of ~1700-1944 (~5%). Full sweeps end just above VEL_EPS: full-loop residuals
+2e-5..5e-4 m/s, oscillating members 12/14 of 22, so the early-out nearly fires but never
+inside 44 sweeps x 4 substeps; no threshold touched.
+
+Implemented, result-preserving (physics crate 274/0 green before and after):
+- **Exact redundancy in the velocity sweeps:** the convergence snapshots (`prev_vel`,
+  `prev_ang`) were copied at the top of every sweep although the check reads them only from
+  the fourth sweep on; the copies now happen exactly when the check can run, values
+  identical by construction.
+- **Differential tests through the cut** (`world/drag_diff_tests.rs`, 3/3 green):
+  a partial cut keeps its support and rests under a millimetre with mass still; a through
+  cut severs with the removed mass inside the kerf band and the rest conserved; resting
+  supports hold still (stacked slabs, <2 mm over 180 ticks).
+
+Measured again and rejected (no gain separable from run-to-run spread on this shared
+machine, bit-identical either way): warm-bucket scratch maps reused across manifold builds
+(future-improvements row 331's own "measure first" - measured, not implicated), per-contact
+shape-clone dedupe in the pass assembly, per-pair contact caps and bucketing (round 11).
+
+Gate rerun after the physics-owner changes, isolated serial single test: **worst 11.339 ms,
+median 8.779 ms** (round-11 after-fix 11.501/8.926; reviewer serial-alone 11.269-14.352
+across rounds) - still above the 5 ms budget, unchanged assert/blank/31 ticks/154 cells.
+The remaining cost is the TGS velocity sweeps themselves (~1600-1900 contacts x full
+non-convergent sweeps x 4 substeps between detailed cut surfaces) plus detect
+1.0-1.5 ms and pass contact assembly 1.5-3.8 ms on cutting ticks. Coplanar multiplication
+was investigated and left alone: merging same-normal contacts between carved surfaces
+cannot preserve pressure integration, torque, friction and warm starts contact-by-contact
+without becoming contact truncation, which the brief forbids even for experiments; the
+exact-duplicate share (~5%) is too small to move the gate. Blocker documented, not claimed
+success above budget.
