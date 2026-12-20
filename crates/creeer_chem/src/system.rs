@@ -154,9 +154,9 @@ impl System {
 /// (a rebuild per enclosure per 1 Hz step parsed and built the subsets every call).
 pub fn cached(names: &[&str]) -> System {
     use std::sync::OnceLock;
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, System>>> =
+    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, System>>> =
         OnceLock::new();
-    let key = names.join(",");
+    let key: Vec<String> = names.iter().map(|n| n.to_string()).collect();
     {
         let cache = CACHE
             .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
