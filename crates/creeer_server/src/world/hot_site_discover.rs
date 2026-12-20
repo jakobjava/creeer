@@ -219,6 +219,7 @@ impl ServerWorld {
     }
     /// One 10 Hz hot-site step: sync, step sites, write matter back.
     pub(super) fn hot_sites_step(&mut self, dt: f64) {
+        let __hs = std::time::Instant::now();
         let discs = self.discover_hot_sites();
         self.hot.members = discs.iter().flat_map(|d| [d.crucible, d.bed]).collect();
         let densities_owned = self.items.densities.clone();

@@ -8,7 +8,7 @@
 use crate::fuel::FuelLump;
 use creeer_chem::System;
 use creeer_materials::reaction::Reaction;
-use creeer_materials::species::{R, SpeciesTable};
+use creeer_materials::species::R;
 
 /// The gas species subset (research 5.1/5.3), gases first as `System` keeps
 /// them, then the one condensed phase graphite whose Boudouard deposition the
@@ -258,6 +258,18 @@ pub struct Hearth {
     warm_boud: Vec<Option<Vec<f64>>>,
 }
 
+
+fn hearth_systems() -> &'static (System, System) {
+    use std::sync::OnceLock;
+    static SYS: OnceLock<(System, System)> =
+        OnceLock::new();
+    SYS.get_or_init(|| {
+        let t = creeer_materials::species::SpeciesTable::reference();
+        let sys = System::new(&t, &HEARTH_SPECIES).expect("the hearth species subset is in the table");
+        let boud = System::new(&t, &["CO", "CO2", "N2", "C(gr)"]).expect("the Boudouard subset is in the table");
+        (sys, boud)
+    })
+}
 impl Hearth {
     /// A hearth of `lumps` (one material bed: `reaction` is that material's
     /// row, `emissivity` its row value) over the gas `cfg` states. The gas
@@ -285,8 +297,7 @@ impl Hearth {
                 }),
             "a hearth needs a volume, an ambient, a bed and stated links"
         );
-        let sys = System::new(&SpeciesTable::reference(), &HEARTH_SPECIES)
-            .expect("the hearth species subset is in the table");
+        let sys = hearth_systems().0.clone();
         let idx = |name: &str| sys.index(name).expect("subset species");
         let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4, i_cgr) = (
             idx("O2"),
@@ -303,8 +314,7 @@ impl Hearth {
         moles[i_o2] = total * cfg.oxygen_mole_fraction;
         moles[i_n2] = total * (1.0 - cfg.oxygen_mole_fraction);
         // Boudouard subset (step 3b): CO/CO2/N2 over condensed carbon.
-        let sys_boud = System::new(&SpeciesTable::reference(), &["CO", "CO2", "N2", "C(gr)"])
-            .expect("the Boudouard subset is in the table");
+        let sys_boud = hearth_systems().1.clone();
         let bidx = |name: &str| sys_boud.index(name).expect("subset species");
         let boud_idx = (bidx("CO"), bidx("CO2"), bidx("N2"), bidx("C(gr)"));
         // Default path fractions: equal index bands (today's rigs).

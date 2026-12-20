@@ -74,7 +74,9 @@ impl ServerWorld {
         let Some(densities) = self.items.densities.clone() else {
             return;
         };
+        let __e0=std::time::Instant::now();
         self.enclosure_rebuild_clusters(&densities);
+        let __e1=std::time::Instant::now();
         let mut syncs: Vec<(EntityId, creeer_sim::heat_state::SolidHeat)> = Vec::new();
         for cluster in &mut self.heat_live.clusters {
             if cluster.registry.is_empty() {
@@ -112,6 +114,7 @@ impl ServerWorld {
             .flat_map(|a| [a.free_board, a.fixed_board])
             .collect();
         // Candidates: fuel (reaction solids) + cover (non-fuel near fuel).
+        let __f0=std::time::Instant::now();
         let mut fuel: Vec<(EntityId, String, DVec3, f64)> = Vec::new();
         for (eid, solid) in &self.solids.bodies {
             if boards.contains(eid) {
@@ -136,6 +139,7 @@ impl ServerWorld {
             self.heat_live.clusters.clear();
             return;
         }
+        let __f1=std::time::Instant::now();
         let mut cover: Vec<(EntityId, DVec3, DVec3, f64)> = Vec::new();
         for (eid, solid) in &self.solids.bodies {
             if boards.contains(eid) || fuel.iter().any(|(f, ..)| f == eid) {
@@ -161,6 +165,7 @@ impl ServerWorld {
                 cover.push((*eid, centre, bhi - blo, row.conductivity.at(AMBIENT_K)));
             }
         }
+        let __f2=std::time::Instant::now();
         // Contact graph over candidates (touching sets computed once).
         let mut nodes: Vec<EntityId> = fuel
             .iter()
@@ -232,6 +237,7 @@ impl ServerWorld {
                 clusters.push(old.remove(pos));
                 continue;
             }
+            let __f3=std::time::Instant::now();
             let prev_rebuilds = kept.map_or(0, |pos| old.remove(pos).rebuilds);
             let Some(fuel_row) = densities.material(&fuel_material) else {
                 continue;
@@ -287,6 +293,7 @@ impl ServerWorld {
                 walls: Vec::new(),
             };
             let mut registry = EnclosureRegistry::default();
+            let __f4=std::time::Instant::now();
             registry.rebuild(spec);
             clusters.push(Cluster {
                 members: sorted_members,
