@@ -149,7 +149,7 @@ fn the_same_motion_cuts_equivalent_spots_alike() {
 
 #[test]
 fn a_ring_of_cuts_frees_its_centre_as_a_hole() {
-    let (mut w, ada, slab, _e, up, pose) =
+    let (mut w, ada, slab, _e, _up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
     wait(&mut w, ada, 60);
     hold(&mut w, ada, recipe_item("bow_saw"));
