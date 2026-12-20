@@ -329,6 +329,7 @@ mod tree_joints_tests;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;
+mod trees_junction;
 mod trees_rooted;
 mod trees_rooted_body;
 #[cfg(test)]
