@@ -19,6 +19,9 @@
 use super::*;
 use creeer_sim::solid::{Severance, WeightedPoint};
 
+/// Sustained overload ticks before fibres tear (30 ticks at 60 Hz).
+pub(super) const SEVER_OVER_TICKS: u32 = 30;
+
 impl ServerWorld {
     /// One structural tick: every dirty awake bonded compound root priced
     /// under load. Sleeping compounds are not priced (the wake gate,
@@ -33,9 +36,9 @@ impl ServerWorld {
             .as_ref()
             .map(|s| s.wind)
             .unwrap_or(DVec3::ZERO);
-        let wind_changed = (wind - self.structural_wind_seen).length_squared()
-            > WIND_EPS * WIND_EPS;
-        self.structural_wind_seen = wind;
+        let wind_changed =
+            (wind - self.structural.wind_seen).length_squared() > WIND_EPS * WIND_EPS;
+        self.structural.wind_seen = wind;
         let dirty: Vec<EntityId> = self
             .solids
             .bodies
@@ -44,12 +47,12 @@ impl ServerWorld {
             .filter(|id| self.is_compound(**id))
             .filter(|id| {
                 wind_changed
-                    || self.structural_dirty_set.contains(id)
+                    || self.structural.dirty_set.contains(id)
                     || self.structural_loaded(**id)
             })
             .copied()
             .collect();
-        self.structural_dirty_set.clear();
+        self.structural.dirty_set.clear();
         for root in dirty {
             self.tick_compound_root(root);
         }
@@ -71,7 +74,7 @@ impl ServerWorld {
 
     /// Prices compound root `root` under load and commits whatever severs.
     fn tick_compound_root(&mut self, root: EntityId) {
-                let Some(idx) = self.index(root) else {
+        let Some(idx) = self.index(root) else {
             return;
         };
         if self.world.bodies[idx].sleep.asleep {
@@ -93,7 +96,7 @@ impl ServerWorld {
         // pass; loose roots' by the per-step loose pass — one owner per bond
         // per step, never both, so nothing commits twice.
         if self.supported_root(root) {
-            self.sever_compound_bonds(root, super::trees_sever::SEVER_OVER_TICKS);
+            self.sever_compound_bonds(root, SEVER_OVER_TICKS);
         }
         let axis = solid.grain.unwrap_or(DVec3::Z);
         let axis = axis.normalize_or_zero();
@@ -147,15 +150,13 @@ impl ServerWorld {
         let scale = g_root.length() / creeer_sim::solid::GRAVITY_M_S2;
         let g_unit = g_root.normalize();
         let axial = -g_unit.dot(axis);
-        if !(axial > 1e-9) {
+        if axial <= 1e-9 {
             return;
         }
         let cells = solid.cells().to_vec();
         let density = solid.density;
-        let severances: Vec<Severance> = solid.structural_severances_stations(
-            &law,
-            axis,
-            &|s: f64| {
+        let severances: Vec<Severance> =
+            solid.structural_severances_stations(&law, axis, &|s: f64| {
                 let mut masses: Vec<WeightedPoint> = Vec::new();
                 let mut carried: Vec<WeightedPoint> = Vec::new();
                 for c in &cells {
@@ -184,11 +185,16 @@ impl ServerWorld {
                 }
                 let station = axis * s;
                 let drags: Vec<creeer_sim::solid::DragPoint> = Vec::new();
-                let (weight_n, load_at) =
-                    creeer_sim::solid::compound_load(&masses, &carried, &drags, station, axis, DVec3::ZERO);
+                let (weight_n, load_at) = creeer_sim::solid::compound_load(
+                    &masses,
+                    &carried,
+                    &drags,
+                    station,
+                    axis,
+                    DVec3::ZERO,
+                );
                 (weight_n * axial, load_at)
-            },
-        );
+            });
         if severances.is_empty() {
             return;
         }
@@ -208,7 +214,7 @@ impl ServerWorld {
     pub(super) fn mark_compound_dirty(&mut self, id: EntityId) {
         let root = self.compound_root_of(id);
         if self.is_compound(root) {
-            self.structural_dirty_set.insert(root);
+            self.structural.dirty_set.insert(root);
         }
     }
 }
@@ -225,5 +231,23 @@ impl ServerWorld {
         };
         let s = &self.world.bodies[idx].structure;
         s.is_anchored()
+    }
+}
+
+/// The structural tick's own bookkeeping (ADR-0071 D3 dirty gating).
+#[derive(Debug)]
+pub(super) struct StructuralTickState {
+    /// Compound roots dirty since their last pricing.
+    pub(super) dirty_set: std::collections::BTreeSet<EntityId>,
+    /// The wind the tick last priced under (m/s).
+    pub(super) wind_seen: DVec3,
+}
+
+impl Default for StructuralTickState {
+    fn default() -> Self {
+        Self {
+            dirty_set: std::collections::BTreeSet::new(),
+            wind_seen: DVec3::ZERO,
+        }
     }
 }

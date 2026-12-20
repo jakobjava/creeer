@@ -46,7 +46,7 @@ pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
 pub use bonds_load::{
-    DragPoint, WeightedPoint, compound_load, hinge_utilisation, junction_utilisation, GRAVITY_M_S2,
+    DragPoint, GRAVITY_M_S2, WeightedPoint, compound_load, hinge_utilisation, junction_utilisation,
 };
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;

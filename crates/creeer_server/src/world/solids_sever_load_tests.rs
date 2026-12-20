@@ -2,7 +2,7 @@
 //! step for physically equivalent supported and loose bonded bodies — the
 //! tick prices them, no strike handler decides, no tree is involved.
 
-use super::compound_registry_tests::{flat_spot, stage_compound, stick, turn_z_to_east, Extra};
+use super::compound_registry_tests::{Extra, flat_spot, stage_compound, stick, turn_z_to_east};
 use super::tests::world;
 use super::*;
 
@@ -46,7 +46,9 @@ fn support(w: &mut ServerWorld, root: EntityId) {
 /// compound's centre each tick while stepping `ticks` world steps. Returns
 /// whether any bond of `root` severed.
 fn hang_until(w: &mut ServerWorld, root: EntityId, force: DVec3, ticks: u64) -> bool {
-    w.solids.prev_motion.insert(root, (DVec3::ZERO, DVec3::ZERO));
+    w.solids
+        .prev_motion
+        .insert(root, (DVec3::ZERO, DVec3::ZERO));
     for _ in 0..ticks {
         if let Some(i) = w.index(root) {
             w.world.bodies[i].structure.load[0] = force;
@@ -132,62 +134,57 @@ fn direction_prices_the_junction_lever_not_just_the_force() {
     // junction is short (the bond holds below break), across it the lever
     // is the branch itself (the bond severs above it) — direction, not force
     // magnitude, decides.
-    for clamp in [false] {
-        let side_turn = creeer_math::glam::DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
-        let stage = |w: &mut ServerWorld| -> (EntityId, EntityId) {
-            let (feet, east, _north, up) = flat_spot(w);
-            let turn = turn_z_to_east(east, up);
-            let origin = feet + up * 3.0;
-            let (root, ids) = stage_compound(
-                w,
-                stick(2.0, 0.15),
-                origin,
-                turn,
-                vec![Extra {
-                    solid: stick(1.2, 0.07),
-                    pos: DVec3::new(0.0, 0.6, 0.35),
-                    turn: side_turn,
-                    anchor_root: DVec3::new(0.0, 0.1, 0.35),
-                    anchor_piece: DVec3::new(0.0, 0.0, -0.5),
-                    carried_kg: 0.0,
-                    base_radius: 0.07,
-                }],
-            );
-            for b in w.solids.bonds.iter_mut() {
-                b.break_stress = 4.0e5;
-            }
-            if clamp {
-                support(w, root);
-            }
-            (root, ids[1])
-        };
-        let mut walong = world();
-        let (root_a, branch_a) = stage(&mut walong);
-        let along = side_turn * DVec3::Z;
-        let severed_along = hang_until(&mut walong, root_a, along * 300.0, 120);
-        assert!(
-            !severed_along,
-            "{} twin: along-grain hang holds below break", if clamp {"supported"} else {"loose"}
+    let side_turn = creeer_math::glam::DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2);
+    let stage = |w: &mut ServerWorld| -> (EntityId, EntityId) {
+        let (feet, east, _north, up) = flat_spot(w);
+        let turn = turn_z_to_east(east, up);
+        let origin = feet + up * 3.0;
+        let (root, ids) = stage_compound(
+            w,
+            stick(2.0, 0.15),
+            origin,
+            turn,
+            vec![Extra {
+                solid: stick(1.2, 0.07),
+                pos: DVec3::new(0.0, 0.6, 0.35),
+                turn: side_turn,
+                anchor_root: DVec3::new(0.0, 0.1, 0.35),
+                anchor_piece: DVec3::new(0.0, 0.0, -0.5),
+                carried_kg: 0.0,
+                base_radius: 0.07,
+            }],
         );
-        assert!(
-            walong.solids.bonds.iter().any(|b| b.branch == branch_a),
-            "{} twin: along-grain hang left the bond intact", if clamp {"supported"} else {"loose"}
-        );
-        let mut wacross = world();
-        let (root_c, branch_c) = stage(&mut wacross);
-        let across = side_turn * DVec3::X;
-        let severed_across = hang_until(&mut wacross, root_c, across * 3000.0, 300);
-        assert!(
-            severed_across,
-            "{} twin: across-grain hang severs the junction", if clamp {"supported"} else {"loose"}
-        );
-        assert!(
-            !wacross.solids.bonds.iter().any(|b| b.branch == branch_c),
-            "{} twin: the across-grain hang severed the branch bond", if clamp {"supported"} else {"loose"}
-        );
-        let _ = clamp;
-    }
+        for b in w.solids.bonds.iter_mut() {
+            b.break_stress = 4.0e5;
+        }
+        (root, ids[1])
+    };
+    let mut walong = world();
+    let (root_a, branch_a) = stage(&mut walong);
+    let along = side_turn * DVec3::Z;
+    let severed_along = hang_until(&mut walong, root_a, along * 300.0, 120);
+    assert!(
+        !severed_along,
+        "loose twin: along-grain hang holds below break"
+    );
+    assert!(
+        walong.solids.bonds.iter().any(|b| b.branch == branch_a),
+        "loose twin: along-grain hang left the bond intact"
+    );
+    let mut wacross = world();
+    let (root_c, branch_c) = stage(&mut wacross);
+    let across = side_turn * DVec3::X;
+    let severed_across = hang_until(&mut wacross, root_c, across * 3000.0, 300);
+    assert!(
+        severed_across,
+        "loose twin: across-grain hang severs the junction"
+    );
+    assert!(
+        !wacross.solids.bonds.iter().any(|b| b.branch == branch_c),
+        "loose twin: the across-grain hang severed the branch bond"
+    );
 }
+
 #[test]
 fn severance_conserves_mass_and_commits_each_bond_once() {
     // Supported twin, weak bond, hung load: when the branch bond lets go the
@@ -249,30 +246,60 @@ fn a_precut_stem_severs_in_the_tick_without_a_blow_toward_its_notch() {
         let mut solid = creeer_sim::solid::SolidBody::from_base(
             creeer_sim::solid::SolidBase::CurvedStem {
                 rings: vec![
-                    creeer_sim::solid::StemRing { center: DVec3::new(0.0,0.0,-5.0), radius: 0.2 },
-                    creeer_sim::solid::StemRing { center: DVec3::new(0.0,0.0,0.0), radius: 0.2 },
-                    creeer_sim::solid::StemRing { center: DVec3::new(0.0,0.0,5.0), radius: 0.2 },
+                    creeer_sim::solid::StemRing {
+                        center: DVec3::new(0.0, 0.0, -5.0),
+                        radius: 0.2,
+                    },
+                    creeer_sim::solid::StemRing {
+                        center: DVec3::new(0.0, 0.0, 0.0),
+                        radius: 0.2,
+                    },
+                    creeer_sim::solid::StemRing {
+                        center: DVec3::new(0.0, 0.0, 5.0),
+                        radius: 0.2,
+                    },
                 ],
-                sides: 12, bark: true, r#gen: creeer_sim::solid::STEM_GEN,
+                sides: 12,
+                bark: true,
+                r#gen: creeer_sim::solid::STEM_GEN,
             },
-            "spruce_green", 450.0, Some(DVec3::Z));
-        assert!(solid.apply(creeer_sim::solid::SolidCut::Wedge {
-            point: DVec3::new(0.2,0.0,0.0), into: DVec3::NEG_X, edge: DVec3::Y,
-            depth: 0.38, half_angle: std::f64::consts::FRAC_PI_6, half_width: 2.0,
-            surface: creeer_sim::solid::FaceSurface::CutWood,
-        }).changed);
+            "spruce_green",
+            450.0,
+            Some(DVec3::Z),
+        );
+        assert!(
+            solid
+                .apply(creeer_sim::solid::SolidCut::Wedge {
+                    point: DVec3::new(0.2, 0.0, 0.0),
+                    into: DVec3::NEG_X,
+                    edge: DVec3::Y,
+                    depth: 0.38,
+                    half_angle: std::f64::consts::FRAC_PI_6,
+                    half_width: 2.0,
+                    surface: creeer_sim::solid::FaceSurface::CutWood,
+                })
+                .changed
+        );
         let origin = feet + up * 1.0;
-        let (root, _ids) = stage_compound(&mut w, solid, origin, turn, vec![Extra {
-            solid: stick(0.4, 0.02),
-            pos: DVec3::new(0.1, 0.0, 0.3),
-            turn: side_turn,
-            anchor_root: DVec3::new(0.05, 0.0, 0.3),
-            anchor_piece: DVec3::new(0.0, 0.0, -0.2),
-            carried_kg: 0.0,
-            base_radius: 0.02,
-        }]);
+        let (root, _ids) = stage_compound(
+            &mut w,
+            solid,
+            origin,
+            turn,
+            vec![Extra {
+                solid: stick(0.4, 0.02),
+                pos: DVec3::new(0.1, 0.0, 0.3),
+                turn: side_turn,
+                anchor_root: DVec3::new(0.05, 0.0, 0.3),
+                anchor_piece: DVec3::new(0.0, 0.0, -0.2),
+                carried_kg: 0.0,
+                base_radius: 0.02,
+            }],
+        );
         if let Some(idx) = w.index(root) {
-            w.world.bodies[idx].structure.set_support(0, creeer_physics::structure::Support::Clamped);
+            w.world.bodies[idx]
+                .structure
+                .set_support(0, creeer_physics::structure::Support::Clamped);
             w.world.bodies[idx].wake();
         }
         let leanq = creeer_math::glam::DQuat::from_axis_angle(east, 5f64.to_radians());
@@ -285,8 +312,14 @@ fn a_precut_stem_severs_in_the_tick_without_a_blow_toward_its_notch() {
         let mut parted = false;
         for _ in 0..120 {
             w.step();
-            if w.solids.bodies.len() != start { parted = true; break; }
+            if w.solids.bodies.len() != start {
+                parted = true;
+                break;
+            }
         }
-        assert!(parted, "leaned into the notch: the ligament tore in the tick, no blow");
+        assert!(
+            parted,
+            "leaned into the notch: the ligament tore in the tick, no blow"
+        );
     }
 }

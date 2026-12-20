@@ -3,10 +3,6 @@
 
 use super::*;
 
-/// Half a second of sustained overload tears fibres (30 ticks at 60 Hz); a
-/// single-tick rigid landing impact resets once load settles below strength.
-pub(super) const SEVER_OVER_TICKS: u32 = 30;
-
 /// Node bonds as a save keeps them (sorted by stem, branch): entity ids and the bond's
 /// measured fields (foliage kg, anchors, break stress, base radius).
 pub(super) fn bonds_to_saved(
@@ -100,7 +96,7 @@ impl ServerWorld {
             roots
         };
         for root in roots {
-            self.sever_compound_bonds(root, SEVER_OVER_TICKS);
+            self.sever_compound_bonds(root, super::solid_tick::SEVER_OVER_TICKS);
         }
         // (roots are the bonds' stems, in sorted order)
     }
