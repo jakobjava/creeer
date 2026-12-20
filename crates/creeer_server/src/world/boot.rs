@@ -21,9 +21,6 @@ impl ServerWorld {
         world.ground = Some(Arc::new(TerrainGround(Arc::clone(&terrain))));
         let spawn = spawn_point(&terrain);
         let species = SpeciesTable::from_data(&data).expect("the packs' species load");
-        // The shipped-species parse the hearth path clones is warmed outside any tick
-        // (its ~10 ms parse never lands in a stepped tick; LAWS 11 worst-tick gate).
-        let _ = creeer_materials::species::SpeciesTable::reference();
         let surroundings = Surroundings::of(terrain.planet(), &species)
             .expect("the planet's air is of known gases");
         let tools = creeer_sim::tools::Recipe::all(&data).unwrap_or_default();
