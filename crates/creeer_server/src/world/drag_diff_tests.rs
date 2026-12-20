@@ -15,7 +15,7 @@ fn slab_mass(w: &ServerWorld) -> f64 {
 
 #[test]
 fn a_partial_cut_keeps_its_support_and_rests() {
-    let (mut w, ada, slab, _e, up, pose) =
+    let (mut w, ada, slab, _e, _up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.15, 0.026), 420.0);
     wait(&mut w, ada, 60);
     hold(&mut w, ada, recipe_item("bow_saw"));
