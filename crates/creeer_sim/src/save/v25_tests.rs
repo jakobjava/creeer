@@ -157,7 +157,7 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
         revision: 41,
         elem_state: vec![state],
     };
-    // Written at today's version (39 since the heat-inward gate;
+    // Written at today's version (38 since GS-9 rooted trees;
     // the v25 additions are mount node, belt length, trailing state).
     let read25 = super::mech::mech_from(&super::mech::mech_bytes(&saved25), super::VERSION)
         .expect("the section loads");
@@ -166,11 +166,10 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     // geometry (28), crank-pin/slider (29), hooked-node/cam-peak (30),
     // crown compounds (31), face marks (32), bond fields (33), alloy in
     // SOLI (34), GS-3 PEOP blade-byte drop (35), live hearth state in
-    // HOTS (36), GS-13 MECH heads (37), GS-9 rooted trees (38): writes 39
-    // (the heat-inward sliding-pair gate).
+    // HOTS (36), GS-13 MECH heads (37): writes 38 (GS-9 rooted trees).
     assert_eq!(
         super::VERSION,
-        39,
+        38,
         "this game writes past the mech versions"
     );
 }

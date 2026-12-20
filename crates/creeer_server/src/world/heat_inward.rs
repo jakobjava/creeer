@@ -50,7 +50,7 @@ struct Entry {
 
 /// The per-entity cache of conduction lumps and the sliding pairs that
 /// booked heat into them. The lump cache is runtime only; the sliding-pair
-/// gate's partners ride the save (`HTID`, version 39) so a hot pair that
+/// gate's partners ride the save (`HTID`, additive under save 38) so a hot pair that
 /// still touches after a load keeps its dissipated work in the surfaces
 /// until the pair separates.
 #[derive(Debug, Default)]
@@ -233,7 +233,7 @@ impl ServerWorld {
                     material,
                     creeer_sim::heat_state::AMBIENT_K,
                     creeer_sim::heat_state::AMBIENT_K,
-                    101_325.0,
+                    super::AMBIENT_PA,
                     gravity,
                     AmbientLink::Conductance(0.0),
                 );

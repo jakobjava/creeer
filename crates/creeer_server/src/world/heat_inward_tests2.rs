@@ -194,7 +194,7 @@ fn a_hot_loose_solid_keeps_its_conducted_state_across_save_and_load() {
 fn a_hot_sliding_pair_still_touching_keeps_the_gate_across_save_and_load() {
     // The gate's partners rode runtime-only state, so a hot pair saved while still
     // touching came back with the gate open and migrated inward while touching
-    // (REVIEW blocker). The partners ride the save (`HTID`, version 39) now; this
+    // (REVIEW blocker). The partners ride the save (`HTID`) now; this
     // test slides a real pair by contact physics, saves mid-contact, and replays.
     let mut w = crate::world::tests::world();
     let feet = w.ground_under(w.spawn());

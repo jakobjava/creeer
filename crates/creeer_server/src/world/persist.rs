@@ -172,8 +172,8 @@ impl ServerWorld {
         this.machines = (save.machines.iter())
             .map(|m| super::machines::Placed::restored(m, Powerhouse::new()))
             .collect();
-        // The sliding-pair gate's partners come back with the save (version 39,
-        // `HTID`): a hot pair that still touches keeps its dissipated work in
+        // The sliding-pair gate's partners come back with the save (`HTID`,
+        // additive under save 38): a hot pair that still touches keeps its dissipated work in
         // the surfaces until the pair separates, exactly as uninterrupted.
         let partners: Vec<(u32, Vec<u32>)> = save
             .slid_partners

@@ -70,7 +70,7 @@ impl ServerWorld {
                 parked.push(returning);
             }
         }
-        // The sliding-pair gate's partners (version 39, `HTID`): solids the
+        // The sliding-pair gate's partners (`HTID`, additive under save 38): solids the
         // save actually keeps, whose partners it keeps too.
         let slid_partners: Vec<(u32, Vec<u32>)> = self
             .heat_live
