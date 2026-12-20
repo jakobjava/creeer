@@ -34,4 +34,4 @@ pub mod vle;
 mod vle_tests;
 
 pub use equilibrium::{Equilibrium, Fixed, equilibrate};
-pub use system::System;
+pub use system::{System, cached};

@@ -149,3 +149,20 @@ impl System {
             .sum()
     }
 }
+
+/// The system of `names` from the shipped species table, built once and cloned after
+/// (a rebuild per enclosure per 1 Hz step parsed and built the subsets every call).
+pub fn cached(names: &[&str]) -> System {
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, System>>> =
+        OnceLock::new();
+    let key = names.join(",");
+    let mut cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new())).lock().expect("cache");
+    if let Some(sys) = cache.get(&key) {
+        return sys.clone();
+    }
+    let table = creeer_materials::species::SpeciesTable::reference();
+    let sys = System::new(&table, names).expect("the cached subset is in the table");
+    cache.insert(key.clone(), sys.clone());
+    sys
+}
