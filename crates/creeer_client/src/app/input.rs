@@ -182,6 +182,9 @@ impl Running {
             {
                 return true;
             }
+            if drag_stream::begin_use(planet, &self.camera, &mut self.drag_pacer) {
+                return true;
+            }
             planet.use_tool(&self.camera);
             return true;
         }

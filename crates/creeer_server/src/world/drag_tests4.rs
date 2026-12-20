@@ -138,3 +138,149 @@ fn tick_budget_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget() {
         "worst mid-carve drag tick {worst_ms:.3} ms over {cell_count} carved cells (every tick timed incl. first)"
     );
 }
+
+#[test]
+fn a_wobbly_reciprocating_saw_drag_cuts_one_clean_kerf() {
+    use super::super::drag_tests::{depth_at, ledger, world_at};
+    // Real hand motion wobbles a few millimetres sideways while drawing back
+    // and forth: once the rigid blade seats in its kerf, the kerf walls guide
+    // reciprocation so one clean straight cut deepens without dicing the blank.
+    let (mut w, ada, slab, _east, up, _pose) =
+        slab_world_t("spruce_c24", DVec3::new(0.175, 0.175, 0.020), 420.0);
+    let (solids0, dust0) = ledger(&w, "spruce_c24");
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    // Touchdown at (-0.10, 0), initiate along +X, then reciprocate back and
+    // forth with ±5 mm lateral wobble.
+    let strokes: &[(f64, f64)] = &[
+        (-0.10, 0.000),
+        (-0.08, 0.000),
+        (-0.05, 0.005),
+        (-0.02, -0.004),
+        (0.02, 0.005),
+        (0.06, -0.005),
+        (0.09, 0.004),
+        (0.05, -0.005),
+        (0.00, 0.005),
+        (-0.05, -0.004),
+        (-0.09, 0.005),
+        (-0.04, -0.005),
+        (0.01, 0.004),
+        (0.06, -0.004),
+    ];
+    let mut severed = false;
+    for &(x, y) in strokes {
+        if !w.solids.bodies.contains_key(&slab) {
+            severed = true;
+            break;
+        }
+        stream_tick(&mut w, ada, slab, DVec3::new(x, y, 0.020));
+    }
+    stream_release(&mut w, ada);
+    let (solids1, dust1) = ledger(&w, "spruce_c24");
+    assert!(solids1 < solids0, "reciprocating strokes removed wood");
+    let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
+    assert!(rel < 1e-9, "mass ledger closes: rel {rel}");
+    if severed {
+        assert_eq!(
+            w.solids.bodies.len(),
+            2,
+            "one clean kerf parts the blank into 2 halves, not {} shards",
+            w.solids.bodies.len()
+        );
+    } else {
+        let on_line = depth_at(
+            &w,
+            slab,
+            world_at(&w, slab, DVec3::new(0.0, 0.0, 0.020)),
+            up,
+        );
+        let side_pos = depth_at(
+            &w,
+            slab,
+            world_at(&w, slab, DVec3::new(0.0, 0.035, 0.020)),
+            up,
+        );
+        let side_neg = depth_at(
+            &w,
+            slab,
+            world_at(&w, slab, DVec3::new(0.0, -0.035, 0.020)),
+            up,
+        );
+        assert!(on_line >= 0.015, "kerf deepened along line: {on_line} m");
+        assert!(
+            side_pos < 0.001 && side_neg < 0.001,
+            "no stray diagonal cuts off the kerf line: {side_pos} / {side_neg}"
+        );
+    }
+}
+
+#[test]
+fn sawing_on_the_cog_bench_keeps_the_blank_flat_and_the_bench_intact() {
+    use super::super::drag_tests::ledger;
+    use super::super::trees_tests::put;
+    use crate::play::cog::{CogSite, cog_world};
+    let terrain = crate::play::scenes::terrain();
+    let (mut w, site) = cog_world(terrain);
+    w.prepare_workpiece(site.slab).expect("stage workpiece");
+    let up = site.up();
+    let stand = site.ground - site.north * 0.54 + site.east * site.slab_centre().x;
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(stand);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    let (solids0, dust0) = ledger(&w, "spruce_c24");
+    let bench_elems0 = w
+        .index(site.bench)
+        .map(|i| w.world.bodies[i].structure.element_count())
+        .expect("bench present");
+    let mut max_tilt_cos = 1.0_f64;
+    let strokes: &[(f64, f64)] = &[
+        (-0.08, 0.000),
+        (-0.06, 0.000),
+        (-0.02, 0.003),
+        (0.03, -0.003),
+        (0.07, 0.002),
+        (0.03, -0.002),
+        (-0.02, 0.003),
+    ];
+    for &(dx, dz) in strokes {
+        if !w.solids.bodies.contains_key(&site.slab) {
+            break;
+        }
+        let (pos, turn) = w.piece_world_pose(site.slab).expect("slab pose");
+        let slab_up = turn * DVec3::Y;
+        max_tilt_cos = max_tilt_cos.min(slab_up.dot(up).abs());
+        let at = pos + site.east * dx + site.north * dz + up * (CogSite::SLAB_THICK * 0.5);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::DragAim {
+                target: creeer_net::message::Target {
+                    body: Some(site.slab),
+                    at,
+                    seen: now,
+                },
+                held: true,
+            },
+            Some(ada),
+        )
+        .expect("drag aim accepted");
+        w.steer(ada, &AvatarInput::default());
+        w.step();
+    }
+    stream_release(&mut w, ada);
+    let bench_elems1 = w
+        .index(site.bench)
+        .map(|i| w.world.bodies[i].structure.element_count())
+        .expect("bench still present");
+    assert_eq!(bench_elems1, bench_elems0, "bench stayed completely intact");
+    assert!(
+        max_tilt_cos > 0.99,
+        "blank stayed flat on the bench during sawing (min |up·slab_up| = {max_tilt_cos:.4})"
+    );
+    let (solids1, dust1) = ledger(&w, "spruce_c24");
+    assert!(solids1 < solids0, "sawing removed wood from the cog blank");
+    let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
+    assert!(rel < 1e-9, "mass conserved on cog bench: rel {rel}");
+}

@@ -41,6 +41,13 @@ pub(super) struct Drag {
     /// engaged entry normal sticks (refreshed only by a near-parallel
     /// face on the same piece; a piece switch resets it, like travel).
     pub(super) into_local: Option<(EntityId, DVec3)>,
+    /// Where a toothed blade first touched down on `piece` (body-local)
+    /// before seating a kerf line: filters sub-millimetre jitter.
+    touch_local: Option<(EntityId, DVec3)>,
+    /// Seated kerf line on `piece` (body-local `(origin, unit_axis)`):
+    /// once a rigid toothed blade enters wood, the kerf walls physically
+    /// guide reciprocation along this plane until the blade is lifted.
+    kerf_local: Option<(EntityId, DVec3, DVec3)>,
 }
 
 /// Cosine of the entry-face cone (45°, `√2/2`): a fresh face whose
@@ -49,6 +56,17 @@ pub(super) struct Drag {
 /// the geometric midpoint, so a grazing wall never replaces the
 /// entry face and a genuinely new face, past a corner, does).
 const ENTRY_FACE_COS: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// Minimum tangential draw (m) before teeth seat a kerf plane: a fraction
+/// of the blade's tooth pitch so sub-millimetre hand twitch never seats a
+/// stray kerf, while any deliberate draw of half a tooth seats cleanly.
+fn kerf_seat_travel(pitch: f64) -> f64 {
+    if pitch.is_finite() && pitch > 0.0 {
+        (0.35 * pitch).clamp(0.002, 0.004)
+    } else {
+        0.003
+    }
+}
 
 impl ServerWorld {
     /// A streamed aim arrives (or the stream ends, `held: false`):
@@ -97,6 +115,8 @@ impl ServerWorld {
                     arrived_tick: self.tick,
                     bite_m: 0.0,
                     into_local: None,
+                    touch_local: None,
+                    kerf_local: None,
                 },
             );
         } else if let Some(d) = self.drag_sessions.get_mut(&by) {
@@ -182,27 +202,61 @@ impl ServerWorld {
         if into_w == DVec3::ZERO {
             return true;
         }
-        // Travel in the workpiece's frame (see `Drag::last_local`): a
-        // piece switch or a first tick carries no travel.
-        let travel_local = match drag.last_local {
-            Some((p, prev)) if p == piece => at_local - prev,
-            _ => DVec3::ZERO,
-        };
-        drag.last_local = Some((piece, at_local));
-        let tangent_local = travel_local - into_local * travel_local.dot(into_local);
-        let travel = tangent_local.length();
-        if travel <= 0.0 {
-            return true;
-        }
-        let edge_local = match drag.locked.profile {
-            // The blade axis is the stroke's own direction for both
-            // profiles (item 3): a saw travels along its blade and a
-            // pushed wedge's edge lies along its push, so the cut
-            // plane follows the hand in the workpiece frame — grain
-            // and blade-turned never rotate a drag away from the hand
-            // (sizing still reads grain for cleave/bite from this edge).
-            ContactProfile::Toothed { .. } | ContactProfile::Wedge(_) => tangent_local / travel,
-            _ => return true,
+        // Travel and blade plane in the workpiece's frame: a toothed blade
+        // seats a physical kerf line once tangential motion clears `KERF_INIT_M`
+        // and reciprocates along that kerf plane until lifted (kerf walls resist
+        // lateral wobble instead of carving stray diagonal planes); a pushed
+        // wedge follows the hand's tangent step directly.
+        let prev_local = drag.last_local.filter(|(p, _)| *p == piece).map(|(_, q)| q);
+        let (travel, edge_local, work_at) = match drag.locked.profile {
+            ContactProfile::Toothed { pitch, .. } => {
+                if let Some((kp, origin, axis)) = drag.kerf_local.filter(|(p, _, _)| *p == piece) {
+                    let axis = (axis - into_local * axis.dot(into_local)).normalize_or(axis);
+                    drag.kerf_local = Some((kp, origin, axis));
+                    let cur_s = (at_local - origin).dot(axis);
+                    let prev_s = prev_local.map_or(cur_s, |p| (p - origin).dot(axis));
+                    drag.last_local = Some((piece, at_local));
+                    let step = (cur_s - prev_s).abs();
+                    if step <= 1e-4 {
+                        return true;
+                    }
+                    let seated_local = origin + axis * cur_s;
+                    (step, axis, pos + turn * seated_local)
+                } else {
+                    let origin = match drag.touch_local {
+                        Some((p, o)) if p == piece => o,
+                        _ => {
+                            drag.touch_local = Some((piece, at_local));
+                            drag.last_local = Some((piece, at_local));
+                            return true;
+                        }
+                    };
+                    let disp = at_local - origin;
+                    let tan = disp - into_local * disp.dot(into_local);
+                    let len = tan.length();
+                    if len < kerf_seat_travel(pitch) {
+                        return true;
+                    }
+                    let axis = tan / len;
+                    drag.kerf_local = Some((piece, origin, axis));
+                    drag.last_local = Some((piece, at_local));
+                    (len, axis, pos + turn * (origin + axis * len))
+                }
+            }
+            ContactProfile::Wedge(_) => {
+                let travel_local = prev_local.map_or(DVec3::ZERO, |p| at_local - p);
+                drag.last_local = Some((piece, at_local));
+                let tangent_local = travel_local - into_local * travel_local.dot(into_local);
+                let travel = tangent_local.length();
+                if travel <= 0.0 {
+                    return true;
+                }
+                (travel, tangent_local / travel, at)
+            }
+            _ => {
+                drag.last_local = Some((piece, at_local));
+                return true;
+            }
         };
         let edge_w = turn * edge_local;
         let Some((lo, hi)) = solid.bounds() else {
@@ -263,7 +317,7 @@ impl ServerWorld {
         let done = match self.work_entity_ray(
             None,
             drag.body,
-            at,
+            work_at,
             into_w,
             energy,
             energy / travel * DT,
