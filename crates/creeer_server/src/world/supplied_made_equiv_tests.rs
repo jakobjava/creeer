@@ -66,7 +66,6 @@ fn a_hand_bound_kit_axe_cuts_a_log_as_the_supplied_key_axe_does() {
     strike_once(&mut w, ada, Some(id), top);
     let sup = before - w.solids.bodies[&id].volume();
     let sup_notes = w.take_notes();
-    println!("supplied key axe removed {sup:.3e} {sup_notes:?}");
     assert!(sup > 0.0, "the supplied axe cut nothing: {sup_notes:?}");
 
     // MADE BY HAND: the same kit pieces, bound through player actions.
@@ -107,7 +106,6 @@ fn a_hand_bound_kit_axe_cuts_a_log_as_the_supplied_key_axe_does() {
     strike_once(&mut w2, ada2, Some(id2), top2);
     let made = before2 - w2.solids.bodies[&id2].volume();
     let made_notes = w2.take_notes();
-    println!("hand-bound axe removed {made:.3e} {made_notes:?}");
     assert!(
         (made - sup).abs() <= 1e-9 * sup.abs().max(1e-12) + 1e-15,
         "supplied {sup:.3e} vs hand-bound {made:.3e} m3"
@@ -133,7 +131,6 @@ fn a_blunt_face_in_the_hands_cuts_nothing() {
     strike_once(&mut w, ada, Some(id), side);
     let removed = before - w.solids.bodies[&id].volume();
     let notes = w.take_notes();
-    println!("blunt cobble removed {removed:.3e} {notes:?}");
     assert_eq!(removed, 0.0, "a blunt face cut the log");
     assert!(
         notes
@@ -189,7 +186,6 @@ fn a_hand_bound_blunt_head_cuts_nothing_where_an_edged_one_cuts() {
     strike_once(&mut w, ada, Some(id), side);
     let removed = before - w.solids.bodies[&id].volume();
     let notes = w.take_notes();
-    println!("hand-bound cobble head removed {removed:.3e} {notes:?}");
     assert_eq!(removed, 0.0, "a blunt bound head cut the log");
     assert!(
         notes
@@ -243,23 +239,19 @@ fn a_player_shaped_flake_bound_by_hand_cuts_a_log() {
         #[allow(clippy::cast_precision_loss)]
         let now = w.tick as f64;
         let target = crate::world::making_tests::aim(&w, core);
-        let struck = w.apply(
+        let _ = w.apply(
             &Command::Strike {
                 target,
                 started: now,
             },
             Some(ada),
         );
-        if struck.is_err() {
-            println!("a blow refused: {struck:?}");
-        }
         wait(&mut w, ada, 200);
     }
     w.apply(&Command::Drop, Some(ada)).unwrap();
     wait(&mut w, ada, 30);
-    let (flake, ext) =
+    let (flake, _ext) =
         crate::world::making_tests::thin_solid(&w, "chert", core).expect("a flake solid");
-    println!("knapped flake ext {ext:?}");
     let keen = crate::world::making_tests::solid_edge(&w, flake).expect("the flake's edge");
     assert!(
         (keen.angle - creeer_sim::making::FLAKE_ANGLE).abs() < 1e-12,
@@ -311,7 +303,6 @@ fn a_player_shaped_flake_bound_by_hand_cuts_a_log() {
     strike_once(&mut w, ada, Some(id), side);
     let removed = before - w.solids.bodies[&id].volume();
     let notes = w.take_notes();
-    println!("player-shaped flake axe removed {removed:.3e} {notes:?}");
     assert!(removed > 0.0, "the player-shaped edge cut nothing");
     assert!(
         !notes

@@ -80,7 +80,6 @@ impl ServerWorld {
         let ray_origin = aimed_piece - drive_dir * 0.6;
         let Some(hit) = solid.raycast(ray_origin, drive_dir, 2.0) else {
             // Reached, but no wood along the look: say so, never silently nothing.
-            eprintln!("DBG miss ray_origin {:?} drive {:?} z {} solidbounds {:?} aimed_piece {:?} way_piece {:?} at {:?} way {:?}", ray_origin, drive_dir, z, solid.bounds(), aimed_piece, way_piece, at, way);
             self.note(by, "no wood there: the swing missed the stem".into());
             return None;
         };
