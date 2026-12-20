@@ -90,7 +90,10 @@ impl ServerWorld {
 
     /// Actual shape contact between two bodies (never centre distance).
     pub(super) fn bodies_contact(&self, a: EntityId, b: EntityId) -> bool {
-        self.touch_set(a).contains(&b)
+        self.index(a).zip(self.index(b)).is_some_and(|(i, j)| {
+            self.world
+                .touches_body(i, j, self.heat_live.defaults.contact_margin_m)
+        })
     }
 
     /// Whether `id` is formed chamber matter (stays a body while formed).

@@ -753,3 +753,44 @@ the incremental benefit of assembly alone. Physics library tests passed
 275 with four ignored. Drag tests passed 21 of 22. Worst tick in that run
 was 11.553 ms, median 8.461 ms. The 5 ms requirement remains open.
 These checks do not prove bit-for-bit equivalence of complete trajectories.
+
+## Rigid faces and the coincident enclosure update
+
+Measured in a temporary instrumented Windows release build on this branch. One
+late tick took 3.245 ms in normal sweeps and 1.355 ms in friction across 1,693
+contacts and 176 velocity sweeps. Caching unit responses and changing the
+evaluation order of angular terms gave 15.582 ms worst, 8.913 ms median in
+one loaded run. Discarded because the numerical change had no clear benefit.
+
+Patch::new builds stiffness, damping and layer terms for deformable contact.
+A wholly rigid group uses the same face triangles and area in the impulse
+solver and still owes World::leave the full uncapped pressure energy. Extract
+the common quadrature and evaluate just that energy using the original square
+integral, preserving sampled offsets and summation order. A first prototype
+omitted this carried energy and was discarded. The corrected version matches
+the full patch's energy bits on 63 whole, clipped and sampled cases. Any
+deformable member keeps the original full operators. See the pressure law
+and Johnson reference in contact/patch.rs and the contact model in ADR 0121.
+
+Against af3816fa, six paired runs under shared load put the median of the run
+medians at 8.39 vs 8.87 ms and the median of run worsts at 13.18 vs 12.74 ms.
+That does not establish a worst-tick gain. All twelve new runs across two
+batches peaked at path index 15. Instrumentation there recorded 7.007 ms
+physics, 0.026 ms drag strokes and 4.583 ms live enclosure on server tick 300.
+At the same 1 Hz cadence, build connected components by asking only about
+edges to unseen candidates. Preserve both query directions and the original
+face clipping, least gap, margin, traversal order and heat law. Compare
+directed membership against the full query including self, spheres, boxes,
+touching, overlap and separation. No timer changes or solver limit changes.
+
+Windows release full saw test, alternating af3816fa and the two changes
+together, 31 ticks, 154 cells, 18 passes. A background server test was
+running, so these results are provisional. Worst/median pairs in ms by run:
+
+- Before 13.083/8.991, 12.889/9.082, 13.343/9.133, 16.043/8.924, 15.060/9.329, 17.592/9.663.
+- After 11.281/8.192, 11.317/8.449, 10.547/8.605, 10.615/8.581, 11.071/8.829, 10.896/8.521.
+
+Median of run maxima fell from 14.202 to 10.984 ms. Path index 15 median
+fell from 13.40 to 10.84 ms. The gate still fails. Physics library tests
+277 passed, 4 ignored. Server drag and heat_live filters 36 passed, only the
+5 ms gate failed at 12.825 ms in the suite. Both crates passed Clippy.

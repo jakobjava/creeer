@@ -126,8 +126,9 @@ impl ServerWorld {
             let Some((pos, turn)) = self.pose(*eid) else {
                 continue;
             };
-            let centre = pos + turn * solid.mass_properties().1;
-            let radius = equiv_radius(solid.mass_properties().0, row.density);
+            let props = solid.mass_properties();
+            let centre = pos + turn * props.1;
+            let radius = equiv_radius(props.0, row.density);
             if radius.is_finite() && radius > 0.0 {
                 fuel.push((*eid, solid.material.clone(), centre, radius));
             }
@@ -161,7 +162,7 @@ impl ServerWorld {
                 cover.push((*eid, centre, bhi - blo, row.conductivity.at(AMBIENT_K)));
             }
         }
-        // Contact graph over candidates (touching sets computed once).
+        // Only edges to unseen candidates can grow the component.
         let mut nodes: Vec<EntityId> = fuel
             .iter()
             .map(|f| f.0)
@@ -169,8 +170,6 @@ impl ServerWorld {
             .collect();
         nodes.sort_unstable();
         nodes.dedup();
-        let sets: BTreeMap<EntityId, Vec<EntityId>> =
-            nodes.iter().map(|&e| (e, self.touch_set(e))).collect();
         let mut seen: BTreeMap<EntityId, usize> = BTreeMap::new();
         let mut comps: Vec<Vec<EntityId>> = Vec::new();
         for &start in &nodes {
@@ -185,7 +184,9 @@ impl ServerWorld {
                 let a = members[head];
                 head += 1;
                 for &b in &nodes {
-                    if !seen.contains_key(&b) && (sets[&a].contains(&b) || sets[&b].contains(&a)) {
+                    if !seen.contains_key(&b)
+                        && (self.bodies_contact(a, b) || self.bodies_contact(b, a))
+                    {
                         seen.insert(b, id);
                         members.push(b);
                     }

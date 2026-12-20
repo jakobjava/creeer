@@ -30,3 +30,30 @@ fn a_struck_point_moves_by_the_impulse_over_its_effective_mass() {
         10.0 / m
     );
 }
+
+#[test]
+fn directed_body_query_matches_full_contact_search() {
+    let mut world = World::new(DT);
+    let half = DVec3::splat(0.5);
+    for (i, x) in [0.0, 1.0, 2.003, 2.7, 4.0].into_iter().enumerate() {
+        let shape = if i < 3 {
+            Shape::Box { half }
+        } else {
+            Shape::Sphere { radius: 0.5 }
+        };
+        world.add(Body::rigid(shape, 2.0, DVec3::X * x, DT));
+    }
+    for margin in [0.0, 0.001, 0.004] {
+        for a in 0..world.bodies.len() {
+            let all = world.touching(a, margin);
+            for b in 0..world.bodies.len() {
+                let expected = all.iter().any(|t| t.other.is_some_and(|(i, _)| i == b));
+                assert_eq!(
+                    world.touches_body(a, b, margin),
+                    expected,
+                    "{a} to {b} at {margin}"
+                );
+            }
+        }
+    }
+}

@@ -140,7 +140,7 @@ impl World {
             .iter()
             .map(|(node, shape)| (pose(s.position[*node], s.orientation[*node]), shape))
             .collect();
-        self.touching_probes(&probes, margin, Some(index))
+        self.touching_probes(&probes, margin, Some(index), None)
     }
 
     /// What shapes at given poses touch or nearly touch (a gap below `margin`) as things
@@ -155,7 +155,23 @@ impl World {
         margin: f64,
         except: Option<usize>,
     ) -> Vec<Touch> {
-        self.touching_probes(probes, margin, except)
+        self.touching_probes(probes, margin, except, None)
+    }
+
+    /// Whether a touch query from one body would report the other. Preserve the
+    /// direction of the query, including the reference face chosen by clipping.
+    pub fn touches_body(&self, index: usize, other: usize, margin: f64) -> bool {
+        if index == other {
+            return false;
+        }
+        let b = &self.bodies[index];
+        let s = &b.structure;
+        b.shapes.iter().any(|(node, shape)| {
+            let at = pose(s.position[*node], s.orientation[*node]);
+            !self
+                .touching_probes(&[(at, shape)], margin, Some(index), Some(other))
+                .is_empty()
+        })
     }
 
     fn touching_probes(
@@ -163,6 +179,7 @@ impl World {
         probes: &[(Pose, &Shape)],
         margin: f64,
         except: Option<usize>,
+        only: Option<usize>,
     ) -> Vec<Touch> {
         let gap = |c: &RawContact| {
             (c.point_a - c.point_b).dot(c.normal) - c.radius_a - c.radius_b - c.inset
@@ -173,13 +190,13 @@ impl World {
         // are its rectangle's, which may lie far beyond (a pole's face lying across another
         // pole: a corner 0.8 m from where they cross).
         let mut corners: Vec<RawContact> = Vec::new();
-        let mut keep = |c: RawContact, other| {
+        let mut keep = |c: RawContact, other| -> bool {
             let c = match &c.patch {
                 None => c,
                 Some(v) => {
                     corners.push(c.clone());
                     if v.index < 3 || corners.len() < 4 {
-                        return;
+                        return false;
                     }
                     let middle = pressed_middle(&corners[corners.len() - 4..]);
                     corners.clear();
@@ -194,25 +211,26 @@ impl World {
                     point: c.point_b,
                     other,
                 });
+                return true;
             }
+            false
         };
         for &(at, shape) in probes {
-            if let Some(ground) = &self.ground {
-                for c in ground::contacts(ground.as_ref(), at, shape, margin) {
-                    keep(c, None);
+            if only.is_none() {
+                if let Some(ground) = &self.ground {
+                    for c in ground::contacts(ground.as_ref(), at, shape, margin) {
+                        keep(c, None);
+                    }
+                }
+                for fixed in &self.statics {
+                    for c in with_static((at, shape), fixed, margin) {
+                        keep(c, None);
+                    }
                 }
             }
-            for fixed in &self.statics {
-                for c in with_static((at, shape), fixed, margin) {
-                    keep(c, None);
-                }
-            }
-            for (j, other) in self
-                .bodies
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| Some(*j) != except)
-            {
+            let candidates = only.map_or(0..self.bodies.len(), |j| j..j + 1);
+            for j in candidates.filter(|j| Some(*j) != except) {
+                let other = &self.bodies[j];
                 let o = &other.structure;
                 for (on, os) in &other.shapes {
                     let reach = shape.bounding_radius() + os.bounding_radius() + margin;
@@ -224,7 +242,9 @@ impl World {
                         (pose(o.position[*on], o.orientation[*on]), os),
                         margin,
                     ) {
-                        keep(c, Some((j, *on)));
+                        if keep(c, Some((j, *on))) && only.is_some() {
+                            return out;
+                        }
                     }
                 }
             }
