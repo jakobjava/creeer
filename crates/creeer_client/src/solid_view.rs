@@ -20,9 +20,9 @@ use creeer_sim::trees::Species;
 use creeer_sim::trees::spine;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
-
 #[derive(Clone, Debug)]
 pub(crate) struct CachedSolid {
+    #[allow(dead_code)] // the spec's fnv64 name; read by hash-counting tests
     pub(crate) hash: u64,
     pub(crate) paint: SolidPaint,
     pub(crate) bark: Option<MeshId>,
@@ -46,6 +46,7 @@ pub struct SolidView {
     /// Spec bytes each standing entry was built from: staleness is byte equality
     /// against these, so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
     standing_specs: BTreeMap<u64, Vec<u8>>,
+    pub(crate) entities_specs: BTreeMap<(EntityId, u32), Vec<u8>>, // entity sequel
 }
 
 impl SolidView {

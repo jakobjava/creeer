@@ -14,6 +14,7 @@ pub(crate) enum Start {
     Connect(std::net::SocketAddr, String),
     Bridge,
     Mech,
+    Cog,
 }
 
 const BACK: &str = "Back to the tech sandbox";
@@ -44,6 +45,7 @@ impl Running {
                 self.enter_site(view, cam, "Creëer: mechanical showcase");
                 Ok(())
             }
+            Start::Cog => self.enter_cog(),
         };
         self.screen.back = None;
         started
@@ -57,6 +59,14 @@ impl Running {
             crate::bridge_site::camera(&site),
             "Creëer: the bridge site",
         );
+        Ok(())
+    }
+
+    /// Opens the cog bench (G3.1 phase 2 step 3) by hand, fresh and unsaved.
+    pub(super) fn enter_cog(&mut self) -> Result<(), String> {
+        let (view, site) = crate::cog_site::view()?;
+        let cam = crate::cog_site::camera(&site);
+        self.enter_site(view, cam, "Creëer: the cog bench");
         Ok(())
     }
 

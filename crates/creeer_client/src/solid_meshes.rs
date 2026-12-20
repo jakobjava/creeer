@@ -302,3 +302,7 @@ fn push_flat<F>(
             .extend_from_slice(&[base, base + k, base + k + 1]);
     }
 }
+
+#[cfg(test)]
+#[path = "solid_meshes_tests.rs"]
+mod tests;

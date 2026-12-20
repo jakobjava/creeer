@@ -6,6 +6,7 @@
 use super::*;
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::planet_view::PlanetView;
+use crate::solid_pieces::HASH_LOCK;
 use crate::stress_view::StressView;
 use creeer_math::codec::Writer;
 use creeer_math::glam::DVec3;
@@ -14,13 +15,11 @@ use creeer_render::{MeshArena, MeshId, Scene};
 use creeer_server::client::Status;
 use creeer_server::world::site::Inspection;
 use creeer_sim::solid::{MARK_LINE, SolidBase, SolidBody, StemRing};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Serializes the hash-counting tests: the `fnv64` counter is process-wide,
-/// so parallel emit work in another test must not land inside a count.
-static HASH_LOCK: Mutex<()> = Mutex::new(());
-
+/// so parallel emit work in another test must not land inside a count (one lock
+/// for every counting test, standing and entity alike).
 const ZERO_INPUT: (DVec3, bool, DVec3) = (DVec3::ZERO, false, DVec3::ZERO);
 
 /// A joined singleplayer view with its avatar in the world (as

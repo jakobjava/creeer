@@ -1,0 +1,142 @@
+//! The cog bench as a game (G3.1 phase 2 step 3): `creeer_client --cog`. A creative
+//! singleplayer game whose world is the staged bench `creeer_server::play::cog::cog_world`
+//! makes ready at its start: bench nailed, gear blank against the hook, holdfast jammed past
+//! its edge, settled. The player appears at its front looking at the clamped blank, walking,
+//! in first person, mid-morning: the handover the headless `--play-bench cog` ends at, played
+//! by hand with the normal controls, camera and physics.
+//!
+//! Temporary: the world is hosted in this process and left unsaved — leaving drops it, and
+//! the player's own world file is never read or written by this launch.
+
+use crate::planet_view::PlanetView;
+use creeer_math::glam::DVec3;
+use creeer_render::Camera;
+use creeer_server::play::cog::{CogSite, cog_world};
+use creeer_server::world::load_terrain;
+
+/// The sun's height when the game starts (°): mid-morning, long shadows across the bench.
+const SUN: f64 = 35.0;
+/// How far south of the bench's ground point the player stands (m), where the headless
+/// bench's player stands at handover (`play_scripts::cog`).
+const STAND: f64 = 0.85;
+
+/// A creative game on the reference planet with the cog bench staged at its spawn.
+///
+/// # Errors
+/// If the planet cannot be loaded.
+pub fn view() -> Result<(PlanetView, CogSite), String> {
+    let data = crate::content::data();
+    let terrain = load_terrain(&data, crate::planet_net::PLANET)?;
+    let (mut world, site) = cog_world(terrain);
+    // The player starts at the bench's front, ready for hand work (staging: avatars appear
+    // at `set_spawn` from now on, as a scene played elsewhere than the spawn does).
+    let feet = world.ground_under(bench_stand(&site));
+    world.set_spawn(feet);
+    hosted(world, site)
+}
+
+/// Where the player stands at the bench's front, on the ground's level.
+pub fn bench_stand(site: &CogSite) -> DVec3 {
+    site.ground - site.north * STAND
+}
+
+/// `world` hosted in this process, the player walking in first person, mid-morning.
+fn hosted(
+    world: creeer_server::ServerWorld,
+    site: CogSite,
+) -> Result<(PlanetView, CogSite), String> {
+    let mut view = PlanetView::hosting(world)?;
+    view.walking = true;
+    view.first_person = true;
+    view.day_fraction = crate::planet_shot::day_for_sun(&view, site.ground.normalize(), SUN);
+    Ok((view, site))
+}
+
+/// The camera at the player's eyes where they start, looking at the clamped blank on the bench.
+pub fn camera(site: &CogSite) -> Camera {
+    let up = site.up();
+    let eye = creeer_sim::reach::eye(bench_stand(site) + up * 0.9, up);
+    let c = site.slab_centre();
+    let target = site.at(c.x, c.y, c.z);
+    crate::planet_camera::place(eye, (target - eye).normalize() + up * 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use creeer_server::client::Status;
+
+    /// The camera aims at the clamped blank's centre, from the player's standing eyes.
+    #[test]
+    fn camera_aims_at_the_blank() {
+        let site = CogSite {
+            bench: creeer_net::entity::EntityId(0),
+            slab: creeer_net::entity::EntityId(1),
+            holdfast: creeer_net::entity::EntityId(2),
+            ground: DVec3::new(0.0, 100.0, 0.0),
+            east: DVec3::X,
+            north: DVec3::Z,
+        };
+        let cam = camera(&site);
+        let up = site.up();
+        let eye = creeer_sim::reach::eye(bench_stand(&site) + up * 0.9, up);
+        let c = site.slab_centre();
+        let target = site.at(c.x, c.y, c.z);
+        let dir = (target - eye).normalize();
+        assert!(
+            cam.forward().dot(dir) > 0.98,
+            "the camera looks at the blank"
+        );
+    }
+
+    /// The launch starts the staged bench game: the player joined at the bench's front,
+    /// walking in first person mid-morning, and the clamped blank is there to aim at
+    /// (headless: the windowed play itself is manual).
+    #[test]
+    fn startup_stages_the_cog_bench() {
+        let (mut view, site) = view().expect("the cog bench game starts");
+        assert!(view.walking, "walking mode");
+        assert!(view.first_person, "first person");
+        let up = site.up();
+        let up_sun = view.sun_direction().dot(up);
+        let rising = view.sun_direction_at(view.day_fraction + 1e-3).dot(up) > up_sun;
+        assert!(rising, "the sun is still rising");
+        assert!(
+            (up_sun - creeer_math::det::sin(SUN.to_radians())).abs() < 0.02,
+            "the sun stands {} deg at start",
+            creeer_math::det::asin(up_sun).to_degrees()
+        );
+        let stand = bench_stand(&site);
+        let avatar = {
+            let start = std::time::Instant::now();
+            let zero = (DVec3::ZERO, false, DVec3::ZERO);
+            loop {
+                view.session.update(0.01, zero);
+                let c = &view.session.connection;
+                if c.status() == &Status::Joined && c.avatar().is_some() && !c.poses().is_empty() {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < std::time::Duration::from_secs(20),
+                    "never joined"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            view.session.connection.avatar().expect("the player joined")
+        };
+        let off = avatar.position - stand;
+        assert!(
+            off.reject_from(up).length() < 0.8,
+            "the player stands at the bench front"
+        );
+        let c = &view.session.connection;
+        let eye = creeer_sim::reach::eye(stand + up * 0.9, up);
+        let blank = site.slab_centre();
+        let target = site.at(blank.x, blank.y, blank.z);
+        let hit = c
+            .aim(eye, (target - eye).normalize(), 4.0)
+            .expect("the ray meets the bench");
+        assert!(hit.body.is_some(), "the bench is aimed at");
+        assert!(hit.distance < 3.0);
+    }
+}

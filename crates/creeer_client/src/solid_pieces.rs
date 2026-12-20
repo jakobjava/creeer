@@ -13,7 +13,8 @@ impl SolidView {
     /// compound's root piece at the entity pose and each of its pieces at
     /// the entity pose composed with the piece's local pose.
     pub fn emit_entities(&mut self, conn: &Connection, arena: &mut MeshArena, scene: &mut Scene) {
-        let poses = conn.poses();
+        // The frame's one shared poses sample: no per-caller clone (m14, ADR-0094).
+        let poses = conn.poses_shared();
         let mut live: Vec<(EntityId, u32)> = Vec::new();
         for (&id, kind) in &conn.kinds {
             let Kind::Solid(sol) = kind else {
@@ -57,6 +58,7 @@ impl SolidView {
             .copied()
             .collect();
         for key in dead {
+            self.entities_specs.remove(&key);
             if let Some(cached) = self.entities.remove(&key) {
                 free_cached(arena, &cached);
             }
@@ -64,7 +66,10 @@ impl SolidView {
     }
 
     /// Emits one piece's meshes at its world pose, (re)building its cache
-    /// entry only when its spec bytes changed.
+    /// entry only when its spec bytes changed. Staleness is byte equality
+    /// against the spec bytes cached at rebuild (ADR-0104's entity sequel):
+    /// an unchanged solid costs a memcmp, not an FNV fold per frame, so frame
+    /// work stays independent of a solid's cut history.
     #[allow(clippy::too_many_arguments)]
     fn emit_piece(
         &mut self,
@@ -79,15 +84,21 @@ impl SolidView {
         live: &mut Vec<(EntityId, u32)>,
     ) {
         live.push(key);
-        let h = fnv64(spec);
-        // Rebuild only on a spec change: a solid's paint (its species, tokens) never
-        // changes under the same spec bytes, and the palette loads once.
-        let stale = self.entities.get(&key).is_none_or(|c| c.hash != h);
+        // Staleness by byte equality against the spec cached at rebuild
+        // (a memcmp): no FNV fold over the whole spec per frame, so frame
+        // work is independent of cut history. A same-length change differs
+        // here exactly as a longer one does.
+        let stale = self
+            .entities_specs
+            .get(&key)
+            .is_none_or(|s| s.as_slice() != spec);
         if stale && let Some(solid) = decode_solid(spec) {
+            let h = fnv64(spec);
             let paint = entity_paint(paint_id, &solid, matter_colour);
             let old = self.entities.get(&key);
             let cached = build_cached(solid, paint, h, arena, old);
             self.entities.insert(key, cached);
+            self.entities_specs.insert(key, spec.to_vec());
         }
         let Some(cached) = self.entities.get(&key) else {
             return;
@@ -96,3 +107,10 @@ impl SolidView {
         emit_paint(cached, frame, scene);
     }
 }
+
+#[cfg(test)]
+#[path = "solid_pieces_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+pub(crate) static HASH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

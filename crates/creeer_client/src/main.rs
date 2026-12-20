@@ -40,6 +40,10 @@
 //!
 //! `creeer_client --bridge` starts at the bridge site (G2.11, ADR-0039; `bridge_site.rs`): a
 //! creative game beside a gully, the timber for a footbridge and its loads a few steps away.
+//!
+//! `creeer_client --cog` starts at the cog bench (G3.1 phase 2 step 3; `cog_site.rs`): a
+//! creative game whose world is the staged bench `creeer_server::play::cog` makes ready, the
+//! player at its front looking at the clamped blank.
 
 mod action_wheel;
 mod animate;
@@ -54,6 +58,7 @@ mod build_play_scripts;
 mod build_play_shot;
 mod build_play_site;
 mod circuit_bench;
+mod cog_site;
 mod content;
 mod control_panel;
 mod control_rigs;
@@ -306,6 +311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some((server, name)) => app::Start::Connect(server, name),
         None if args.iter().any(|a| a == "--bridge") => app::Start::Bridge,
         None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
+        None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;
