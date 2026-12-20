@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// Half a second of sustained overload tears fibres (30 ticks at 60 Hz); a
+/// single-tick rigid landing impact resets once load settles below strength.
+pub(super) const SEVER_OVER_TICKS: u32 = 30;
+
 /// Node bonds as a save keeps them (sorted by stem, branch): entity ids and the bond's
 /// measured fields (foliage kg, anchors, break stress, base radius).
 pub(super) fn bonds_to_saved(
@@ -81,21 +85,22 @@ impl ServerWorld {
     pub(super) fn sever_overloaded_bonds(&mut self) {
         // Half a second of sustained overload tears fibres; a single-tick rigid
         // landing impact resets once load settles below strength.
-        const OVER_TICKS: u32 = 30;
         let roots: Vec<EntityId> = {
-            // Rooted compounds skipped: GS-10's tick owns their pricing.
+            // Supported compounds are priced by the structural tick (GS-10,
+            // solid_tick.rs): this pass owns only loose roots, so a bond has
+            // exactly one owner per step and never commits twice.
             let mut roots: Vec<EntityId> = self
                 .solids
                 .bonds
                 .iter()
                 .map(|b| b.stem)
-                .filter(|root| !self.is_rooted_root(*root))
+                .filter(|root| !self.supported_root(*root))
                 .collect();
             roots.dedup();
             roots
         };
         for root in roots {
-            self.sever_compound_bonds(root, OVER_TICKS);
+            self.sever_compound_bonds(root, SEVER_OVER_TICKS);
         }
         // (roots are the bonds' stems, in sorted order)
     }
@@ -106,7 +111,7 @@ impl ServerWorld {
     /// and AABBs - contacts attribute across ALL pieces (including the root)
     /// by tight AABB + exact nearest-cell violation, so trunk contacts never
     /// bleed onto neighbouring branch bonds.
-    fn sever_compound_bonds(&mut self, root: EntityId, over_limit: u32) {
+    pub(super) fn sever_compound_bonds(&mut self, root: EntityId, over_limit: u32) {
         let Some(idx) = self.index(root) else {
             self.solids.prev_motion.remove(&root);
             return;
@@ -249,6 +254,7 @@ impl ServerWorld {
             let area = std::f64::consts::PI * r_base * r_base;
             let section = area * r_base / 4.0;
             let stress = force.length() / area + moment.length() / section;
+            eprintln!("JUNC stress={stress} bs={} over={}", bond.break_stress, bond.over_ticks);
             if stress > bond.break_stress {
                 let over = bond.over_ticks.saturating_add(1);
                 self.solids.bonds[bi].over_ticks = over;

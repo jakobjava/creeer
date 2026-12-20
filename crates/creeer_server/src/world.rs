@@ -324,7 +324,24 @@ mod solid_wire_tests;
 mod solids;
 mod solids_sever;
 #[cfg(test)]
+mod scratch_probe;
+#[cfg(test)]
+mod scratch_probe2;
+#[cfg(test)]
+mod scratch_probe3;
+#[cfg(test)]
+mod scratch_probe4;
+#[cfg(test)]
+mod scratch_probe5;
+#[cfg(test)]
+mod scratch_probe6;
+#[cfg(test)]
+mod scratch_probe7;
+#[cfg(test)]
 mod solids_sever_tests;
+#[cfg(test)]
+mod solids_sever_load_tests;
+mod solid_tick;
 mod spawn;
 mod stem_sever;
 mod step;

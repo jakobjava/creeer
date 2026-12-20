@@ -2,7 +2,8 @@
 //! pure sim tick decides which bonds a load severs; this helper applies
 //! them and commits immediately — the contract the tick's cell-pair keys
 //! rely on (any geometric cut renumbers cells and clears the marks).
-//! Tick wiring into `step` is W3-9's; nothing here runs per tick yet.
+//! The tick wiring in `step` (`solid_tick.rs`) calls this per awake
+//! compound root every tick; nothing else runs it.
 
 use super::*;
 use creeer_math::glam::DVec3;
@@ -13,8 +14,6 @@ impl ServerWorld {
     /// (`weight_n` along `axis`, acting at `load_at`) and commits the
     /// severances at once. Returns the fragment count committed, or 0
     /// when there is no solid, no material law, or nothing severs.
-    /// Production wiring is W3-9; until then only tests call it.
-    #[allow(dead_code)]
     pub(super) fn commit_structural_severances(
         &mut self,
         id: EntityId,
@@ -34,6 +33,7 @@ impl ServerWorld {
             return 0;
         };
         let severances = solid.structural_severances(&law, weight_n, load_at, axis);
+        eprintln!("DBG sev count={} law={law:?} w={weight_n} load={load_at:?} axis={axis:?}", severances.len());
         if severances.is_empty() {
             return 0;
         }
