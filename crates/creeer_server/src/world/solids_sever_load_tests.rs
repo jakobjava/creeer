@@ -330,7 +330,9 @@ fn an_applied_hang_severs_supported_and_loose_twins_above_strength() {
     // severance in both twins — supported clamped foot and loose alike — so
     // the pair is physically equivalent under the same load.
     let hang = |w: &mut ServerWorld, root: EntityId, up: DVec3| -> bool {
-        w.solids.prev_motion.insert(root, (DVec3::ZERO, DVec3::ZERO));
+        w.solids
+            .prev_motion
+            .insert(root, (DVec3::ZERO, DVec3::ZERO));
         for _ in 0..300 {
             if let Some(i) = w.index(root) {
                 w.world.bodies[i].structure.load[0] = -up * 3000.0;
@@ -357,6 +359,12 @@ fn an_applied_hang_severs_supported_and_loose_twins_above_strength() {
         b.break_stress = 4.0e5;
     }
     let severed_l = hang(&mut loo, root_l, up_l);
-    assert!(severed_s, "supported twin: the applied hang severs above strength");
-    assert!(severed_l, "loose twin: the applied hang severs above strength");
+    assert!(
+        severed_s,
+        "supported twin: the applied hang severs above strength"
+    );
+    assert!(
+        severed_l,
+        "loose twin: the applied hang severs above strength"
+    );
 }
