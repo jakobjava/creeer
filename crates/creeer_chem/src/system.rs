@@ -157,15 +157,23 @@ pub fn cached(names: &[&str]) -> System {
     static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<String, System>>> =
         OnceLock::new();
     let key = names.join(",");
+    {
+        let cache = CACHE
+            .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+            .lock()
+            .expect("cache");
+        if let Some(hit) = cache.get(&key) {
+            return hit.clone();
+        }
+    }
+    // Built outside the lock: a missing subset name panics on its own (a stale name must
+    // not poison the global cache for every later caller).
+    let table = creeer_materials::species::SpeciesTable::reference();
+    let sys = System::new(&table, names).expect("the cached subset is in the table");
     let mut cache = CACHE
         .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
         .lock()
         .expect("cache");
-    if let Some(sys) = cache.get(&key) {
-        return sys.clone();
-    }
-    let table = creeer_materials::species::SpeciesTable::reference();
-    let sys = System::new(&table, names).expect("the cached subset is in the table");
     cache.insert(key.clone(), sys.clone());
     sys
 }

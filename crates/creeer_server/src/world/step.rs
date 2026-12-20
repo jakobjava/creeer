@@ -16,9 +16,7 @@ impl ServerWorld {
         self.carry_before();
         self.chambers_before();
         self.mech_before();
-
         self.world.step();
-
         self.book_friction_heat();
         // (Elements the step appended by splitting a compressed member take their wood
         // before anything reads the records this tick.)
@@ -29,17 +27,14 @@ impl ServerWorld {
         self.mech_after();
         self.carry_after();
         self.drag_strokes();
-
         self.chambers_after();
         self.chambers_reservoir_after();
-
         let scope = profile::scope("people");
         self.people_after(&pushes);
         drop(scope);
         let scope = profile::scope("surroundings");
         self.surroundings.settle(&mut self.world, DT);
         drop(scope);
-
         self.tick += 1;
         // Hot sites step at 10 Hz beside the tick (ADR-0016 multi-rate:
         // every sixth 60 Hz tick, the same 0.1 s island the research
@@ -54,17 +49,11 @@ impl ServerWorld {
         let scope = profile::scope("history");
         self.remember();
         drop(scope);
-
         self.blows_fall();
-
         self.fastenings_due();
-
         self.tell_grips();
-
         self.watch_failures();
-
         self.come_apart();
-
         self.lay_resting();
         let scope = profile::scope("trees");
         self.trees_after_step();

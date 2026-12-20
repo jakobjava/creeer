@@ -72,7 +72,6 @@ pub(super) fn step(
     warm_out: &mut Vec<(super::tgs::WarmKey, super::tgs::WarmEntry)>,
 ) {
     let deformable = bodies.iter().any(|b| b.structure.element_count() > 0);
-
     if !deformable {
         // Unconstrained single rigid bodies (orbits, sea floaters, aero drag, reaction wheels)
         // take one 0.3 µs exact Newmark step, preserving trapezoidal work & momentum books.

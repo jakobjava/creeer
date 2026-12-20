@@ -65,7 +65,6 @@ impl World {
     fn step_turned(&mut self) {
         let _scope = creeer_core::profile::scope("physics");
         let found = self.detect_awake();
-
         let Plan {
             boxes,
             roots,
@@ -73,7 +72,6 @@ impl World {
             fine,
         } = self.plan(&found);
         let n = need.iter().copied().max().unwrap_or(1);
-
         let saved = (!boxes.is_empty() && n < MAX_SUBSTEPS).then(|| {
             let bodies: Vec<Saved> = self.bodies.iter().map(Saved::of).collect();
             let multipliers: Vec<_> = self.joints.iter().map(|j| j.multipliers).collect();

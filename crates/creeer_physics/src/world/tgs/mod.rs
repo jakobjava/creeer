@@ -90,7 +90,6 @@ pub(super) fn step(
     #[allow(clippy::cast_precision_loss)] // constant 4
     let h = dt / SUBSTEPS as f64;
     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);
-
     let mut jts = joints::build_joints(&contacts.joints.list, h);
     let mut struts = struts::build_struts(&tb, &contacts.joints.struts);
     let mut grips = struts::build_grips(&contacts.joints.grips);
@@ -168,7 +167,6 @@ pub(super) fn step(
 
     let vel_iters = VEL_ITERS.max(tb.len() * 2).min(64);
     let pos_iters = POS_ITERS.max(tb.len() / 2).min(16);
-
     // Snapshots for the sweeps' convergence early-outs (reused every substep).
     let mut prev_vel = vec![DVec3::ZERO; tb.len()];
     let mut prev_ang = vec![DVec3::ZERO; tb.len()];
@@ -223,7 +221,6 @@ pub(super) fn step(
             }
             // Converged: the sweep moved nothing by more than the residual
             // tolerance (after at least one block solve, so chains are tight).
-
             if iter >= 4 {
                 let mut delta = 0.0f64;
                 for (i, b) in tb.iter().enumerate() {
@@ -309,7 +306,6 @@ pub(super) fn step(
         for b in &mut tb {
             b.integrate_pose(h);
         }
-        let mut __posfull = true;
         for _ in 0..pos_iters {
             for (i, b) in tb.iter().enumerate() {
                 prev_pos[i] = b.pos;
@@ -325,7 +321,6 @@ pub(super) fn step(
                 b.update_inertia();
             }
             if pos_converged(&tb, &prev_pos, &prev_rot) {
-                __posfull = false;
                 break;
             }
         }
@@ -361,6 +356,7 @@ pub(super) fn step(
             }
         }
     }
+
     commit_bodies(bodies, &tb);
     // Friction heat of the sliding contacts, in world body indices.
     for c in cm.iter().filter(|c| c.friction_work_j > 0.0) {
