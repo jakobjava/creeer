@@ -10,7 +10,7 @@ use crate::solid_meshes::{
 use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
-use creeer_math::glam::{DQuat, Vec3};
+use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_net::entity::EntityId;
 use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
@@ -34,24 +34,22 @@ pub(crate) struct CachedSolid {
     pub(crate) chalk_marks: Option<MeshId>,
     /// Canonical (grain-up) frame back to the solid's: composed into every instance frame.
     pub(crate) to_mesh: DQuat,
+    /// Uncut material's origin in current body-local space (`solid.grain_origin`).
+    pub(crate) to_mesh_offset: DVec3,
 }
 
 /// Client-side GPU mesh cache for editable solids.
 #[derive(Debug, Default)]
 pub struct SolidView {
-    /// Per drawn piece: (entity, piece solid id) — a compound crown's root
-    /// piece keys by its entity id; its branch pieces by their solid ids.
+    /// Per drawn piece: (entity, piece solid id).
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
     standing: BTreeMap<u64, CachedSolid>,
-    /// Spec bytes each standing entry was built from: staleness is byte equality
-    /// against these, so an unchanged solid costs a memcmp, not an FNV fold (m14(c)).
     standing_specs: BTreeMap<u64, Vec<u8>>,
     pub(crate) entities_specs: BTreeMap<(EntityId, u32), Vec<u8>>, // entity sequel
 }
 
 impl SolidView {
-    /// Draws all editable solids and carved standing-tree notches: what is, never what a
-    /// strike will do (LAWS.md law 8, ADR-0053).
+    /// Draws editable solids and carved standing-tree notches (law 8, ADR-0053).
     pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);
@@ -73,17 +71,12 @@ impl SolidView {
             if cut.solid.is_empty() {
                 continue;
             }
-            // The standing tree alone (no grown `Tree`: this drew every frame beside a
-            // notched tree only to discard the clone — the paint needs the tree's data).
             let Some((standing, forest)) = trees.standing(tree_id) else {
                 continue;
             };
             live.push(tree_id);
             let species = &forest.species[usize::from(standing.species)];
-            // Staleness by byte equality against the spec cached at rebuild
-            // (a memcmp, m14(c)): no FNV fold over the whole spec per frame,
-            // so frame work is independent of cut history. A same-length
-            // change differs here exactly as a longer one does.
+            // Staleness by byte equality against cached spec (memcmp, m14(c)).
             let stale = self
                 .standing_specs
                 .get(&tree_id)
@@ -91,8 +84,6 @@ impl SolidView {
             if stale && let Some(solid) = decode_solid(&cut.solid) {
                 let h = fnv64(&cut.solid);
                 let mut paint = standing_paint(species, &standing, &solid);
-                // A down stump's top is its sever face (cut wood, drawn); only a
-                // standing stem's top continues into the trunk above (hidden cap).
                 if cut.down {
                     paint.open_top = false;
                 }
@@ -106,7 +97,10 @@ impl SolidView {
             };
             let turn =
                 spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
-            let frame = Frame64::new(standing.base, turn * cached.to_mesh);
+            let frame = Frame64::new(
+                standing.base + turn * cached.to_mesh_offset,
+                turn * cached.to_mesh,
+            );
             emit_paint(cached, frame, scene);
         }
         let dead: Vec<u64> = self
@@ -176,6 +170,7 @@ pub(crate) fn build_cached(
         marks: put_mesh(arena, old.and_then(|o| o.marks), &marks_data),
         chalk_marks: put_mesh(arena, old.and_then(|o| o.chalk_marks), &chalk_data),
         to_mesh,
+        to_mesh_offset: solid.grain_origin,
     }
 }
 
@@ -276,12 +271,17 @@ pub(crate) fn entity_paint(
     solid: &SolidBody,
     matter_colour: Option<[u8; 3]>,
 ) -> SolidPaint {
+    let seed_id = if solid.paint_seed != 0 {
+        solid.paint_seed
+    } else {
+        id.0
+    };
     let wood = solid.grain.is_some();
     let species = wood
         .then(|| species_for_material(&solid.material))
         .flatten();
     if let Some(species) = species {
-        let rod_key = (u64::from(id.0) << 20).wrapping_mul(64).wrapping_add(32);
+        let rod_key = (u64::from(seed_id) << 20).wrapping_mul(64).wrapping_add(32);
         let (tone, seed) = crate::part_view::tone_seed(rod_key);
         let variation = crate::tree_draw::tree_variation(species);
         let (_, plain_inner) = plain_paints(matter_colour, true);
@@ -304,7 +304,7 @@ pub(crate) fn entity_paint(
         };
     }
     let (bark_material, inner) = plain_paints(matter_colour, wood);
-    let (tone, seed) = crate::part_view::tone_seed(u64::from(id.0));
+    let (tone, seed) = crate::part_view::tone_seed(u64::from(seed_id));
     SolidPaint {
         bark_token: None,
         marks_token: None,

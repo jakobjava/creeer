@@ -215,6 +215,11 @@ pub struct SolidBody {
     /// solid froze (0: not a casting, or unrecorded). DAS/grain/strength
     /// synthesis reads it; see `items/casting.rs`.
     pub cooling_rate_k_s: f64,
+    /// Uncut material's origin in current body-local coordinates (m); shifts with
+    /// `translate_cells` so procedural wood grain never slides on recenter.
+    pub grain_origin: DVec3,
+    /// Parent timber's deterministic appearance seed (`0`: derive from entity id).
+    pub paint_seed: u32,
     /// Transient severed pairs (`SolidCut::Sever`): excluded from spec, cleared by cuts.
     pub(super) severed: std::collections::BTreeSet<(u16, u16)>,
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
@@ -239,6 +244,8 @@ impl PartialEq for SolidBody {
             && self.marks == other.marks
             && self.alloy == other.alloy
             && self.cooling_rate_k_s == other.cooling_rate_k_s
+            && self.grain_origin == other.grain_origin
+            && self.paint_seed == other.paint_seed
     }
 }
 
@@ -269,6 +276,8 @@ impl SolidBody {
             marks: Vec::new(),
             alloy: Vec::new(),
             cooling_rate_k_s: 0.0,
+            grain_origin: DVec3::ZERO,
+            paint_seed: 0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),
@@ -295,6 +304,8 @@ impl SolidBody {
             marks: Vec::new(),
             alloy: Vec::new(),
             cooling_rate_k_s: 0.0,
+            grain_origin: DVec3::ZERO,
+            paint_seed: 0,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),

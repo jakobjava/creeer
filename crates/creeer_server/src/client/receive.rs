@@ -101,17 +101,13 @@ impl Connection {
                 }
                 self.kinds.insert(id, kind);
             }
-            ServerMessage::SolidCut {
-                entity,
-                revision,
-                cut,
-            } => self.solid_cut(entity, revision, &cut),
             ServerMessage::Round(tick) => self.round(tick),
             // What the world drawn in the past shows changes when its round is drawn (`held.rs`).
             m @ (ServerMessage::Despawn(_)
             | ServerMessage::Taken(_)
             | ServerMessage::Laid(_)
-            | ServerMessage::Trees(_)) => self.hold(m),
+            | ServerMessage::Trees(_)
+            | ServerMessage::SolidCut { .. }) => self.hold(m),
             ServerMessage::Age(id, age) => {
                 self.ages.insert(id, age);
             }

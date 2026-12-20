@@ -79,4 +79,6 @@ pub use renet;
 /// tag 34 there; renumbered at merge above g3's 62 to the next free
 /// protocol/tag after `PrintPattern`'s 34, save unchanged at g3's v37):
 /// `Command::DragAim` (tag 35) + `ItemLook::drag_engages`.
-pub const PROTOCOL_VERSION: u32 = 63;
+/// 64 (save v39): `SolidSpec` trails `grain_origin` (DVec3) and `paint_seed` (u32)
+/// so procedural wood grain and severance paint stay stable across recenters and splits.
+pub const PROTOCOL_VERSION: u32 = 64;

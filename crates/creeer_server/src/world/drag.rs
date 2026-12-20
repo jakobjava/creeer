@@ -62,9 +62,9 @@ const ENTRY_FACE_COS: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// stray kerf, while any deliberate draw of half a tooth seats cleanly.
 fn kerf_seat_travel(pitch: f64) -> f64 {
     if pitch.is_finite() && pitch > 0.0 {
-        (0.35 * pitch).clamp(0.002, 0.004)
+        (0.45 * pitch).clamp(0.003, 0.0038)
     } else {
-        0.003
+        0.0035
     }
 }
 
@@ -164,7 +164,15 @@ impl ServerWorld {
         if !creeer_sim::reach::within(centre, up, at) {
             return false;
         }
-        let way = (at - centre).normalize_or_zero();
+        // Cast from the player's actual viewpoint (overhead bench stance when
+        // focused on a work surface, otherwise standing eyes — never body
+        // pelvis `centre`, which sits below a waist-high bench top and shoots
+        // horizontally/upward into the side or underside of the blank).
+        let view_from = self.solids.stances.get(&by).map_or_else(
+            || creeer_sim::reach::eye(centre, up),
+            |(_, top)| top.view_from(0.0, centre).0,
+        );
+        let way = (at - view_from).normalize_or_zero();
         if way == DVec3::ZERO {
             return false;
         }
@@ -329,6 +337,24 @@ impl ServerWorld {
             Some(d) if d.removed_m3 > 0.0 => d,
             _ => return true,
         };
+        if done.pieces == 1 && done.recenter_shift != DVec3::ZERO {
+            let s = done.recenter_shift;
+            if let Some((p, ref mut o, _)) = drag.kerf_local
+                && p == piece
+            {
+                *o -= s;
+            }
+            if let Some((p, ref mut t)) = drag.touch_local
+                && p == piece
+            {
+                *t -= s;
+            }
+            if let Some((p, ref mut l)) = drag.last_local
+                && p == piece
+            {
+                *l -= s;
+            }
+        }
         if done.wedge_depth_m > 0.0 {
             drag.bite_m = done.wedge_depth_m;
         }

@@ -83,7 +83,8 @@ pub(crate) fn solid_to_meshes(
         Some(r) => (r, r.conjugate()),
         None => (DQuat::IDENTITY, DQuat::IDENTITY),
     };
-    let at = |p: DVec3| (turn * p).as_vec3();
+    let origin = solid.grain_origin;
+    let at = |p: DVec3| (turn * (p - origin)).as_vec3();
     let facing = |n: DVec3| (turn * n).as_vec3();
     // Stem cut faces ring about the solid's stored pith axis (`solid_end_grain.rs`); a
     // non-stem solid (or one with no cut token) keeps the round-grain part path.

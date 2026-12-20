@@ -1,22 +1,14 @@
-//! Direct spatial holding of what the hands carry (ADR-0036 redesign):
-//!
-//! No raycast mode-switching, no hidden hover offsets, no lifting-in-the-air heuristics.
-//! What you hold stays smoothly along your view ray from an upper-chest origin (`HOLD_ORIGIN_DROP`
-//! below the eyes, so carrying never blocks the horizon and is immune to stoop feedback) at a
-//! player-controlled distance (`Scroll` pushes farther / pulls closer within reach), with live
-//! clearance so long beams pointed along your view never poke into the camera.
-//!
-//! Orientation is one unified quaternion in world space: taken exactly as the part lay, rotated
-//! cleanly by `Q` + mouse (yaw/pitch), `Q` + wheel (continuous roll), `Z` (90° roll about its
-//! length), or `R` (stand upright ↔ lay level). Turning the body carries it horizontally unless
-//! locked (`Ctrl` fine mode), and `H` braces it dead still in world space for aiming nails.
+//! Direct spatial holding of what the hands carry (ADR-0036 redesign): held along the view ray
+//! from an upper-chest origin (`HOLD_ORIGIN_DROP` below the standing eyes) at a scroll-controlled
+//! distance with live clearance so long beams never poke into the camera. Orientation is one
+//! world-space quaternion (`Q` + mouse/wheel, `Z` 90° roll, `R` stand/lay, `Ctrl` lock, `H` brace).
 
 use super::Connection;
 use super::hold::heading;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_net::message::Hold;
-use creeer_sim::{carry, reach};
+use creeer_sim::{carry, reach, solid::SolidBody};
 
 /// How far below the standing eyes the spatial hold ray starts (m: lower-chest / upper-elbow
 /// height, so carried items stay naturally below the horizon instead of shoved in the face).
@@ -25,11 +17,9 @@ pub const HOLD_ORIGIN_DROP: f64 = 0.40;
 pub const MIN_HOLD_DIST: f64 = 0.38;
 /// Minimum clearance between the held part's near surface and the hold origin along the view (m).
 pub const CLEAR_OF_EYES: f64 = 0.26;
-/// Maximum hold distance for compact handheld items (sticks, stones, small parts; m) so they stay
-/// genuinely within human arm reach instead of floating out in mid-air.
+/// Maximum hold distance for compact handheld items (sticks, stones; m).
 pub const HANDHELD_MAX_DIST: f64 = 0.72;
-/// Bounding radius (m) above which a carried part counts as a long timber (allowed full placing
-/// scroll reach).
+/// Bounding radius (m) above which a carried part gets full placing scroll reach.
 const LONG_PART_RADIUS: f64 = 0.75;
 
 impl Connection {
@@ -111,9 +101,7 @@ impl Connection {
             let radius = corners.iter().map(|c| c.length()).fold(0.0, f64::max);
             #[allow(clippy::cast_precision_loss)] // corners
             let mean = corners.iter().sum::<DVec3>() / corners.len().max(1) as f64;
-            // A beam, not a near-cube: its half-length along the long axis more than three
-            // times the farthest corner stands off that axis (its section, corner to
-            // corner). A near-cube keeps the heading it lay at.
+            // A beam, not a near-cube (half-length > 3x cross-section standoff).
             let (half_long, cross) = corners.iter().fold((0.0f64, 0.0f64), |(half, cross), c| {
                 let off = *c - mean;
                 let along = off.dot(local_long);
@@ -139,10 +127,8 @@ impl Connection {
                     turn = (DQuat::from_rotation_arc(flat, target) * turn).normalize();
                 }
             }
-            // Compact sticks/stones/blocks come comfortably into bent-elbow hand reach (~0.50 m,
-            // well inside `EASY * arm_reach` so arms stay locked on without stooping); a two-hand
-            // carry starts at `carry::held` (elbows + forearm before the chest), the point the
-            // drawn arms are built to touch.
+            // Compact sticks/stones/blocks come into bent-elbow reach (~0.50 m); a two-hand
+            // carry starts at `carry::held` so the drawn arms reach it.
             let comfortable = (0.50 + 0.35 * (radius - 0.6).max(0.0)).clamp(MIN_HOLD_DIST, 1.15);
             let max_init = match (two_hands, heading) {
                 (true, Some(facing)) => (carry::held(avatar.position, up, facing) - origin)
@@ -316,21 +302,40 @@ impl Connection {
     /// The corners of `id`'s shape about its drawn frame, as this connection knows it.
     fn corners(&self, id: EntityId) -> Option<Vec<DVec3>> {
         Some(match self.kinds.get(&id)? {
-            Kind::Body(NetShape::Box(h), _) => (0..8)
-                .map(|k| {
-                    let s = |b: usize| if k & b == 0 { -1.0 } else { 1.0 };
-                    DVec3::new(s(1) * h.x, s(2) * h.y, s(4) * h.z)
-                })
-                .collect(),
+            Kind::Body(NetShape::Box(h), _) => box_corners(-*h, *h).to_vec(),
             Kind::Body(NetShape::Sphere(r), _) => DVec3::AXES
                 .iter()
                 .flat_map(|a| [*a * *r, -*a * *r])
                 .collect(),
             Kind::Body(NetShape::Hull(corners), _) => corners.clone(),
             Kind::Structure(frame) => frame.nodes.clone(),
+            Kind::Solid(sol) => {
+                let mut out = Vec::new();
+                if let Some((lo, hi)) = self.solids.get(&id).and_then(SolidBody::bounds) {
+                    out.extend(box_corners(lo, hi));
+                }
+                for p in &sol.pieces {
+                    let b = self.solids.get(&EntityId(p.id)).and_then(SolidBody::bounds);
+                    out.extend(b.into_iter().flat_map(|(lo, hi)| {
+                        box_corners(lo, hi).map(|c| p.local_pos + p.local_turn * c)
+                    }));
+                }
+                (!out.is_empty()).then_some(out)?
+            }
             _ => return None,
         })
     }
+}
+
+/// The eight corners of an axis-aligned box from `lo` to `hi`.
+fn box_corners(lo: DVec3, hi: DVec3) -> [DVec3; 8] {
+    std::array::from_fn(|k| {
+        DVec3::new(
+            if k & 1 == 0 { lo.x } else { hi.x },
+            if k & 2 == 0 { lo.y } else { hi.y },
+            if k & 4 == 0 { lo.z } else { hi.z },
+        )
+    })
 }
 
 /// The axis (in the shape's frame) along which `corners` reach farthest about their middle.
@@ -352,12 +357,8 @@ fn long_axis(corners: &[DVec3]) -> DVec3 {
         .0
 }
 
-/// The least hold distance (m along `aim`) keeping the held part's near surface
-/// `eye_clear` m clear of the hold origin: the part's reach back along the aim itself
-/// (its support toward the holder), plus the clearance. Measured along the aim, not the
-/// level heading: a beam pointed down-forward at 45° reaches 1.5 m back along the aim
-/// but only ~1.1 m along the level, so the level measure let its near tip come within
-/// centimetres of the eyes (audit: clipping the camera).
+/// Least hold distance (m along `aim`) keeping the near surface `eye_clear` m from the hold
+/// origin, measured along `aim` so beams pitched down-forward never clip the eyes.
 fn clear_distance(corners: &[DVec3], turn: DQuat, aim: DVec3, eye_clear: f64) -> f64 {
     support(corners, turn, -aim) + eye_clear
 }

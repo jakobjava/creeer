@@ -60,7 +60,11 @@ impl EndGrainFrame {
             return None;
         }
         Some(Self {
-            pts: solid.pith.iter().map(|&p| turn * p).collect(),
+            pts: solid
+                .pith
+                .iter()
+                .map(|&p| turn * (p - solid.grain_origin))
+                .collect(),
             radii,
         })
     }

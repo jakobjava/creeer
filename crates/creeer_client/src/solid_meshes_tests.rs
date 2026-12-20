@@ -4,7 +4,7 @@
 
 use crate::solid_meshes::solid_to_meshes;
 use crate::solid_view::entity_paint;
-use creeer_math::glam::{DVec3, Vec3};
+use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_net::entity::EntityId;
 use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidBase, SolidBody, SolidCut};
 
@@ -184,4 +184,79 @@ fn a_second_change_replaces_what_it_removes() {
         })
         .count();
     assert_eq!(stale, 0, "the old kerf's walls do not survive");
+}
+
+/// Recentering after an asymmetric cut must keep uncut vertices at identical
+/// material-space coordinates (invariant wood grain), place them at identical
+/// world positions via `grain_origin`, and honour `paint_seed` across entity ids.
+#[test]
+fn recentering_after_cut_preserves_material_space_vertices_and_world_positions() {
+    let mut s = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.3, 0.2, 0.2),
+            surface: FaceSurface::Bark,
+        },
+        "spruce_green",
+        450.0,
+        Some(DVec3::X),
+    );
+    let pos = DVec3::new(1.2, 3.4, 5.6);
+    let turn = DQuat::from_rotation_y(0.4) * DQuat::from_rotation_z(-0.25);
+    let paint = entity_paint(EntityId(1), &s, None);
+    let (bark_before, _, _, to_mesh_before) = solid_to_meshes(&s, &paint);
+    let offset_before = s.grain_origin;
+    assert_eq!(offset_before, DVec3::ZERO);
+
+    // Asymmetric kerf near +X shifts the centroid when recentered while leaving x = -0.3 uncut.
+    assert!(
+        s.apply(SolidCut::Plane {
+            point: DVec3::new(0.2, 0.0, 0.0),
+            normal: DVec3::X,
+            kerf: 0.04,
+            extent: None,
+            surface: FaceSurface::CutWood,
+        })
+        .changed
+    );
+    let shift = s.recenter();
+    assert!(
+        shift.length() > 1e-4,
+        "expected asymmetric shift, got {shift}"
+    );
+    let new_pos = pos + turn * shift;
+    let (bark_after, _, _, to_mesh_after) = solid_to_meshes(&s, &paint);
+    let offset_after = s.grain_origin;
+    assert_eq!(to_mesh_before, to_mesh_after);
+
+    let world = |p: [f32; 3], base: DVec3, off: DVec3, tm: DQuat| {
+        base + turn * (off + tm * Vec3::from(p).as_dvec3())
+    };
+    let uncut_before: Vec<[f32; 3]> = bark_before
+        .vertices
+        .iter()
+        .map(|v| v.position)
+        .filter(|&p| (to_mesh_before * Vec3::from(p).as_dvec3()).x < -0.29)
+        .collect();
+    assert!(!uncut_before.is_empty());
+    for p1 in uncut_before {
+        let p2 = bark_after
+            .vertices
+            .iter()
+            .map(|v| v.position)
+            .find(|&p| Vec3::from(p).distance(Vec3::from(p1)) < 1e-6)
+            .expect("uncut corner vertex stays at identical material-space position");
+        assert_eq!(p1, p2, "material-space vertex must match bit-for-bit");
+        let w1 = world(p1, pos, offset_before, to_mesh_before);
+        let w2 = world(p2, new_pos, offset_after, to_mesh_after);
+        assert!(
+            w1.distance(w2) < 1e-5,
+            "world mismatch: before={w1} after={w2}"
+        );
+    }
+
+    s.paint_seed = 42;
+    assert_eq!(
+        entity_paint(EntityId(100), &s, None).cut_material,
+        entity_paint(EntityId(200), &s, None).cut_material,
+    );
 }

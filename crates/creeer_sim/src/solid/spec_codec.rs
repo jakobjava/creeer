@@ -43,6 +43,10 @@ pub struct SolidSpec {
     /// Cooling rate (K/s) recorded at its freezing (save v33+; older
     /// payloads decode 0, unrecorded).
     pub cooling_rate_k_s: f64,
+    /// Uncut material's origin in current body-local coordinates (m; save v39+).
+    pub grain_origin: DVec3,
+    /// Parent timber's deterministic appearance seed (`0`: derive from entity id; save v39+).
+    pub paint_seed: u32,
 }
 
 impl SolidBody {
@@ -60,6 +64,8 @@ impl SolidBody {
             marks: self.marks.clone(),
             alloy: self.alloy.clone(),
             cooling_rate_k_s: self.cooling_rate_k_s,
+            grain_origin: self.grain_origin,
+            paint_seed: self.paint_seed,
         }
     }
 
@@ -76,6 +82,8 @@ impl SolidBody {
             marks: spec.marks,
             alloy: spec.alloy,
             cooling_rate_k_s: spec.cooling_rate_k_s,
+            grain_origin: spec.grain_origin,
+            paint_seed: spec.paint_seed,
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),
@@ -230,6 +238,8 @@ impl Encode for SolidSpec {
             w.f64(*share);
         }
         w.f64(self.cooling_rate_k_s);
+        w.put(&self.grain_origin);
+        w.u32(self.paint_seed);
     }
 }
 
@@ -305,6 +315,11 @@ impl Decode for SolidSpec {
         } else {
             (Vec::new(), 0.0)
         };
+        let (grain_origin, paint_seed) = if r.version() >= 39 {
+            (r.get()?, r.u32()?)
+        } else {
+            (DVec3::ZERO, 0)
+        };
         Ok(Self {
             shape,
             material,
@@ -317,6 +332,8 @@ impl Decode for SolidSpec {
             marks,
             alloy,
             cooling_rate_k_s,
+            grain_origin,
+            paint_seed,
         })
     }
 }

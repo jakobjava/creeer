@@ -73,6 +73,7 @@ impl SolidBody {
             m.a += delta;
             m.b += delta;
         }
+        self.grain_origin += delta;
         self.materialize();
         let Shape::Cells(rc) = &self.shape else {
             return;

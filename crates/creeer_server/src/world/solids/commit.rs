@@ -41,8 +41,20 @@ impl ServerWorld {
         solid: SolidBody,
         cut: Option<SolidCut>,
     ) -> usize {
+        self.commit_solid_with_shift(id, solid, cut).0
+    }
+
+    /// Like [`Self::commit_solid`], also returning the local recentering shift
+    /// (`DVec3::ZERO` when severed, compound, or unshifted) so active drag
+    /// sessions keep their seated kerf plane aligned to the recentered solid.
+    pub(in crate::world) fn commit_solid_with_shift(
+        &mut self,
+        id: EntityId,
+        solid: SolidBody,
+        cut: Option<SolidCut>,
+    ) -> (usize, DVec3) {
         if self.solids.piece_pose.contains_key(&id) || self.is_compound(id) {
-            return self.commit_solid_compound(id, solid);
+            return (self.commit_solid_compound(id, solid), DVec3::ZERO);
         }
         self.commit_solid_single(id, solid, cut)
     }
@@ -55,9 +67,9 @@ impl ServerWorld {
         id: EntityId,
         solid: SolidBody,
         cut: Option<SolidCut>,
-    ) -> usize {
+    ) -> (usize, DVec3) {
         let Some(idx) = self.index(id) else {
-            return 0;
+            return (0, DVec3::ZERO);
         };
         let was_solid = self.solids.bodies.contains_key(&id);
         // Commit makes a staged promotion real: apply its alignment about
@@ -89,7 +101,7 @@ impl ServerWorld {
         let mut parts = solid.components_with_law(law.as_ref());
         if parts.is_empty() {
             self.remove_entity(id);
-            return 0;
+            return (0, DVec3::ZERO);
         }
         if parts.len() == 1 {
             let mut single = parts.pop().unwrap();
@@ -136,10 +148,10 @@ impl ServerWorld {
                     self.clamp_rooted_body(id);
                 }
                 self.world.wake_near(new_pos, 1.2);
-                return 1;
+                return (1, shift);
             }
             self.remove_entity(id);
-            return 0;
+            return (0, DVec3::ZERO);
         }
 
         // Severed into >= 2 independent fragments!
@@ -178,6 +190,11 @@ impl ServerWorld {
         // dust-scale).
         let mut spawned: Vec<Option<(EntityId, DVec3, DVec3, DQuat)>> = Vec::new();
         for mut frag in parts {
+            // Preserve the parent timber's paint seed across severance so cut
+            // halves keep matching tone and grain instead of repainting on new ids.
+            if frag.paint_seed == 0 {
+                frag.paint_seed = id.0;
+            }
             let shift = frag.recenter();
             let frag_pos = pos + turn * shift;
             let density = frag.density;
@@ -260,6 +277,6 @@ impl ServerWorld {
             }
         }
         self.world.wake_near(pos, 2.0);
-        spawned.iter().filter(|e| e.is_some()).count()
+        (spawned.iter().filter(|e| e.is_some()).count(), DVec3::ZERO)
     }
 }

@@ -210,15 +210,12 @@ impl SolidBody {
                 let inherited = super::marks::marks_in_cells(&picked, &self.marks);
                 let mut frag =
                     SolidBody::from_cells(picked, self.material.clone(), self.density, self.grain);
-                // Fragments keep the parent's pith axis (both sides of a sever ring
-                // about the same axis); their recenter translates it with the cells.
                 frag.pith = self.pith.clone();
                 frag.heat = self.heat;
-                // Halves keep alloy law inputs (item 1), like heat/marks.
                 frag.alloy = self.alloy.clone();
                 frag.cooling_rate_k_s = self.cooling_rate_k_s;
-                // Marks inherit the same way: only those on this fragment's
-                // own wood (parent frame; the recenter translates them).
+                frag.grain_origin = self.grain_origin;
+                frag.paint_seed = self.paint_seed;
                 frag.marks = inherited;
                 frag
             })

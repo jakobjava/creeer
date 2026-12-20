@@ -41,6 +41,9 @@ pub(super) struct WorkDone {
     /// The applied wedge's bite depth (m; 0 for every other cut): a
     /// streamed drag reads its next stroke's bite back from it.
     pub(super) wedge_depth_m: f64,
+    /// Local-frame shift applied by `recenter()` when a single solid stayed
+    /// intact (`DVec3::ZERO` on severance or compound rebuilds).
+    pub(super) recenter_shift: DVec3,
 }
 
 /// How the handler's cast reaches the struck solid, in the struck solid's

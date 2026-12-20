@@ -72,12 +72,14 @@ impl Connection {
     }
 
     /// A despawn of `id` held, done now: it is spawned again as something else (a character
-    /// fallen or up again), replacing what was drawn at once, as before.
+    /// fallen or up again), replacing what was drawn at once, as before. Held cuts for `id`
+    /// belong to the replaced entity and are dropped.
     pub(super) fn despawn_now(&mut self, id: EntityId) {
         let held = std::mem::take(&mut self.held.messages);
         for (round, message) in held {
             match message {
                 ServerMessage::Despawn(gone) if gone == id => self.apply(message),
+                ServerMessage::SolidCut { entity, .. } if entity == id => {}
                 other => self.held.messages.push_back((round, other)),
             }
         }
@@ -118,7 +120,16 @@ impl Connection {
                     self.trees.insert(c.id, c);
                 }
             }
+            ServerMessage::SolidCut {
+                entity,
+                revision,
+                cut,
+            } => self.solid_cut(entity, revision, &cut),
             _ => {}
         }
     }
 }
+
+#[cfg(test)]
+#[path = "solid_sync_tests.rs"]
+mod solid_sync_tests;

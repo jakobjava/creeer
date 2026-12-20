@@ -103,7 +103,10 @@ impl SolidView {
         let Some(cached) = self.entities.get(&key) else {
             return;
         };
-        let frame = Frame64::new(position, orientation * cached.to_mesh);
+        let frame = Frame64::new(
+            position + orientation * cached.to_mesh_offset,
+            orientation * cached.to_mesh,
+        );
         emit_paint(cached, frame, scene);
     }
 }

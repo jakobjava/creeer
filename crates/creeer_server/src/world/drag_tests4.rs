@@ -284,3 +284,98 @@ fn sawing_on_the_cog_bench_keeps_the_blank_flat_and_the_bench_intact() {
     let rel = (((solids1 + dust1) - (solids0 + dust0)) / (solids0 + dust0)).abs();
     assert!(rel < 1e-9, "mass conserved on cog bench: rel {rel}");
 }
+
+#[test]
+fn bench_stance_sawing_cuts_down_from_top_face_locks_kerf_and_keeps_grain_on_sever() {
+    use super::super::drag_tests::depth_at;
+    use super::super::trees_tests::put;
+    use crate::play::cog::{CogSite, cog_world};
+    let (mut w, site) = cog_world(crate::play::scenes::terrain());
+    w.prepare_workpiece(site.slab).expect("stage workpiece");
+    let up = site.up();
+    let stand = site.ground - site.north * 0.54 + site.east * site.slab_centre().x;
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(stand);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+    hold(&mut w, ada, recipe_item("bow_saw"));
+    let (pos0, _) = w.piece_world_pose(site.slab).expect("slab pose");
+    let top_mid = pos0 + up * (CogSite::SLAB_THICK * 0.5);
+    #[allow(clippy::cast_precision_loss)]
+    let now = w.tick as f64;
+    w.apply(
+        &Command::Stance {
+            target: creeer_net::message::Target {
+                body: Some(site.slab),
+                at: top_mid,
+                seen: now,
+            },
+            on: true,
+        },
+        Some(ada),
+    )
+    .expect("stance accepted");
+    w.steer(ada, &AvatarInput::default());
+    w.step();
+    assert!(w.solids.stances.contains_key(&ada), "bench stance active");
+    let mut into_dots = Vec::new();
+    let mut severed = false;
+    let xs: &[f64] = &[
+        -0.08, -0.05, -0.01, 0.04, 0.08, 0.04, -0.01, -0.06, -0.02, 0.03, 0.07, 0.02, -0.04,
+    ];
+    for (k, &dx) in xs.iter().enumerate() {
+        if !w.solids.bodies.contains_key(&site.slab) {
+            severed = true;
+            break;
+        }
+        let (_, turn) = w.piece_world_pose(site.slab).expect("slab pose");
+        let wobble = if k % 2 == 0 { 0.002 } else { -0.002 };
+        let at = top_mid + site.east * dx + site.north * (0.06 + wobble);
+        #[allow(clippy::cast_precision_loss)]
+        let now = w.tick as f64;
+        w.apply(
+            &Command::DragAim {
+                target: creeer_net::message::Target {
+                    body: Some(site.slab),
+                    at,
+                    seen: now,
+                },
+                held: true,
+            },
+            Some(ada),
+        )
+        .expect("drag aim accepted");
+        w.steer(ada, &AvatarInput::default());
+        w.step();
+        if let Some((_, into_local)) = w.drag_sessions.get(&ada).and_then(|d| d.into_local) {
+            into_dots.push((turn * into_local).normalize_or_zero().dot(-up));
+        }
+    }
+    stream_release(&mut w, ada);
+    assert!(
+        !into_dots.is_empty() && into_dots.iter().all(|&d| d > 0.95),
+        "bench sawing cuts straight down from top face: {into_dots:?}"
+    );
+    if severed {
+        let frags: Vec<_> = w
+            .solids
+            .bodies
+            .iter()
+            .filter(|(_, s)| s.material == "spruce_c24")
+            .collect();
+        assert_eq!(frags.len(), 2, "clean kerf parts blank into 2 pieces");
+        for (fid, frag) in &frags {
+            assert_eq!(frag.paint_seed, site.slab.0, "{fid:?} keeps paint_seed");
+            assert!(
+                frag.grain_origin.length() > 0.01,
+                "{fid:?} tracks recenter offset: {:?}",
+                frag.grain_origin
+            );
+        }
+    } else {
+        let on_line = depth_at(&w, site.slab, top_mid + site.north * 0.06, up);
+        let beside = depth_at(&w, site.slab, top_mid - site.north * 0.06, up);
+        assert!(on_line >= 0.01, "kerf deepened on line: {on_line}");
+        assert!(beside < 0.001, "wood off kerf untouched: {beside}");
+    }
+}

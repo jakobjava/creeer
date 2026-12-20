@@ -27,6 +27,7 @@ const ZERO_DONE: WorkDone = WorkDone {
     removed_m3: 0.0,
     pieces: 1,
     wedge_depth_m: 0.0,
+    recenter_shift: DVec3::ZERO,
 };
 
 impl ServerWorld {
@@ -222,8 +223,8 @@ impl ServerWorld {
         // told as the whole shape (one cut message follows one revision).
         // A compound piece's commit re-tells its whole kind instead.
         let told = (outcome.chips.is_empty() && !outcome.reshaped).then_some(outcome.cut.clone());
-        let pieces = match commit {
-            Commit::Solid(piece_id) => self.commit_solid(piece_id, solid, told),
+        let (pieces, recenter_shift) = match commit {
+            Commit::Solid(piece_id) => self.commit_solid_with_shift(piece_id, solid, told),
             Commit::Built {
                 id,
                 part,
@@ -242,7 +243,7 @@ impl ServerWorld {
                     stored.solid = solid;
                 }
                 let severed = self.after_part_cut(by, id, part, element, &chain, hit.point.z, &law);
-                if severed { 2 } else { 1 }
+                (if severed { 2 } else { 1 }, DVec3::ZERO)
             }
         };
         if !built {
@@ -279,6 +280,7 @@ impl ServerWorld {
                 SolidCut::Wedge { depth, .. } => *depth,
                 _ => 0.0,
             },
+            recenter_shift,
         })
     }
 }

@@ -40,7 +40,7 @@ pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, chalk: bool) 
         if (mark.style == creeer_sim::solid::MARK_CHALK) != chalk {
             continue;
         }
-        push_mark(&mut mesh, &cells, mark, turn);
+        push_mark(&mut mesh, &cells, mark, turn, solid.grain_origin);
     }
     mesh
 }
@@ -53,6 +53,7 @@ fn push_mark(
     cells: &[creeer_sim::solid::ConvexCell],
     mark: &Mark,
     turn: DQuat,
+    origin: DVec3,
 ) {
     let mid = (mark.a + mark.b) * 0.5;
     let normal = nearest_face_normal(cells, mid);
@@ -90,7 +91,7 @@ fn push_mark(
     };
     let base = u32::try_from(mesh.vertices.len()).unwrap_or(0);
     for p in quad {
-        let pv = (turn * p).as_vec3();
+        let pv = (turn * (p - origin)).as_vec3();
         mesh.vertices
             .push(MeshVertex::plain(pv.to_array(), n.as_vec3().to_array()));
     }
