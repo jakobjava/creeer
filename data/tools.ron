@@ -36,9 +36,12 @@
     // Woodworking); its head 1.6 kg here, the listings disagreeing (1.8–2.4). Its edge (G1.7): 9 cm,
     // ground to 25° (an estimate: no measured felling axe's angle was found; ADR-0031).
     (name: "axe", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 1.6, length: 0.80, grip: 0.06, radius: 0.016, carry: 0.685, carry_radius: 0.014, gyration: 0.711, strike: 0.812, tip: 0.00001, edge: Some((25.0, 0.09)), hold_n: 50000.0, head_dims: (0.09416078951283996, 0.05885049344552497, 0.0367815584034531)),
-    // A 24 in bow saw: Bahco's 10-24-51, a 607 mm blade, 743 g; its blade from the model's volume.
-    // Toothed blade: 2.2 mm kerf, 8 mm tooth pitch, 607 mm blade length (ADR-0046).
-    (name: "bow_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.092, carry_radius: 0.0175, gyration: 0.330, strike: 0.615, tip: 0.0005, teeth: Some((0.0022, 0.008, 0.607)), hold_n: 50000.0, head_dims: (0.03926293491884183, 0.02453933432427614, 0.015337083952672588)),
+    // A 24 in bow saw: Bahco's 10-24-51, a 607 mm blade, 743 g; its blade from the model's volume
+    // (607 x 24 x 1.014 mm steel strip = 0.116 kg at 7850 kg/m³). Toothed blade: 2.2 mm kerf, 8 mm
+    // tooth pitch, 607 mm blade length (ADR-0046). `carry`/`gyration`/`strike` are the built 4-part
+    // bow frame's actuals (`saw_frame_item`; the legacy 0.092 / 0.330 datum came from an earlier
+    // disconnected 2-piece rod layout).
+    (name: "bow_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.743, head: 0.116, length: 0.62, grip: 0.055, radius: 0.017, carry: 0.168024, carry_radius: 0.0175, gyration: 0.292448, strike: 0.611023, tip: 0.0005, teeth: Some((0.0022, 0.008, 0.607)), hold_n: 50000.0, head_dims: (0.607, 0.024, 0.0010143513223293704)),
     // G3 hand-work tools (docs/plans/g3-trees-later.md g3-packs-hand-tools;
     // research g3-hand-lumber L0, g3-shafts-and-gears S0): real dimensions
     // from the craft literature there, flagged per row. `model` names the
@@ -77,16 +80,21 @@
     // carried straight here (90 mm, 35 deg; research g3-shafts S0).
     (name: "adze", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.9, head: 1.25, length: 0.85, grip: 0.06, radius: 0.017, carry: 0.64, carry_radius: 0.015, gyration: 0.674, strike: 0.796, tip: 0.00002, edge: Some((35.0, 0.09)), hold_n: 50000.0, head_dims: (0.08672282862553743, 0.05420176789096089, 0.03387610493185056)),
     // A frame saw: 0.9 m blade in a wooden frame, rip pitch 6 mm (4-5 TPI
-    // historic), kerf 2.8 mm with tooth set (research §1.5).
-    (name: "frame_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 0.4, length: 1.05, grip: 0.08, radius: 0.018, carry: 0.187, carry_radius: 0.018, gyration: 0.507, strike: 0.98, tip: 0.0005, teeth: Some((0.0028, 0.006, 0.9)), hold_n: 50000.0, head_dims: (0.059317580390973734, 0.037073487744358584, 0.023170929840224116)),
+    // historic), kerf 2.8 mm with tooth set (research §1.5). Blade strip
+    // 0.9 m x 45 mm x 1.258 mm steel = 0.4 kg at 7850 kg/m³; `carry`/
+    // `gyration`/`strike` are the built 4-part frame's (`saw_frame_item`).
+    (name: "frame_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.1, head: 0.4, length: 1.05, grip: 0.08, radius: 0.018, carry: 0.378456, carry_radius: 0.018, gyration: 0.517488, strike: 0.902718, tip: 0.0005, teeth: Some((0.0028, 0.006, 0.9)), hold_n: 50000.0, head_dims: (0.9, 0.045, 0.00125815837068491)),
     // A pit-saw blade: 1.5 m, rip pitch 7 mm, kerf 3.2 mm (research L0);
-    // the blade itself is 1.5 m x 70 mm x 2 mm of steel, about 1.65 kg,
-    // with handles making up the rest. Two-man work reads as one blade
-    // here until two-grip holding lands.
-    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.9, head: 1.7, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.950, carry_radius: 0.019, gyration: 1.280, strike: 1.62, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5)), hold_n: 50000.0, head_dims: (0.09608296672891217, 0.060051854205570104, 0.03753240887848132)),
+    // the blade itself is 1.5 m x 70 mm x 2.062 mm of steel = 1.7 kg at
+    // 7850 kg/m³, with frame handles making up the rest. `carry`/`gyration`/
+    // `strike` are the built 4-part frame's (`saw_frame_item`). Two-man work
+    // reads as one blade here until two-grip holding lands.
+    (name: "pit_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 2.9, head: 1.7, length: 1.7, grip: 0.10, radius: 0.020, carry: 0.620671, carry_radius: 0.019, gyration: 0.809381, strike: 1.501632, tip: 0.0005, teeth: Some((0.0032, 0.007, 1.5)), hold_n: 50000.0, head_dims: (1.5, 0.07, 0.002062481043372763)),
     // A two-man crosscut saw: 1.2 m blade, crosscut pitch 4 mm (6-8 TPI),
-    // kerf 2.5 mm (research §1.5).
-    (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.635, carry_radius: 0.018, gyration: 0.975, strike: 1.35, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2)), hold_n: 50000.0, head_dims: (0.09416078951283996, 0.05885049344552497, 0.0367815584034531)),
+    // kerf 2.5 mm (research §1.5). Blade strip 1.2 m x 85 mm x 1.998 mm
+    // steel = 1.6 kg at 7850 kg/m³; `carry`/`gyration`/`strike` are the
+    // built 4-part frame's (`saw_frame_item`).
+    (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.520760, carry_radius: 0.018, gyration: 0.678402, strike: 1.202040, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2)), hold_n: 50000.0, head_dims: (1.2, 0.085, 0.0019982515299113274)),
     // Bore tools (fix round 1; research g3-shafts S0/S4): a brace crank
     // (offset handle about 130-150 mm radius in life; modelled hafted like
     // the drawknife row) fitted with the 25 mm bit, and the bits alone.

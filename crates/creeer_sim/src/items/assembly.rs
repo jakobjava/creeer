@@ -62,7 +62,7 @@ fn moments(form: Form, mass: f64) -> DVec3 {
 
 impl Part {
     /// Its box's half extents along the assembly's axes.
-    fn half(&self) -> DVec3 {
+    pub(crate) fn half(&self) -> DVec3 {
         let e = match self.piece.form {
             Form::Block { size } | Form::Lump { size } => size * 0.5,
             Form::Ball { radius } => DVec3::splat(radius),
@@ -97,6 +97,18 @@ impl Assembly {
         let mut e = (hi - lo).to_array();
         e.sort_by(|a, b| b.total_cmp(a));
         e
+    }
+
+    /// Where the hand grips this assembly (m, assembly frame): the origin for
+    /// multi-part framed or hinged assemblies built around the grip (more than
+    /// two parts, e.g. a bow frame or dividers), or the balance point along `+x`
+    /// for a single piece or two-part hafted tool.
+    pub fn grip_offset(&self) -> DVec3 {
+        if self.parts.len() > 2 {
+            DVec3::ZERO
+        } else {
+            DVec3::X * self.swinging().carry
+        }
     }
 
     /// As swung about its grip (the origin), about the axis across the haft and the head (z).

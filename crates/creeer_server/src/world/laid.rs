@@ -158,17 +158,11 @@ impl ServerWorld {
         if let Item::Made(a) = item {
             let (_, centroid) = super::item_bodies::made_hull(a);
             let d = self.items.densities.as_ref();
-            // Name an exact catalogue assembly on replication. A custom build
-            // keeps the generic inventory word. No action depends on this label.
-            if let Some(densities) = d
-                && let Some(recipe) = self.tools.iter().find(|r| {
-                    (r.mass - look.mass).abs() < 1e-8 && r.item(densities).as_ref() == Ok(item)
-                })
-            {
-                look.word = recipe.name.replace('_', " ");
-            }
+            // Display-only name derived from the assembly's physical parts and
+            // working end (never a catalogue match; no game logic reads it, LAWS 7).
+            look.word = describe_made(a).to_owned();
             look.parts = super::item_bodies::parts(a, centroid, |m| d?.colour(m));
-            look.grip = Some(DVec3::X * a.swinging().carry - centroid);
+            look.grip = Some(a.grip_offset() - centroid);
         }
         Some(look)
     }
@@ -188,5 +182,103 @@ impl ServerWorld {
     /// The notes since the last call: for whom, and what.
     pub fn take_notes(&mut self) -> Vec<(EntityId, String)> {
         std::mem::take(&mut self.items.notes)
+    }
+}
+
+/// Names a made assembly from its physical parts and working end (display only;
+/// no game logic reads this string, LAWS 7).
+pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
+    use creeer_sim::items::WorkingEnd;
+    if a.marking_tips().is_some() {
+        return "dividers";
+    }
+    let Some(head) = a.parts.get(a.swinging().head).map(|p| &p.piece) else {
+        return "tool";
+    };
+    match head.working {
+        Some(WorkingEnd::Toothed { length, .. }) if length <= 0.75 => "bow saw",
+        Some(WorkingEnd::Toothed { length, .. }) if length <= 1.05 => "frame saw",
+        Some(WorkingEnd::Toothed { .. }) => "saw",
+        Some(WorkingEnd::Auger { .. }) if a.mass() >= 0.9 => "brace",
+        Some(WorkingEnd::Auger { .. }) => "auger",
+        Some(WorkingEnd::Point { mark: Some(0), .. }) => "scribe",
+        Some(WorkingEnd::Point { mark: Some(1), .. }) => "awl",
+        Some(WorkingEnd::Point { tip, .. }) if tip >= 0.015 => "maul",
+        Some(WorkingEnd::Point { .. }) if head.form.extents()[1] >= 0.15 => "shovel",
+        Some(WorkingEnd::Point { .. }) => "pickaxe",
+        None => match head.edge {
+            Some(e) if a.extents()[0] < 0.42 && e.angle.to_degrees() >= 33.0 => "wedge",
+            Some(_) if a.extents()[0] < 0.42 => "knife",
+            Some(e) if e.length >= 0.18 => "broad axe",
+            Some(_) => "axe",
+            None => "tool",
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe_made;
+    use creeer_math::glam::{DQuat, DVec3};
+    use creeer_sim::items::{Assembly, Form, Item, Part, Piece, WorkingEnd};
+
+    #[test]
+    fn bow_saw_names_fresh_worn_and_custom_toothed_assemblies() {
+        let data = creeer_data::Data::base();
+        let densities = creeer_sim::items::kit::Densities::from_data(&data).expect("densities");
+        let recipe = creeer_sim::tools::Recipe::all(&data)
+            .expect("tools")
+            .into_iter()
+            .find(|r| r.name == "bow_saw")
+            .expect("bow_saw recipe");
+        let fresh = recipe.item(&densities).expect("fresh bow saw");
+        let Item::Made(fresh_asm) = fresh else {
+            panic!("bow_saw must be a made assembly");
+        };
+        assert_eq!(describe_made(&fresh_asm), "bow saw");
+
+        let mut worn = (*fresh_asm).clone();
+        let head = worn.swinging().head;
+        worn.parts[head].piece.wear = 0.4;
+        assert_eq!(describe_made(&worn), "bow saw");
+
+        let haft = Piece::solid(
+            "birch_green",
+            650.0,
+            Form::Rod {
+                radius: 0.015,
+                length: 0.55,
+            },
+        );
+        let mut blade = Piece::solid(
+            "steel_hardened",
+            7850.0,
+            Form::Block {
+                size: DVec3::new(0.05, 0.025, 0.008),
+            },
+        );
+        blade.working = Some(WorkingEnd::Toothed {
+            kerf: 0.002,
+            pitch: 0.006,
+            length: 0.55,
+            tip: 0.0005,
+        });
+        let custom = Assembly {
+            parts: vec![
+                Part {
+                    piece: haft,
+                    at: DVec3::ZERO,
+                    turn: DQuat::IDENTITY,
+                },
+                Part {
+                    piece: blade,
+                    at: DVec3::X * 0.5,
+                    turn: DQuat::IDENTITY,
+                },
+            ],
+            bindings: Vec::new(),
+            hold: 1000.0,
+        };
+        assert_eq!(describe_made(&custom), "bow saw");
     }
 }

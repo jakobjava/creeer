@@ -9,9 +9,11 @@ use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
 use pair_legs::pair_legs_item;
+use saw_frame::saw_frame_item;
 use serde::Deserialize;
 
 mod pair_legs;
+mod saw_frame;
 
 /// Where the table is kept in a pack.
 pub const TABLE: &str = "tools.ron";
@@ -152,6 +154,10 @@ impl Recipe {
                 self.name, self.mass, self.head
             ));
         }
+        // A toothed row builds a closed multi-part frame (`saw_frame_item`).
+        if let Some(teeth) = self.teeth {
+            return saw_frame_item(self, haft_rho, head_rho, haft_mass, teeth);
+        }
         let haft_len = self.length.max(0.2);
         let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len)).sqrt();
         if !(0.01..=0.03).contains(&haft_r) {
@@ -200,14 +206,9 @@ impl Recipe {
         }
         // Where the pieces sit: a hafted head's centre from the recipe's balance
         // (its centre of mass `carry` m from the handle's end, the haft centred on
-        // the length), clamped to the haft; a toothed blade's frame at the grip
-        // (its mass centred on the origin) with the blade at its striking reach.
-        let (haft_at, head_at) = if self.teeth.is_some() {
-            (0.0, self.strike)
-        } else {
-            let solved = (self.carry * self.mass - haft_mass * 0.5 * haft_len) / self.head;
-            (0.5 * haft_len, solved.clamp(0.0, haft_len))
-        };
+        // the length), clamped to the haft. (Toothed rows took `saw_frame_item`.)
+        let solved = (self.carry * self.mass - haft_mass * 0.5 * haft_len) / self.head;
+        let (haft_at, head_at) = (0.5 * haft_len, solved.clamp(0.0, haft_len));
         Ok(Item::Made(Box::new(Assembly {
             parts: vec![
                 Part {

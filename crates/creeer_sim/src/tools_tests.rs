@@ -51,15 +51,7 @@ fn a_tool_without_its_model_is_a_problem() {
 
 /// W3-4 equivalence harness (plan T2): each recipe made as an item swings as the
 /// catalogue row measured it — mass exact by construction (LAWS 3), its centre
-/// (`carry`, from the handle's end) within 3 cm and its radius of gyration about
-/// the end within 5 % (swing energy goes as inertia^0.46, so 5 % inertia is ~2 %
-/// energy: inside the ADR-0048 bands; more would mean the geometry is wrong).
-/// The bow saw is the measured exception: its frame's mass sits at its grip
-/// (carry 9.2 cm from the end with a 11.6 cm blade at 61.5 cm), which two pieces
-/// can hold only with the frame centred on the origin — then its carry matches
-/// (0.096 m) but its gyration reads 0.294 m against the table's 0.330 m (−11 %,
-/// ~9 % of swing energy) because a rod frame is not a bow. Recorded in the ADR;
-/// its bands here lock those actuals, not the hafted tools'.
+/// (`carry`, from the grip) within 3 cm and its radius of gyration within 5 %.
 #[test]
 fn recipes_build_items_with_the_catalogue_swing() {
     let data = Data::base();
@@ -67,26 +59,8 @@ fn recipes_build_items_with_the_catalogue_swing() {
     for tool in Recipe::all(&data).expect("tools") {
         let item = tool.item(&densities).expect("item");
         let s = item.swinging().expect("swings");
-        println!(
-            "{}: mass {:.3} (recipe {:.3}), carry {:.3} ({:.3}), gyration {:.3} ({:.3}), strike {:.3} ({:.3})",
-            tool.name,
-            s.mass,
-            tool.mass,
-            s.carry,
-            tool.carry,
-            s.gyration,
-            tool.gyration,
-            s.strike,
-            tool.strike
-        );
         assert!((s.mass - tool.mass).abs() < 1e-9, "{}: mass", tool.name);
-        // The saw's bands are its recorded actuals (above), the hafted tools' the
-        // plan's 3 cm / 5 %.
-        let (carry_band, gyr_band) = if tool.teeth.is_some() {
-            (0.03, 0.13 * tool.gyration)
-        } else {
-            (0.03, 0.05 * tool.gyration)
-        };
+        let (carry_band, gyr_band) = (0.03, 0.05 * tool.gyration);
         assert!(
             (s.carry - tool.carry).abs() <= carry_band,
             "{}: carry {} vs {}",
@@ -228,11 +202,8 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         ("auger_16", 0.5),
         ("auger_25", 0.65),
         ("spoon_20", 0.45),
-        // Marker rows (append-only): masses are the built items' (rod
-        // haft + head block at pack densities), as computed in the ADR.
         ("scribe", 0.08081829546217331),
         ("awl", 0.0898815504232087),
-        // Dividers (append-only; see data/tools.ron).
         ("dividers", 0.07056038024402972),
     ];
     let tools = Recipe::all(&data).expect("tools");

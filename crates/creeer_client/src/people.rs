@@ -229,7 +229,7 @@ impl People {
             let made = p
                 .made
                 .as_ref()
-                .map(|(parts, grip)| (parts, *grip, haft(parts)));
+                .map(|(parts, grip)| (parts, *grip, haft(parts, *grip)));
             // The fingers closed on a tool's handle, else as the arms reach what they hold.
             let [held, left] = self.animator.holds(p.key);
             let right = match &made {
@@ -309,12 +309,17 @@ impl People {
     }
 }
 
-/// A made tool's haft's radius (m): its longest piece's thinnest half extent (a hand's grip
-/// closes on it), 16 mm if it has none.
-fn haft(parts: &[creeer_net::message::Part]) -> f64 {
+/// A made tool's grip handle radius (m): the thinnest half extent of the part whose
+/// oriented bounding box is closest to `grip` (clamped to what a hand closes on,
+/// 10–30 mm), 16 mm if it has no parts.
+fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
+    let dist_to = |p: &creeer_net::message::Part| {
+        let local = p.turn.conjugate() * (grip - p.at);
+        (local - local.clamp(-p.half, p.half)).length()
+    };
     (parts.iter())
-        .max_by(|a, b| a.half.max_element().total_cmp(&b.half.max_element()))
-        .map_or(0.016, |p| p.half.min_element())
+        .min_by(|a, b| dist_to(a).total_cmp(&dist_to(b)))
+        .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
 }
 
 /// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's
