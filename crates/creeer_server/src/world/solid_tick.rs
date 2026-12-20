@@ -27,31 +27,22 @@ impl ServerWorld {
     /// under load. Sleeping compounds are not priced (the wake gate,
     /// ADR-0059 rule d); single solids keep their own paths. Untouched
     /// compounds never tick: a root ticks only when a blow landed on it, a
-    /// bond severed, a fastening changed, its revision moved, or the wind
-    /// changed since its last tick (ADR-0071 D3 dirty gating).
+    /// bond severed, a fastening changed, its revision moved, or it carries
+    /// an applied load (ADR-0071 D3 dirty gating; the wind clause waits for
+    /// bond drag areas, which none carry today).
     pub(super) fn structural_tick(&mut self) {
-        let wind = self
-            .surroundings
-            .sky
-            .as_ref()
-            .map(|s| s.wind)
-            .unwrap_or(DVec3::ZERO);
-        let wind_changed =
-            (wind - self.structural.wind_seen).length_squared() > WIND_EPS * WIND_EPS;
-        self.structural.wind_seen = wind;
-        let dirty: Vec<EntityId> = self
+        let mut dirty: Vec<EntityId> = self
             .solids
-            .bodies
-            .keys()
-            .filter(|id| !self.solids.piece_pose.contains_key(id))
-            .filter(|id| self.is_compound(**id))
+            .bonds
+            .iter()
+            .map(|b| b.stem)
             .filter(|id| {
-                wind_changed
-                    || self.structural.dirty_set.contains(id)
-                    || self.structural_loaded(**id)
+                !self.solids.piece_pose.contains_key(id)
+                    && (self.structural.dirty_set.contains(id) || self.structural_loaded(*id))
             })
-            .copied()
             .collect();
+        dirty.sort();
+        dirty.dedup();
         self.structural.dirty_set.clear();
         for root in dirty {
             self.tick_compound_root(root);
@@ -92,10 +83,23 @@ impl ServerWorld {
         else {
             return;
         };
-        // Supported compounds' piece bonds are priced here by the junction
-        // pass; loose roots' by the per-step loose pass — one owner per bond
-        // per step, never both, so nothing commits twice.
-        if self.supported_root(root) {
+        // The compound's own acceleration, read BEFORE any junction pass
+        // stores this tick's velocity in `prev_motion`: `g − a` needs last
+        // tick's velocity, not the one the pricing passes are about to save.
+        let s0 = &self.world.bodies[idx].structure;
+        let (vel0, _spin0) = (s0.velocity[0], s0.angular_velocity[0]);
+        let (prev_vel0, _) = self
+            .solids
+            .prev_motion
+            .get(&root)
+            .copied()
+            .unwrap_or((vel0, vel0));
+        let accel0 = (vel0 - prev_vel0) / DT;
+        // Rooted compounds' piece bonds are priced here by the tick's
+        // junction pass; every other loose or clamped root by the per-step
+        // loose pass (base behaviour for untouched anchored builds) — one
+        // owner per bond per step, never both, so nothing commits twice.
+        if self.supported_root(root) && self.is_rooted_root(root) {
             self.sever_compound_bonds(root, SEVER_OVER_TICKS);
         }
         let axis = solid.grain.unwrap_or(DVec3::Z);
@@ -106,15 +110,7 @@ impl ServerWorld {
         let Some((origin, turn)) = self.root_world_pose(root) else {
             return;
         };
-        let s = &self.world.bodies[idx].structure;
-        let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
-        let (prev_vel, _) = self
-            .solids
-            .prev_motion
-            .get(&root)
-            .copied()
-            .unwrap_or((vel, spin));
-        let accel = (vel - prev_vel) / DT;
+        let accel = accel0;
         let gravity = self
             .world
             .planet
@@ -204,8 +200,6 @@ impl ServerWorld {
 
 /// Wind change that re-ticks every root (m/s): a gust beyond this since the
 /// last tick's snapshot re-prices every awake compound once.
-const WIND_EPS: f64 = 1e-3;
-
 impl ServerWorld {
     /// Marks the compound root owning solid `id` dirty for the structural
     /// tick: a blow landed, a bond severed, a fastening changed or any
@@ -235,19 +229,8 @@ impl ServerWorld {
 }
 
 /// The structural tick's own bookkeeping (ADR-0071 D3 dirty gating).
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct StructuralTickState {
     /// Compound roots dirty since their last pricing.
     pub(super) dirty_set: std::collections::BTreeSet<EntityId>,
-    /// The wind the tick last priced under (m/s).
-    pub(super) wind_seen: DVec3,
-}
-
-impl Default for StructuralTickState {
-    fn default() -> Self {
-        Self {
-            dirty_set: std::collections::BTreeSet::new(),
-            wind_seen: DVec3::ZERO,
-        }
-    }
 }

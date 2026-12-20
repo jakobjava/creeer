@@ -90,7 +90,7 @@ impl ServerWorld {
                 .bonds
                 .iter()
                 .map(|b| b.stem)
-                .filter(|root| !self.supported_root(*root))
+                .filter(|root| !self.is_rooted_root(*root))
                 .collect();
             roots.dedup();
             roots
