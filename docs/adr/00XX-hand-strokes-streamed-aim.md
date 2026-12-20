@@ -598,3 +598,67 @@ a caller, not a pipeline.
   stays with the physics-step owners (many-awake-fragment
   stepping), per the brief — no engine redesign in this branch,
   and `creeer_physics` untouched.
+
+## Round-11 addendum (fresh session: own the streamed-contact drag gate, measure before optimising)
+
+Reproduced the gate first on the inherited tree (diagnostics inert, isolated
+`--test-threads=1` single test, cleanest run): **worst 29.548 ms, median 8.987 ms**
+over the same 31 ticks / 154 cells / 18 passes; the assert fails unchanged.
+
+Phase split with the `profile` feature (atomic slots, no printing in hot loops;
+temporary step-segment timers reverted after measuring) on drag ticks: physics
+`world.step` 7-10 ms typical; inside it `Slot::PassSetup` (grouping + contact
+assembly) 1.5-3.8 ms, `Slot::GroupWorld` (TGS) 2.3-6.1 ms, `Slot::Detect`
+1.0-1.5 ms; within TGS the velocity sweeps dominate (`subloop` avg 4.2 ms /
+max 7.1, `velloop` 3.5/6.2, contact `solve_normal` 2.65 avg / 4.7 max,
+friction 0.79/1.4, contact prep 0.44/0.67, manifold build 0.35/1.17). Position
+projection is cheap and converges early (`posloop` 0.10 avg, `full=false`
+almost always); spins stay 0.2-0.4 rad/s.
+
+Hypotheses, measured:
+- **Fragment spin / overlap: disproved as the dominant cost.** Spins small,
+  split-impulse projection cheap and early-out; overlap is not driving the tick.
+- **Contact search: real but second-order.** `detect` 1.0-1.5 ms; the found set
+  is 1300-1900 raw contacts among 11-25 awake bodies / 25-39 shapes, with single
+  hull pairs returning 60-260 raw contacts (coplanar-face patch multiplication
+  in `clip_flat` between detailed cut surfaces).
+- **Rebuild: the worst single tick is the server's 1 Hz live-enclosure rebuild.**
+  The every-sixth-tick window (`hot_sites_step` + `enclosure_live_step` +
+  `hot_casts_step` + `remember`) cost 19.9-24.3 ms on the sampled tick whose
+  enclosure matter key moved after severance: `EnclosureRegistry::rebuild` 16.7 ms
+  of it (8 components from 16 fuel lumps), first `Hearth::new` 12.5 ms (the
+  shipped-species parse inside `SpeciesTable::reference()`, OnceLock cold in
+  process) plus ~0.8 ms per enclosure rebuilding `System::new` subsets each call.
+  Fixed generically: the chemistry subsets are built once and cloned
+  (`creeer_chem::system::cached`, values bit-identical), the species table is
+  warmed at server boot outside any tick. Measured on the same tick:
+  `enc rebuild` 20.7 -> 2.9 ms (registry rebuild 16.7 -> 0.5 ms, first-hearth
+  12.5 -> 0.44 ms cold-once).
+- **Substep/sweeps: the multiplier, not the cause.** SUBSTEPS=4 x vel_iters
+  (24-42 by body count) x ~1600-1900 contacts; sweeps run **full budget without
+  the VEL_EPS early-out** (main group residual median 4.3e-4 m/s after 40 sweeps,
+  36-42 iters x 4 substeps all executed; small groups end just above VEL_EPS at
+  1e-5..1e-4). Cost = contacts x iters x substeps; VEL_EPS stays 1e-5 untouched.
+
+After the enclosure fix, isolated serial rerun: **worst 11.501 ms, median
+8.926 ms** (second run 11.510 / 8.471) - the hard gate still fails, now purely
+on the physics contact sweeps above. Raw before/after for the report:
+before 29.548/8.987, after 11.50/8.93 worst/median.
+
+Measured and rejected (reverted before commit):
+- Per-pair contact cap by insertion order in the manifold build (24/pair):
+  worst 62.3 ms - dropping support contacts breaks convergence outright.
+- Per-pair 2 cm spatial bucketing keeping the deepest contact per bucket:
+  worst 49.8 ms, median 11.8 - worse than baseline; reduction of detailed-surface
+  contacts this way destabilises the solve.
+- Velocity iterations capped to 24 (VEL_ITERS) ignoring body-count scaling:
+  worst 10.5 ms / median 7.7 ms with the enclosure fix, but broke
+  `clusters_isolate_house_timber_from_the_clamp` and
+  `a_powered_blow_on_a_built_member_works_the_same_matter` (both pass again
+  reverted) - not a safe generic lever; reverted.
+
+Remaining blocker, escalated to the physics owners as before: the contact-sweep
+cost on freshly severed fragment islands (many patch contacts between detailed
+cut surfaces, full non-convergent sweeps) on any contact path - strike, powered
+or drag pay it on the same blank. Every tick including the 1 Hz enclosure tick
+now fits except the physics sweeps themselves.
