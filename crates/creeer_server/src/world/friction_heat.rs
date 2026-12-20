@@ -24,13 +24,23 @@ impl ServerWorld {
         let pairs: Vec<(usize, Option<usize>, f64)> = self.world.drain_friction_heat().collect();
         for (a, b, q) in pairs {
             self.heat_live.friction.drained_j += q;
-            let partners = self
-                .friction_partner(a)
-                .zip(b.and_then(|b| self.friction_partner(b)));
-            let Some(((id_a, e_a), (id_b, e_b))) = partners else {
+            let solid_a = self.friction_partner(a);
+            let solid_b = b.and_then(|b| self.friction_partner(b));
+            let Some(((id_a, e_a), (id_b, e_b))) = solid_a.zip(solid_b) else {
+                // One side is not a solid with a material row: its share is
+                // dropped, but the solid side still slid - the gate closes
+                // while that contact is active (`heat_inward.rs`).
+                if let Some((id_a, _)) = solid_a {
+                    self.heat_live.inward.record_slid(id_a);
+                }
+                if let Some((id_b, _)) = solid_b {
+                    self.heat_live.inward.record_slid(id_b);
+                }
                 self.heat_live.friction.dropped_j += q;
                 continue;
             };
+            // The sliding pair: heat stays in the surfaces while they touch.
+            self.heat_live.inward.record_pair(id_a, id_b);
             let q_a = q * contact_share(e_a, e_b);
             self.book_surface(id_a, q_a);
             self.book_surface(id_b, q - q_a);

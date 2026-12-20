@@ -17,7 +17,12 @@ impl ServerWorld {
         self.chambers_before();
         self.mech_before();
         self.world.step();
+        self.heat_live.inward.begin_tick();
         self.book_friction_heat();
+        // The sliding pair's dissipated work is in the surfaces; once the
+        // bodies separate it keeps migrating inward, loose bodies outside
+        // hot sites included (`heat_inward.rs`).
+        self.conduct_inward(DT);
         // (Elements the step appended by splitting a compressed member take their wood
         // before anything reads the records this tick.)
         self.sync_woods();

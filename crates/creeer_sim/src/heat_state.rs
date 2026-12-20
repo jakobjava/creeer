@@ -22,6 +22,7 @@ use creeer_thermal::{Enthalpy, Link, Medium, Network, NodeId, Shape};
 use std::sync::Arc;
 
 mod contact;
+mod live;
 pub use contact::{book_surface_joules, contact_share, effusivity};
 mod refractory;
 pub(crate) use refractory::service_loss_from;

@@ -2499,3 +2499,55 @@ accumulations (`tgs/contact.rs` warm start, `tgs/contact/friction.rs`).
 after (bit for bit in the printed figures). Forge save test passes with debug assertions on.
 **Open.** The wedge preload (fixture overlap of 1.5 cm between static parts and the pump board) still
 ratchets; the redo no longer fires from divergence but preloads of 1e4 remain a doubt.
+
+## Addendum 2026-12-20: step 3 live — dissipated sliding-contact heat traced inward (heat_inward)
+
+The brief's trace: friction work booked into surface shells (`friction_heat.rs`, step 2's
+split unchanged) migrates inward in live stepping once the pair that slid separates, loose
+bodies outside hot sites included. One cached two-node `Lump` per hot solid
+(`world/heat_inward.rs`), built beside the tick in `conduct_inward(DT)` after
+`book_friction_heat`, stepped through `heat_state::Lump::conduction_step` (the step-1
+registry deferral, now that a heat source exists) and synced back into `SolidHeat` on the
+spec, so save/replication carry the conducted state. Conservative by construction: the lump
+carries only the shell/core conduction link with `AmbientLink::Conductance(0.0)` (no ambient
+sink on this path; cooling to air is hearth work), the network's backward-Euler ledger closes
+inside `Network::step`, `sync_into` preserves enthalpy, and duplicate integration is avoided
+by skipping fuel solids a live enclosure actually syncs back (`heat_live_enclosure/sync.rs`,
+one shared matching). Equilibrated solids cost one bitwise compare per tick and nothing else;
+hot solids reuse one cached lump (rebuild counter proves reuse). Island sleep would freeze a
+slowly equilibrating lump, so each stepped lump wakes its island first (`Lump::wake`); parked
+islands freeze bit for bit with their island (ADR-0019) and resume on return.
+
+**Gate while the pair touches** (the brief's "inward after the bodies separate"): the
+dissipated work stays in the surfaces while any solid it slid against still touches
+(`partners`, recorded by `friction_heat.rs`; `slid` closes the gate for this tick's sliders).
+A body sliding against matter without a solid partner (ground, avatar, items) has no partner
+to close the gate: `record_slid` marks it and its inward migration runs live once that
+contact stops sliding — loose bodies outside hot sites included, resting or in motion.
+
+**Save round (REVIEW blocker, fixed here).** The gate's partners rode runtime-only
+`Inward` state, so a hot pair saved while still touching loaded with the gate open and
+migrated inward while touching. They now ride the save as an optional `HTID` section (additive under save
+38 — no version bump, so every original fixture reference stands and an older reader skips
+the unknown tag exactly as `from_sections`'s unknown-section rule provides; written only
+when a pair ever slid; older saves carry none and load cold-gated — the pre-slice limit
+below), restored into `Inward` at the end of `from_save`; `slid` stays per-tick runtime.
+(The branch first bumped save 39 and regenerated fixture references by
+`write_decoded_references`; the fixtures were reverted pending independent compatibility
+verification, and the bump was dropped so original fixtures stand. The lead renumbers or
+bumps at merge if verification wants it.) Test
+`a_hot_sliding_pair_still_touching_keeps_the_gate_across_save_and_load` slides a real pair by
+contact physics, saves mid-contact, and proves the gate holds while touching after load (core
+bits frozen in loaded, uninterrupted and two restores replay bit for bit) and migration runs
+after separation; red on the pre-fix tree at the gate-holds assertion.
+
+**Limits (also in docs/future-improvements.md, Heat).** Ambient cooling absent on this path
+(step 2+'s hearth work); refractory damage hooks skipped (step 7 owns them); one-node collapse
+loses the surface/core distribution by enthalpy (step-1 documented); fuel solids inside hot
+sites integrated by their live enclosure's own lumps at 1 Hz are skipped here and between
+syncs their conducted state waits for the next sync-back; parked islands freeze with their
+island; saves without an `HTID` section (every save before this slice) load with the gate open while touching —
+history cannot re-derive; partner ids deleted from the world are purged beside the lump retain,
+stale ids inside survivors' vecs stay until equilibrate (memory growth only, ids monotonic);
+per hot solid with partners the touching scan is a full-world query per tick (perf shape
+unproven under clean load; the perf test covers partner-less cubes).

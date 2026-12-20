@@ -70,6 +70,22 @@ impl ServerWorld {
                 parked.push(returning);
             }
         }
+        // The sliding-pair gate's partners (`HTID`, additive under save 38): solids the
+        // save actually keeps, whose partners it keeps too.
+        let slid_partners: Vec<(u32, Vec<u32>)> = self
+            .heat_live
+            .inward
+            .partners_saved()
+            .into_iter()
+            .filter(|(id, _)| kept(*id))
+            .map(|(id, vec)| {
+                (
+                    id,
+                    vec.into_iter().filter(|p| kept(*p)).collect::<Vec<u32>>(),
+                )
+            })
+            .filter(|(_, vec)| !vec.is_empty())
+            .collect();
         // Machines catching up are not kept (`Server::save` takes them in first).
         let machines = (self.machines.iter())
             .filter_map(|m| {
@@ -167,6 +183,7 @@ impl ServerWorld {
                 );
                 all
             },
+            slid_partners,
         }
     }
 

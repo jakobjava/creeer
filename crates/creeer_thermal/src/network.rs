@@ -251,4 +251,16 @@ impl Network {
             .as_ref()
             .map_or(0, |(_, s)| s.iter().filter(|i| i.awake()).count())
     }
+
+    /// Wakes every island's sleep: a caller that must keep stepping a slowly equilibrating
+    /// island (internal conduction's inward migration, where nothing external changes to wake
+    /// the island itself) wakes it before each step, so the last joule still migrates instead
+    /// of freezing at whatever gradient the sleep threshold last saw.
+    pub fn wake(&mut self) {
+        if let Some((_, solvers)) = self.islands.as_mut() {
+            for solver in solvers {
+                solver.wake();
+            }
+        }
+    }
 }
