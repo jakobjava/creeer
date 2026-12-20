@@ -63,6 +63,8 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// The aimed body and the held working end accept a continuous stroke.
+    pub stroke: bool,
     /// A swing of the player's own is in progress (its arm raised or falling, seen): no
     /// strike is offered until it is through, as the server refuses a second inside it.
     pub swinging: bool,
@@ -124,6 +126,11 @@ pub fn prompts(seen: &Seen) -> Prompts {
     }
     if let Some(word) = &seen.hands {
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
+        if seen.tool {
+            add(Action::Take, "Focus / leave work surface");
+            add(Action::ToolAway, "Put down");
+            return out;
+        }
         if seen.pinned {
             add(Action::Take, "Let go: the nails hold it");
             add(Action::Brace, "Unbrace (move again)");
@@ -176,7 +183,14 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
         // Also on what the hands hold, aimed at while braced: a graze along
         // it peels its bark (GS-14); the strike is the only peel there is.
         What::Thing | What::Tree if armed && !seen.swinging => {
-            add(Action::Use, "Strike");
+            add(
+                Action::Use,
+                if seen.stroke {
+                    "Hold and drag"
+                } else {
+                    "Strike"
+                },
+            );
         }
         What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
         What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),

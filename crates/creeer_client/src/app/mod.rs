@@ -3,7 +3,7 @@
 use super::*;
 
 mod content_reload;
-mod drag_stream;
+pub(crate) mod drag_stream;
 mod input;
 pub(crate) mod menu;
 mod planet;

@@ -154,6 +154,16 @@ impl BenchCam {
 }
 
 impl PlanetView {
+    /// Share the stance's tool check with the input and inventory display.
+    pub(crate) fn tool_in_hand(&self) -> bool {
+        let c = &self.session.connection;
+        holds_tool(
+            c.own_carried()
+                .and_then(|carried| c.items.get(&carried.load)),
+            c.inventory.hands.as_ref().is_some_and(|h| h.word == "tool"),
+        )
+    }
+
     /// Takes the bench view if the crosshair's solid measures as a work
     /// surface from here ([`bench_top`], the server's own predicate): the
     /// view rises at once (predicted, as a grab is), the stance is asked of
@@ -182,12 +192,7 @@ impl PlanetView {
             return false;
         };
         let c = &self.session.connection;
-        let tool_in_hand = holds_tool(
-            c.own_carried()
-                .and_then(|carried| c.items.get(&carried.load)),
-            c.inventory.hands.is_some(),
-        );
-        if self.carrying() && !tool_in_hand {
+        if self.carrying() && !self.tool_in_hand() {
             return false;
         }
         let (Some(avatar), Some(solid)) = (c.avatar(), c.solids.get(&id)) else {

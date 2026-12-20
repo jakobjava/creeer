@@ -265,6 +265,23 @@ impl ServerWorld {
         self.items.bodies.remove(&id);
     }
 
+    /// Stage a loose piece as workable stock before hosting a play scene.
+    /// Use the same promotion and physical body as the first real cut.
+    pub fn prepare_workpiece(&mut self, id: EntityId) -> Result<(), String> {
+        if self.solids.bodies.contains_key(&id) {
+            return Ok(());
+        }
+        let (solid, _) = self
+            .ensure_solid(id)
+            .ok_or("cannot prepare the workpiece")?;
+        self.commit_solid(id, solid, None);
+        self.solids
+            .bodies
+            .contains_key(&id)
+            .then_some(())
+            .ok_or_else(|| "could not stage the workpiece".into())
+    }
+
     /// Builds `id`'s [`SolidBody`] untouched-world (C6): `(solid, align)`.
     pub(super) fn ensure_solid(&mut self, id: EntityId) -> Option<(SolidBody, DQuat)> {
         if let Some(existing) = self.solids.bodies.get(&id) {

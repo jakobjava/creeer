@@ -158,6 +158,15 @@ impl ServerWorld {
         if let Item::Made(a) = item {
             let (_, centroid) = super::item_bodies::made_hull(a);
             let d = self.items.densities.as_ref();
+            // Name an exact catalogue assembly on replication. A custom build
+            // keeps the generic inventory word. No action depends on this label.
+            if let Some(densities) = d
+                && let Some(recipe) = self.tools.iter().find(|r| {
+                    (r.mass - look.mass).abs() < 1e-8 && r.item(densities).as_ref() == Ok(item)
+                })
+            {
+                look.word = recipe.name.replace('_', " ");
+            }
             look.parts = super::item_bodies::parts(a, centroid, |m| d?.colour(m));
             look.grip = Some(DVec3::X * a.swinging().carry - centroid);
         }

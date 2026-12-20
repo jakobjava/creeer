@@ -29,7 +29,7 @@ impl PlanetView {
                 // top is no player outcome; ADR 00XX). Again, it leaves.
                 if self.bench.is_active() {
                     self.leave_bench(camera);
-                } else if !self.try_enter_bench(camera) {
+                } else if !self.try_enter_bench(camera) && !self.tool_in_hand() {
                     self.grab_or_drop(camera);
                 }
                 return true;

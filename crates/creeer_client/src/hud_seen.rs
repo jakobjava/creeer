@@ -125,7 +125,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         pinned: view.holding.pinned(),
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
-        tool: c.inventory.hands.as_ref().is_some_and(|h| h.word == "tool"),
+        tool: view.tool_in_hand(),
+        stroke: crate::app::drag_stream::streamable(c, target.and_then(|t| t.aimed.body)),
         swinging: c
             .welcome
             .as_ref()
@@ -208,6 +209,13 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
 pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
     let c = &view.session.connection;
     let word = &c.inventory.hands.as_ref()?.word;
+    if view.tool_in_hand() {
+        return Some(
+            c.own_load()
+                .and_then(|id| c.items.get(&id))
+                .map_or_else(|| word.clone(), |l| l.word.clone()),
+        );
+    }
     match c.own_load().and_then(|id| c.kinds.get(&id)) {
         Some(Kind::Body(shape, matter)) => {
             let kit = crate::kit_ui::by_shape(extents(shape), matter.mass);

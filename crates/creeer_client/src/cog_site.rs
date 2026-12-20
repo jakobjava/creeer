@@ -16,9 +16,8 @@ use creeer_server::world::load_terrain;
 
 /// The sun's height when the game starts (°): mid-morning, long shadows across the bench.
 const SUN: f64 = 35.0;
-/// How far south of the bench's ground point the player stands (m), where the headless
-/// bench's player stands at handover (`play_scripts::cog`).
-const STAND: f64 = 0.85;
+/// Stand outside the bench, close enough to work at the near edge.
+const STAND: f64 = 0.625;
 
 /// A creative game on the reference planet with the cog bench staged at its spawn.
 ///
@@ -28,6 +27,7 @@ pub fn view() -> Result<(PlanetView, CogSite), String> {
     let data = crate::content::data();
     let terrain = load_terrain(&data, crate::planet_net::PLANET)?;
     let (mut world, site) = cog_world(terrain);
+    world.prepare_workpiece(site.slab)?;
     // The player starts at the bench's front, ready for hand work (staging: avatars appear
     // at `set_spawn` from now on, as a scene played elsewhere than the spawn does).
     let feet = world.ground_under(bench_stand(&site));
@@ -37,7 +37,7 @@ pub fn view() -> Result<(PlanetView, CogSite), String> {
 
 /// Where the player stands at the bench's front, on the ground's level.
 pub fn bench_stand(site: &CogSite) -> DVec3 {
-    site.ground - site.north * STAND
+    site.ground - site.north * STAND + site.east * site.slab_centre().x
 }
 
 /// `world` hosted in this process, the player walking in first person, mid-morning.
@@ -55,10 +55,17 @@ fn hosted(
 /// The camera at the player's eyes where they start, looking at the clamped blank on the bench.
 pub fn camera(site: &CogSite) -> Camera {
     let up = site.up();
-    let eye = creeer_sim::reach::eye(bench_stand(site) + up * 0.9, up);
+    let eye = creeer_sim::reach::eye(
+        bench_stand(site) + up * creeer_sim::character::heights().0,
+        up,
+    );
     let c = site.slab_centre();
-    let target = site.at(c.x, c.y, c.z);
-    crate::planet_camera::place(eye, (target - eye).normalize() + up * 0.05)
+    let target = site.at(
+        c.x,
+        c.y + CogSite::SLAB_THICK * 0.5,
+        c.z - CogSite::SLAB * 0.24,
+    );
+    crate::planet_camera::place(eye, (target - eye).normalize())
 }
 
 #[cfg(test)]
@@ -79,7 +86,10 @@ mod tests {
         };
         let cam = camera(&site);
         let up = site.up();
-        let eye = creeer_sim::reach::eye(bench_stand(&site) + up * 0.9, up);
+        let eye = creeer_sim::reach::eye(
+            bench_stand(&site) + up * creeer_sim::character::heights().0,
+            up,
+        );
         let c = site.slab_centre();
         let target = site.at(c.x, c.y, c.z);
         let dir = (target - eye).normalize();
@@ -113,7 +123,11 @@ mod tests {
             loop {
                 view.session.update(0.01, zero);
                 let c = &view.session.connection;
-                if c.status() == &Status::Joined && c.avatar().is_some() && !c.poses().is_empty() {
+                if c.status() == &Status::Joined
+                    && c.avatar().is_some()
+                    && c.poses().contains_key(&site.slab)
+                    && c.solids.contains_key(&site.slab)
+                {
                     break;
                 }
                 assert!(
@@ -130,7 +144,7 @@ mod tests {
             "the player stands at the bench front"
         );
         let c = &view.session.connection;
-        let eye = creeer_sim::reach::eye(stand + up * 0.9, up);
+        let eye = creeer_sim::reach::eye(stand + up * creeer_sim::character::heights().0, up);
         let blank = site.slab_centre();
         let target = site.at(blank.x, blank.y, blank.z);
         let hit = c
@@ -138,5 +152,53 @@ mod tests {
             .expect("the ray meets the bench");
         assert!(hit.body.is_some(), "the bench is aimed at");
         assert!(hit.distance < 3.0);
+
+        use crate::bindings::Action;
+        let mut cam = camera(&site);
+        let wait = |v: &mut PlanetView, ready: &dyn Fn(&PlanetView) -> bool| {
+            let start = std::time::Instant::now();
+            loop {
+                v.session.update(0.016, (DVec3::ZERO, false, DVec3::ZERO));
+                if ready(v) {
+                    break;
+                }
+                assert!(
+                    start.elapsed() < std::time::Duration::from_secs(20),
+                    "missing server response"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
+        };
+        view.act(Action::Tool4, &cam);
+        wait(&mut view, &|v| {
+            v.tool_in_hand()
+                && v.session
+                    .connection
+                    .own_load()
+                    .is_some_and(|id| v.session.connection.items.contains_key(&id))
+        });
+        let held = view.session.connection.own_load().unwrap();
+        assert_eq!(
+            crate::hud_seen::held_name(&view).as_deref(),
+            Some("bow saw")
+        );
+        let centre = view.session.connection.avatar().unwrap().position;
+        cam.position = creeer_sim::reach::eye(centre, centre.normalize());
+        let away = crate::planet_camera::place(cam.position, -cam.forward());
+        view.act(Action::Take, &away);
+        assert!(!view.bench.is_active());
+        let target = view.aimed_now(&cam).unwrap();
+        assert_eq!(target.aimed.body, Some(site.slab));
+        assert!(crate::app::drag_stream::streamable(
+            &view.session.connection,
+            target.aimed.body
+        ));
+        let before = view.session.connection.stance_seq;
+        view.act(Action::Take, &cam);
+        assert!(view.bench.is_active());
+        wait(&mut view, &|v| v.session.connection.stance_seq != before);
+        let c = &view.session.connection;
+        assert_eq!(c.stance.as_ref().map(|s| s.body), Some(site.slab));
+        assert_eq!(c.own_load(), Some(held));
     }
 }
