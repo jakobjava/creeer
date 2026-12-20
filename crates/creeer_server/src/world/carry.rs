@@ -133,7 +133,7 @@ impl ServerWorld {
         let tool = match self.items.bodies.get(&id) {
             Some(creeer_sim::items::Item::Made(a)) => {
                 let (_, centroid) = super::item_bodies::made_hull(a);
-                Some(DVec3::X * a.swinging().carry - centroid)
+                Some(a.grip_offset() - centroid)
             }
             _ => None,
         };

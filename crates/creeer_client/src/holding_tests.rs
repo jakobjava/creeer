@@ -79,33 +79,85 @@ fn q_let_go_of_with_nothing_held_does_not_stick_for_next_part() {
     assert_eq!(h.mouse((10.0, 0.0)), (false, 1.0));
 }
 
+fn run(view: &mut crate::planet_view::PlanetView, secs: f64) {
+    let end = Instant::now() + std::time::Duration::from_secs_f64(secs);
+    while Instant::now() < end {
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn joined_view() -> crate::planet_view::PlanetView {
+    let mut view = crate::planet_view::PlanetView::singleplayer(true).expect("a singleplayer game");
+    view.walking = true;
+    let joined = Instant::now();
+    while view.session.connection.status() != &creeer_server::client::Status::Joined {
+        assert!(
+            joined.elapsed() < std::time::Duration::from_secs(15),
+            "never joined"
+        );
+        run(&mut view, 0.05);
+    }
+    view
+}
+
+fn drop_kit(view: &mut crate::planet_view::PlanetView, name: &str, drop_at: DVec3) -> EntityId {
+    use creeer_net::message::Command;
+    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
+    let item =
+        u8::try_from(kit.iter().position(|k| k.name == name).expect(name)).expect("kit index fits");
+    view.send(Command::Kit { item, at: drop_at });
+    run(view, 1.5);
+    let own = view
+        .session
+        .connection
+        .welcome
+        .as_ref()
+        .expect("joined")
+        .avatar;
+    view.session
+        .connection
+        .poses()
+        .into_iter()
+        .filter(|(id, _)| *id != own)
+        .min_by(|a, b| {
+            (a.1.position - drop_at)
+                .length()
+                .total_cmp(&(b.1.position - drop_at).length())
+        })
+        .map(|(id, _)| id)
+        .expect("dropped item present")
+}
+
+fn eye_aim(view: &crate::planet_view::PlanetView, at: DVec3) -> (DVec3, DVec3, Camera) {
+    let avatar = view.session.connection.avatar().expect("avatar");
+    let up = avatar.position.normalize();
+    let eye = creeer_sim::reach::eye(avatar.position, up);
+    (
+        avatar.position,
+        up,
+        crate::planet_view::place(eye, (at - eye).normalize()),
+    )
+}
+
+fn pose_of(
+    view: &crate::planet_view::PlanetView,
+    part: EntityId,
+) -> Option<creeer_net::interp::Pose> {
+    view.session.connection.poses().get(&part).copied()
+}
+
 /// A stringer carried to a staked slot is guided in by the outline (the jig) and,
 /// let go there, settles flush in it (LAWS 8/9, review blockers 1–4): the whole live
 /// path stake → kit part → grab → aim at the slot → guided travel → drop → flush rest.
 #[test]
 fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
     use crate::draft_site::StakedFolio;
-    use crate::planet_view::PlanetView;
     use creeer_building::draft::Folio;
     use creeer_math::glam::{DMat3, DVec3};
-    use creeer_net::message::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
-    fn run(view: &mut PlanetView, secs: f64) {
-        let end = Instant::now() + Duration::from_secs_f64(secs);
-        while Instant::now() < end {
-            view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
-    view.walking = true;
-    let joined = Instant::now();
-    while view.session.connection.status() != &creeer_server::client::Status::Joined {
-        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
-        run(&mut view, 0.05);
-    }
+    let mut view = joined_view();
     let terrain = std::sync::Arc::clone(&view.terrain);
     let ground =
         |p: DVec3| p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p));
@@ -128,44 +180,10 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
     });
     let slot = view.draft.pad.folio.world_slots(origin, Some(0))[0].clone();
     // Drop the kit stringer 0.8 m north of the avatar and let it settle.
-    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
-    let stringer = u8::try_from(
-        kit.iter()
-            .position(|k| k.name == "stringer")
-            .expect("a stringer in the kit"),
-    )
-    .expect("kit index fits");
     let drop_at = ground(avatar.position + north * 0.8) + avatar.position.normalize() * 0.2;
-    view.send(Command::Kit {
-        item: stringer,
-        at: drop_at,
-    });
-    run(&mut view, 1.5);
-    let own = view
-        .session
-        .connection
-        .welcome
-        .as_ref()
-        .expect("joined")
-        .avatar;
-    let part = view
-        .session
-        .connection
-        .poses()
-        .into_iter()
-        .filter(|(id, _)| *id != own)
-        .min_by(|a, b| {
-            (a.1.position - drop_at)
-                .length()
-                .total_cmp(&(b.1.position - drop_at).length())
-        })
-        .map(|(id, _)| id)
-        .expect("the stringer is there");
-    fn pose_of(view: &PlanetView, part: EntityId) -> Option<creeer_net::interp::Pose> {
-        view.session.connection.poses().get(&part).copied()
-    }
+    let part = drop_kit(&mut view, "stringer", drop_at);
     fn flush_of(
-        view: &PlanetView,
+        view: &crate::planet_view::PlanetView,
         part: EntityId,
         slot: &creeer_building::draft::WorldSlot,
     ) -> Option<(f64, f64)> {
@@ -176,11 +194,7 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
         ))
     }
     // Take it as a player does: aim at it and press Take.
-    let avatar = view.session.connection.avatar().expect("avatar");
-    let up = avatar.position.normalize();
-    let eye = creeer_sim::reach::eye(avatar.position, up);
-    let at = pose_of(&view, part).expect("stringer pose").position;
-    let camera = crate::planet_view::place(eye, (at - eye).normalize());
+    let (_, _, camera) = eye_aim(&view, pose_of(&view, part).expect("stringer pose").position);
     view.grab_or_drop(&camera);
     run(&mut view, 0.5);
     assert_eq!(
@@ -194,10 +208,7 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
     let mut engaged_seen = false;
     let mut seated_iters = 0_u32;
     for _iter in 0..6000 {
-        let avatar = view.session.connection.avatar().expect("avatar");
-        let up = avatar.position.normalize();
-        let eye = creeer_sim::reach::eye(avatar.position, up);
-        let camera = crate::planet_view::place(eye, (slot.centre - eye).normalize());
+        let (_, up, camera) = eye_aim(&view, slot.centre);
         // Turn the part to the slot with Q (pending yaw), as a player would, until the
         // jig captures it (the kit part lies at the planet frame's yaw, not the slot's).
         if view.draft.engaged.is_none()
@@ -237,10 +248,7 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
     assert!(engaged_seen, "the jig engaged on the way in");
     assert_eq!(view.draft.engaged, Some((0, 0)), "still engaged seated");
     // Let go there: it settles flush in the slot and stays.
-    let avatar = view.session.connection.avatar().expect("avatar");
-    let up = avatar.position.normalize();
-    let eye = creeer_sim::reach::eye(avatar.position, up);
-    let camera = crate::planet_view::place(eye, (slot.centre - eye).normalize());
+    let (_, _, camera) = eye_aim(&view, slot.centre);
     view.grab_or_drop(&camera);
     run(&mut view, 1.5);
     let settled = pose_of(&view, part).expect("stringer pose");
@@ -264,25 +272,7 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
 /// `holding.rs` must not re-tilt what `initial_hold` (`place.rs`) turned across.
 #[test]
 fn a_two_hand_board_grabbed_end_on_stays_across_after_one_holding_update() {
-    use crate::planet_view::PlanetView;
-    use creeer_net::message::Command;
-    use std::time::{Duration, Instant};
-
-    fn run(view: &mut PlanetView, secs: f64) {
-        let end = Instant::now() + Duration::from_secs_f64(secs);
-        while Instant::now() < end {
-            view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    let mut view = PlanetView::singleplayer(true).expect("a singleplayer game");
-    view.walking = true;
-    let joined = Instant::now();
-    while view.session.connection.status() != &creeer_server::client::Status::Joined {
-        assert!(joined.elapsed() < Duration::from_secs(15), "never joined");
-        run(&mut view, 0.05);
-    }
+    let mut view = joined_view();
     let terrain = std::sync::Arc::clone(&view.terrain);
     let ground =
         |p: DVec3| p.normalize() * (terrain.planet().datum.radius(p) + terrain.surface_height(p));
@@ -290,51 +280,10 @@ fn a_two_hand_board_grabbed_end_on_stays_across_after_one_holding_update() {
     let up0 = avatar.position.normalize();
     // The board's long axis as it spawns (world +x levelled), dropped end-on ahead.
     let long = DVec3::X.reject_from(up0).normalize();
-    let kit = creeer_sim::items::kit::kit(&creeer_data::Data::base()).expect("the kit");
-    let board = u8::try_from(
-        kit.iter()
-            .position(|k| k.name == "deck board")
-            .expect("a deck board"),
-    )
-    .expect("kit index fits");
     let drop_at = ground(avatar.position + long * 0.9) + up0 * 0.2;
-    view.send(Command::Kit {
-        item: board,
-        at: drop_at,
-    });
-    run(&mut view, 1.5);
-    let own = view
-        .session
-        .connection
-        .welcome
-        .as_ref()
-        .expect("joined")
-        .avatar;
-    let part = view
-        .session
-        .connection
-        .poses()
-        .into_iter()
-        .filter(|(id, _)| *id != own)
-        .min_by(|a, b| {
-            (a.1.position - drop_at)
-                .length()
-                .total_cmp(&(b.1.position - drop_at).length())
-        })
-        .map(|(id, _)| id)
-        .expect("the board is there");
-    let pose = |view: &PlanetView| {
-        view.session
-            .connection
-            .poses()
-            .get(&part)
-            .copied()
-            .expect("pose")
-    };
-    let avatar = view.session.connection.avatar().expect("avatar");
-    let up = avatar.position.normalize();
-    let eye = creeer_sim::reach::eye(avatar.position, up);
-    let camera = crate::planet_view::place(eye, (pose(&view).position - eye).normalize());
+    let part = drop_kit(&mut view, "deck board", drop_at);
+    let at = pose_of(&view, part).expect("pose").position;
+    let (_, _, camera) = eye_aim(&view, at);
     view.grab_or_drop(&camera);
     run(&mut view, 0.5);
     assert_eq!(
@@ -343,10 +292,9 @@ fn a_two_hand_board_grabbed_end_on_stays_across_after_one_holding_update() {
         "the board is taken"
     );
     // One client holding update, looking along the board as taken (end-on).
-    let heading = (pose(&view).position - avatar.position)
-        .reject_from(up)
-        .normalize();
-    let camera = crate::planet_view::place(eye, (pose(&view).position - eye).normalize());
+    let at = pose_of(&view, part).expect("pose").position;
+    let (pos, up, camera) = eye_aim(&view, at);
+    let heading = (at - pos).reject_from(up).normalize();
     view.holding.update(&camera, &mut view.session.connection);
     let axis = view.holding.orientation * DVec3::X;
     assert!(
@@ -382,9 +330,69 @@ fn mouse_motion_over_the_inventory_does_not_turn_the_held_part() {
         "turn keys let go"
     );
     let (turned, _) = view.holding.mouse((100.0, 50.0));
-    assert!(!turned, "mouse over the inventory is not a turn");
-    assert_eq!(
-        (view.holding.pending_yaw, view.holding.pending_pitch),
-        (0.0, 0.0)
-    );
+    assert!(!turned && view.holding.pending_yaw == 0.0 && view.holding.pending_pitch == 0.0);
+}
+
+#[test]
+fn made_tool_in_hand_is_not_steered_or_braced_by_holding() {
+    use creeer_net::entity::{Carried, Kind};
+    use creeer_net::message::{Hold, ItemLook, ItemView};
+    let mut view = joined_view();
+    let c = &mut view.session.connection;
+    let own = c.welcome.as_ref().expect("joined").avatar;
+    let tool = EntityId(99);
+    let Some(Kind::Character { carries, .. }) = c.kinds.get_mut(&own) else {
+        panic!("own character missing");
+    };
+    *carries = Some(Carried::new(tool, DVec3::ZERO, true));
+    let camera = Camera::new(DVec3::ZERO);
+    let stale = Hold {
+        offset: DVec3::X,
+        turn: DQuat::IDENTITY,
+        steady: true,
+    };
+    let tool_view = ItemView {
+        text: "bow frame".into(),
+        word: "tool".into(),
+        colour: None,
+        mass: 1.0,
+        room: 0.0,
+        swing: 0.0,
+    };
+    for has_look in [true, false] {
+        c.items.clear();
+        c.inventory.hands = (!has_look).then(|| tool_view.clone());
+        if has_look {
+            c.items.insert(
+                tool,
+                ItemLook {
+                    word: "bow frame".into(),
+                    parts: vec![],
+                    mass: 1.0,
+                    grip: Some(DVec3::ZERO),
+                    swing: None,
+                    drag_engages: false,
+                },
+            );
+        }
+        view.holding.load = Some(tool);
+        view.holding.manual_brace = true;
+        view.holding.nailed = Some(Instant::now());
+        view.holding.pending_roll = 1.0;
+        c.record();
+        c.set_hold(Some(stale));
+        c.input(DVec3::ZERO, false, DVec3::ZERO);
+        assert_eq!(c.take_recording().last().and_then(|a| a.hold), Some(stale));
+        view.holding.update(&camera, c);
+        assert!(!view.holding.holding() && !view.holding.braced() && !view.holding.pinned());
+        assert!(!view.holding.manual_brace && view.holding.nailed.is_none());
+        assert_eq!(view.holding.pending_roll, 0.0);
+        assert!(
+            !view.holding.key(Action::Turn, true) && !view.holding.key(Action::StandOrLay, true)
+        );
+        assert!(!view.holding.key(Action::Roll, true) && !view.holding.key(Action::Brace, true));
+        assert!(!view.holding.wheel(1.0) && view.holding.mouse((10.0, 0.0)) == (false, 1.0));
+        c.input(DVec3::ZERO, false, DVec3::ZERO);
+        assert_eq!(c.take_recording().last().and_then(|a| a.hold), None);
+    }
 }

@@ -61,36 +61,27 @@ fn the_look_slows_to_the_bench_gain_as_it_settles() {
 
 #[test]
 fn bench_rays_land_on_the_workpiece_where_the_aim_paths_agree() {
-    // Aim accuracy at the bench (step 4's gate, at the aim seam): rays
-    // from the bench camera pose, pitched down at the workpiece solid on
-    // the top, meet the same surface the world-pose raycast (the server
-    // aim's own transform) finds — the connection-level median is
-    // measured in `creeer_server`'s aim tests.
-    let slab = SolidBody::from_base(
-        SolidBase::Box {
-            half: DVec3::new(0.4, 0.05, 0.25),
-            surface: FaceSurface::CutWood,
-        },
-        "spruce_c24",
-        500.0,
-        Some(DVec3::X),
+    let box_solid = |half| {
+        SolidBody::from_base(
+            SolidBase::Box {
+                half,
+                surface: FaceSurface::CutWood,
+            },
+            "spruce_c24",
+            500.0,
+            Some(DVec3::X),
+        )
+    };
+    let (slab, piece) = (
+        box_solid(DVec3::new(0.4, 0.05, 0.25)),
+        box_solid(DVec3::new(0.15, 0.026, 0.15)),
     );
-    let piece = SolidBody::from_base(
-        SolidBase::Box {
-            half: DVec3::new(0.15, 0.026, 0.15),
-            surface: FaceSurface::CutWood,
-        },
-        "spruce_c24",
-        500.0,
-        Some(DVec3::X),
-    );
-    let feet = DVec3::ZERO;
     let measured = bench_top(
         &slab,
         DVec3::new(0.0, 0.85, 0.0),
         DQuat::IDENTITY,
         DVec3::new(0.0, 0.9, 0.0),
-        feet,
+        DVec3::ZERO,
         DVec3::new(0.0, 1.45, -0.4),
     )
     .expect("the slab is a bench top");
@@ -101,14 +92,8 @@ fn bench_rays_land_on_the_workpiece_where_the_aim_paths_agree() {
         fade: 1.0,
         ..BenchCam::default()
     };
-    let avatar = DVec3::new(0.0, 1.0, -0.55);
-    let (pos, fwd) = cam.pose(avatar).expect("bench pose");
-    assert!(
-        fwd.dot(measured.up) < -0.8,
-        "pitched down at the anchor: {fwd}"
-    );
-    // A grid of rays about the bench forward, at the workpiece sitting
-    // on the top (its centre at the anchor, top 0.026 over the slab).
+    let (pos, fwd) = cam.pose(DVec3::new(0.0, 1.0, -0.55)).expect("bench pose");
+    assert!(fwd.dot(measured.up) < -0.8, "pitched down: {fwd}");
     let piece_pos = measured.point + measured.up * 0.026;
     let depth = measured.up.cross(measured.tangent).normalize();
     let mut errors: Vec<f64> = Vec::new();
@@ -116,31 +101,15 @@ fn bench_rays_land_on_the_workpiece_where_the_aim_paths_agree() {
         for b in [-0.1, -0.05, 0.0, 0.05, 0.1] {
             let aim_at = piece_pos + measured.up * 0.026 + depth * a + measured.tangent * b;
             let dir = (aim_at - pos).normalize();
-            // Client surface point: the solid raycast in world pose.
-            let hit_world = piece
-                .raycast(pos - piece_pos, dir, 2.0)
-                .map(|h| piece_pos + h.point);
-            let err = match hit_world {
-                Some(p) => (p - aim_at).length(),
-                None => f64::INFINITY,
-            };
-            if err.is_finite() {
-                errors.push(err);
+            if let Some(h) = piece.raycast(pos - piece_pos, dir, 2.0) {
+                errors.push((piece_pos + h.point - aim_at).length());
             }
         }
     }
     errors.sort_by(|a, b| a.total_cmp(b));
     assert_eq!(errors.len(), 25, "every grid ray met the workpiece");
-    let median = errors[errors.len() / 2];
-    let max = *errors.last().expect("nonempty");
-    println!(
-        "bench ray grid: {} rays, median {median:.4} m, max {max:.4} m",
-        errors.len()
-    );
-    assert!(median <= 0.005, "median {median} m over the 5 mm gate");
-    assert!(max <= 0.005, "max {max} m: every ray met where aimed");
-    // The entry snapshot blends from the walking pose: unblended until
-    // aimed, the fade is what the follow applies (gain checked above).
+    assert!(errors[errors.len() / 2] <= 0.005, "median over 5 mm gate");
+    assert!(*errors.last().unwrap() <= 0.005, "max over 5 mm gate");
     cam.fade = 0.0;
     assert!((cam.gain() - 1.0).abs() < 1e-12);
 }
@@ -346,4 +315,77 @@ fn frame_boxes_measures_slatted_structure_and_skips_broken_members() {
     assert!((top.point.y - 0.90).abs() < 1e-9);
     assert!((top.area - 0.616).abs() < 1e-6);
     assert!(top.tangent.x.abs() > 0.99);
+}
+
+#[test]
+fn failed_focus_tells_player_to_step_closer_or_aim_at_a_surface() {
+    use creeer_net::message::ItemView;
+    use creeer_server::client::Aimed;
+    let mut view = joined_view();
+    for _ in 0..500 {
+        if !view.session.connection.poses().is_empty() {
+            break;
+        }
+        view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let c = &mut view.session.connection;
+    let (id, pose) = c.poses().into_iter().next().expect("pose arrived");
+    let centre = c.avatar().expect("avatar").position;
+    let up = centre.normalize();
+    let (u, v) = up.any_orthonormal_pair();
+    let top_at = centre - up * (creeer_sim::character::heights().0 - 0.90) + u * 1.4;
+    let inv = pose.orientation.inverse();
+    let (lc, lu, lv) = (inv * (top_at - up * 0.02 - pose.position), inv * u, inv * v);
+    let frame = Frame {
+        nodes: vec![lc - lu * 0.5, lc + lu * 0.5],
+        members: vec![[0, 1]],
+        radius: 0.05,
+        radii: vec![0.05],
+        boxes: vec![Some(([0.30, 0.02], lv))],
+    };
+    c.solids.remove(&id);
+    c.kinds.insert(id, Kind::Structure(frame));
+    let (camera, tick) = (Camera::new(centre), c.drawn_at());
+    let key = (camera.position, camera.forward(), tick.to_bits());
+    let note_of = |v: &mut PlanetView| v.session.connection.noted.take().map(|n| n.0);
+    *view.aim_cache.borrow_mut() = Some((
+        key.0,
+        key.1,
+        key.2,
+        Some(crate::planet_aim::Target {
+            aimed: Aimed {
+                body: Some(id),
+                point: top_at,
+                distance: 1.4,
+                seen: tick,
+            },
+            what: String::new(),
+            from_hands: 1.4,
+            in_reach: true,
+            loose: None,
+            tree: None,
+            mass: None,
+        }),
+    ));
+    assert!(!view.try_enter_bench(&camera));
+    assert_eq!(note_of(&mut view).as_deref(), Some("Step closer to focus"));
+    view.session.connection.inventory.hands = Some(ItemView {
+        text: String::new(),
+        word: "tool".into(),
+        colour: None,
+        mass: 1.0,
+        room: 0.0,
+        swing: 0.0,
+    });
+    assert!(view.tool_in_hand(), "hands word fallback detects a tool");
+    *view.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, None));
+    assert!(!view.try_enter_bench(&camera));
+    assert_eq!(
+        note_of(&mut view).as_deref(),
+        Some("Aim at a work surface to focus")
+    );
+    view.session.connection.inventory.hands = None;
+    assert!(!view.try_enter_bench(&camera));
+    assert!(note_of(&mut view).is_none(), "no note empty-handed");
 }

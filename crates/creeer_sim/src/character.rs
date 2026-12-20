@@ -257,6 +257,9 @@ pub fn steer(
             ground: hit.map(|h| h.normal),
         };
     }
+    if intent.walk != DVec3::ZERO || intent.jump || intent.thrust != DVec3::ZERO {
+        world.bodies[index].wake();
+    }
     let mut footing = Footing::default();
     let mut mine = None;
     let (mut force, mut torque) = (DVec3::ZERO, DVec3::ZERO);
@@ -345,12 +348,7 @@ pub fn steer(
     let s = &mut world.bodies[index].structure;
     s.load[0] = force;
     s.torque[0] = torque;
-    // Standing, it is stepped as held (BDF2), and so is another body its legs push: equal and
-    // opposite loads keep momentum only under one scheme, and a client's prediction, set back to
-    // the server's state, cannot know Newmark's carried acceleration (8 % of its corrections
-    // were over a centimetre stepped free on the ground). In the air it steps free (Newmark),
-    // whose impulses are exact: BDF2 takes part of a force switched on with it (a full tank
-    // burnt held fell 0.6 % short of Tsiolkovsky's Δv; free, it is exact to six digits).
+    // Standing uses BDF2 (matching pushed bodies and client prediction); airborne uses Newmark.
     world.bodies[index].held = footing.ground.is_some();
     if let Some(r) = mine.filter(|r: &Reaction| r.body != index) {
         // Stepped as the character is: equal and opposite loads keep momentum only so.

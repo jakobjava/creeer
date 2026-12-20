@@ -233,7 +233,18 @@ impl Holding {
         mut draft: Option<&mut crate::draft_site::Drafting>,
     ) {
         let view = camera.rotation();
-        let load = connection.own_load();
+        // Made tools ride at the right side (`carry::at_side`), never steered here.
+        let tool_word = connection
+            .inventory
+            .hands
+            .as_ref()
+            .is_some_and(|h| h.word == "tool");
+        let load = connection.own_load().filter(|id| {
+            connection
+                .items
+                .get(id)
+                .map_or(!tool_word, |l| l.grip.is_none() && l.parts.is_empty())
+        });
         let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
         let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
 
@@ -250,11 +261,7 @@ impl Holding {
             self.nailed = None;
             self.resync = false;
             self.clear_pending();
-            if load.is_none() {
-                self.last_heading = None;
-                connection.set_hold(None);
-                return;
-            }
+            self.last_heading = None;
         }
         if self.load.is_none() {
             connection.set_hold(None);
@@ -278,12 +285,9 @@ impl Holding {
             };
             let max_dist = connection.hold_max_distance().unwrap_or(reach::PLACING);
             let one_hand = connection.own_carried().is_some_and(|c| c.one_hand);
-            // One-hand only (by the shared two-hands rule, `hold_two_handed`: a part the
-            // rule claims for two hands can still be told one-handed at this instant), and
-            // compact (`max_dist`): a light stick rides at a relaxed diagonal from the right
-            // hip (never across the face). A two-hand part lying end-on is turned across
-            // both hands in `Connection::initial_hold` (`place.rs`), which also starts long
-            // carries at carrying distance; it must not be re-tilted here.
+            // One-hand only (`!hold_two_handed`) and compact (`max_dist`): a light stick rides
+            // diagonally from the right hip. Two-hand parts lying end-on are turned across both
+            // hands in `Connection::initial_hold` (`place.rs`) and must not be re-tilted here.
             if !self.initialized
                 && one_hand
                 && !connection.hold_two_handed()
@@ -346,17 +350,13 @@ impl Holding {
         }
         self.clear_pending();
         let mut hold = connection.direct_hold(view, self.orientation, self.distance, braced);
-        // The staked outline as a jig (LAWS 8: an aid the player put in the world): while
-        // carrying unbraced and not fine-placing, a slot the aim or the part reaches
-        // guides the hold's target into it (position and orientation), smoothly, until
-        // steered away; letting go there settles the part flush. Fine (`Ctrl`) and
-        // braced (`H`/`J`) always override the jig.
+        // Staked blueprint jig (LAWS 8): fine (`Ctrl`) and braced (`H`/`J`) always override.
         if braced || self.fine {
             if let Some(draft) = &mut draft {
                 draft.clear_engaged();
             }
         } else if let (Some(h), Some(draft), Some(avatar), Some(load)) =
-            (&mut hold, draft, connection.avatar(), connection.own_load())
+            (&mut hold, draft, connection.avatar(), load)
             && let Some((part_centre, part_half, local_long, part_len)) = connection
                 .kinds
                 .get(&load)

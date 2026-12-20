@@ -240,4 +240,132 @@ mod tests {
         assert!(view.session.connection.stance.is_none());
         assert_eq!(view.session.connection.own_load(), Some(held));
     }
+
+    /// Walking up against the workbench must never freeze the avatar in the
+    /// coupled solver; strafing and stepping back move away cleanly.
+    #[test]
+    fn walking_into_the_bench_never_freezes_the_avatar() {
+        let data = crate::content::data();
+        let terrain = load_terrain(&data, crate::planet_net::PLANET).expect("terrain");
+        let (mut world, site) = cog_world(terrain);
+        world.prepare_workpiece(site.slab).expect("blank");
+        let feet = world.ground_under(bench_stand(&site));
+        world.set_spawn(feet);
+        let av = world.avatar_of("p");
+        let walk = |w: &mut creeer_server::ServerWorld, dir: DVec3, ticks: usize| {
+            for _ in 0..ticks {
+                w.steer(
+                    av,
+                    &creeer_net::message::AvatarInput {
+                        walk: dir * 3.0,
+                        ..Default::default()
+                    },
+                );
+                w.step();
+            }
+        };
+        let pos = |w: &creeer_server::ServerWorld| {
+            w.world.bodies[w.index(av).unwrap()].structure.position[0]
+        };
+        walk(&mut world, DVec3::ZERO, 20);
+        walk(&mut world, site.north, 40);
+        walk(&mut world, DVec3::ZERO, 20);
+        let against = pos(&world);
+        walk(&mut world, site.east, 30);
+        let after_east = pos(&world);
+        assert!(
+            (after_east - against).dot(site.east) > 0.01,
+            "strafing beside the bench moved: {:.4} m",
+            (after_east - against).dot(site.east)
+        );
+        walk(&mut world, -site.north, 30);
+        let after_back = pos(&world);
+        assert!(
+            (after_back - after_east).dot(-site.north) > 0.10,
+            "backing away from the bench moved: {:.4} m",
+            (after_back - after_east).dot(-site.north)
+        );
+        assert!(
+            !world.person(av).is_some_and(|p| p.fallen()),
+            "avatar stayed on its feet"
+        );
+    }
+
+    /// Holding a made tool at the bench leaves `Holding` unsteered so WASD
+    /// movement stays responsive and `G` enters and leaves focus cleanly.
+    #[test]
+    fn holding_saw_at_the_bench_keeps_walking_responsive_and_focus_working() {
+        use crate::bindings::Action;
+        let (mut view, site) = view().expect("the cog bench loads");
+        let mut cam = camera(&site);
+        let start = std::time::Instant::now();
+        loop {
+            view.session
+                .update(0.016, (DVec3::ZERO, false, DVec3::ZERO));
+            let c = &view.session.connection;
+            if c.avatar().is_some() && c.solids.contains_key(&site.slab) {
+                break;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        let step_frame = |v: &mut PlanetView, cam: &mut Camera, axes: (f64, f64)| {
+            let walk = v.walk(cam, axes, 3.0);
+            v.holding
+                .update_with_draft(cam, &mut v.session.connection, Some(&mut v.draft));
+            v.session.update(0.016, (walk, false, DVec3::ZERO));
+            let _ = v.follow(cam, 0.016);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        };
+        for _ in 0..10 {
+            step_frame(&mut view, &mut cam, (0.0, 0.0));
+        }
+        view.act(Action::Tool4, &cam);
+        let start = std::time::Instant::now();
+        while !(view.tool_in_hand()
+            && view
+                .session
+                .connection
+                .own_load()
+                .is_some_and(|id| view.session.connection.items.contains_key(&id)))
+        {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            step_frame(&mut view, &mut cam, (0.0, 0.0));
+        }
+        assert!(
+            !view.holding.holding(),
+            "made tools are carried at the side, never steered by Holding"
+        );
+        let centre = view.session.connection.avatar().unwrap().position;
+        let eye = creeer_sim::reach::eye(centre, centre.normalize());
+        let sc = site.slab_centre();
+        let blank_top = site.at(sc.x, sc.y + CogSite::SLAB_THICK * 0.5, sc.z);
+        cam = crate::planet_camera::place(eye, (blank_top - eye).normalize());
+        let before = view.session.connection.stance_seq;
+        assert!(view.act(Action::Take, &cam) && view.bench.is_active());
+        let start = std::time::Instant::now();
+        while view.session.connection.stance_seq == before {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            step_frame(&mut view, &mut cam, (0.0, 0.0));
+        }
+        assert_eq!(
+            view.session.connection.stance.as_ref().map(|s| s.body),
+            Some(site.slab)
+        );
+        view.leave_bench(&cam);
+        for _ in 0..15 {
+            step_frame(&mut view, &mut cam, (0.0, 0.0));
+        }
+        assert!(!view.bench.is_active());
+        let p0 = view.session.connection.avatar().unwrap().position;
+        for _ in 0..30 {
+            step_frame(&mut view, &mut cam, (-1.0, 0.0));
+        }
+        let p1 = view.session.connection.avatar().unwrap().position;
+        assert!(
+            (p1 - p0).dot(-site.north) > 0.15,
+            "backing away while holding the saw moved: {:.3} m",
+            (p1 - p0).dot(-site.north)
+        );
+    }
 }

@@ -192,9 +192,9 @@ impl Coupled {
             }
         }
         for (b, &m) in self.rigid.iter().enumerate() {
-            let at = |k: usize| x[nj + 6 * b + k];
-            all[offsets[m]] = DVec3::new(at(0), at(1), at(2));
-            all[offsets[m] + 1] = DVec3::new(at(3), at(4), at(5));
+            let k = nj + 6 * b;
+            all[offsets[m]] = DVec3::new(x[k], x[k + 1], x[k + 2]);
+            all[offsets[m] + 1] = DVec3::new(x[k + 3], x[k + 4], x[k + 5]);
         }
     }
 }
@@ -364,14 +364,14 @@ fn factor(mut a: Vec<f64>, n: usize) -> Option<(Vec<f64>, Vec<usize>)> {
     let mut pivots: Vec<usize> = (0..n).collect();
     for j in 0..n {
         let p = (j..n).max_by(|&x, &y| a[x * n + j].abs().total_cmp(&a[y * n + j].abs()))?;
-        if a[p * n + j].abs() <= 0.0 {
+        let d = a[p * n + j];
+        if !d.is_finite() || d.abs() <= 0.0 {
             return None;
         }
         if p != j {
             (0..n).for_each(|k| a.swap(p * n + k, j * n + k));
             pivots.swap(p, j);
         }
-        let d = a[j * n + j];
         for i in j + 1..n {
             let f = a[i * n + j] / d;
             a[i * n + j] = f;

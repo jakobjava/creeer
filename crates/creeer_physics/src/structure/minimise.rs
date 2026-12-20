@@ -38,6 +38,22 @@ fn remake(
     RigidSystem::again(old, members, coupling, rigid)
 }
 
+/// Each member's own positive-definite preconditioned direction (fallback when a coupled
+/// or L-BFGS direction goes uphill or fails line search).
+fn spd_direction(
+    members: &mut [Member<'_>],
+    rigid: &[Option<[[f64; 6]; 6]>],
+    residual: &[DVec3],
+    offsets: &[usize],
+    direction: &mut [DVec3],
+) {
+    direction.copy_from_slice(residual);
+    for (m, ((s, v), matrix)) in members.iter_mut().zip(rigid).enumerate() {
+        let range = offsets[m]..offsets[m] + v.work.direction.len();
+        v.precondition(s, &mut direction[range], matrix.as_ref());
+    }
+}
+
 /// How far `direction` goes down the objective: the residual (the negative gradient) along it.
 fn downhill(residual: &[DVec3], direction: &[DVec3]) -> f64 {
     residual.iter().zip(direction).map(|(r, d)| r.dot(*d)).sum()
@@ -204,84 +220,91 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
                 c.solve(all, kept, &offsets);
             }
         });
-        // A direction uphill would fail every line search, and a failed search reads as
-        // convergence (the joint solve of rigid bodies on structures gave such directions while
-        // its correction for the contacts was scaled wrong: a frame froze 3 mm above its piers
-        // under a block, a bridge stopped ringing at once, F6). Should one occur again, each
-        // member's own matrix, positive definite, gives the direction, and L-BFGS restarts.
+        // Guard against uphill coupled/L-BFGS directions (which would fail line search and
+        // falsely read as convergence, freezing the group): fall back to each member's SPD matrix.
+        let mut spd_only = false;
         if downhill(&residual, &direction) <= 0.0 {
-            direction.copy_from_slice(&residual);
-            for (m, ((s, v), matrix)) in members.iter_mut().zip(&rigid).enumerate() {
-                let range = offsets[m]..offsets[m] + v.work.direction.len();
-                v.precondition(s, &mut direction[range], matrix.as_ref());
-            }
+            spd_direction(members, &rigid, &residual, &offsets, &mut direction);
             lbfgs.clear();
+            spd_only = true;
         }
-        let mut offset = 0;
-        for (_, v) in members.iter_mut() {
-            let len = v.work.direction.len();
-            v.work
-                .direction
-                .copy_from_slice(&direction[offset..offset + len]);
-            offset += len;
-        }
-        members[0].1.timings.solve += t.elapsed();
-        let longest = direction.iter().map(|d| d.length()).fold(0.0, f64::max);
-
-        // Line search on the total.
-        let t = Instant::now();
-        // The first trial goes as far as the first contact now open closes, if that is short of
-        // the full step (`Coupling::closing`).
-        let mut alpha = coupling
-            .closing(&states(members), &direction, &offsets)
-            .map_or(1.0, |a| a.clamp(1e-3, 1.0));
-        let first_alpha = alpha;
         let mut accepted = None;
-        // The objective's slope along the direction at its start (the residual is −β²·∇G).
-        let beta = members[0].1.work.beta;
-        let slope = -downhill(&residual, &direction) / (beta * beta);
-        for halving in 0..=12 {
-            crate::profile::add(crate::profile::Slot::Trials, 1);
-            let mut members_value = 0.0;
-            let mut elastic = Vec::with_capacity(members.len());
-            for (s, v) in members.iter_mut() {
-                v.work.set_trial(s, alpha);
-                let (g, e) = v.work.evaluate(s, true, halving == 0);
-                members_value += g;
-                elastic.push(e);
+        let (mut alpha, mut first_alpha, mut longest) = (1.0, 1.0, 0.0);
+        for attempt in 0..2 {
+            if attempt == 1 {
+                // Retry with per-member SPD preconditioner and drop ill-conditioned Schur coupling.
+                spd_direction(members, &rigid, &residual, &offsets, &mut direction);
+                lbfgs.clear();
+                coupled = None;
+                spd_only = true;
             }
-            let value = members_value + coupling.energy(&trial_states(members));
-            // (A shorter step no lower is rounding's: taken, it moved nothing, again and again.)
-            #[allow(clippy::float_cmp)] // the full step, no higher
-            if value < objective || (value == objective && halving == 0) {
-                accepted = Some((value, members_value, elastic, halving == 0));
-                break;
+            let mut offset = 0;
+            for (_, v) in members.iter_mut() {
+                let len = v.work.direction.len();
+                v.work
+                    .direction
+                    .copy_from_slice(&direction[offset..offset + len]);
+                offset += len;
             }
-            // Back to the minimum of the parabola through the start (its value and slope) and
-            // this trial, kept between a tenth and a half of this step: one trial back where
-            // halving took several (a rock pile's steps took 2.5 trials an iteration).
-            let curve = (value - objective - slope * alpha) / (alpha * alpha);
-            let back = if curve > 0.0 && slope < 0.0 {
-                -slope / (2.0 * curve)
+            if attempt == 0 {
+                members[0].1.timings.solve += t.elapsed();
+            }
+            longest = direction.iter().map(|d| d.length()).fold(0.0, f64::max);
+
+            // Line search on the total.
+            let t = Instant::now();
+            // The first trial goes as far as the first contact now open closes, if short of 1.
+            alpha = coupling
+                .closing(&states(members), &direction, &offsets)
+                .map_or(1.0, |a| a.clamp(1e-3, 1.0));
+            first_alpha = alpha;
+            let min_alpha = if attempt == 0 {
+                1.0 / 4096.0
             } else {
-                0.5 * alpha
+                (first_alpha / 4096.0).max(1e-12)
             };
-            alpha = back.clamp(0.1 * alpha, 0.5 * alpha);
-            if alpha < 1.0 / 4096.0 {
+            let beta = members[0].1.work.beta;
+            let slope = -downhill(&residual, &direction) / (beta * beta);
+            for halving in 0..=12 {
+                crate::profile::add(crate::profile::Slot::Trials, 1);
+                let mut members_value = 0.0;
+                let mut elastic = Vec::with_capacity(members.len());
+                for (s, v) in members.iter_mut() {
+                    v.work.set_trial(s, alpha);
+                    let (g, e) = v.work.evaluate(s, true, halving == 0);
+                    members_value += g;
+                    elastic.push(e);
+                }
+                let value = members_value + coupling.energy(&trial_states(members));
+                #[allow(clippy::float_cmp)] // the full step, no higher
+                if value < objective || (value == objective && halving == 0) {
+                    accepted = Some((value, members_value, elastic, halving == 0));
+                    break;
+                }
+                let curve = (value - objective - slope * alpha) / (alpha * alpha);
+                let back = if curve > 0.0 && slope < 0.0 {
+                    -slope / (2.0 * curve)
+                } else {
+                    0.5 * alpha
+                };
+                alpha = back.clamp(0.1 * alpha, 0.5 * alpha);
+                if alpha < min_alpha {
+                    break;
+                }
+            }
+            members[0].1.timings.objective += t.elapsed();
+            let blown_up = iteration == 0 && longest > 1.0 && slope < -10.0;
+            if accepted.is_some() || spd_only || !blown_up {
                 break;
             }
         }
-        members[0].1.timings.objective += t.elapsed();
         let Some((value, members_value, elastic, first_trial)) = accepted else {
-            // G is at its minimum to machine precision: converged, so the lagged quantities
-            // are refreshed as below. (Stopping here without the refresh left a box starting
-            // exactly on a ramp without friction for its first step, found in F5.)
+            // At minimum to machine precision: refresh lagged friction before stopping.
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
                 converged = true;
                 break;
             }
             lag_updates += 1;
-            // Go on from here with the refreshed quantities, as at the start.
             objective = coupling.energy(&states(members));
             for (s, v) in members.iter_mut() {
                 let (g, elastic) = v.work.evaluate(s, false, true);
@@ -306,13 +329,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
             std::mem::swap(&mut s.position, &mut v.work.trial_x);
             std::mem::swap(&mut s.orientation, &mut v.work.trial_q);
         }
-        // Remaining error: with convergence at rate ρ (measured from the last two steps)
-        // about step·ρ/(1 − ρ); before a rate is known, the step itself. A rate after one
-        // that showed no convergence (ρ ≥ 0.5) is not trusted: one sudden small step after
-        // steps that did not shrink says little (a ball rolling over bumps moved 0.23 mm,
-        // 0.23 mm, then 2 µm, and stopped with its force 4 % off, F5). A step the line
-        // search cut short is short for that, not for being near the end: the whole step
-        // proposed is what remains (one cut to 1/32 stopped another step 1 % off).
+        // Estimate remaining error from step convergence rate ρ (ignoring line-search cuts).
         let moved = alpha * longest;
         let rate = previous_move.is_finite().then(|| moved / previous_move);
         #[allow(clippy::float_cmp)] // the full step, exactly

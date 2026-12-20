@@ -253,7 +253,7 @@ impl Running {
                     None,
                 );
             }
-            if people.first_person.is_some() && !hide_own {
+            if people.first_person.is_some() && !hide_own && !planet.bench.is_active() {
                 let eyes = (planet.eyes).follow(self.camera.position, people.eye(), dt);
                 self.camera.position = eyes;
                 planet.session.connection.eyes = Some(eyes);

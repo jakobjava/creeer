@@ -176,8 +176,45 @@ fn frame_boxes(
         .collect()
 }
 
+/// Measures `id`'s top surface at `point`, if it qualifies as a work surface.
+fn measure_top(
+    c: &creeer_server::Connection,
+    id: EntityId,
+    pose: Pose,
+    point: DVec3,
+    feet: DVec3,
+    shoulders: DVec3,
+) -> Option<BenchTop> {
+    if let Some(solid) = c.solids.get(&id) {
+        return bench_top(
+            solid,
+            pose.position,
+            pose.orientation,
+            point,
+            feet,
+            shoulders,
+        );
+    }
+    match c.kinds.get(&id) {
+        Some(Kind::Body(Shape::Box(half), _)) => bench_top_box(
+            pose.position,
+            pose.orientation,
+            *half,
+            point,
+            feet,
+            shoulders,
+        ),
+        Some(Kind::Structure(frame)) => {
+            let boxes = frame_boxes(frame, pose, c.broken.get(&id));
+            bench_top_boxes(&boxes, point, feet, shoulders)
+        }
+        _ => None,
+    }
+}
+
 impl PlanetView {
     /// Share the stance's tool check with the input and inventory display.
+    /// Before `ItemLook` arrives, `inventory.hands.word` comes from `kit::word` (`"tool"` for `Item::Made`).
     pub(crate) fn tool_in_hand(&self) -> bool {
         let c = &self.session.connection;
         holds_tool(
@@ -193,55 +230,45 @@ impl PlanetView {
         if !self.walking || self.bench.is_active() || self.session.connection.fallen {
             return false;
         }
-        let Some(target) = self.aimed_now(camera) else {
-            return false;
-        };
-        let (Some(id), true, false, false) = (
-            target.aimed.body,
-            target.in_reach,
-            target.loose.is_some(),
-            target.tree.is_some(),
-        ) else {
-            return false;
-        };
-        if self.carrying() && !self.tool_in_hand() {
+        let holding_tool = self.tool_in_hand();
+        if self.carrying() && !holding_tool {
             return false;
         }
-        let c = &self.session.connection;
-        let (Some(avatar), Some(pose)) = (c.avatar(), c.poses().get(&id).copied()) else {
+        let note = |this: &mut Self, msg: &str| {
+            this.session.connection.noted = Some((msg.into(), std::time::Instant::now()));
+        };
+        let aimed = self.aimed_now(camera).and_then(|t| {
+            let id = t
+                .aimed
+                .body
+                .filter(|_| t.loose.is_none() && t.tree.is_none())?;
+            let c = &self.session.connection;
+            Some((t, id, c.avatar()?, c.poses().get(&id).copied()?))
+        });
+        let Some((target, id, avatar, pose)) = aimed else {
+            if holding_tool {
+                note(self, "Aim at a work surface to focus");
+            }
             return false;
         };
-        let centre = avatar.position;
+        let c = &self.session.connection;
+        let (centre, point) = (avatar.position, target.aimed.point);
         let up = centre.normalize();
         let feet = centre - up * creeer_sim::character::heights().0;
         let shoulders = reach::shoulders(centre, up);
-        let top = if let Some(solid) = c.solids.get(&id) {
-            bench_top(
-                solid,
-                pose.position,
-                pose.orientation,
-                target.aimed.point,
-                feet,
-                shoulders,
-            )
-        } else {
-            match c.kinds.get(&id) {
-                Some(Kind::Body(Shape::Box(half), _)) => bench_top_box(
-                    pose.position,
-                    pose.orientation,
-                    *half,
-                    target.aimed.point,
-                    feet,
-                    shoulders,
-                ),
-                Some(Kind::Structure(frame)) => {
-                    let boxes = frame_boxes(frame, pose, c.broken.get(&id));
-                    bench_top_boxes(&boxes, target.aimed.point, feet, shoulders)
-                }
-                _ => None,
-            }
-        };
+        let top = target
+            .in_reach
+            .then(|| measure_top(c, id, pose, point, feet, shoulders))
+            .flatten();
         let Some(top) = top else {
+            let far = !target.in_reach
+                || (point - reach::stooped(shoulders, up, point)).length() > reach::ARM;
+            let near = feet + up * (shoulders - feet).dot(up) + (point - feet).reject_from(up);
+            if far && measure_top(c, id, pose, point, feet, near).is_some() {
+                note(self, "Step closer to focus");
+            } else if holding_tool {
+                note(self, "Aim at a work surface to focus");
+            }
             return false;
         };
         self.bench.top = Some(top);
@@ -315,8 +342,7 @@ impl PlanetView {
         if !self.bench.is_active() {
             return None;
         }
-        // The server's word, taken in as it arrives: a confirmed surface
-        // replaces the prediction; none (refused, cleared) ends the view.
+        // Confirm or exit from server stance updates; leave on fall or drift past AWAY.
         if self.session.connection.stance_seq != self.bench.seq_seen {
             self.bench.seq_seen = self.session.connection.stance_seq;
             match &self.session.connection.stance {
@@ -337,13 +363,10 @@ impl PlanetView {
         }
         let avatar = self.session.connection.avatar()?;
         let centre = avatar.position;
-        // Knocked down at the bench: leave (m10), blending down with the
-        // player rather than holding the leaning pose over the top.
-        if !self.bench.exiting && self.session.connection.fallen {
-            self.leave_bench(camera);
-        }
-        // Drifted (or pushed) away from where the stance was taken: leave.
-        if !self.bench.exiting && (centre - self.bench.stance_centre).length() > AWAY {
+        if !self.bench.exiting
+            && (self.session.connection.fallen
+                || (centre - self.bench.stance_centre).length() > AWAY)
+        {
             self.leave_bench(camera);
         }
         if self.bench.exiting {
