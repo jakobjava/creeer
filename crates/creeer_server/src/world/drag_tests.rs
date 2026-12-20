@@ -390,6 +390,8 @@ fn a_saw_drag_off_the_scribed_line_cuts_where_aimed() {
     assert!(near, "the scribed line still stands: {:?}", solid.marks);
 }
 
+#[path = "drag_diff_tests.rs"]
+mod drag_diff_tests;
 #[path = "drag_tests2.rs"]
 mod drag_tests2;
 #[path = "drag_tests3.rs"]

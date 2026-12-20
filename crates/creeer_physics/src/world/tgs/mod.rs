@@ -197,9 +197,14 @@ pub(super) fn step(
             g.prepare_substep(sub, SUBSTEPS, h);
         }
         for iter in 0..vel_iters {
-            for (i, b) in tb.iter().enumerate() {
-                prev_vel[i] = b.vel;
-                prev_ang[i] = b.ang;
+            // The convergence snapshots are read only from the fourth sweep on, so the
+            // copies before it are dead work; taking them exactly when the check can
+            // run keeps every value identical (exact redundancy, no skipped solve).
+            if iter >= 4 {
+                for (i, b) in tb.iter().enumerate() {
+                    prev_vel[i] = b.vel;
+                    prev_ang[i] = b.ang;
+                }
             }
             for s in &mut struts {
                 s.solve_vel(&mut tb, h);
