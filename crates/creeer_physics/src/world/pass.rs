@@ -46,6 +46,7 @@ impl World {
 
     pub(super) fn pass(&mut self, found: &[Found], anchors: &[anchor::Anchor]) -> Vec<Stepped> {
         let setup = crate::profile::start();
+        let __ps = std::time::Instant::now();
         // Groups: bodies joined by contacts, joints and struts, of those stepped now.
         let roots = self.roots(found);
         let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -167,12 +168,18 @@ impl World {
             )
             .collect();
         setup.stop(crate::profile::Slot::PassSetup);
+        if std::env::var("DRAGSEG").is_ok() { eprintln!("pass setup {:.3} ms found={}", __ps.elapsed().as_secs_f64()*1000.0, found.len()); }
         work.par_iter_mut()
             .for_each(|(bodies, contacts, anchors, group, warm_out)| {
                 let _scope = creeer_core::profile::scope("physics: group");
                 let timer = crate::profile::start();
+                let __tg = std::time::Instant::now();
                 stepping::step(bodies, contacts, dt, group, warm_in, warm_out);
+                let __tge = std::time::Instant::now();
+                let __ta = std::time::Instant::now();
                 *anchors = anchor::after_step(bodies, group, contacts);
+                if std::env::var("DRAGSEG").is_ok() { eprintln!("anchor {:.3} ms", __ta.elapsed().as_secs_f64()*1000.0); }
+                if std::env::var("DRAGSEG").is_ok() { eprintln!("grp step {:.3} ms nb={}", __tge.duration_since(__tg).as_secs_f64()*1000.0, group.len()); }
                 timer.stop(crate::profile::Slot::GroupWorld);
             });
         // The joints' constraint forces, carried to the next step.
