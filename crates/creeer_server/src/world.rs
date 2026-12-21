@@ -302,6 +302,9 @@ mod rim_tests;
 #[cfg(test)]
 #[path = "world/rotary_drag_tests.rs"]
 mod rotary_drag_tests;
+pub mod sawmill_preview;
+#[cfg(test)]
+mod sawmill_preview_tests;
 mod server_world;
 pub mod site;
 mod sleep_skip;

@@ -48,6 +48,10 @@
 //! `creeer_client --forge-preview` starts at the raw-matter G3.3 forge clearing
 //! (`forge_site.rs`): stone/clay hearth pieces, charcoal, ore, crucible, moulds, bellows raw
 //! parts, steel striker, chert cobble and dry tinder — zero magic boxes.
+//!
+//! `creeer_client --sawmill-preview` starts at the G3.3 mechanical sawmill & drivetrain clearing
+//! (`sawmill_site.rs`): anchored timber frame, shafts, meshed gears, belt drive, crank, steel
+//! circular saw, spruce stock, granite block, and hand framing tools.
 
 mod action_wheel;
 mod animate;
@@ -156,6 +160,7 @@ mod profiler_ui;
 mod profiler_ui_tests;
 mod prompts;
 mod sandbox;
+mod sawmill_site;
 mod settings;
 mod shimmer;
 mod sleep_ui;
@@ -322,6 +327,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
         None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
         None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
+        None if args.iter().any(|a| a == "--sawmill-preview") => app::Start::Sawmill,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;

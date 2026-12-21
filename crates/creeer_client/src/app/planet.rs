@@ -16,6 +16,7 @@ pub(crate) enum Start {
     Mech,
     Cog,
     Forge,
+    Sawmill,
 }
 
 const BACK: &str = "Back to the tech sandbox";
@@ -45,7 +46,14 @@ impl Running {
                 .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
             Start::Cog => self.enter_cog(),
             Start::Forge => crate::forge_site::view().map(|(v, s)| {
-                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing");
+                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing")
+            }),
+            Start::Sawmill => crate::sawmill_site::view().map(|(v, s)| {
+                self.enter_site(
+                    v,
+                    crate::sawmill_site::camera(&s),
+                    "Creëer: sawmill clearing",
+                )
             }),
         };
         self.screen.back = None;
@@ -58,14 +66,12 @@ impl Running {
         self.enter_site(v, crate::bridge_site::camera(&s), "Creëer: the bridge site");
         Ok(())
     }
-
     /// Opens the cog bench (G3.1 phase 2 step 3) by hand, fresh and unsaved.
     pub(super) fn enter_cog(&mut self) -> Result<(), String> {
         let (v, s) = crate::cog_site::view()?;
         self.enter_site(v, crate::cog_site::camera(&s), "Creëer: the cog bench");
         Ok(())
     }
-
     fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
         self.camera = cam;
         self.window.set_title(title);
@@ -355,15 +361,7 @@ impl Running {
     }
 }
 
-/// Sends everything the mech queue holds, in order, through `send` (round
-/// 1/item 1: the ONE drain both the walking and fly branches call, so a
-/// crank stop queued by a toggle reaches the server in the first fly frame).
-/// One fly frame's camera move and drafting refresh (m14): flying speed
-/// follows the height above the ground (the wheel sets how many heights per
-/// second; 10 m/s base speed is one height per second at 10 m), and the stake
-/// preview and measuring tape refresh exactly once, aimed with the camera
-/// after the move — pinning never uses a preview frozen before the toggle,
-/// nor one aimed with the pre-move camera.
+/// One fly frame's camera move (altitude-scaled speed) and post-move drafting refresh (m14).
 pub(super) fn fly_move_and_draft_refresh(
     fly: &mut crate::fly_camera::FlyCamera,
     altitude: f64,
