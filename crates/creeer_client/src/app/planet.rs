@@ -263,6 +263,8 @@ impl Running {
         let mut sound = std::mem::take(&mut planet.sound);
         sound.frame(planet, &self.camera, self.people.as_ref(), dt);
         planet.sound = sound;
+        self.spark_fx
+            .update(planet, &mut self.lines, &self.camera, dt);
         let sky = planet.sky();
         let sun = planet.sun_direction();
         let (height, up) = sky.height_and_up(self.camera.position);
@@ -290,8 +292,7 @@ impl Running {
         let mut request = Request::None;
         let mut asked = crate::menu::Asked::default();
         let mut output = ctx.run_ui(raw_input, |ui| {
-            // m7: the profiler's GPU times are fed on the planet too, as in
-            // the demo and system frames.
+            // m7: feed profiler GPU times on the planet too.
             self.profiler.set_gpu(self.renderer.gpu_times());
             let perf = PerfInfo {
                 frame_times: &self.frame_times,

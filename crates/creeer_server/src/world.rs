@@ -50,6 +50,7 @@ pub struct ServerWorld {
     blows: Vec<strikes::Blow>,
     misses: Vec<strikes::Miss>,
     reports: Vec<strikes::Report>,
+    sparks: Vec<strikes::SparkBurst>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,

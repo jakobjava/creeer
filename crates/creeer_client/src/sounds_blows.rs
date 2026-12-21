@@ -251,6 +251,16 @@ impl Sounds {
         }
     }
 
+    /// Plays a crisp high-frequency click and brief sizzle crackle for a physical
+    /// spark burst of thermal energy `energy_j` (J) at world `at` (m). Triggered
+    /// purely by positive finite `energy_j` (LAWS 7: no tool or material checks).
+    pub(crate) fn spark(&mut self, at: DVec3, energy_j: f64, ears: DVec3) {
+        let seed = self.next_seed();
+        if let Some(spec) = spark_burst_spec(at, energy_j, seed) {
+            self.play(spec, ears);
+        }
+    }
+
     /// A fastening the player is told of ("nailing (nail_75, 2 blows): 1.0 s", "fastening
     /// (peg_25): 10.0 s"): its driver's blows over its time, each on the fastener and the part the
     /// crosshair was on. (The fastener is the note's: the one the hand reached for, G2.11.)
@@ -303,6 +313,51 @@ impl Sounds {
             }
         }
     }
+}
+
+/// Synthesizes a short crisp click + high-frequency grain sizzle for a spark burst
+/// of energy `energy_j` (J) at world `at` (m). Returns `None` unless finite and > 0.
+pub(crate) fn spark_burst_spec(
+    at: DVec3,
+    energy_j: f64,
+    seed: u64,
+) -> Option<creeer_audio::VoiceSpec> {
+    if !(energy_j.is_finite() && energy_j > 0.0 && at.is_finite()) {
+        return None;
+    }
+    use creeer_audio::modes::Modes;
+    use creeer_audio::voice::{Bus, Click, Envelope, Excite, VoiceSpec};
+    #[allow(clippy::cast_possible_truncation)] // physical audio scaling in f32
+    let strength = (energy_j as f32).sqrt().clamp(0.15, 1.8);
+    #[allow(clippy::cast_possible_truncation)]
+    let count = (8.0 + energy_j as f32 * 10.0).clamp(8.0, 28.0);
+    let mut modes = Modes::default();
+    modes.push(3400.0, 95.0, 0.22 * f64::from(strength));
+    modes.push(5900.0, 120.0, 0.16 * f64::from(strength));
+    modes.push(9200.0, 150.0, 0.11 * f64::from(strength));
+    let click = Click {
+        gain: 0.28 * strength,
+        contact: 4.0e-5,
+        corner: 2600.0,
+        baffled: false,
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let peak = modes.peak() as f32 + click.reach();
+    Some(VoiceSpec {
+        at,
+        bus: Bus::Effects,
+        key: 0,
+        modes,
+        click,
+        excite: Excite::Grains {
+            count,
+            seconds: 0.14,
+            exponent: 1.6,
+            shape: Envelope::Burst,
+        },
+        peak,
+        seed,
+    })
 }
 
 /// A note of driving a fastener: the fastener named in it, its blows if told, and its time (s).

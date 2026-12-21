@@ -1,14 +1,45 @@
 //! What the server tells a client as it plays: its welcome, what comes into and leaves its
 //! view, the snapshots, and its own character's state only the server knows.
 
-use super::{Connection, Status, Welcome};
+use super::Connection;
 use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind};
 use creeer_net::interp::Pose;
+use creeer_net::link::MemoryEnd;
 use creeer_net::message::{Command, RefusalKind, ServerMessage, StruckMember};
 use creeer_sim::solid::{SolidBody, SolidCut};
+use renet_netcode::NetcodeClientTransport;
 use std::collections::BTreeMap;
+
+/// Where the connection stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Connecting, or waiting for the server's welcome.
+    Connecting,
+    /// In the game.
+    Joined,
+    /// The server refused it (why).
+    Refused(String),
+    /// The connection is gone (why).
+    Closed(String),
+}
+
+/// What the server said of the client when it joined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Welcome {
+    /// The client's id.
+    pub client: u64,
+    /// Its avatar.
+    pub avatar: EntityId,
+    /// The planet's data file.
+    pub planet: String,
+}
+
+pub(super) enum Link {
+    Memory(MemoryEnd),
+    Udp(Box<NetcodeClientTransport>),
+}
 
 /// A swing's blow as the server told it (landed or missed, on what, where): the contact
 /// result a client's own prediction is corrected by.
@@ -23,6 +54,14 @@ pub struct BlowReport {
     pub missed: bool,
     /// The member it landed on when that is no entity (a standing tree's stem).
     pub member: Option<StruckMember>,
+}
+
+/// A percussion spark burst replicated from a physical contact strike.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SparkEvent {
+    pub at: DVec3,
+    pub normal: DVec3,
+    pub energy_j: f64,
 }
 
 impl Connection {
@@ -157,6 +196,22 @@ impl Connection {
                 self.stance = stance;
                 self.stance_seq = self.stance_seq.wrapping_add(1);
             }
+            ServerMessage::Sparks {
+                at,
+                normal,
+                energy_j,
+            } => {
+                if energy_j.is_finite() && energy_j > 0.0 && at.is_finite() && normal.is_finite() {
+                    self.spark_events.push(SparkEvent {
+                        at,
+                        normal,
+                        energy_j,
+                    });
+                    if self.spark_events.len() > 512 {
+                        self.spark_events.drain(..256);
+                    }
+                }
+            }
             ServerMessage::Mech(mech) => {
                 self.mech = mech;
                 self.mech_at = Some(std::time::Instant::now());
@@ -268,6 +323,11 @@ impl Connection {
     /// resynchronise its index by this much).
     pub fn reports_dropped(&self) -> u64 {
         self.reports_dropped
+    }
+
+    /// Drains percussion spark bursts received since the last call.
+    pub fn drain_sparks(&mut self) -> Vec<SparkEvent> {
+        std::mem::take(&mut self.spark_events)
     }
 
     pub(super) fn snapshot(&mut self, bytes: &[u8]) {

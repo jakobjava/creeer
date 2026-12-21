@@ -294,6 +294,11 @@ fn server_messages_read_back() {
         span_max: 0.4,
     })));
     back(&ServerMessage::Stance(None));
+    back(&ServerMessage::Sparks {
+        at: DVec3::new(6_371_000.25, 1.5, -3.75),
+        normal: DVec3::new(0.0, 0.8, 0.6),
+        energy_j: 1.75,
+    });
     back(&ServerMessage::Snapshot(vec![1, 2, 3]));
     back(&ServerMessage::Machines(vec![
         MachineView {

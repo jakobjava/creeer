@@ -15,40 +15,10 @@ use creeer_net::renet::RenetClient;
 use creeer_net::snapshot::Receiver;
 use creeer_terrain::Terrain;
 use creeer_terrain::edits::Edits;
-use renet_netcode::NetcodeClientTransport;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-
-/// Where the connection stands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Status {
-    /// Connecting, or waiting for the server's welcome.
-    Connecting,
-    /// In the game.
-    Joined,
-    /// The server refused it (why).
-    Refused(String),
-    /// The connection is gone (why).
-    Closed(String),
-}
-
-/// What the server said of the client when it joined.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Welcome {
-    /// The client's id.
-    pub client: u64,
-    /// Its avatar.
-    pub avatar: EntityId,
-    /// The planet's data file.
-    pub planet: String,
-}
-
-enum Link {
-    Memory(MemoryEnd),
-    Udp(Box<NetcodeClientTransport>),
-}
 
 /// A connection to a server.
 pub struct Connection {
@@ -78,6 +48,8 @@ pub struct Connection {
     /// Blow reports in order (sounds consume by index; prefix dropped past 4096, counted below).
     pub blow_reports: Vec<BlowReport>,
     reports_dropped: u64,
+    /// Percussion spark bursts received since the client last drained them.
+    pub spark_events: Vec<SparkEvent>,
     /// The members of structures that are broken.
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
@@ -162,6 +134,7 @@ impl Connection {
             captured_swings: BTreeMap::new(),
             blow_reports: Vec::new(),
             reports_dropped: 0,
+            spark_events: Vec::new(),
             machines: Vec::new(),
             mech: creeer_net::message::MechNetState::default(),
             mech_at: None,
@@ -387,7 +360,8 @@ impl Connection {
 mod aim;
 pub use aim::{Aimed, CapturedSwing};
 pub use place::{HOLD_ORIGIN_DROP, MIN_HOLD_DIST};
-pub use receive::BlowReport;
+use receive::Link;
+pub use receive::{BlowReport, SparkEvent, Status, Welcome};
 mod apply;
 pub mod bridge_bench;
 mod draw;

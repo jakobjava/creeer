@@ -144,6 +144,25 @@ impl Server {
                 session.queue(&message);
             }
         }
+        let sparks = self.world.take_sparks();
+        let world = &self.world;
+        for burst in sparks {
+            let message = ServerMessage::Sparks {
+                at: burst.at,
+                normal: burst.normal,
+                energy_j: burst.energy_j,
+            };
+            for session in self.sessions.values_mut().filter(|s| {
+                burst.by.is_some_and(|by| s.has(by))
+                    || s.avatar.and_then(|id| world.index(id)).is_some_and(|i| {
+                        let p = world.world.bodies[i].structure.position[0];
+                        let view = crate::session::VIEW;
+                        p.distance_squared(burst.at) <= view * view
+                    })
+            }) {
+                session.queue(&message);
+            }
+        }
         for (id, started) in self.world.take_swings_started() {
             // (Begun a few ticks ahead, or a tick or two back.)
             let ahead = i64::try_from(started).unwrap_or(i64::MAX)
