@@ -71,7 +71,13 @@ impl ServerWorld {
         self.world
             .touching(i, 0.01)
             .into_iter()
-            .any(|t| t.other.is_some() && t.normal.dot(up) > 0.5)
+            // A support carries the item: a contact within rest tolerance
+            // (overlap, or up to 0.1 mm of solver slack). A near contact
+            // with a positive gap exerts no force -- a hover is not rest,
+            // and keeping it live loads whatever it leans on (measured:
+            // the staged load lump hovered 7.2 mm above the holdfast stub
+            // stack and its kept-live body wrecked the jam, bench holding).
+            .any(|t| t.other.is_some() && t.normal.dot(up) > 0.5 && t.gap <= 1e-4)
     }
 
     /// After the step: every small item body that has come to rest on bare

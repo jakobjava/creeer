@@ -145,3 +145,68 @@ The user: "hitting a stone with another caused 30 ms frames".
 **Goldens:** *toolmaking*'s play hashes renewed at both lengths: its cores are no longer bodies during the swings, so they no longer rock and settle on the server. Its most work (137 at tick 877, a hammerstone put down) is unchanged, and every other scene hashes as before.
 
 **Still costly** (found here; in `docs/future-improvements.md`): a stone put down from the hands falls and settles for about a second near the player, and the client predicts it as above. That is 2–8 ms of client work a tick for one player in lockstep (*toolmaking*'s four players' put-down: 226 Newton iterations and 17 ms in a client's worst tick), and 0.8 ms a tick while it lies at rest awake, until it sleeps.
+
+## Amended in G3.2 (laying support solids): a support contact must carry the item
+
+**Context.** `rests_on_body` (`world/laid.rs`) keeps a small item that rests on
+another body a live body instead of laying it, because `lay()` clamps to bare
+terrain and would drop an item resting on a slab, pad or hearth floor through
+it. It decided "rests" from `World::touching(i, 0.01)`: any contact within
+10 mm whose normal leans up counted, whatever its gap.
+
+**The regression it caused.** The cog bench staging drops hammerstone lumps by
+the dog slot while jamming the holdfast (`play/cog_jam.rs`) and leaves one
+sustained-load lump on the stub through the final settle (`play/cog.rs`). That
+lump came to hover 7.2 mm above the lump below it (contact `b9`, normal
+(0.49, 0.75, -0.44), gap +0.0072 m, its only contact within 20 mm): no force
+crosses a positive gap, it is not resting on anything. `rests_on_body` counted
+the hover as support, so the lump stayed a live body through handover instead
+of being laid during the settle-out as before, its body leaned on the jam, and
+`world::bench_holding_tests::the_blank_is_held_east_and_south_by_hook_and_holdfast`
+slipped past 2 mm east at 16 N (bar: at least 40 N; held 98 N within 2 mm,
+bodies 12). Bisect over the eleven merges: undo 08..11 passes, patch 08 alone
+on state-after-07 fails at 16 N, and inside patch 08 only the `laid.rs` hunks
+matter (`building_hinge.rs`'s `pair_contacts` is not at fault); toggling just
+`&& !self.rests_on_body(i)` off makes the bench test pass but fails patch 08's
+own `forge_preview_vessels_and_pad_items_stay_live_bodies_for_180_ticks`
+(pad items swept into laid scenery), so both had to hold.
+
+**The fix.** A support contact must carry the item: `rests_on_body` now requires
+`t.gap <= 1e-4` m (overlap, or solver slack up to 0.1 mm) in addition to the
+up-leaning normal. Prior work: contact complementarity (gap x force = 0, force
+only where gap <= 0; Baraff 1994, Stewart & Trinkle 1996) — a positive gap
+exerts no normal force, so it cannot be support; the 10 mm `touching` margin is
+a broadphase convenience, not a contact. Measured resting supports in the cog
+bench scene all carry negative gaps (e.g. -0.00004 to -0.0152 m), the hover was
++0.0072 m, so 1e-4 m separates them by two orders of magnitude.
+
+**Measured** (release, this branch; bench holding east push):
+
+| Arm | slipped past 2 mm | bodies | Note |
+|---|---|---|---|
+| base (patch 08 as merged) | 16 N | 12 | FAIL bar 40 N |
+| patch 08 minus `laid.rs` hunks | 87 N | 8 | old laying, pad test would fail |
+| fix `gap <= 1e-4` | 90 N | 11 | hover lump laid in settle-out, jam unloaded |
+| staged load lump removed from staging entirely | 90 N | 11 | same handover state; staging untouched by the fix |
+| lump removed after settle, before the avatar (scratch) | 25 N | - | unloading after settle-out weakens the jam; keep the settle-out lay |
+
+Sibling bench holding tests: 6 passed (south held within 2 mm above its 75 N bar,
+lift above 100 N, tap frees, folio, forged bars). Patch 08's own tests green:
+`forge_preview_vessels_and_pad_items_stay_live_bodies_for_180_ticks`,
+`bare_terrain_debris_still_lays_while_hollow_vessel_stays_live_body`,
+`small_boards_hinge_cleanly_*` x2, `point_touching_spheres_are_still_refused`,
+`square_area_contact_is_still_refused`. Full `creeer_server` release suite:
+533 passed, 3 failed — `mech_saw_tests2::a_powered_blow_on_a_built_member_works_the_same_matter`
+and `trees_rooted_tests::materialisation_tick_budget_200_tree_stand` fail on the
+base commit too (proved in a base worktree: 6.081 ms worst tick there vs 6.240 ms
+here, both over the 5 ms budget under load; `transfer_tests3::pricking_through_a_sheet...`
+failed only in the parallel full-suite run and passes alone).
+
+**Measured and rejected**
+
+| What | Measured | Why not |
+|---|---|---|
+| Revert `&& !self.rests_on_body(i)` outright | bench test passes at 90 N | breaks patch 08's pad test (items swept into laid scenery, dropped through the pad) |
+| Ignore supports from small item bodies (debris-on-debris lays) | bench test fails at 15 N, bodies 6 | laying mid-pile during the settle collapses the leaning stack onto the jam before handover |
+| `gap <= 0.0` exactly | bench 90 N, pad green | float jitter at exact zero; 1e-4 m keeps solver slack inside rest tolerance |
+| Remove the staging load lump after settle (scratch E2) | slipped 25 N | unloading after the settle-out weakens the jam below the bar; the settle-out lay by `lay_resting` is the old flow and holds 90 N |
