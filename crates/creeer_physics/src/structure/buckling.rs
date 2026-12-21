@@ -122,6 +122,10 @@ impl Structure {
         };
         let mut first = half((a, self.rest[a]), (m, self.rest[m]));
         let mut second = half((m, self.rest[m]), (b, self.rest[b]));
+        if let Some(total) = el.mass_kg {
+            first.mass_kg = Some(0.5 * total);
+            second.mass_kg = Some(0.5 * total);
+        }
         // Plastic deformation: the stretch and the twist shared, each end's bend kept at it.
         let p = el.plastic;
         first.plastic = [0.5 * p[0], 0.5 * p[1], p[2], 0.0, p[4], 0.0];

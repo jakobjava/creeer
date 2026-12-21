@@ -153,6 +153,29 @@ impl ServerWorld {
                 )
             })
             .collect();
+        // Restore each saved part's true integrated element masses without
+        // altering the already-saved node mass/inertia arrays (zero save
+        // format churn).
+        let loaded_part_ids: Vec<EntityId> = this.building.part_solids.keys().copied().collect();
+        for id in loaded_part_ids {
+            let Some(i) = this.index(id) else {
+                continue;
+            };
+            let parts = &this.building.part_solids[&id];
+            let s = &mut this.world.bodies[i].structure;
+            for part in parts {
+                let chain = super::building_cut::part_chain(s, &part.elements);
+                for (el, mass_kg) in super::building_cut_gap::element_masses_from_solid(
+                    &part.solid,
+                    part.origin_z,
+                    &chain,
+                ) {
+                    if mass_kg > 0.0 {
+                        s.restore_member_mass(el, mass_kg);
+                    }
+                }
+            }
+        }
         for id in built_ids {
             this.rebuild_part_solids(id);
         }

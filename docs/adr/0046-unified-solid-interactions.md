@@ -918,3 +918,34 @@ are under-read. (5) Branch hulls at 2/piece deviate from drawn bends by the
 bend sagitta (stated tolerance; aims judge against the solid itself).
 (6) Hinge strength is carried across commits (not re-measured when a blow
 carves a falling stem). Recorded in `docs/future-improvements.md`.
+
+## Addendum: cut-member mass conservation & overload-break partitioning (2026-12-21)
+
+Lifts two W3-10 limits recorded in `docs/future-improvements.md`:
+
+- **Governing section vs. true integrated element mass (`W3-10 review minor 5`).**
+  `Element::mass_kg: Option<f64>` (cold field, default `None`, so untouched prismatic
+  members compute `density * section.area * rest_length` bit-identically as before)
+  decouples the leanest notched slice (`Section`, governing stiffness and strength)
+  from the member's true mass integrated over its `PartSolid` cells
+  (`building_cut_gap::element_masses_from_solid`, using `split_cell` along `+Z` with
+  slivers below `MIN_CELL_VOL` kept whole on their surviving side). `insert_node` splits
+  `mass_kg` by `t` / `1 - t` and `split_member` halves it. `persist.rs` restores
+  `mass_kg` from saved `PartSolid`s via `Structure::restore_member_mass` without
+  modifying the already-saved node `mass`/`inertia` arrays (zero save format churn;
+  golden save fixtures untouched).
+  Measured on the 2 m, 150×50 mm spruce board (`12.0 kg`, 100 J steel axe):
+  blows 1–4 drop governing section area `81.3% → 60.7% → 40.2% → 19.9%` of virgin
+  while `structure.total_mass() + laid_chips_kg = 12.000000 kg` (`err = 0.000e0` on
+  blows 1–4 and post-load severing blow 5; before: FEA mass dropped `12.0 → 9.56 kg`
+  after blow 1 and `12.0 → 2.26 kg` after blow 4).
+- **Clean `PartSolid` partition on structural overload breaks (`apart.rs`).**
+  Before `World::fall_apart()`, `come_apart` snapshots `part_chain_all` (walking
+  `Structure::member_ends` so broken elements retain their rest-length span) only for
+  bodies with `elements_broken() > 0` and a `PartSolid`. Parts spanning ≥2 pieces are
+  partitioned geometrically at the midpoint plane between consecutive piece spans via
+  `split_cell` (`partition_solid_at_plane`), conserving mass exactly and setting each
+  piece's `origin_z` to `old_origin_z + span.s_lo`. `split_for_piece` is deleted (one
+  path). Measured on a 3 m, 4-element spruce board (`18.0 kg`, element 2 severed):
+  `left = 11.250000 kg (origin_z = 0.000)`, `right = 6.750000 kg (origin_z = 2.250)`,
+  mass error `1.066e-14 kg`; both halves notch cleanly at their real mid-stations.

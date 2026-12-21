@@ -58,6 +58,10 @@ impl Structure {
         };
         let mut first = piece((a, self.rest[a]), (m, self.rest[m]));
         let mut second = piece((m, self.rest[m]), (b, self.rest[b]));
+        if let Some(total) = el.mass_kg {
+            first.mass_kg = Some(total * t);
+            second.mass_kg = Some(total * (1.0 - t));
+        }
         // Plastic deformation: the stretch and twist by length, each end's bend kept at it.
         let (p, r) = (el.plastic, el.flow_rate);
         let shares = |v: [f64; 6], f: f64, end: usize| {
@@ -148,6 +152,14 @@ impl Structure {
                 2.0 * el.section.extent[0].min(el.section.extent[1]),
             )
         })
+    }
+
+    /// Element `e`'s two nodes and rest length (m) if it is a member (not a
+    /// joint), whether intact or broken (so post-break station walks retain
+    /// the span of broken elements).
+    pub fn member_ends(&self, e: usize) -> Option<(NodeId, NodeId, f64)> {
+        let el = self.elements.get(e)?;
+        (!el.is_joint()).then_some((el.a, el.b, el.rest_length))
     }
 }
 
