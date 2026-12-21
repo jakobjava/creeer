@@ -99,15 +99,11 @@ impl ServerWorld {
     pub(super) fn load_matter(&self, id: EntityId) -> Option<(f64, DVec3)> {
         if let Some(solid) = self.solids.bodies.get(&id) {
             let (mass, centre, _) = solid.mass_properties();
-            let Some((pos, turn)) = self.pose(id) else {
-                return None;
-            };
+            let (pos, turn) = self.pose(id)?;
             return Some((mass, pos + turn * centre));
         }
         let view = self.board_view(id)?;
-        let Some((pos, turn)) = self.pose(id) else {
-            return None;
-        };
+        let (pos, turn) = self.pose(id)?;
         Some((view.mass_kg, pos + turn * view.centroid))
     }
 }
