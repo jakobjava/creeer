@@ -29,8 +29,8 @@ pub(super) const DRAG_WINDOW_TICKS: u64 = 30;
 /// bite (m) a stroke sized, for the next tick's resistance.
 #[derive(Clone, Debug)]
 pub(super) struct Drag {
-    locked: LockedHead,
-    body: EntityId,
+    pub(super) locked: LockedHead,
+    pub(super) body: EntityId,
     last_local: Option<(EntityId, DVec3)>,
     pending: Option<DVec3>,
     arrived_tick: u64,
@@ -48,6 +48,15 @@ pub(super) struct Drag {
     /// once a rigid toothed blade enters wood, the kerf walls physically
     /// guide reciprocation along this plane until the blade is lifted.
     kerf_local: Option<(EntityId, DVec3, DVec3)>,
+    /// Rotary bore lock on `piece` (body-local `(point, axis into the
+    /// material)`), locked at touchdown (`drag_rotary.rs`): the bit turns
+    /// about this axis, shifted by `-recenter_shift` after each cut like
+    /// the kerf tracking above.
+    pub(super) bore_local: Option<(EntityId, DVec3, DVec3)>,
+    /// The last aim's direction square to the locked bore axis, in the
+    /// workpiece's frame (`drag_rotary.rs`): the sweep's baseline, keyed
+    /// by piece like travel.
+    pub(super) sweep_base: Option<(EntityId, DVec3)>,
 }
 
 /// Cosine of the entry-face cone (45°, `√2/2`): a fresh face whose
@@ -117,6 +126,8 @@ impl ServerWorld {
                     into_local: None,
                     touch_local: None,
                     kerf_local: None,
+                    bore_local: None,
+                    sweep_base: None,
                 },
             );
         } else if let Some(d) = self.drag_sessions.get_mut(&by) {
@@ -190,6 +201,13 @@ impl ServerWorld {
             self.lay_mark_contact(None, piece, solid, hit, style, fresh);
             drag.last_local = Some((piece, at_local));
             return true;
+        }
+        // A rotary auger bit turns about the bore axis locked at
+        // touchdown: the circling aim's sweep prices the tick's rotary
+        // work through the one strike handler (`drag_rotary.rs`); an
+        // ordinary strike with the same head is untouched.
+        if matches!(drag.locked.profile, ContactProfile::Auger { .. }) {
+            return self.rotary_drag_tick(by, drag, at, piece, pos, turn, &hit);
         }
         // The engaged entry normal (body-local): the first face met,
         // refreshed only by a near-parallel one — a blade seated in a

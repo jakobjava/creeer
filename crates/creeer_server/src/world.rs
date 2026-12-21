@@ -184,6 +184,7 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod drag;
+mod drag_rotary;
 #[cfg(test)]
 mod drag_tests;
 mod felling;

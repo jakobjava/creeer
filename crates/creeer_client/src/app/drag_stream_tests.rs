@@ -8,7 +8,7 @@ use creeer_net::message::Target;
 
 #[test]
 fn only_engaging_heads_on_solids_stream() {
-    // Blunt/auger heads never suppress ordinary strikes (item 1).
+    // Blunt heads never suppress ordinary strikes (item 1); an engaging head (saw, wedge, scribe, auger) streams.
     assert!(!should_stream_drag(false, true), "blunt head: no stream");
     assert!(
         should_stream_drag(true, true),

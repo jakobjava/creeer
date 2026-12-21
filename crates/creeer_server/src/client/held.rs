@@ -45,9 +45,27 @@ impl Connection {
     }
 
     /// The held messages of the rounds drawn now, applied in the order they came.
+    /// A despawn waits one snapshot further than the rest: its round's
+    /// replacement snapshot is only actually drawn by `Playback::sample`
+    /// once `drawn_at` reaches its tick — a newly spawned entity is absent
+    /// until then, however far its span has begun — so removing the old
+    /// entity at the span's beginning would leave neither drawn (the
+    /// severance flash). In-place changes (cuts, laid, taken, trees) are
+    /// drawn from the span's beginning and keep it.
     pub(super) fn apply_drawn(&mut self) {
         let drawn = self.drawn_round();
         while self.held.messages.front().is_some_and(|m| m.0 <= drawn) {
+            let blocking = matches!(
+                self.held.messages.front().map(|m| &m.1),
+                Some(ServerMessage::Despawn(_))
+            ) && self
+                .held
+                .messages
+                .front()
+                .is_some_and(|m| f64::from(m.0) > self.drawn_at);
+            if blocking {
+                break;
+            }
             if let Some((_, message)) = self.held.messages.pop_front() {
                 self.apply(message);
             }
