@@ -88,6 +88,7 @@ impl ServerWorld {
             hot,
             casts: hot_site_cast::Castings::default(),
             heat_live: heat_live::HeatLive::new(heat_defaults),
+            embers: Default::default(),
             sleeping: std::collections::BTreeMap::new(),
         }
     }

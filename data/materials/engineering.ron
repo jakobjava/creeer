@@ -1453,6 +1453,56 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
         sources: "FAO Forestry Paper 41 (Simple technologies for charcoal making): ch. 4 Table 4, ch. 6 lump density, ch. 10 Tables 4/7 and 10.1 (fixed carbon, HHV, stored moisture); char oxidation fitted in G3.2 step 2 (ADR-0065 addendum); mechanical/thermal estimates flagged",
     ),
     (
+        // Charred plant-fibre cloth / fine tinder nest (docs/research/g3-ignition-and-hinges.md
+        // §1.3, user ruling 2026-12-16: plant matter, not clothing). Porous carbonised fibre
+        // web autoigniting at 349 °C (622.15 K, Wikipedia Char cloth). Conductivity matches
+        // hot porous charcoal; specific heat 1000 J/(kg·K); lower oxidation activation energy
+        // (130 kJ/mol) reflects fine high-surface-area fibres inside the global char band.
+        id: "char_cloth",
+        name: "Charred plant-fibre tinder (char cloth)",
+        kind: Wood,
+        density: "160 kg/m^3",
+        youngs_modulus: "0.2 GPa",
+        shear_modulus: "0.08 GPa",
+        yield_strength: "0.5 MPa",
+        ultimate_strength: "0.5 MPa",
+        compressive_strength: Some("0.5 MPa"),
+        elongation: 0.0,
+        hardening_start: 0.0,
+        uniform_elongation: 0.0,
+        damping: 0.005,
+        conductivity: "0.15 W/(m·K)",
+        specific_heat: "1000 J/(kg·K)",
+        expansion: "4e-6 K^-1",
+        resistivity: "1e4 Ω·m",
+        emissivity: 0.95,
+        absorptivity: 0.95,
+        reaction: Some((
+            elements: (carbon: 0.88, hydrogen: 0.02, oxygen: 0.07, nitrogen: 0.002, ash: 0.028),
+            higher_heating_value: "32 MJ/kg", lower_heating_value: "31.5 MJ/kg",
+            heat_of_pyrolysis: "0 MJ/kg",
+            pyrolysis_onset: "300 °C", ignition_surface: "349 °C",
+            yield_char: [("300 °C", 0.88), ("500 °C", 0.84), ("700 °C", 0.80), ("1000 °C", 0.72)],
+            oxidation: (2.3e6, 0.0, "130 kJ/mol"),
+            ash_diffusivity: "1e-4 m^2/s",
+            volatiles: (co: 0.505, co2: 0.207, h2o: 0.103, h2: 0.130, ch4: 0.040, n2: 0.015),
+            born_moisture: 0.0, born_char: 0.90,
+        )),
+        law: (
+            e_perp: Some("0.05 GPa"),
+            f_t_par: "0.5 MPa", f_t_perp: "0.2 MPa", f_c_par: "0.5 MPa", f_c_perp: "0.2 MPa",
+            f_m_par: "0.5 MPa", f_v: "0.2 MPa", hankinson_n: (2.0, 2.0, 2.0, 2.0),
+            g_split: "10 J/m^2", g_cross: "20 J/m^2", g_shear: "10 J/m^2",
+            r_par: "10 J/m^2", r_perp: "20 J/m^2", tau_par: "0.2 MPa", tau_perp: "0.2 MPa",
+            hardness: "10 MPa", u_saw: "2 MJ/m^3", u_bore: "2 MJ/m^3",
+            saw_rip_factor: 0.65, restitution: 0.05,
+            bite_across: 1.84, bite_with_grain: 2.45,
+            flake_thick_share: 0.2, flake_aspect: 0.8, flake_plane_tilt: 0.55,
+            flake_extent_cap: 0.6, flake_patch_factor: 0.79,
+        ),
+        sources: "Autoignition 349 °C from Wikipedia (Char cloth), docs/research/g3-ignition-and-hinges.md §1.3; elemental/HHV balance matches charcoal_wood (FAO 41); oxidation Ea 130 kJ/mol and porous mechanical/thermal values flagged estimates",
+    ),
+    (
         // Unfired clay / earth (G3.2 step 0): clamp covers, pit walls, daub.
         // Dries, cracks and shrinks from ~100 degC and is spent as a structure
         // by ~500 degC (research 2.4); conductivity is the earth-cover value.

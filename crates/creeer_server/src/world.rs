@@ -66,6 +66,7 @@ pub struct ServerWorld {
     hot: hot_site_discover::HotSites,
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
+    embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }

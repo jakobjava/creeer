@@ -1,9 +1,13 @@
 //! Building a hull (`hull.rs`): incremental construction of its triangles, merged into one
 //! face per plane.
 
-use super::hull::{Edge, Face, HullError};
+use super::hull::HullError;
 use creeer_math::glam::DVec3;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+
+#[path = "hull_build_merge.rs"]
+mod hull_build_merge;
+pub(super) use hull_build_merge::{edges, merge, try_edges};
 
 /// Directed edges indexed by their starting vertex. Each triangle
 /// contributes three entries in face order. Looking up the newest
@@ -63,10 +67,16 @@ fn edge_owners_keep_the_last_face_and_forget_removed_edges() {
 pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, HullError> {
     let start = tetrahedron(points, eps).ok_or(HullError::Flat)?;
     let inside = start.iter().map(|&i| points[i]).sum::<DVec3>() * 0.25;
-    let plane = |t: &[usize; 3]| {
+    let plane = |t: &[usize; 3]| -> Option<(DVec3, f64)> {
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
-        let n = (b - a).cross(c - a).normalize();
-        (n, n.dot(a))
+        let n = (b - a).cross(c - a);
+        let len = n.length();
+        if !(len.is_finite() && len > 0.0) {
+            return None;
+        }
+        let n = n / len;
+        let d = n.dot(a);
+        (n.is_finite() && d.is_finite()).then_some((n, d))
     };
     let mut faces: Vec<[usize; 3]> = Vec::new();
     for skip in 0..4 {
@@ -78,13 +88,16 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
                 k += 1;
             }
         }
-        let (n, d) = plane(&t);
+        let (n, d) = plane(&t).ok_or(HullError::Flat)?;
         if n.dot(inside) > d {
             t.swap(1, 2);
         }
         faces.push(t);
     }
-    let mut planes: Vec<(DVec3, f64)> = faces.iter().map(plane).collect();
+    let mut planes: Vec<(DVec3, f64)> = faces
+        .iter()
+        .map(|t| plane(t).ok_or(HullError::Flat))
+        .collect::<Result<_, _>>()?;
     // Scratch for the per-exterior-point edge maps (reused, not rebuilt).
     let mut owner_scratch = Owners::new(points.len());
     let mut seen_scratch: Vec<(usize, usize)> = Vec::new();
@@ -106,24 +119,73 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
             continue;
         }
         owner_scratch.rebuild(&faces);
-        let visible = visible_region(&faces, &planes, &owner_scratch, p, eps, best);
-        seen_scratch.clear();
-        seen_scratch.extend(visible.iter().flat_map(|&f| {
-            let t = faces[f];
-            [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
-        }));
-        seen_scratch.sort_unstable();
-        seen_scratch.dedup();
-        // The horizon: edges of the visible faces whose other face is not visible.
-        let mut fan = Vec::new();
-        for &f in &visible {
-            let t = faces[f];
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                if seen_scratch.binary_search(&(b, a)).is_err() {
-                    fan.push([a, b, i]);
+        let mut visible = visible_region(&faces, &planes, &owner_scratch, p, eps, best);
+        // Expand `visible` if the horizon has a pinch vertex or a fan triangle
+        // is degenerate/inward (near-coplanar vertices along a horizon edge).
+        let accepted = loop {
+            seen_scratch.clear();
+            seen_scratch.extend(visible.iter().flat_map(|&f| {
+                let t = faces[f];
+                [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+            }));
+            seen_scratch.sort_unstable();
+            seen_scratch.dedup();
+            let mut fan: Vec<[usize; 3]> = Vec::new();
+            let mut fan_planes: Vec<(DVec3, f64)> = Vec::new();
+            let mut bad_edge: Option<(usize, usize)> = None;
+            let mut out_deg: BTreeMap<usize, usize> = BTreeMap::new();
+            let mut in_deg: BTreeMap<usize, usize> = BTreeMap::new();
+            for &f in &visible {
+                let t = faces[f];
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    if seen_scratch.binary_search(&(b, a)).is_err() {
+                        *out_deg.entry(a).or_default() += 1;
+                        *in_deg.entry(b).or_default() += 1;
+                        let tri = [a, b, i];
+                        match plane(&tri) {
+                            Some((n, d)) if n.dot(inside) < d => {
+                                fan.push(tri);
+                                fan_planes.push((n, d));
+                            }
+                            _ if bad_edge.is_none() => bad_edge = Some((b, a)),
+                            _ => {}
+                        }
+                    }
                 }
             }
-        }
+            if bad_edge.is_none()
+                && !fan.is_empty()
+                && out_deg.values().all(|&c| c == 1)
+                && in_deg.values().all(|&c| c == 1)
+            {
+                break Some((fan, fan_planes));
+            }
+            let expand = bad_edge
+                .and_then(|(b, a)| owner_scratch.get(b, a))
+                .or_else(|| {
+                    let pinch = out_deg
+                        .iter()
+                        .find(|&(_, &c)| c > 1)
+                        .or_else(|| in_deg.iter().find(|&(_, &c)| c > 1))
+                        .map(|(&v, _)| v)?;
+                    (0..faces.len()).find(|&f| {
+                        visible.binary_search(&f).is_err()
+                            && faces[f].contains(&pinch)
+                            && planes[f].0.dot(p) - planes[f].1 >= -eps
+                    })
+                });
+            let Some(add) = expand else {
+                break None;
+            };
+            if visible.binary_search(&add).is_ok() || visible.len() + 1 >= faces.len() {
+                break None;
+            }
+            visible.push(add);
+            visible.sort_unstable();
+        };
+        let Some((fan, fan_planes)) = accepted else {
+            continue;
+        };
         let mut kept = 0;
         for f in 0..faces.len() {
             if visible.binary_search(&f).is_err() {
@@ -134,10 +196,8 @@ pub(super) fn triangles(points: &[DVec3], eps: f64) -> Result<Vec<[usize; 3]>, H
         }
         faces.truncate(kept);
         planes.truncate(kept);
-        for t in fan {
-            planes.push(plane(&t));
-            faces.push(t);
-        }
+        faces.extend(fan);
+        planes.extend(fan_planes);
     }
     Ok(faces)
 }
@@ -193,175 +253,6 @@ fn tetrahedron(points: &[DVec3], eps: f64) -> Option<[usize; 4]> {
         .then_some([a, b, c, d])
 }
 
-/// The triangles merged into faces, one per plane, without corners on straight edges; the
-/// corners in use, renumbered.
-pub(super) fn merge(
-    points: &[DVec3],
-    triangles: &[[usize; 3]],
-    eps: f64,
-) -> (Vec<DVec3>, Vec<Face>) {
-    // Group triangles that share an edge and lie in one plane (union–find).
-    let mut parent: Vec<usize> = (0..triangles.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    let normal = |t: &[usize; 3]| {
-        let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
-        (b - a).cross(c - a).normalize()
-    };
-    let mut owner = Owners::new(points.len());
-    owner.rebuild(triangles);
-    for (f, t) in triangles.iter().enumerate() {
-        let n = normal(t);
-        for k in 0..3 {
-            let Some(g) = owner.get(t[(k + 1) % 3], t[k]) else {
-                continue;
-            };
-            let in_plane = triangles[g]
-                .iter()
-                .all(|&v| n.dot(points[v] - points[t[0]]).abs() <= eps);
-            if in_plane {
-                let (r, s) = (root(&mut parent, f), root(&mut parent, g));
-                parent[r.max(s)] = r.min(s);
-            }
-        }
-    }
-    // Each group's boundary: its directed edges whose reverse is not in the group.
-    let mut groups: Vec<usize> = (0..triangles.len())
-        .map(|f| root(&mut parent, f))
-        .collect::<Vec<_>>();
-    let roots: Vec<usize> = {
-        let mut r = groups.clone();
-        r.sort_unstable();
-        r.dedup();
-        r
-    };
-    // Bucket triangles by root in one ascending pass (the same member
-    // order the per-root filter produced, without rescanning per root).
-    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); roots.len()];
-    for (f, &root) in groups.iter().enumerate() {
-        let slot = roots
-            .binary_search(&root)
-            .expect("a triangle's root is listed");
-        buckets[slot].push(f);
-    }
-    let mut faces = Vec::with_capacity(roots.len());
-    for members in buckets {
-        let edges: BTreeSet<(usize, usize)> = members
-            .iter()
-            .flat_map(|&f| {
-                let t = triangles[f];
-                [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
-            })
-            .collect();
-        let mut next = BTreeMap::new();
-        for &(a, b) in &edges {
-            if !edges.contains(&(b, a)) {
-                next.insert(a, b);
-            }
-        }
-        // Start at the smallest corner, so the ring does not depend on hashing.
-        let first = *next.keys().min().expect("a face has a boundary");
-        let mut ring = vec![first];
-        let mut at = next[&first];
-        while at != first {
-            ring.push(at);
-            at = next[&at];
-        }
-        // Area-weighted normal of the whole polygon (Newell), for the plane.
-        let n = members
-            .iter()
-            .map(|&f| {
-                let t = triangles[f];
-                (points[t[1]] - points[t[0]]).cross(points[t[2]] - points[t[0]])
-            })
-            .sum::<DVec3>()
-            .normalize();
-        faces.push((n, ring));
-    }
-    groups.clear();
-    // Corners on a straight edge of their faces lie on a straight edge of the hull: drop them
-    // (from both faces along that edge).
-    let straight = |ring: &[usize], k: usize| {
-        let len = ring.len();
-        let (p, v, q) = (
-            points[ring[(k + len - 1) % len]],
-            points[ring[k]],
-            points[ring[(k + 1) % len]],
-        );
-        let line = (q - p).normalize();
-        (v - p).reject_from_normalized(line).length() <= eps
-    };
-    // A corner stays if any face it is on bends there: judged face by face, a corner nearly on
-    // a straight edge was dropped from one face and kept in the other, their edges no longer
-    // met, and building a member's hull panicked (G2.8's builders).
-    let mut bends = vec![false; points.len()];
-    for (_, ring) in &faces {
-        for k in 0..ring.len() {
-            bends[ring[k]] |= !straight(ring, k);
-        }
-    }
-    let mut used = vec![false; points.len()];
-    let mut out = Vec::with_capacity(faces.len());
-    for (n, ring) in faces {
-        let kept: Vec<usize> = ring.into_iter().filter(|&v| bends[v]).collect();
-        for &v in &kept {
-            used[v] = true;
-        }
-        out.push((n, kept));
-    }
-    let mut index = vec![usize::MAX; points.len()];
-    let mut vertices = Vec::new();
-    for (i, &p) in points.iter().enumerate() {
-        if used[i] {
-            index[i] = vertices.len();
-            vertices.push(p);
-        }
-    }
-    let faces = out
-        .into_iter()
-        .map(|(normal, ring)| {
-            let ring: Vec<usize> = ring.into_iter().map(|v| index[v]).collect();
-            let offset = ring.iter().map(|&v| normal.dot(vertices[v])).sum::<f64>()
-                / f64::from(u32::try_from(ring.len()).expect("a few corners"));
-            Face {
-                normal,
-                offset,
-                ring,
-                // Once the hull is centred (`Hull::centre`).
-                rectangle: [DVec3::ZERO; 4],
-            }
-        })
-        .collect();
-    (vertices, faces)
-}
-
-/// The edges of `faces`, each once.
-pub(super) fn edges(faces: &[Face]) -> Vec<Edge> {
-    let mut by_ends = BTreeMap::new();
-    for (f, face) in faces.iter().enumerate() {
-        let len = face.ring.len();
-        for k in 0..len {
-            by_ends.insert((face.ring[k], face.ring[(k + 1) % len]), f);
-        }
-    }
-    let mut edges = Vec::new();
-    for (f, face) in faces.iter().enumerate() {
-        let len = face.ring.len();
-        for k in 0..len {
-            let (a, b) = (face.ring[k], face.ring[(k + 1) % len]);
-            if a < b {
-                let other = by_ends[&(b, a)];
-                edges.push(Edge {
-                    ends: [a, b],
-                    faces: [f, other],
-                });
-            }
-        }
-    }
-    edges
-}
+#[cfg(test)]
+#[path = "hull_build_tests.rs"]
+mod hull_build_tests;
