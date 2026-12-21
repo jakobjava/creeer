@@ -56,6 +56,19 @@ impl ServerWorld {
             Resolved::Struck(s) => *s,
             Resolved::ZeroAim => return Some(ZERO_DONE),
         };
+        // Percussion sparks before any refusal: the pair's spark yield of
+        // the blow's energy lands on nearby fuel whether or not the cut is
+        // sized afterwards (a strike the hardness refuses still sparks).
+        {
+            let (Struck::Solid {
+                solid, frame, hit, ..
+            }
+            | Struck::Built {
+                solid, frame, hit, ..
+            }) = &struck;
+            let hit_world = frame.world_point(hit.point);
+            self.deposit_strike_sparks(&locked.material, &solid.material, energy, hit_world);
+        }
         // A marker point's contact lays a mark and works no matter:
         // before the workpiece law (a mark needs a surface, not a
         // fracture law) and before any cut sizing (`contact_work/mark.rs`).

@@ -2551,3 +2551,102 @@ history cannot re-derive; partner ids deleted from the world are purged beside t
 stale ids inside survivors' vecs stay until equilibrate (memory growth only, ids monotonic);
 per hot solid with partners the touching scan is a full-world query per tick (perf shape
 unproven under clean load; the perf test covers partner-less cubes).
+
+## Addendum 2026-12-21: percussion sparks and ember-to-bulk conduction (forge part 2)
+
+Track forge-ignition (G3.2 Playable Forge Part 2). Two heat paths let a player ignite fuel
+with no ignite command: the percussion spark deposit of a strike whose material pair carries a
+spark yield, and conduction from a glowing solid into a touching combustible heap. Both follow
+LAWS 5's one chain (contact -> forces -> material responds) and law 7 (no activity names: the
+pair datum and the temperatures decide, never a tool or activity id).
+
+### Percussion sparks
+
+A strike of head material `a` on target material `b` delivering `energy_j` J turns
+`spark_yield(a, b)` of it into spark heat: `spark_j = energy_j * spark_yield`. The yield is a
+pair datum in `data/friction.ron` (`PairDef.spark_yield`, optional, default 0.0, validated
+finite in [0, 0.5] on both the parse and pack paths; symmetric lookup, explicit row only, no
+geometric-mean fallback; a removed pair loses its spark row with its mu). The deposit lands on
+every real contact strike before any chip/hardness refusal in `work_entity_ray`
+(`contact_work/entity.rs`), so striking steel on harder flint sparks even when the flint is not
+cut; `ZeroAim` and non-strikes spark nothing. Receivers are the combustible matter within
+`SPARK_REACH_M = 0.25` m of the struck hit point, found in registry order and sorted by
+EntityId (deterministic, LAWS 10):
+
+- a combustible solid (its material's reaction carries `ignition_surface > 0`) books surface
+  joules through the existing `book_surface_joules` (the friction-heat shell mechanism);
+- a combustible `Item::Bulk` heap (dominant constituent has a reaction) gains
+  `dT = q / (mass * c_p)` with the material row's real specific heat at its temperature.
+
+The receivers share the budget equally in EntityId order, each capped by what remains, so the
+booked sum is exactly `spark_j` when receivers take it and never above it (LAWS 3; the
+distribution test pins two heaps at equal shares totalling the budget). No randomness: the same
+blow on the same matter deposits the same joules (LAWS 10). A heap that is the bed of a live
+awake hot site is fed through the site's bed lumps by mass share instead of the bulk alone, so
+the parcel's write-back owns the temperature exactly once; a heap heated past `SLEEP_K`
+wakes its site the existing generic way — discovery rebuilds from the hot matter at the next
+10 Hz pass and the site steps.
+
+Parameters (dimensionless J of spark heat per J of strike energy, conservative fractions, cited
+in `data/friction.ron`): `steel_hardened`/`chert` 0.04 (firesteel: hardened carbon steel,
+HRC 52-58, on ~11 GPa silica; the shaved steel particles oxidise pyrophorically and burn
+hottest, Livescience's flint-and-steel mechanism), `steel_s235`/`chert` 0.015 (mild steel,
+~150 HV: cooler, low-carbon particles), `iron_bloom`/`chert` 0.025 (slag-rich porous iron:
+pure iron pyrophoric but coarser particles). Every other pair is unstated and sparks nothing;
+wood on chert yields 0 J (negative control pinned).
+
+Prior work: `docs/research/g3-ignition-and-hinges.md` section 1.2 (percussion mechanism,
+qualitative; no spark temperature or particle mass found — the fraction is the modelling
+choice, recorded here), section 7 ruling 4 (deterministic yield per blow accepted). The
+research's option I-B is this path; option I-A (friction heat) was already step 2
+(`friction_heat.rs`).
+
+### Ember-to-bulk conduction
+
+At the same 10 Hz island as the hot sites (`step.rs`, every sixth tick,
+`transfer_contact_ignition(HOT_DT_S)` before `hot_sites_step`), a solid whose surface is at or
+above its material's `ignition_surface` (a glowing ember) conducts into every cooler
+combustible bulk heap it touches (`World::touches_body` within the data contact margin, the
+join rule the hot-site hooks already use): `Q = G * (T_hot - T_cold) * dt` with
+`G = k_hot * A / CONTACT_GAP_M`, `k_hot` the ember material's conductivity at its surface
+temperature, `A` a patch at the heap's volume scale (`cbrt(V)^2`) capped by the ember's own
+exterior area, `CONTACT_GAP_M = 0.01` m a labelled modelling gap (not a material constant).
+Clamps: the heap never passes the ember (its own heat capacity share of the gap caps Q), and
+the ember's surface shell never gives more than its share of the gap holds in enthalpy
+(`shell_kg * (h(T_hot) - h(T_cold))` on the material curve). The joules move exactly: the
+ember's surface shell loses what the heap gains (`take_surface_joules`, the mirror of
+`book_surface_joules`' enthalpy inversion), so energy is conserved pair by pair (LAWS 3); a
+heap that is a live awake site's bed is fed through its bed lumps by mass share instead.
+Solids cooler than their ignition surface, heaps at or above the ember, and non-combustible
+matter conduct nothing; iteration is ordered (solids then heaps in EntityId order), no
+randomness.
+
+Prior work: contact conduction `Q = k A dT / L` is Fourier's law as every engine's contact
+link books it (the hearth's own wall nodes use `kA/L`, ADR-0065 step 7); the glowing-ember
+threshold is the material's own piloted-ignition datum (`ignition_surface`, reaction rows).
+
+### Measured
+
+- Deposit rig (staged crucible site, charcoal bed 0.2 kg): steel_hardened on chert,
+  3e6 J blow, yield 0.04 -> 120 000 J budget; bed 293.15 -> 793.15 K past ignition
+  723.15 K and `SLEEP_K`; gained 120 000 J == budget; after one `hot_sites_step` the site woke
+  at bed 786.9 K, charge 294.9 K. Two heaps: equal shares, both 543.15 K, total exactly the
+  budget. Invented pair `zz_park_head`/chert yield 0.1 sparks a fuel heap to 1543.15 K with
+  zero Rust changes (law 2). Negatives exact 0 J: wood head on chert, fuel 0.5 m away, zero
+  and negative energy.
+- Conduction rig: spruce ember 1200 K (ignition surface 593.15 K) touching a 0.2 kg charcoal
+  heap at 293.15 K conducts it to 724.73 K past ignition 723.15 K in 107 x 10 s calls while
+  the ember cools to 1155.40 K; gained 103 579.126 J == lost 103 579.126 J bit for bit on the
+  enthalpy books; the heap never passes the ember. A cool solid and a heap 3 m away conduct
+  nothing (heap stays 293.15 K bit for bit).
+- `cargo test -p creeer_server --release -- ignition conduct`: 10 passed, 0 failed
+  (7 deposit + 2 conduction + the matched inward test); `cargo test -p creeer_materials
+  --release`: 48 passed (6 spark rows); `cargo run -p creeer_tools -- validate`: 0 errors.
+
+### Limits (also docs/future-improvements.md, Heat)
+
+Ambient cooling is absent on both paths (hearth work owns it, as `heat_inward` states); a
+spark or conduction deposit on a parked island's matter is not island-gated here — the physics
+contact query is, so a parked glowing solid conducts nothing while parked (ADR-0019 freeze);
+one-node solids lose the surface/core distribution by enthalpy exactly as step 1 documents;
+the conductance patch is a volume-scale estimate, not a measured contact area.

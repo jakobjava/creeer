@@ -229,6 +229,7 @@ mod hot_site_shaft_step;
 #[cfg(test)]
 mod hot_work_tests;
 mod ids;
+mod ignition;
 pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]

@@ -18,12 +18,19 @@ struct PairDef {
     b: String,
     /// Coulomb coefficient (dimensionless), dry unless the file's comments say so.
     mu: f64,
+    /// Percussion spark yield of a strike of `a` on `b` (and `b` on `a`): the
+    /// fraction of the strike's mechanical energy delivered as spark heat to
+    /// nearby fuel. Omitted rows carry none (0.0).
+    #[serde(default)]
+    spark_yield: f64,
 }
 
-/// The merged friction pairs of every pack (`friction.ron`).
+/// The merged friction pairs of every pack (`friction.ron`), with each pair's
+/// percussion spark yield alongside.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrictionTable {
     pairs: BTreeMap<(String, String), f64>,
+    sparks: BTreeMap<(String, String), f64>,
 }
 
 /// The canonical (order-free) key of a pair.
@@ -52,6 +59,7 @@ impl FrictionTable {
     /// As [`Self::parse`], or if a file does not parse.
     pub fn from_data(data: &Data) -> Result<Self, String> {
         let mut pairs: BTreeMap<(String, String), f64> = BTreeMap::new();
+        let mut sparks: BTreeMap<(String, String), f64> = BTreeMap::new();
         for step in &data.table("friction", "friction.ron").steps {
             match step {
                 Step::File { pack, path, text } => {
@@ -68,7 +76,9 @@ impl FrictionTable {
                             ));
                         }
                         check_mu(def.mu).map_err(|e| format!("{origin}: {e}"))?;
+                        check_spark(def.spark_yield).map_err(|e| format!("{origin}: {e}"))?;
                         seen.push(key.clone());
+                        sparks.insert(key.clone(), def.spark_yield);
                         pairs.insert(key, def.mu);
                     }
                 }
@@ -76,28 +86,33 @@ impl FrictionTable {
                     // A manifest takes a pair out by its two ids joined with '+'.
                     for name in names.iter() {
                         if let Some((a, b)) = name.split_once('+') {
-                            pairs.remove(&canonical(a, b));
+                            let key = canonical(a, b);
+                            pairs.remove(&key);
+                            sparks.remove(&key);
                         }
                     }
                 }
             }
         }
-        Ok(Self { pairs })
+        Ok(Self { pairs, sparks })
     }
 
     fn from_defs(defs: Vec<PairDef>) -> Result<Self, String> {
         let mut pairs: BTreeMap<(String, String), f64> = BTreeMap::new();
+        let mut sparks: BTreeMap<(String, String), f64> = BTreeMap::new();
         for def in defs {
             check_mu(def.mu)?;
+            check_spark(def.spark_yield)?;
             let key = canonical(&def.a, &def.b);
-            if pairs.insert(key, def.mu).is_some() {
+            if pairs.insert(key.clone(), def.mu).is_some() {
                 return Err(format!(
                     "friction: pair {:?} defined twice",
                     (def.a.as_str(), def.b.as_str())
                 ));
             }
+            sparks.insert(key, def.spark_yield);
         }
-        Ok(Self { pairs })
+        Ok(Self { pairs, sparks })
     }
 
     /// Every pair entry, for the validator.
@@ -126,6 +141,15 @@ impl FrictionTable {
         let (x, y) = (self.self_mu(a)?, self.self_mu(b)?);
         Some((x * y).sqrt())
     }
+
+    /// The percussion spark yield of a strike of `a` on `b` (and `b` on `a`):
+    /// the fraction of the strike's mechanical energy delivered as spark heat,
+    /// dimensionless. Only an explicit pair row states one: a pair the packs
+    /// leave unstated sparks nothing, with no geometric-mean or self-pair
+    /// fallback (LAWS law 2: behaviour comes from data rows, not combination).
+    pub fn spark_yield(&self, a: &str, b: &str) -> f64 {
+        self.sparks.get(&canonical(a, b)).copied().unwrap_or(0.0)
+    }
 }
 
 fn check_mu(mu: f64) -> Result<(), String> {
@@ -133,5 +157,13 @@ fn check_mu(mu: f64) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("friction: μ {mu} outside [0, 1.5]"))
+    }
+}
+
+fn check_spark(y: f64) -> Result<(), String> {
+    if y.is_finite() && (0.0..=0.5).contains(&y) {
+        Ok(())
+    } else {
+        Err(format!("friction: spark yield {y} outside [0, 0.5]"))
     }
 }
