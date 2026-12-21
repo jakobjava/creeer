@@ -46,6 +46,10 @@ impl ServerWorld {
         // budgets). Cold sites return at once (sleep rule in hot_site.rs).
         if self.tick.is_multiple_of(6) {
             let scope = profile::scope("hot sites");
+            // Ember-to-bulk conduction beside the hot sites at the same 10 Hz
+            // island (ADR-0016 multi-rate): a glowing solid touching cooler
+            // combustible heaps transfers heat before the sites step.
+            self.transfer_contact_ignition(hot_site::HOT_DT_S);
             self.hot_sites_step(hot_site::HOT_DT_S);
             self.enclosure_live_step(hot_site::HOT_DT_S);
             self.hot_casts_step(hot_site::HOT_DT_S);

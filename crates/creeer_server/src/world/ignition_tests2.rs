@@ -139,3 +139,149 @@ fn zero_energy_sparks_nothing() {
     };
     assert_eq!(t1, 293.15, "zero energy sparks nothing");
 }
+
+#[test]
+fn glowing_ember_touching_charcoal_conducts_to_ignition_conserving_joules() {
+    let mut w = super::tests::world();
+    let spawn = w.spawn();
+    let up = spawn.normalize();
+    let feet = w.ground_under(spawn);
+    let densities = w.items.densities.clone().expect("densities");
+    let wood = densities.material("spruce_c24").expect("wood row").clone();
+    let charcoal = densities
+        .material("charcoal_wood")
+        .expect("charcoal row")
+        .clone();
+    let solid = SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::splat(0.12),
+            surface: creeer_sim::solid::FaceSurface::Natural,
+        },
+        "spruce_c24",
+        wood.density,
+        None,
+    );
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.12,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("ember body");
+    let eid = w.add_unlifted(body);
+    w.solids.bodies.insert(eid, solid);
+    w.solids.bodies.get_mut(&eid).unwrap().heat =
+        creeer_sim::heat_state::SolidHeat::uniform(1200.0);
+    let mut bulk = Bulk::of(&charcoal, 0.2, 293.15);
+    bulk.grain = 0.03;
+    let item = Item::Bulk(bulk.clone());
+    let hbody = super::item_bodies::body_of(&item, feet + up * 0.239, w.items.densities.as_ref());
+    let hid = w.add_unlifted(hbody);
+    w.items.bodies.insert(hid, item);
+    let i = w.index(eid).expect("ember body indexed");
+    let j = w.index(hid).expect("heap body indexed");
+    assert!(
+        w.world
+            .touches_body(i, j, w.heat_live.defaults.contact_margin_m),
+        "the glowing solid touches the heap"
+    );
+    let ignition = charcoal
+        .reaction
+        .as_ref()
+        .expect("charcoal reaction")
+        .ignition_surface;
+    let t0 = match &w.items.bodies[&hid] {
+        Item::Bulk(b) => b.temperature,
+        _ => panic!("heap"),
+    };
+    let s0 = w.solids.bodies[&eid].heat.surface_k;
+    let mut calls = 0;
+    loop {
+        let t = match &w.items.bodies[&hid] {
+            Item::Bulk(b) => b.temperature,
+            _ => panic!("heap"),
+        };
+        if t >= ignition - 1e-9 || calls >= 4000 {
+            break;
+        }
+        w.transfer_contact_ignition(10.0);
+        calls += 1;
+    }
+    let t1 = match &w.items.bodies[&hid] {
+        Item::Bulk(b) => b.temperature,
+        _ => panic!("heap"),
+    };
+    println!(
+        "ember {s0:.2} K -> {} K after {calls} calls; heap {t0:.2} -> {t1:.2} K",
+        w.solids.bodies[&eid].heat.surface_k
+    );
+    assert!(
+        t1 >= ignition - 1e-9,
+        "the heap reached ignition {ignition} K, got {t1} K"
+    );
+    let s1 = w.solids.bodies[&eid].heat.surface_k;
+    let mass = match &w.items.bodies[&hid] {
+        Item::Bulk(b) => b.mass,
+        _ => 0.0,
+    };
+    let enth = creeer_thermal::Enthalpy::new(&charcoal.specific_heat, charcoal.melting);
+    let gained = mass * (enth.at(t1) - enth.at(t0));
+    let wood_enth = creeer_thermal::Enthalpy::new(&wood.specific_heat, wood.melting);
+    let shell_kg = 0.25 * w.solids.bodies[&eid].mass();
+    let lost = shell_kg * (wood_enth.at(s0) - wood_enth.at(s1));
+    println!("gained {gained:.3} J lost {lost:.3} J");
+    assert!(
+        (lost - gained).abs() <= 1e-6 * lost.abs().max(1.0),
+        "joules conserved"
+    );
+    assert!(
+        t1 <= w.solids.bodies[&eid].heat.surface_k + 1e-6,
+        "the heap never passes the ember"
+    );
+}
+
+#[test]
+fn cool_solid_and_far_heap_conduct_nothing() {
+    let mut w = super::tests::world();
+    let spawn = w.spawn();
+    let up = spawn.normalize();
+    let feet = w.ground_under(spawn);
+    let densities = w.items.densities.clone().expect("densities");
+    let wood = densities.material("spruce_c24").expect("wood row").clone();
+    let charcoal = densities
+        .material("charcoal_wood")
+        .expect("charcoal row")
+        .clone();
+    let solid = SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::splat(0.05),
+            surface: creeer_sim::solid::FaceSurface::Natural,
+        },
+        "spruce_c24",
+        wood.density,
+        None,
+    );
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.05,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("ember body");
+    let eid = w.add_unlifted(body);
+    w.solids.bodies.insert(eid, solid);
+    w.solids.bodies.get_mut(&eid).unwrap().heat = creeer_sim::heat_state::SolidHeat::uniform(300.0);
+    let mut bulk = Bulk::of(&charcoal, 0.2, 293.15);
+    bulk.grain = 0.03;
+    let item = Item::Bulk(bulk.clone());
+    let hbody = super::item_bodies::body_of(&item, feet + up * 3.0, w.items.densities.as_ref());
+    let hid = w.add_unlifted(hbody);
+    w.items.bodies.insert(hid, item);
+    w.transfer_contact_ignition(0.1);
+    w.transfer_contact_ignition(0.1);
+    let t1 = match &w.items.bodies[&hid] {
+        Item::Bulk(b) => b.temperature,
+        _ => panic!("heap"),
+    };
+    assert!((t1 - 293.15).abs() < 1e-9, "untouched heap stays cold {t1}");
+}
