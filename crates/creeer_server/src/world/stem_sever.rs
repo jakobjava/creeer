@@ -42,8 +42,6 @@ impl ServerWorld {
         };
         self.trees.log.push(tree);
         self.trees.rooted_cut.remove(&tree);
-        // What was fastened to it above the cut lets go (G2.9).
-        self.let_go_of_tree(standing, cut_z);
         // The hinge pair arrives in stem-frame coordinates (the frame the
         // section was sliced in); the stem piece frame may have been
         // recentred by a commit, so carry both into the piece frame, where
@@ -226,6 +224,9 @@ impl ServerWorld {
             self.world.let_pass(a, b);
             self.trees.severed_pairs.insert((stem_id, root), self.tick);
         }
+        // Fastenings to the tree follow the fragment holding their anchor (GS-12): above the
+        // sever plane they ride the falling compound, below it they stay held on the stump.
+        self.rider_tree_fastenings(standing, porigin, pturn, pivot3, normal, stem_id);
         if hinge.is_some() {
             let across_stem = DVec3::new(-toward2.y, toward2.x, 0.0);
             let across_piece = inv * (leaned_turn * across_stem);
@@ -248,6 +249,80 @@ impl ServerWorld {
             if let Some(strength) = hinge_strength {
                 self.trees.hinged_strength.insert(stem_id, strength);
             }
+        }
+    }
+}
+
+impl ServerWorld {
+    /// Fastenings anchored in standing tree `tree`'s stem follow the fragment holding their
+    /// anchor through the sever plane (`pivot3`, `normal` in the root piece frame, GS-12):
+    /// above it each joint's ground node is freed from the world and tied to the falling
+    /// compound `butt`'s body, so what it held rides the fall; below it the world anchor
+    /// holds on the clamped stump emergently. The old height rule (`let_go_of_tree`) is gone.
+    fn rider_tree_fastenings(
+        &mut self,
+        standing: &creeer_sim::trees::Standing,
+        porigin: DVec3,
+        pturn: creeer_math::glam::DQuat,
+        pivot3: DVec3,
+        normal: DVec3,
+        butt: EntityId,
+    ) {
+        let Some(forest) = self.trees.forest.clone() else {
+            return;
+        };
+        let plane_at = porigin + pturn * pivot3;
+        let plane_n = pturn * normal;
+        let Some(butt_i) = self.index(butt) else {
+            return;
+        };
+        let built: Vec<EntityId> = self.building.built.keys().copied().collect();
+        for id in built {
+            let Some(i) = self.index(id) else {
+                continue;
+            };
+            let s = &self.world.bodies[i].structure;
+            let above: Vec<usize> = (0..s.element_count())
+                .filter_map(|e| s.joint_ends(e).map(|(a, _)| a))
+                .filter(|&a| {
+                    s.held_fast(a)
+                        && super::tree_joints::on_axis(&forest, standing, s.position[a]).is_some()
+                        && plane_n.dot(s.position[a] - plane_at) >= 0.0
+                })
+                .collect();
+            if above.is_empty() {
+                continue;
+            }
+            let mut ties: Vec<(usize, DVec3)> = Vec::new();
+            {
+                let s = &self.world.bodies[i].structure;
+                for &a in &above {
+                    ties.push((a, s.position[a]));
+                }
+            }
+            let body = &mut self.world.bodies[i];
+            for &a in &above {
+                body.structure.set_support(a, creeer_physics::structure::Support::Free);
+            }
+            for &(a, anchor) in &ties {
+                let joint = creeer_physics::world::joint::Joint::new(
+                    &self.world,
+                    ((i, a), Some((butt_i, 0))),
+                    (anchor, DVec3::X, DVec3::Y),
+                    creeer_physics::world::joint::Kind::Fixed,
+                );
+                let mut joint = joint;
+                joint.collide = true;
+                self.world.join(joint);
+            }
+            let body = &mut self.world.bodies[i];
+            body.solver = creeer_physics::structure::ImplicitSolver::new(
+                &body.structure,
+                creeer_physics::structure::Scheme::Newmark,
+                super::DT,
+                1,
+            );
+            body.wake();
         }
     }
 }

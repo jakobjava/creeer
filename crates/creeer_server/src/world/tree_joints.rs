@@ -32,7 +32,7 @@ const ABOUT: f64 = 2.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Touched {
     Part(EntityId),
-    Tree(u64),
+    Stem(u64),
 }
 
 /// The points of segments `a` and `b` nearest each other (Ericson, *Real-Time Collision
@@ -81,6 +81,40 @@ pub(super) fn on_axis(forest: &Forest, t: &Standing, p: DVec3) -> Option<f64> {
     let local = leaned_of(forest, t).conjugate() * (p - t.base);
     let aside = (local.truncate() - stem.centreline_at(local.z).truncate()).length();
     (aside < ON_AXIS && local.z > 0.0).then_some(local.z)
+}
+
+impl ServerWorld {
+    /// How thick standing tree `root`'s stem piece is along `way` at the contact station
+    /// `station` (m): the chord of the stem solid itself sliced along the fastener axis
+    /// there (GS-12), read from its cells, never a fixed trunk thickness.
+    pub(super) fn stem_thickness_along(
+        &self,
+        solid: &creeer_sim::solid::SolidBody,
+        root: EntityId,
+        station: DVec3,
+        way: DVec3,
+    ) -> Result<f64, String> {
+        let Some((origin, turn)) = self.piece_world_pose(root) else {
+            return Err("its stem piece is gone".into());
+        };
+        let inv = turn.conjugate();
+        let w = way.normalize_or(DVec3::Z);
+        let local_w = inv * w;
+        let s = inv * (station - origin);
+        let back = s - local_w * 10.0;
+        let forth = s + local_w * 10.0;
+        let Some(enter) = solid.raycast(back, local_w, 20.0) else {
+            return Err("not beside its stem".into());
+        };
+        let Some(exit) = solid.raycast(forth, -local_w, 20.0) else {
+            return Err("not beside its stem".into());
+        };
+        let along = (exit.point - enter.point).dot(local_w);
+        if along <= 1e-6 {
+            return Err("not beside its stem".into());
+        }
+        Ok(along)
+    }
 }
 
 impl ServerWorld {
@@ -200,9 +234,9 @@ impl ServerWorld {
     ) -> Result<(Touched, DVec3), String> {
         let near = |p: DVec3| (p - at).length();
         match (self.touching_part(part, at), self.touching_tree(part, at)) {
-            (Ok((_, p)), Ok((tree, q))) if near(q) < near(p) => Ok((Touched::Tree(tree), q)),
+            (Ok((_, p)), Ok((tree, q))) if near(q) < near(p) => Ok((Touched::Stem(tree), q)),
             (Ok((id, p)), _) => Ok((Touched::Part(id), p)),
-            (Err(_), Ok((tree, q))) => Ok((Touched::Tree(tree), q)),
+            (Err(_), Ok((tree, q))) => Ok((Touched::Stem(tree), q)),
             (Err(e), Err(_)) => Err(e),
         }
     }
@@ -266,7 +300,15 @@ impl ServerWorld {
     ) -> Result<(usize, DVec3, creeer_physics::structure::JointLaw), String> {
         let (standing, stem) = self.standing(tree).ok_or("that tree is down")?;
         let forest = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
-        let species = &forest.species[usize::from(standing.species)];
+        let root = self
+            .ensure_rooted(tree)
+            .ok_or("that tree is not materialised")?;
+        let solid = self
+            .solids
+            .bodies
+            .get(&root)
+            .cloned()
+            .ok_or("its stem piece is gone")?;
         self.make_built(part)?;
         let i = self.index(part).ok_or("it is gone")?;
         let count = self.world.bodies[i].structure.element_count();
@@ -274,8 +316,7 @@ impl ServerWorld {
         let p = self.world.bodies[i].structure.position[node];
         let leaned = leaned_of(&forest, &standing);
         let z = (leaned.conjugate() * (p - standing.base)).z;
-        let trunk = 2.0 * stem.surface_radius(z);
-        if !(0.05..stem.height).contains(&z) || trunk <= 0.0 {
+        if !(0.05..stem.height).contains(&z) {
             return Err("not beside its stem".into());
         }
         let axis = axis_at(&standing, &stem, z, leaned);
@@ -283,12 +324,16 @@ impl ServerWorld {
         let record = self.building.built.get(&part).ok_or("no record")?;
         let mine = (record.woods.get(e).cloned().flatten()).ok_or("a joint is no part")?;
         let sa = side(self.wood(&mine)?, thick)?;
-        // The living wood, as thick as the stem along the fastener (a lashing goes round it).
-        let sb = side(self.wood(&species.wood)?, trunk)?;
+        // The stem piece's own material, as thick as it is along the fastener at the contact
+        // station: sliced from the stem solid itself (GS-12), never a fixed trunk thickness.
+        let way = (axis - p).normalize_or(DVec3::Z);
+        let station = point;
+        let thick_stem = self.stem_thickness_along(&solid, root, station, way)?;
+        let sb = side(self.wood(&solid.material)?, thick_stem)?;
         let at = Placement {
             count: 1,
             spread: 0.0,
-            contact: thick.min(trunk) * thick.min(trunk),
+            contact: thick.min(thick_stem) * thick.min(thick_stem),
         };
         let materials = self.building.materials.as_ref().ok_or("no materials")?;
         let law = fastener.law(materials, (&sa, &sb), &at, between)?;
@@ -325,33 +370,4 @@ impl ServerWorld {
             .ok_or_else(|| "nothing is fastened to the tree there".into())
     }
 
-    /// Tree `t` down at `cut` (m up its stem): the joints fixed to it above the cut let go
-    /// (what they held falls; those below hold to its stump).
-    pub(super) fn let_go_of_tree(&mut self, t: &Standing, cut: f64) {
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        let built: Vec<EntityId> = self.building.built.keys().copied().collect();
-        for id in built {
-            let Some(i) = self.index(id) else { continue };
-            let s = &self.world.bodies[i].structure;
-            let held: Vec<usize> = (0..s.element_count())
-                .filter(|&e| {
-                    s.joint_ends(e).is_some_and(|(a, _)| {
-                        s.held_fast(a)
-                            && on_axis(&forest, t, s.position[a]).is_some_and(|z| z > cut)
-                    })
-                })
-                .collect();
-            if held.is_empty() {
-                continue;
-            }
-            let body = &mut self.world.bodies[i];
-            for e in held {
-                body.structure.sever(e);
-            }
-            body.solver.refactor(&body.structure);
-            body.wake();
-        }
-    }
 }

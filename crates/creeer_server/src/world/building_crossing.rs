@@ -21,7 +21,7 @@ pub(in crate::world) enum Against {
     /// Another body.
     Part(EntityId),
     /// A standing tree's trunk.
-    Tree(u64),
+    Stem(u64),
     /// Another member of the same built structure: its two members (elements).
     Itself(usize, usize),
 }
@@ -217,7 +217,7 @@ impl ServerWorld {
         let outside = self.touching_any(part, at).map(|(t, p)| {
             let against = match t {
                 super::tree_joints::Touched::Part(id) => Against::Part(id),
-                super::tree_joints::Touched::Tree(tree) => Against::Tree(tree),
+                super::tree_joints::Touched::Stem(tree) => Against::Stem(tree),
             };
             (against, p)
         });
@@ -281,7 +281,7 @@ impl ServerWorld {
                 };
                 (of(ea)?, of(eb)?)
             }
-            Against::Tree(_) => return Err("a tree is no part".into()),
+            Against::Stem(_) => return Err("a tree is no part".into()),
         };
         let (_, pa, pb, way) = between(&a, &b, touch).ok_or("they do not cross there")?;
         let touch = pa + way * a.frame.reach(way);

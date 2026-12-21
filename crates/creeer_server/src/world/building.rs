@@ -358,7 +358,7 @@ impl ServerWorld {
                 self.drive(u.part, &c, &fastener, at)?;
                 self.hands_off(&[u.part]);
             }
-            Against::Tree(tree) => {
+            Against::Stem(tree) => {
                 self.fasten_to_tree(u.part, tree, point, &fastener)?;
                 self.hands_off(&[u.part]);
             }
