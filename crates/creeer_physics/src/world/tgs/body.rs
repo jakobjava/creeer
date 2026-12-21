@@ -5,20 +5,28 @@ use crate::structure::Dashpot;
 use crate::world::Body;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
+mod forces;
+use forces::{frame_torque, implicit_gyro};
+
 /// Rigid body state inside a TGS group step.
 pub(super) struct TgsBody {
-    pub pos: DVec3,
-    pub rot: DQuat,
+    // Hot velocity-sweep fields first (~152 bytes, < 3 cache lines).
     pub vel: DVec3,
     pub ang: DVec3,
-    pub mass: f64,
-    pub inv_mass: f64,
-    pub has_added: bool,
+    /// Diagonal of `inv_mass_mat`: exact for dry bodies (`!has_added`), avoiding a 3x3 mat-vec.
+    inv_mass_diag: DVec3,
     // These matrix predicates are shared by every impulse until the next inertia update.
     translates: bool,
     rotates: bool,
+    pub has_added: bool,
+    pub inv_inertia_world: DMat3,
+    pub pos: DVec3,
+    pub rot: DQuat,
     /// `(m·I + M)⁻¹` masked by `free_t`: the inverse effective mass (dry plus added water).
     pub inv_mass_mat: DMat3,
+    // Cold setup/integration fields below.
+    pub mass: f64,
+    pub inv_mass: f64,
     /// `(m·I + M)⁻¹` unmasked, for the momentum exchange with the added water.
     pub eff_inv: DMat3,
     pub added_momentum: DVec3,
@@ -26,7 +34,6 @@ pub(super) struct TgsBody {
     pub free_r: DVec3,
     pub inertia_local: DMat3,
     pub inv_inertia_local: DMat3,
-    pub inv_inertia_world: DMat3,
     pub gravity: DVec3,
     pub planet: Option<PlanetGravity>,
     pub load: DVec3,
@@ -53,37 +60,6 @@ pub(super) fn point_inv_mass_mat(b: &TgsBody, arm: DVec3) -> DMat3 {
         k -= rx * b.inv_inertia_world * rx;
     }
     k
-}
-
-/// Erin Catto's 1-step implicit gyroscopic update in body-local coordinates (GDC 2015):
-/// unconditionally stable even for extreme aspect ratios (e.g. 1000:1 slender sticks).
-fn implicit_gyro(w_world: DVec3, rot: DQuat, inertia_local: DMat3, h: f64) -> DVec3 {
-    let w = rot.conjugate() * w_world;
-    let iw = inertia_local * w;
-    let f = h * w.cross(iw);
-    if f.length_squared() <= 1e-36 {
-        return w_world;
-    }
-    let j = inertia_local + h * (skew(w) * inertia_local - skew(iw));
-    if j.determinant().abs() <= 1e-24 {
-        return w_world;
-    }
-    let w_new = w - j.inverse() * f;
-    if w_new.is_finite() {
-        rot * w_new
-    } else {
-        w_world
-    }
-}
-
-/// Fictitious torque on a spinning body in a planet frame rotating at `spin` (`objective.rs`).
-fn frame_torque(w: DVec3, rot: DQuat, inertia_local: DMat3, spin: DVec3) -> DVec3 {
-    if spin == DVec3::ZERO {
-        return DVec3::ZERO;
-    }
-    let r = DMat3::from_quat(rot);
-    let iw = r * inertia_local * r.transpose();
-    -spin.cross(iw * (w + spin)) - w.cross(iw * spin) + iw * w.cross(spin)
 }
 
 impl TgsBody {
@@ -129,24 +105,30 @@ impl TgsBody {
             } else {
                 DMat3::ZERO
             };
+        let inv_mass_diag = DVec3::new(
+            inv_mass_mat.x_axis.x,
+            inv_mass_mat.y_axis.y,
+            inv_mass_mat.z_axis.z,
+        );
         let mut b = Self {
-            pos: s.position[0],
-            rot: s.orientation[0].normalize(),
             vel: s.velocity[0],
             ang: s.angular_velocity[0],
-            mass,
-            inv_mass,
-            has_added,
+            inv_mass_diag,
             translates: inv_mass_mat != DMat3::ZERO,
             rotates: false,
+            has_added,
+            inv_inertia_world: DMat3::ZERO,
+            pos: s.position[0],
+            rot: s.orientation[0].normalize(),
             inv_mass_mat,
+            mass,
+            inv_mass,
             eff_inv,
             added_momentum,
             free_t,
             free_r,
             inertia_local,
             inv_inertia_local,
-            inv_inertia_world: DMat3::ZERO,
             gravity: s.gravity,
             planet: s.planet.clone(),
             load: s.load[0],
@@ -218,7 +200,11 @@ impl TgsBody {
     #[inline]
     pub fn apply_impulse(&mut self, imp: DVec3, arm: DVec3) {
         if self.translates {
-            self.vel += self.inv_mass_mat * imp;
+            self.vel += if self.has_added {
+                self.inv_mass_mat * imp
+            } else {
+                self.inv_mass_diag * imp
+            };
         }
         if self.rotates {
             self.ang += self.inv_inertia_world * arm.cross(imp);
@@ -235,7 +221,11 @@ impl TgsBody {
     #[inline]
     pub fn apply_pos_impulse(&mut self, imp: DVec3, arm: DVec3) {
         if self.translates {
-            self.pos += self.inv_mass_mat * imp;
+            self.pos += if self.has_added {
+                self.inv_mass_mat * imp
+            } else {
+                self.inv_mass_diag * imp
+            };
         }
         if self.rotates {
             let dtheta = self.inv_inertia_world * arm.cross(imp);
@@ -298,13 +288,10 @@ impl TgsBody {
         }
     }
 
-    /// 2nd-order symplectic Velocity Verlet + exact Coriolis & rotating-frame torque for free bodies.
+    /// `inv_mass_mat`'s diagonal (kept for `apply_drag` and `apply_dashpots`).
+    #[inline]
     fn inv_diag(&self) -> DVec3 {
-        DVec3::new(
-            self.inv_mass_mat.x_axis.x,
-            self.inv_mass_mat.y_axis.y,
-            self.inv_mass_mat.z_axis.z,
-        )
+        self.inv_mass_diag
     }
 
     fn apply_drag(&mut self, h: f64) {
@@ -349,39 +336,6 @@ impl TgsBody {
             self.ang += self.inv_inertia_world * (t * h);
         }
         self.apply_dashpots(h);
-    }
-
-    fn apply_dashpots(&mut self, h: f64) {
-        for d in &self.dashpots {
-            let dv = self.vel - d.velocity;
-            let dw = self.ang - d.angular;
-            let u = [dv.x, dv.y, dv.z, dw.x, dw.y, dw.z];
-            let f: [f64; 6] = std::array::from_fn(|r| (0..6).map(|c| d.matrix[r][c] * u[c]).sum());
-            if self.translates {
-                let df = DVec3::new(f[0], f[1], f[2]);
-                let diag = DVec3::new(d.matrix[0][0], d.matrix[1][1], d.matrix[2][2]);
-                if self.has_added {
-                    let inv_d = self.inv_diag();
-                    let scale = DVec3::ONE / (DVec3::ONE + diag * (h * inv_d));
-                    self.vel -= df * (h * inv_d) * scale;
-                } else {
-                    let scale = DVec3::ONE / (DVec3::ONE + diag * (h * self.inv_mass));
-                    self.vel -= df * (h * self.inv_mass) * scale * self.free_t;
-                }
-            }
-            if self.rotates {
-                let dtq = DVec3::new(f[3], f[4], f[5]);
-                let dw_imp = self.inv_inertia_world * (dtq * h);
-                let diag = DVec3::new(d.matrix[3][3], d.matrix[4][4], d.matrix[5][5]);
-                let inv_i_diag = DVec3::new(
-                    self.inv_inertia_world.x_axis.x,
-                    self.inv_inertia_world.y_axis.y,
-                    self.inv_inertia_world.z_axis.z,
-                );
-                let scale = DVec3::ONE / (DVec3::ONE + diag * inv_i_diag * h);
-                self.ang -= dw_imp * scale;
-            }
-        }
     }
 
     pub fn integrate_pose(&mut self, h: f64) {

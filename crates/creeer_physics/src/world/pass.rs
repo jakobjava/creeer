@@ -51,6 +51,7 @@ impl World {
         let roots = self.roots(found);
         let mut groups: Vec<Vec<usize>> = Vec::new();
         let mut group_of = vec![usize::MAX; self.bodies.len()];
+        let mut member_of = vec![usize::MAX; self.bodies.len()];
         for body in
             (0..self.bodies.len()).filter(|&b| !self.bodies[b].sleep.asleep && self.in_step(b))
         {
@@ -59,8 +60,10 @@ impl World {
                 group_of[r] = groups.len();
                 groups.push(Vec::new());
             }
-            group_of[body] = group_of[r];
-            groups[group_of[r]].push(body);
+            let g = group_of[r];
+            group_of[body] = g;
+            member_of[body] = groups[g].len();
+            groups[g].push(body);
         }
         let mut contacts = assembly::allocate(&groups, &self.bodies, &group_of, found);
         let left = self.left_by_group(&groups, &group_of);
@@ -144,7 +147,7 @@ impl World {
                     }
                 }
             };
-            list.push(self.contact(&groups, &group_of, &anchors, entry, law));
+            list.push(self.contact(&member_of, &anchors, entry, law));
         }
         // Step every group, in parallel, each borrowing its own bodies (in their order, as
         // its contacts number them): moving them out and back cost more than stepping 200
@@ -291,28 +294,26 @@ impl World {
     /// The contact for a found pair, its sides indexed within the group.
     fn contact(
         &self,
-        groups: &[Vec<usize>],
-        group_of: &[usize],
+        member_of: &[usize],
         anchors: &anchor::Index<'_>,
         (a, na, b, raw): &Found,
         law: Law,
     ) -> Contact {
         let (a, na, b) = (*a, *na, *b);
-        let member = |body: usize| {
-            groups[group_of[body]]
-                .iter()
-                .position(|&g| g == body)
-                .expect("in its group")
-        };
         let side = |body: usize, node: NodeId, point: DVec3| {
             let s = &self.bodies[body].structure;
             Side::Node {
-                member: member(body),
+                member: member_of[body],
                 node,
                 local: s.orientation[node].conjugate() * (point - s.position[node]),
             }
         };
         let body_a = &self.bodies[a];
+        let side_a = side(a, na, raw.point_a);
+        let local_a = match side_a {
+            Side::Node { local, .. } => local,
+            Side::Fixed(_) => DVec3::ZERO,
+        };
         let (side_b, friction, restitution, velocity_b) = match b {
             Some((b, nb)) => {
                 let body_b = &self.bodies[b];
@@ -331,15 +332,13 @@ impl World {
             ),
         };
         let mut contact = Contact::new(
-            side(a, na, raw.point_a),
+            side_a,
             side_b,
             raw.normal,
             raw.offset(),
             law,
             (body_a.friction * friction).sqrt(),
         );
-        let local_a = body_a.structure.orientation[na].conjugate()
-            * (raw.point_a - body_a.structure.position[na]);
         // A turning normal starts from the step's start orientation (`turning.rs`).
         let orientation = |body: usize, node: NodeId| self.bodies[body].structure.orientation[node];
         let body = |(m, body, node)| Turning::Body {
@@ -347,8 +346,8 @@ impl World {
             from: orientation(body, node),
         };
         contact.turning = match raw.follows {
-            Follows::A => body((member(a), a, na)),
-            Follows::B => b.map_or(Turning::Frozen, |(b, nb)| body((member(b), b, nb))),
+            Follows::A => body((member_of[a], a, na)),
+            Follows::B => b.map_or(Turning::Frozen, |(b, nb)| body((member_of[b], b, nb))),
             Follows::Edges(ea, eb) => Turning::Edges {
                 edges: (ea, eb),
                 from: (

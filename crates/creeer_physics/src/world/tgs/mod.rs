@@ -178,11 +178,11 @@ pub(super) fn step(
             b.update_inertia();
             b.integrate_forces(h);
         }
-        for c in &mut cm {
-            c.prepare_substep(&tb, h, last_sub);
+        for i in 0..cm.len() {
+            cm.prepare_substep(i, &tb, h, last_sub);
         }
-        for c in &mut cm {
-            c.apply_warm_start(&mut tb);
+        for i in 0..cm.len() {
+            cm.apply_warm_start(i, &mut tb);
         }
         for j in &mut jts {
             j.prepare_substep(&mut tb, h);
@@ -212,11 +212,18 @@ pub(super) fn step(
             for g in &mut grips {
                 g.solve_vel(&mut tb, h);
             }
-            for c in &mut cm {
-                c.solve_normal(&mut tb);
+            for (n, f) in cm.normal.iter_mut().zip(&mut cm.friction) {
+                // The methods' own no-op guards (kn <= 0, friction <= 0 or jn <= 0) are
+                // hoisted: the skipped calls return before touching anything, so the
+                // skip is exact and order-preserving.
+                if n.kn > 0.0 {
+                    n.solve_normal(&mut tb, f);
+                }
             }
-            for c in &mut cm {
-                c.solve_friction(&mut tb, h);
+            for (i, (n, f)) in cm.normal.iter_mut().zip(&mut cm.friction).enumerate() {
+                if (n.flags & contact::FLAG_HAS_FRICTION) != 0 && n.jn > 0.0 {
+                    contact::solve_friction(n, f, &mut cm.cold, i, &mut tb, h);
+                }
             }
             if jts.len() >= 2 && (iter % 4 == 0 || iter + 1 == vel_iters) {
                 joint_pos::solve_points_block(&mut jts, &mut tb, h, true);
@@ -239,15 +246,19 @@ pub(super) fn step(
             }
         }
         // One final normal-only pass so tilted-surface friction never leaves `vn < 0`.
-        for c in &mut cm {
-            c.solve_normal(&mut tb);
+        for (n, f) in cm.normal.iter_mut().zip(&mut cm.friction) {
+            if n.kn > 0.0 {
+                n.solve_normal(&mut tb, f);
+            }
         }
         // That pass may have lowered `jn` under friction solved against the old one:
         // clamp friction to the new cap, then solve the joints once more, so the
         // substep's velocity solve ends consistent in contacts and joints alike
         // (not normal-last, joints-broken).
-        for c in &mut cm {
-            c.clamp_friction(&mut tb);
+        for (n, f) in cm.normal.iter_mut().zip(&mut cm.friction) {
+            if (n.flags & contact::FLAG_HAS_FRICTION) != 0 {
+                contact::clamp_friction(n, f, &mut tb);
+            }
         }
         for j in &mut jts {
             j.solve_vel(&mut tb, h);
@@ -257,11 +268,15 @@ pub(super) fn step(
         if !cm.is_empty() && grips.is_empty() {
             let mut active = vec![false; tb.len()];
             let mut any_fric = false;
-            for c in &cm {
-                if c.jn > 0.0 && c.friction > 0.0 && c.radius_a == 0.0 && c.radius_b == 0.0 {
-                    active[c.a] = true;
+            for (n, c) in cm.normal.iter().zip(&cm.cold) {
+                if n.jn > 0.0
+                    && (n.flags & contact::FLAG_HAS_FRICTION) != 0
+                    && c.radius_a == 0.0
+                    && c.radius_b == 0.0
+                {
+                    active[n.a as usize] = true;
                     any_fric = true;
-                    if let Some(b) = c.b {
+                    if let Some(b) = n.body_b() {
                         active[b] = true;
                     }
                 }
@@ -302,8 +317,8 @@ pub(super) fn step(
                 }
             }
         }
-        for c in &mut cm {
-            c.jn_total += c.jn;
+        for (n, c) in cm.normal.iter().zip(&mut cm.cold) {
+            c.jn_total += n.jn;
         }
         for j in &mut jts {
             j.accumulate_totals();
@@ -319,8 +334,8 @@ pub(super) fn step(
             for j in &jts {
                 j.solve_pos(&mut tb);
             }
-            for c in &cm {
-                c.solve_pos(&mut tb);
+            for (n, c) in cm.normal.iter().zip(&cm.cold) {
+                contact::TgsContacts::solve_pos(n, c, &mut tb);
             }
             for b in &mut tb {
                 b.update_inertia();
@@ -364,10 +379,14 @@ pub(super) fn step(
 
     commit_bodies(bodies, &tb);
     // Friction heat of the sliding contacts, in world body indices.
-    for c in cm.iter().filter(|c| c.friction_work_j > 0.0) {
-        contacts
-            .friction_j
-            .push((group[c.a], c.b.map(|b| group[b]), c.friction_work_j));
+    for (n, f) in cm.normal.iter().zip(&cm.friction) {
+        if f.friction_work_j > 0.0 {
+            contacts.friction_j.push((
+                group[n.a as usize],
+                n.body_b().map(|b| group[b]),
+                f.friction_work_j,
+            ));
+        }
     }
     manifold::write_back(&cm, contacts, dt, h, group, warm_out);
     joints::write_back(&jts, &mut contacts.joints.list, dt);

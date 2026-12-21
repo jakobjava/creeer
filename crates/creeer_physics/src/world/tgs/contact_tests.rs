@@ -1,14 +1,14 @@
 //! A pending speculative bounce fires only while the body is still closing on the surface.
 
 use super::TgsBody;
-use super::contact::{Report, TgsContact};
+use super::contact::{FLAG_JT_NONZERO, Report, TgsContacts, clamp_friction};
 use crate::world::{Body, shape::Shape};
 use creeer_math::glam::DVec3;
 
 /// A ball 1.5 mm above the plane, carrying a pending bounce from a predicted hit,
 /// with the contact at `vy`: separating, the pending bounce must not fire (it would
 /// launch the ball from a surface it never reached); still closing, it must.
-fn contact_at(vy: f64) -> (TgsContact, Vec<TgsBody>) {
+fn contact_at(vy: f64) -> (TgsContacts, Vec<TgsBody>) {
     let mut body = Body::rigid(
         Shape::Sphere { radius: 0.3 },
         2.0,
@@ -17,7 +17,8 @@ fn contact_at(vy: f64) -> (TgsContact, Vec<TgsBody>) {
     );
     body.structure.velocity[0] = DVec3::new(0.0, vy, 0.0);
     let tb = vec![TgsBody::from_body(&body)];
-    let mut c = TgsContact::new(
+    let mut c = TgsContacts::with_capacity(1);
+    c.push(
         0,
         None,
         DVec3::ZERO,
@@ -32,31 +33,34 @@ fn contact_at(vy: f64) -> (TgsContact, Vec<TgsBody>) {
         (0.0, 0.8),
         Report::Single(0),
     );
-    c.pending_bounce = 3.0;
+    c.cold[0].pending_bounce = 3.0;
     (c, tb)
 }
 
 #[test]
 fn pending_bounce_clears_when_no_longer_closing() {
     let (mut c, tb) = contact_at(0.5);
-    c.prepare_substep(&tb, 1.0 / 240.0, false);
+    c.prepare_substep(0, &tb, 1.0 / 240.0, false);
     assert!(
-        c.vel_bias <= 0.0,
+        c.normal[0].vel_bias <= 0.0,
         "separating body given bounce bias {}",
-        c.vel_bias
+        c.normal[0].vel_bias
     );
-    assert_eq!(c.pending_bounce, 0.0, "the pending bounce was not cleared");
+    assert_eq!(
+        c.cold[0].pending_bounce, 0.0,
+        "the pending bounce was not cleared"
+    );
     let (mut c, tb) = contact_at(-0.5);
-    c.prepare_substep(&tb, 1.0 / 240.0, false);
+    c.prepare_substep(0, &tb, 1.0 / 240.0, false);
     assert!(
-        (c.vel_bias - 0.8 * 3.0).abs() < 1e-12,
+        (c.normal[0].vel_bias - 0.8 * 3.0).abs() < 1e-12,
         "still-closing body lost its bounce: {}",
-        c.vel_bias
+        c.normal[0].vel_bias
     );
 }
 
 /// A contact at rest with friction `mu`, for the direct `clamp_friction` cases.
-fn friction_contact() -> (TgsContact, Vec<TgsBody>) {
+fn friction_contact() -> (TgsContacts, Vec<TgsBody>) {
     let body = Body::rigid(
         Shape::Sphere { radius: 0.3 },
         2.0,
@@ -64,7 +68,8 @@ fn friction_contact() -> (TgsContact, Vec<TgsBody>) {
         1.0 / 60.0,
     );
     let tb = vec![TgsBody::from_body(&body)];
-    let c = TgsContact::new(
+    let mut c = TgsContacts::with_capacity(1);
+    c.push(
         0,
         None,
         DVec3::ZERO,
@@ -90,30 +95,37 @@ fn friction_contact() -> (TgsContact, Vec<TgsBody>) {
 fn clamp_friction_caps_at_the_final_normal_impulse() {
     // Above the cap: mu*jn = 0.5*2 = 1, |jt| = 3 along t1 -> clamped to 1.
     let (mut c, mut tb) = friction_contact();
-    c.jn = 2.0;
-    c.jt1 = 3.0;
-    c.clamp_friction(&mut tb);
-    assert!((c.jt1 - 1.0).abs() < 1e-12, "jt1 {}", c.jt1);
-    assert_eq!(c.jt2, 0.0);
+    c.normal[0].jn = 2.0;
+    c.friction[0].jt1 = 3.0;
+    c.normal[0].flags |= FLAG_JT_NONZERO;
+    clamp_friction(&mut c.normal[0], &mut c.friction[0], &mut tb);
+    assert!(
+        (c.friction[0].jt1 - 1.0).abs() < 1e-12,
+        "jt1 {}",
+        c.friction[0].jt1
+    );
+    assert_eq!(c.friction[0].jt2, 0.0);
     assert!(
         tb[0].vel.length_squared() > 0.0,
         "the undo impulse was not applied to the body"
     );
     // Below the cap: untouched, body unmoved.
     let (mut c, mut tb) = friction_contact();
-    c.jn = 2.0;
-    c.jt1 = 0.4;
-    c.clamp_friction(&mut tb);
-    assert_eq!(c.jt1, 0.4);
+    c.normal[0].jn = 2.0;
+    c.friction[0].jt1 = 0.4;
+    c.normal[0].flags |= FLAG_JT_NONZERO;
+    clamp_friction(&mut c.normal[0], &mut c.friction[0], &mut tb);
+    assert_eq!(c.friction[0].jt1, 0.4);
     assert_eq!(tb[0].vel, DVec3::ZERO);
     // No normal impulse: no friction can stand.
     let (mut c, mut tb) = friction_contact();
-    c.jn = 0.0;
-    c.jt1 = 3.0;
-    c.jt2 = -4.0;
-    c.clamp_friction(&mut tb);
+    c.normal[0].jn = 0.0;
+    c.friction[0].jt1 = 3.0;
+    c.friction[0].jt2 = -4.0;
+    c.normal[0].flags |= FLAG_JT_NONZERO;
+    clamp_friction(&mut c.normal[0], &mut c.friction[0], &mut tb);
     assert_eq!(
-        (c.jt1, c.jt2),
+        (c.friction[0].jt1, c.friction[0].jt2),
         (0.0, 0.0),
         "positive friction on zero normal"
     );
