@@ -155,12 +155,15 @@ impl ServerWorld {
 }
 
 impl ServerWorld {
-    /// Whether a thing reaching `radius` (m) across from `at` would be put down in a trunk
-    /// (a stump's, to its cut): refused, as a player cannot put a crate into a tree.
-    pub(super) fn clear_of_trunks(&self, at: DVec3, radius: f64) -> Result<(), String> {
-        let Some(forest) = self.trees.forest.as_ref() else {
-            return Ok(());
+    /// Standing trees about `at` within `radius` materialised as their rooted compounds
+    /// (GS-12): placement's overlap check reads a trunk through the world's contacts, the same
+    /// generic body/contact check as every other solid body, so the stem's shapes must stand
+    /// before the thing is put down (law 4: what is collided with is what is).
+    pub(super) fn materialise_trees_about(&mut self, at: DVec3, radius: f64) {
+        let Some(forest) = self.trees.forest.clone() else {
+            return;
         };
+        let mut ids: Vec<u64> = Vec::new();
         for cell in forest.cells_near(at, radius + 1.0) {
             let made;
             let trees = match self.trees.cells.get(&cell) {
@@ -171,21 +174,25 @@ impl ServerWorld {
                 }
             };
             for t in trees {
-                // Distance to the curved trunk itself: the point in the tree's
-                // leaned frame (the rooted stem's one transform, GS-9), measured
-                // from its centreline at that height (bow included).
+                if self.trees.down.contains_key(&t.id) {
+                    continue;
+                }
+                // Its trunk itself reaches the placement (a leaning or bowed trunk can from
+                // farther than its base): the grown stem's surface at the point's height.
                 let stem = forest.grow(t);
-                let leaned = super::tree_joints::leaned_of(forest, t);
+                let leaned = super::tree_joints::leaned_of(&forest, t);
                 let local = leaned.conjugate() * (at - t.base);
-                let top = self.trees.down.get(&t.id).copied().unwrap_or(stem.height);
-                let across = (local - stem.centreline_at(local.z)).length();
+                let top = stem.height;
+                let across = (local - stem.centreline_at(local.z.clamp(0.0, top))).length();
                 let r = stem.surface_radius(local.z.clamp(0.0, top));
                 if local.z > -radius && local.z < top + radius && across < r + radius {
-                    return Err("a tree stands there".into());
+                    ids.push(t.id);
                 }
             }
         }
-        Ok(())
+        for id in ids {
+            self.ensure_rooted(id);
+        }
     }
 }
 

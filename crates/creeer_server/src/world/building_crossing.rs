@@ -21,7 +21,7 @@ pub(in crate::world) enum Against {
     /// Another body.
     Part(EntityId),
     /// A standing tree's trunk.
-    Tree(u64),
+    Stem(creeer_net::entity::EntityId),
     /// Another member of the same built structure: its two members (elements).
     Itself(usize, usize),
 }
@@ -35,6 +35,9 @@ pub(in crate::world) struct Bar {
     pub(in crate::world) ends: (DVec3, DVec3),
     pub(in crate::world) frame: MemberFrame,
     pub(in crate::world) wood: String,
+    /// How thick it is along the fastener at the contact station regardless of frame (m): a
+    /// stem piece's sliced chord (GS-12); none: the frame's own thickness.
+    pub(in crate::world) chord: Option<f64>,
 }
 
 impl Bar {
@@ -52,6 +55,9 @@ impl Bar {
     /// How thick it is along `way` (m). Into the end of a member (a T-joint on a post's top),
     /// its length along its axis is available; across it, twice its section's reach.
     pub(in crate::world) fn thickness(&self, way: DVec3) -> f64 {
+        if let Some(chord) = self.chord {
+            return chord;
+        }
         if way.dot(self.axis()).abs() > 0.5 {
             (self.ends.1 - self.ends.0).length()
         } else {
@@ -152,6 +158,7 @@ impl ServerWorld {
                     round,
                 },
                 wood: g.wood,
+                chord: None,
             }]);
         }
         let s = &self.world.bodies[self.index(id).ok_or("it is gone")?].structure;
@@ -166,6 +173,7 @@ impl ServerWorld {
                     ends: (s.position[frame.a], s.position[frame.b]),
                     frame,
                     wood,
+                    chord: None,
                 })
             })
             .collect())
@@ -217,7 +225,7 @@ impl ServerWorld {
         let outside = self.touching_any(part, at).map(|(t, p)| {
             let against = match t {
                 super::tree_joints::Touched::Part(id) => Against::Part(id),
-                super::tree_joints::Touched::Tree(tree) => Against::Tree(tree),
+                super::tree_joints::Touched::Stem(tree) => Against::Stem(tree),
             };
             (against, p)
         });
@@ -281,7 +289,20 @@ impl ServerWorld {
                 };
                 (of(ea)?, of(eb)?)
             }
-            Against::Tree(_) => return Err("a tree is no part".into()),
+            Against::Stem(root) => {
+                let solid = self
+                    .solids
+                    .bodies
+                    .get(&root)
+                    .cloned()
+                    .ok_or("its stem piece is gone")?;
+                let mine = self.bars(part)?;
+                let mut stem = self.stem_bar(root, &solid)?;
+                let m = nearest(mine)?;
+                let approx = (stem.nearest(touch) - m.nearest(touch)).normalize_or(DVec3::Z);
+                stem.chord = Some(self.stem_thickness_along(&solid, root, touch, approx)?);
+                (m, stem)
+            }
         };
         let (_, pa, pb, way) = between(&a, &b, touch).ok_or("they do not cross there")?;
         let touch = pa + way * a.frame.reach(way);
@@ -299,7 +320,7 @@ impl ServerWorld {
         } else {
             true
         };
-        let (head, tail, on_head, on_tail, toward) = if a_first {
+        let (mut head, mut tail, on_head, on_tail, toward) = if a_first {
             (a, b, pa, pb, way)
         } else {
             (b, a, pb, pa, -way)
@@ -317,6 +338,23 @@ impl ServerWorld {
         } else {
             z
         };
+        // A stem piece's sliced thickness along the fastener as it finally runs (GS-12): the
+        // arm's chord was along an estimate, this is the law's.
+        if let Against::Stem(root) = against {
+            let solid = self
+                .solids
+                .bodies
+                .get(&root)
+                .cloned()
+                .ok_or("its stem piece is gone")?;
+            let station = touch;
+            let chord = self.stem_thickness_along(&solid, root, station, way)?;
+            if tail.id == root {
+                tail.chord = Some(chord);
+            } else if head.id == root {
+                head.chord = Some(chord);
+            }
+        }
         Ok(Crossing {
             head,
             tail,

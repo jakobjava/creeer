@@ -1,17 +1,12 @@
 //! Fastened to standing trees (G2.9, ADR-0033): a part (or a built structure) touching a
-//! standing tree's trunk is lashed, pegged or nailed to it as to another part. The tree is the
-//! other member: its wood the species' living wood, as thick as its stem there, its axis where
-//! the joint runs to. It does not bend (a limit): the joint is held fast to the world on the
-//! tree's axis (`Structure::fix_to`), as a post's soil springs are to the ground beside it.
-//!
-//! So nothing about it is kept beyond the structure: a node held fast on a tree's axis is a
-//! joint to that tree, through saves, pieces falling apart and nodes put in. When the tree is
-//! down its joints above the cut let go, and what they held falls.
+//! standing tree's trunk is lashed, pegged or nailed to it as to another part, through the
+//! stem solid as the other member (GS-12): its own wood, sliced along the fastener at the
+//! contact station, its ground end tied to the rooted stem body so severance rides with the
+//! fragment holding the fastener's anchor.
 
 use super::building::{NEAR, TOUCHING};
 use super::*;
-use creeer_building::fasteners::{Fastener, side};
-use creeer_building::law::Placement;
+use creeer_building::fasteners::Fastener;
 use creeer_math::glam::DQuat;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_sim::trees::{Forest, Standing, Tree};
@@ -32,7 +27,7 @@ const ABOUT: f64 = 2.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Touched {
     Part(EntityId),
-    Tree(u64),
+    Stem(creeer_net::entity::EntityId),
 }
 
 /// The points of segments `a` and `b` nearest each other (Ericson, *Real-Time Collision
@@ -71,7 +66,7 @@ pub(super) fn leaned_of(forest: &Forest, t: &Standing) -> DQuat {
 /// The point of standing tree `t`'s grown centreline at height `z` (m up the stem), in
 /// the world: the skeleton centreline the render draws and the rooted stem stands on,
 /// in its leaned frame at `t.base`.
-fn axis_at(t: &Standing, stem: &Tree, z: f64, leaned: DQuat) -> DVec3 {
+pub(super) fn axis_at(t: &Standing, stem: &Tree, z: f64, leaned: DQuat) -> DVec3 {
     t.base + leaned * stem.centreline_at(z)
 }
 
@@ -100,8 +95,7 @@ impl ServerWorld {
     }
 
     /// The standing tree whose trunk point `p` is on (its round segments as laid, on its
-    /// skeleton centreline as drawn), above its foot: the tree and its grown stem. The
-    /// across-distance is measured exactly as `clear_of_trunks` measures the same trunk.
+    /// skeleton centreline as drawn), above its foot: the tree and its grown stem.
     pub(super) fn trunk_at(&self, p: DVec3) -> Option<(Standing, Tree)> {
         let forest = self.trees.forest.as_ref()?;
         (self.trees_about(p).into_iter())
@@ -124,7 +118,11 @@ impl ServerWorld {
     /// round stem facing the part's axis where it comes nearest the stem's. (A touch's own point
     /// is no guide: a pole's side face leaning on a trunk's box presses at its patch's middle,
     /// found 0.8 m down from the pole's top that touched.)
-    pub(super) fn touching_tree(&self, part: EntityId, at: DVec3) -> Result<(u64, DVec3), String> {
+    pub(super) fn touching_tree(
+        &self,
+        part: EntityId,
+        at: DVec3,
+    ) -> Result<(creeer_net::entity::EntityId, DVec3), String> {
         let i = self.index(part).ok_or("that part is gone")?;
         let axes = self.part_axes(part)?;
         if self.trees.forest.is_none() {
@@ -143,7 +141,7 @@ impl ServerWorld {
                 trees.push((tree, stem));
             }
         }
-        let mut best: Option<(u64, DVec3, f64)> = None;
+        let mut best: Option<(creeer_net::entity::EntityId, DVec3, f64)> = None;
         let forest = self.trees.forest.as_ref().expect("trees checked above");
         for (tree, stem) in &trees {
             let leaned = leaned_of(forest, tree);
@@ -170,7 +168,10 @@ impl ServerWorld {
                     let on = on_axis + (p - on_axis).normalize_or_zero() * r;
                     let far = (on - at).length();
                     if far < NEAR && best.is_none_or(|b| far < b.2) {
-                        best = Some((tree.id, on, far));
+                        let root = self.trees.rooted.get(&tree.id).copied();
+                        if let Some(root) = root {
+                            best = Some((root, on, far));
+                        }
                     }
                 }
             }
@@ -200,9 +201,9 @@ impl ServerWorld {
     ) -> Result<(Touched, DVec3), String> {
         let near = |p: DVec3| (p - at).length();
         match (self.touching_part(part, at), self.touching_tree(part, at)) {
-            (Ok((_, p)), Ok((tree, q))) if near(q) < near(p) => Ok((Touched::Tree(tree), q)),
+            (Ok((_, p)), Ok((tree, q))) if near(q) < near(p) => Ok((Touched::Stem(tree), q)),
             (Ok((id, p)), _) => Ok((Touched::Part(id), p)),
-            (Err(_), Ok((tree, q))) => Ok((Touched::Tree(tree), q)),
+            (Err(_), Ok((tree, q))) => Ok((Touched::Stem(tree), q)),
             (Err(e), Err(_)) => Err(e),
         }
     }
@@ -221,7 +222,7 @@ impl ServerWorld {
             .filter_map(|(i, _)| {
                 let id = self.ids[i];
                 let (t, q) = self.touching_tree(id, at).ok()?;
-                (t == tree.id).then(|| (id, (q - at).length()))
+                (self.trees.rooted.get(&tree.id) == Some(&t)).then(|| (id, (q - at).length()))
             })
             .min_by(|x, y| x.1.total_cmp(&y.1))
             .map(|(id, _)| id)
@@ -231,68 +232,74 @@ impl ServerWorld {
     /// Fastens part `part` to standing tree `tree` where it touches it at `point`, with one of
     /// `fastener` driven through the part into the tree (or a lashing round both): the joint
     /// from the part's member there to the tree's axis, held fast to the world.
-    pub(super) fn fasten_to_tree(
+    pub(super) fn fasten_to_stem(
         &mut self,
         part: EntityId,
-        tree: u64,
+        root: creeer_net::entity::EntityId,
         point: DVec3,
         fastener: &Fastener,
     ) -> Result<(), String> {
         // Its solver made anew whether the joint is made or refused: the node put in where it
         // touches changes the structure (refused after it, the next step fell over, G2.10).
-        let joint = self.tree_joint(part, tree, point, fastener);
+        let tree = self
+            .solids
+            .stems
+            .get(&root)
+            .copied()
+            .ok_or("that tree is gone")?;
+        let rooted = self
+            .ensure_rooted(tree)
+            .ok_or("that tree is not materialised")?;
+        self.make_built(part)?;
+        let c = self.crossing(
+            None,
+            part,
+            super::building::crossing::Against::Stem(root),
+            point,
+        )?;
+        let law = self.crossing_law(&c, fastener, (1, 0.0))?;
         let i = self.index(part).ok_or("it is gone")?;
-        let body = &mut self.world.bodies[i];
-        if let Ok((node, axis, law)) = &joint {
-            body.structure.fix_to(*node, *axis, law);
+        let root_i = self.index(rooted).expect("rooted");
+        let count = self.world.bodies[i].structure.element_count();
+        let (node, _, _) = self.node_at(part, point, 0..count)?;
+        let p = self.world.bodies[i].structure.position[node];
+        let (standing2, stem2) = self.standing(tree).ok_or("that tree is down")?;
+        let forest2 = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
+        let leaned2 = leaned_of(&forest2, &standing2);
+        let z2 = (leaned2.conjugate() * (p - standing2.base)).z;
+        let axis = axis_at(
+            &standing2,
+            &stem2,
+            z2.clamp(0.05, stem2.height - 1e-9),
+            leaned2,
+        );
+        let ground = {
+            let body = &mut self.world.bodies[i];
+            let ground = body.structure.ground_node(axis);
+            body.structure.join(ground, node, &law);
+            body.structure
+                .set_support(ground, creeer_physics::structure::Support::Free);
+            ground
+        };
+        {
+            let body = &mut self.world.bodies[i];
+            body.solver = ImplicitSolver::new(&body.structure, Scheme::Newmark, DT, 1);
+            body.wake();
         }
-        body.solver = ImplicitSolver::new(&body.structure, Scheme::Newmark, DT, 1);
-        body.wake();
+        let tie = creeer_physics::world::joint::Joint::new(
+            &self.world,
+            ((i, ground), Some((root_i, 0))),
+            (axis, DVec3::X, DVec3::Y),
+            creeer_physics::world::joint::Kind::Fixed,
+        );
+        let mut tie = tie;
+        tie.collide = true;
+        self.world.join(tie);
         if let Some(r) = self.building.built.get_mut(&part) {
             r.woods
                 .resize(self.world.bodies[i].structure.element_count(), None);
         }
-        joint.map(|_| ())
-    }
-
-    /// Where a joint of `fastener` from part `part` (made a structure) to standing tree `tree`
-    /// at `point` goes: the part's node there, the point on the tree's axis it runs to, its law.
-    pub(super) fn tree_joint(
-        &mut self,
-        part: EntityId,
-        tree: u64,
-        point: DVec3,
-        fastener: &Fastener,
-    ) -> Result<(usize, DVec3, creeer_physics::structure::JointLaw), String> {
-        let (standing, stem) = self.standing(tree).ok_or("that tree is down")?;
-        let forest = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
-        let species = &forest.species[usize::from(standing.species)];
-        self.make_built(part)?;
-        let i = self.index(part).ok_or("it is gone")?;
-        let count = self.world.bodies[i].structure.element_count();
-        let (node, e, thick) = self.node_at(part, point, 0..count)?;
-        let p = self.world.bodies[i].structure.position[node];
-        let leaned = leaned_of(&forest, &standing);
-        let z = (leaned.conjugate() * (p - standing.base)).z;
-        let trunk = 2.0 * stem.surface_radius(z);
-        if !(0.05..stem.height).contains(&z) || trunk <= 0.0 {
-            return Err("not beside its stem".into());
-        }
-        let axis = axis_at(&standing, &stem, z, leaned);
-        let between = (p - axis).length();
-        let record = self.building.built.get(&part).ok_or("no record")?;
-        let mine = (record.woods.get(e).cloned().flatten()).ok_or("a joint is no part")?;
-        let sa = side(self.wood(&mine)?, thick)?;
-        // The living wood, as thick as the stem along the fastener (a lashing goes round it).
-        let sb = side(self.wood(&species.wood)?, trunk)?;
-        let at = Placement {
-            count: 1,
-            spread: 0.0,
-            contact: thick.min(trunk) * thick.min(trunk),
-        };
-        let materials = self.building.materials.as_ref().ok_or("no materials")?;
-        let law = fastener.law(materials, (&sa, &sb), &at, between)?;
-        Ok((node, axis, law))
+        Ok(())
     }
 
     /// The tree (standing or a stump) a node held fast at `p` is fixed to, if any.
@@ -310,11 +317,13 @@ impl ServerWorld {
         let forest = self.trees.forest.as_ref().expect("trees");
         (self.building.built.keys())
             .filter_map(|&id| {
-                let s = &self.world.bodies[self.index(id)?].structure;
+                let i = self.index(id)?;
+                let s = &self.world.bodies[i].structure;
                 (0..s.element_count())
                     .filter_map(|e| s.joint_ends(e))
                     .filter(|(a, _)| {
-                        s.held_fast(*a) && on_axis(forest, &tree, s.position[*a]).is_some()
+                        (s.held_fast(*a) || self.tied_tree(i, *a).is_some())
+                            && on_axis(forest, &tree, s.position[*a]).is_some()
                     })
                     .map(|(_, b)| (s.position[b] - at).length())
                     .fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| m.min(d))))
@@ -323,35 +332,5 @@ impl ServerWorld {
             .min_by(|x, y| x.1.total_cmp(&y.1))
             .map(|(id, _)| id)
             .ok_or_else(|| "nothing is fastened to the tree there".into())
-    }
-
-    /// Tree `t` down at `cut` (m up its stem): the joints fixed to it above the cut let go
-    /// (what they held falls; those below hold to its stump).
-    pub(super) fn let_go_of_tree(&mut self, t: &Standing, cut: f64) {
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
-        let built: Vec<EntityId> = self.building.built.keys().copied().collect();
-        for id in built {
-            let Some(i) = self.index(id) else { continue };
-            let s = &self.world.bodies[i].structure;
-            let held: Vec<usize> = (0..s.element_count())
-                .filter(|&e| {
-                    s.joint_ends(e).is_some_and(|(a, _)| {
-                        s.held_fast(a)
-                            && on_axis(&forest, t, s.position[a]).is_some_and(|z| z > cut)
-                    })
-                })
-                .collect();
-            if held.is_empty() {
-                continue;
-            }
-            let body = &mut self.world.bodies[i];
-            for e in held {
-                body.structure.sever(e);
-            }
-            body.solver.refactor(&body.structure);
-            body.wake();
-        }
     }
 }

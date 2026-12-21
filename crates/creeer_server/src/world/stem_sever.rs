@@ -42,8 +42,6 @@ impl ServerWorld {
         };
         self.trees.log.push(tree);
         self.trees.rooted_cut.remove(&tree);
-        // What was fastened to it above the cut lets go (G2.9).
-        self.let_go_of_tree(standing, cut_z);
         // The hinge pair arrives in stem-frame coordinates (the frame the
         // section was sliced in); the stem piece frame may have been
         // recentred by a commit, so carry both into the piece frame, where
@@ -226,6 +224,9 @@ impl ServerWorld {
             self.world.let_pass(a, b);
             self.trees.severed_pairs.insert((stem_id, root), self.tick);
         }
+        // Fastenings to the tree follow the fragment holding their anchor (GS-12): above the
+        // sever plane they ride the falling compound, below it they stay held on the stump.
+        self.rider_tree_fastenings(standing, porigin, pturn, pivot3, normal, stem_id);
         if hinge.is_some() {
             let across_stem = DVec3::new(-toward2.y, toward2.x, 0.0);
             let across_piece = inv * (leaned_turn * across_stem);
@@ -247,6 +248,106 @@ impl ServerWorld {
                 .insert(stem_id, (pivot3 - shift, across_piece));
             if let Some(strength) = hinge_strength {
                 self.trees.hinged_strength.insert(stem_id, strength);
+            }
+        }
+    }
+}
+
+impl ServerWorld {
+    /// Fastenings anchored in standing tree `tree`'s stem follow the fragment holding their
+    /// anchor through the sever plane (`pivot3`, `normal` in the root piece frame, GS-12):
+    /// above it each joint's ground node is freed from the world and tied to the falling
+    /// compound `butt`'s body, so what it held rides the fall; below it the world anchor
+    /// holds on the clamped stump emergently. The old height rule (`let_go_of_tree`) is gone.
+    fn rider_tree_fastenings(
+        &mut self,
+        standing: &creeer_sim::trees::Standing,
+        porigin: DVec3,
+        pturn: creeer_math::glam::DQuat,
+        pivot3: DVec3,
+        normal: DVec3,
+        butt: EntityId,
+    ) {
+        let plane_at = porigin + pturn * pivot3;
+        let plane_n = pturn * normal;
+        let Some(butt_i) = self.index(butt) else {
+            return;
+        };
+        let root = match self.trees.rooted.get(&standing.id) {
+            Some(&r) => r,
+            None => return,
+        };
+        let root_i = match self.index(root) {
+            Some(i) => i,
+            None => return,
+        };
+        let count = self.world.joints().len();
+        let mut above: Vec<(usize, bool, DVec3, usize)> = Vec::new();
+        for k in 0..count {
+            let j = &self.world.joints()[k];
+            let root_side_a = j.a.0 == root_i;
+            let root_side_b = j.b.is_some_and(|(b, _)| b == root_i);
+            if !root_side_a && !root_side_b {
+                continue;
+            }
+            let (part_i, part_node, at_side_a) = if root_side_a {
+                match j.b {
+                    Some((i, n)) => (i, n, false),
+                    None => continue,
+                }
+            } else {
+                (j.a.0, j.a.1, true)
+            };
+            let Some(body) = self.world.bodies.get(part_i) else {
+                continue;
+            };
+            let s = &body.structure;
+            let q = s.orientation[part_node];
+            let local = if at_side_a { j.at_a } else { j.at_b };
+            let anchor = s.position[part_node] + q * local;
+            if plane_n.dot(anchor - plane_at) < 0.0 {
+                continue;
+            }
+            above.push((k, root_side_a, anchor, part_i));
+        }
+        let parts: Vec<usize> = above.iter().map(|a| a.3).collect();
+        for (k, root_side_a, world_at, _part_i) in above {
+            let butt_node = {
+                let j = &self.world.joints()[k];
+                if root_side_a {
+                    j.a.1
+                } else {
+                    j.b.map_or(0, |(_, n)| n)
+                }
+            };
+            let (butt_pos, butt_q) = {
+                let s = &self.world.bodies[butt_i].structure;
+                (s.position[butt_node], s.orientation[butt_node])
+            };
+            let local = butt_q.conjugate() * (world_at - butt_pos);
+            let frame = butt_q.conjugate();
+            let j = self.world.joint_mut(k);
+            if root_side_a {
+                j.a = (butt_i, butt_node);
+                j.at_a = local;
+                j.frame_a = frame;
+            } else {
+                j.b = Some((butt_i, butt_node));
+                j.at_b = local;
+                j.frame_b = frame;
+            }
+            j.multipliers = creeer_physics::world::joint::Multipliers::default();
+            j.applied = creeer_physics::world::joint::Applied(DVec3::ZERO);
+        }
+        let mut woken: Vec<usize> = Vec::new();
+        for part_i in parts {
+            if !woken.contains(&part_i) {
+                woken.push(part_i);
+            }
+        }
+        for i in woken {
+            if let Some(body) = self.world.bodies.get_mut(i) {
+                body.wake();
             }
         }
     }

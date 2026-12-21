@@ -22,6 +22,31 @@ const BLOWS_KEPT: usize = 64;
 const FULL_GRIP: f64 = 12.0;
 
 impl ServerWorld {
+    /// The point of part `part`'s member nearest `at` (m, world): where the fastener would
+    /// leave it.
+    fn member_point(&self, part: EntityId, at: DVec3) -> Result<DVec3, String> {
+        let i = self.index(part).ok_or("it is gone")?;
+        let s = &self.world.bodies[i].structure;
+        let mut best: Option<(DVec3, f64)> = None;
+        for e in 0..s.element_count() {
+            let Some((a, b, _)) = s.member(e) else {
+                continue;
+            };
+            let (pa, pb) = (s.position[a], s.position[b]);
+            let d = pb - pa;
+            let t =
+                ((at - pa).dot(d) / d.length_squared().clamp(1e-12, f64::INFINITY)).clamp(0.0, 1.0);
+            let p = pa + d * t;
+            let off = (p - at).length();
+            if best.is_none_or(|(_, o)| off < o) {
+                best = Some((p, off));
+            }
+        }
+        best.map(|(p, _)| p).ok_or("no member there".into())
+    }
+}
+
+impl ServerWorld {
     /// The point where part `id` touches another part nearest `at` (any distance along it), or
     /// where two of its own members touch near `at`: a part in the hands is nailed where it
     /// rests against what it is held to.
@@ -50,7 +75,7 @@ impl ServerWorld {
         at: DVec3,
     ) -> Result<Option<Crossing>, String> {
         match self.touching_at(part, at)? {
-            (Against::Tree(_), _) => Ok(None),
+            (Against::Stem(_), _) => Ok(None),
             (against, touch) => self.crossing(Some(by), part, against, touch).map(Some),
         }
     }
@@ -109,8 +134,33 @@ impl ServerWorld {
         at: DVec3,
     ) -> Result<(creeer_building::law::Side, creeer_building::law::Side), String> {
         let Some(c) = self.crossing_at(by, part, at)? else {
+            // To a standing tree's stem: the part's side as it is, the stem piece's own wood
+            // as thick as it is along the fastener at the contact station (GS-12) — never a
+            // fixed 0.3 m of the part's wood.
             let (wa, ta) = self.side_at(part, at)?;
-            return Ok((side(self.wood(&wa)?, ta)?, side(self.wood(&wa)?, 0.3)?));
+            let tree = match self.touching_at(part, at).map(|(a, _)| a) {
+                Ok(Against::Stem(tree)) => tree,
+                _ => {
+                    let (wa, ta) = self.side_at(part, at)?;
+                    return Ok((side(self.wood(&wa)?, ta)?, side(self.wood(&wa)?, ta)?));
+                }
+            };
+            let solid = self
+                .solids
+                .bodies
+                .get(&tree)
+                .cloned()
+                .ok_or("its stem piece is gone")?;
+            let (_, q) = self.touching_tree(part, at)?;
+            let m = self.member_point(part, at)?;
+            // The fastener's way: from the part's member where it meets the trunk contact (a
+            // lashing round the trunk included) across into the stem.
+            let way = (q - m).normalize_or(DVec3::Z);
+            let thick = self.stem_thickness_along(&solid, tree, q, way)?;
+            return Ok((
+                side(self.wood(&wa)?, ta)?,
+                side(self.wood(&solid.material)?, thick)?,
+            ));
         };
         let (th, tt) = c.thicknesses();
         Ok((

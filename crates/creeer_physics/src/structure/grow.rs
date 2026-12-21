@@ -179,6 +179,27 @@ impl Structure {
     /// Holds node `node` to the world at `at` by a joint of law `law`: a node held fast there,
     /// joined to it as the node lies now (a post's ground beside it; G2.9, a standing tree's
     /// axis, the tree taken as not bending). Returns the joint's index.
+    /// A node held at `at` (m, world): the ground end of a fastener, as [`fix_to`] makes one,
+    /// without the joint or the world-held support (GS-12: the caller ties it to what it
+    /// fastens to). Returns its id.
+    pub fn ground_node(&mut self, at: creeer_math::glam::DVec3) -> NodeId {
+        use creeer_math::glam::{DMat3, DQuat, DVec3};
+        let ground = self.node_count();
+        self.position.push(at);
+        self.orientation.push(DQuat::IDENTITY);
+        self.velocity.push(DVec3::ZERO);
+        self.angular_velocity.push(DVec3::ZERO);
+        self.load.push(DVec3::ZERO);
+        self.torque.push(DVec3::ZERO);
+        self.drag.push(0.0);
+        self.rest.push(at);
+        self.mass.push(1.0);
+        self.inertia.push(DMat3::IDENTITY * 0.01);
+        self.free_translation.push(DVec3::ZERO);
+        self.free_rotation.push(DVec3::ZERO);
+        ground
+    }
+
     pub fn fix_to(&mut self, node: NodeId, at: creeer_math::glam::DVec3, law: &JointLaw) -> usize {
         use creeer_math::glam::{DMat3, DVec3};
         let ground = self.node_count();

@@ -35,7 +35,7 @@ impl ServerWorld {
         let mut springs = Vec::new();
         for n in 0..s.node_count() {
             let p = s.position[n];
-            if s.held_fast(n) {
+            if s.held_fast(n) || self.tied_tree(i, n).is_some() {
                 continue;
             }
             let Some((soil, depth, up)) = self.soil_at(p) else {

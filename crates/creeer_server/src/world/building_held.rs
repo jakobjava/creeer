@@ -53,7 +53,7 @@ impl ServerWorld {
         let centre = self.world.bodies[i].structure.position[0];
         let s = &self.world.bodies[b].structure;
         let Some(node) = (0..s.node_count())
-            .filter(|&n| !s.held_fast(n))
+            .filter(|&n| !s.held_fast(n) && self.tied_tree(b, n).is_none())
             .min_by(|&m, &n| {
                 (s.position[m] - held)
                     .length()

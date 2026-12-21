@@ -183,7 +183,7 @@ impl ServerWorld {
             }
             Command::Kit { item, at } => {
                 within(*at)?;
-                self.clear_of_trunks(*at, 0.3)?;
+                self.materialise_trees_about(*at, 0.5);
                 self.drop_kit(*item, *at)?;
             }
             Command::HandTool { tool } => {
@@ -191,7 +191,7 @@ impl ServerWorld {
             }
             Command::Crate(at) => {
                 within(*at)?;
-                self.clear_of_trunks(*at, 0.71)?;
+                self.materialise_trees_about(*at, 0.71);
                 let mut body = Body::rigid(
                     Shape::Box {
                         half: DVec3::splat(0.5),
@@ -207,7 +207,7 @@ impl ServerWorld {
             }
             Command::Box(at) => {
                 within(*at)?;
-                self.clear_of_trunks(*at, 0.29)?;
+                self.materialise_trees_about(*at, 0.29);
                 // As the play scene's: 0.4 m of wood, 15 kg (G1.4f: one to carry).
                 let half = DVec3::splat(0.2);
                 let mut body = Body::rigid(Shape::Box { half }, 15.0, *at, DT);
@@ -217,14 +217,14 @@ impl ServerWorld {
             }
             Command::Ball(at) => {
                 within(*at)?;
-                self.clear_of_trunks(*at, 0.4)?;
+                self.materialise_trees_about(*at, 0.4);
                 let mut body = Body::rigid(Shape::Sphere { radius: 0.4 }, 300.0, *at, DT);
                 self.tag_surface(&mut body, "granite");
                 self.add(body, None);
             }
             Command::Frame(at) => {
                 within(*at)?;
-                self.clear_of_trunks(*at, 1.5)?;
+                self.materialise_trees_about(*at, 1.5);
                 self.add(frame(*at, self.items.densities.as_ref()), None);
             }
             Command::Powerhouse(at) => {
