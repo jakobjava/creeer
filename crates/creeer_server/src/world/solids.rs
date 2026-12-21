@@ -37,6 +37,15 @@ pub(super) struct NodeBond {
     pub(super) over_ticks: u32,
     /// The branch base radius the section (A, W) is sized on (m).
     pub(super) base_radius: f64,
+    /// Effective aerodynamic drag area carried at this bond (m²): the branch's
+    /// foliage share of its crown's still-air outline area times the species'
+    /// crown drag, scaled by the sim's fixed drag coefficient so the sim's
+    /// `F = ½·AIR·C_d·drag_area·|v|²` (creeer_sim::solid::bonds_load
+    /// `compound_load`) reproduces the species' own
+    /// `F = ½·AIR·drag·outline_area·|v|²` (trees.rs `wind_on_crown`) exactly.
+    /// Wind takes hold at the branch piece's centre; zero where the bond
+    /// carries no foliage or drag geometry (a bare structural piece).
+    pub(super) drag_area: f64,
 }
 
 /// A compound's cached measures for the severance tick (root frame):

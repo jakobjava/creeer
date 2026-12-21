@@ -21,7 +21,8 @@ impl Save {
             + u64::from(!self.mech.is_empty())
             + u64::from(!self.solids.is_empty())
             + u64::from(!self.hearths.is_empty())
-            + u64::from(!self.slid_partners.is_empty());
+            + u64::from(!self.slid_partners.is_empty())
+            + u64::from(!self.bond_drags.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -81,6 +82,9 @@ impl Save {
         if !self.slid_partners.is_empty() {
             section(&mut w, b"HTID", &slid_partners_bytes(&self.slid_partners));
         }
+        if !self.bond_drags.is_empty() {
+            section(&mut w, b"BDRA", &bond_drags_bytes(&self.bond_drags));
+        }
         w.finish()
     }
 
@@ -110,6 +114,34 @@ fn slid_partners_bytes(pairs: &[(u32, Vec<u32>)]) -> Vec<u8> {
         }
     }
     w.finish()
+}
+
+/// Each node bond's wind drag area as `BDRA` section bytes: per bond its stem and branch
+/// entity ids and the drag area m² (sorted as the bonds are, by (stem, branch)).
+fn bond_drags_bytes(drags: &[(u32, u32, f64)]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.varint(drags.len() as u64);
+    for (stem, branch, area) in drags {
+        w.u32(*stem);
+        w.u32(*branch);
+        w.f64(*area);
+    }
+    w.finish()
+}
+
+/// Reads `BDRA` section bytes back.
+pub(super) fn bond_drags_from(bytes: &[u8]) -> Result<Vec<(u32, u32, f64)>, DecodeError> {
+    let mut r = Reader::new(bytes);
+    let n = r.count(1)?;
+    let mut drags = Vec::with_capacity(n.min(4096));
+    for _ in 0..n {
+        let stem = r.u32()?;
+        let branch = r.u32()?;
+        let area = r.finite()?;
+        drags.push((stem, branch, area));
+    }
+    r.end()?;
+    Ok(drags)
 }
 
 /// Reads `HTID` section bytes back.
@@ -145,10 +177,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut soli = None;
     let mut hots = None;
     let mut htid = None;
+    let mut bdra = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
-        let body = r.bytes_with_length()?;
-        match &tag {
+        let body = r.bytes_with_length()?;        match &tag {
             b"META" => meta = Some(body),
             b"EDIT" => edits = Some(body),
             b"WRLD" => world = Some(body),
@@ -166,6 +198,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"SOLI" => soli = Some(body),
             b"HOTS" => hots = Some(body),
             b"HTID" => htid = Some(body),
+            b"BDRA" => bdra = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -178,11 +211,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let edits = Edits::from_bytes(edits.ok_or_else(|| missing("EDIT"))?)
         .map_err(|e| SaveError::Damaged(e.0))?;
     let mut world = World::from_bytes_of(world.ok_or_else(|| missing("WRLD"))?, version)?;
-    let mut e = Reader::new(ents.ok_or_else(|| missing("ENTS"))?);
-    let entities = (0..e.count(5)?)
+    let mut e = Reader::new(ents.ok_or_else(|| missing("ENTS"))?);    let entities = (0..e.count(5)?)
         .map(|_| {
             let id = e.u32()?;
-            Ok((id, e.get::<Option<String>>()?))
+            let pl = e.get::<Option<String>>()?;            Ok((id, pl))
         })
         .collect::<Result<Vec<_>, DecodeError>>()?;
     e.end()?;
@@ -204,12 +236,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut water = Vec::new();
     if let Some(body) = surr {
         let mut s = Reader::new(body);
-        for _ in 0..s.count(8)? {
-            water.push(s.f64()?);
+        let nw = s.count(8)?;        for _ in 0..nw {
+            let v = s.f64()?;            water.push(v);
         }
-        s.end()?;
-    }
-    let machines = match mach {
+        s.end()?;    }    let machines = match mach {
         Some(bytes) => machines::machines_from(bytes)?,
         None => Vec::new(),
     };
@@ -224,9 +254,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let items = item.map_or_else(
         || Ok(SavedItems::default()),
         |bytes| items::items_from(bytes, version),
-    )?;
-    let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
-    let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
+    )?;    let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;    let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
     let mech = mech_sec.map_or_else(
         || Ok(SavedMech::default()),
@@ -247,6 +275,10 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     // section and load with the gate open (they never gated; the limit is the ADR's).
     let slid_partners = match htid {
         Some(b) => io::slid_partners_from(b)?,
+        None => Vec::new(),
+    };
+    let bond_drags = match bdra {
+        Some(b) => io::bond_drags_from(b)?,
         None => Vec::new(),
     };
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
@@ -276,5 +308,6 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         solids,
         hearths,
         slid_partners,
+        bond_drags,
     })
 }

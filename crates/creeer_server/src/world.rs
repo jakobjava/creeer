@@ -288,6 +288,8 @@ mod server_world;
 pub mod site;
 mod solid_tick;
 #[cfg(test)]
+mod solid_tick_wind_tests;
+#[cfg(test)]
 mod solid_wire_tests;
 mod solids;
 mod solids_sever;

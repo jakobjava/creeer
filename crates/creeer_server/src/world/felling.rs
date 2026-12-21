@@ -16,6 +16,10 @@ use creeer_sim::trees::{Tree, spine};
 /// Wood chips lie loose, about a third solid; their pieces are a few centimetres.
 const CHIPS_SOLID: f64 = 0.35;
 const CHIP: f64 = 0.03;
+/// The sim's fixed wind drag coefficient (creeer_sim::solid::bonds_load
+/// `WIND_DRAG_COEFF`, private there; restated here with its value so the
+/// bond drag areas fold the species' crown drag onto it, LAWS 12 mirror).
+const SIM_WIND_DRAG_COEFF: f64 = 0.35;
 
 impl ServerWorld {
     /// Avatar `by` strikes standing tree `tree` at the aimed point `target.at`, along
@@ -128,6 +132,27 @@ impl ServerWorld {
         let species = &forest.species[usize::from(species_idx)];
         let law = self.workpiece_law(&species.wood);
         let back = root_turn.conjugate();
+        // Wind drag (GS-10): each branch bond carries its foliage share of the
+        // species crown's still-air outline area times the species' crown drag
+        // (trees.rs `wind_on_crown`: F = ½·AIR·drag·outline·length·widest·|v|·v
+        // at crown_base + length/2), scaled onto the sim's fixed drag
+        // coefficient so `compound_load`'s F = ½·AIR·C_d·drag_area·|v|² equals
+        // `wind_on_crown`'s species for species (no new wind constant, LAWS 2).
+        let crown = species.crown;
+        let outline = match crown.outline {
+            creeer_sim::trees::species::Outline::Cone => 1.0,
+            creeer_sim::trees::species::Outline::Paraboloid => 4.0 / 3.0,
+            creeer_sim::trees::species::Outline::Ellipsoid => std::f64::consts::FRAC_PI_2,
+        };
+        let widest = crown.radius.0 + crown.radius.1 * grown.dbh;
+        let length = (grown.height - grown.crown_base).max(0.0);
+        let crown_area = crown.drag * outline * length * widest / SIM_WIND_DRAG_COEFF;
+        let tree_foliage: f64 = grown
+            .nodes
+            .iter()
+            .flat_map(|n| n.branches.iter())
+            .map(|b| b.foliage)
+            .sum();
         for &(k, b) in kept {
             let branch = &grown.nodes[k].branches[b];
             let base_world = origin + turn_world * grown.centreline_at(grown.nodes[k].z);
@@ -153,6 +178,18 @@ impl ServerWorld {
             // Junction break stress: the branch wood's bending strength along its own
             // grain, from the material law (no constant in code).
             let break_stress = law.as_ref().map_or(f64::INFINITY, |law| law.f_m_par);
+            // The bond's drag area: its foliage share of the crown's outline area
+            // (pipe-model foliage share, grow.rs) folded onto the sim coefficient.
+            let share = if tree_foliage > 0.0 {
+                (branch.foliage / tree_foliage).max(0.0)
+            } else {
+                0.0
+            };
+            let drag_area = if crown_area.is_finite() && crown_area >= 0.0 {
+                crown_area * share
+            } else {
+                0.0
+            };
             let bond = super::solids::NodeBond {
                 stem: root_id,
                 branch: branch_id,
@@ -162,6 +199,7 @@ impl ServerWorld {
                 break_stress,
                 over_ticks: 0,
                 base_radius: r_base,
+                drag_area,
             };
             self.solids.bonds.push(bond);
         }

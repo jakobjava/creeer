@@ -156,6 +156,11 @@ pub struct Save {
     /// its dissipated work in the surfaces until the pair separates (`world/heat_inward.rs`);
     /// older saves carry none and load cold-gated.
     pub slid_partners: Vec<(u32, Vec<u32>)>,
+    /// Each node bond's wind drag area (optional `BDRA` section, additive): (stem entity,
+    /// branch entity, drag area m²) kept so a reloaded bonded crown re-prices wind with the
+    /// drag areas its bonds were born with; older saves carry none and load cold-gated
+    /// (their bonds price wind at zero drag until re-born).
+    pub bond_drags: Vec<(u32, u32, f64)>,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -226,6 +231,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         solids: SavedSolids::default(),
         hearths: Vec::new(),
         slid_partners: Vec::new(),
+        bond_drags: Vec::new(),
     })
 }
 

@@ -113,6 +113,7 @@ pub(super) fn stage_compound(
             break_stress: f64::INFINITY,
             over_ticks: 0,
             base_radius: extra.base_radius,
+            drag_area: 0.0,
         });
         ids.push(pid);
     }
