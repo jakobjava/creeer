@@ -44,6 +44,10 @@
 //! `creeer_client --cog` starts at the cog bench (G3.1 phase 2 step 3; `cog_site.rs`): a
 //! creative game whose world is the staged bench `creeer_server::play::cog` makes ready, the
 //! player at its front looking at the clamped blank.
+//!
+//! `creeer_client --forge-preview` starts at the raw-matter G3.3 forge clearing
+//! (`forge_site.rs`): stone/clay hearth pieces, charcoal, ore, crucible, moulds, bellows raw
+//! parts, steel striker, chert cobble and dry tinder — zero magic boxes.
 
 mod action_wheel;
 mod animate;
@@ -73,6 +77,7 @@ mod draft_ui;
 mod drive_bench;
 mod fastening;
 mod fly_camera;
+mod forge_site;
 mod golden;
 mod gpu_passes;
 mod ground_cover;
@@ -312,6 +317,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None if args.iter().any(|a| a == "--bridge") => app::Start::Bridge,
         None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
         None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
+        None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;

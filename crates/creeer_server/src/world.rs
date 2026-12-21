@@ -187,6 +187,9 @@ mod drag;
 #[cfg(test)]
 mod drag_tests;
 mod felling;
+pub mod forge_preview;
+#[cfg(test)]
+mod forge_preview_tests;
 mod friction_heat;
 mod grip_told;
 #[cfg(test)]

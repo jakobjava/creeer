@@ -281,3 +281,7 @@ impl ServerWorld {
         (spawned.iter().filter(|e| e.is_some()).count(), DVec3::ZERO)
     }
 }
+
+#[cfg(test)]
+#[path = "solid_persist_roundtrip_tests.rs"]
+mod solid_persist_roundtrip_tests;

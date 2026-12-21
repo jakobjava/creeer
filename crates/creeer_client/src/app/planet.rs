@@ -15,6 +15,7 @@ pub(crate) enum Start {
     Bridge,
     Mech,
     Cog,
+    Forge,
 }
 
 const BACK: &str = "Back to the tech sandbox";
@@ -40,12 +41,12 @@ impl Running {
             Start::Demo => Ok(()),
             Start::Connect(server, name) => self.enter_connected(server, &name),
             Start::Bridge => self.enter_bridge(),
-            Start::Mech => {
-                let (view, cam) = crate::bridge_site::mech_view()?;
-                self.enter_site(view, cam, "Creëer: mechanical showcase");
-                Ok(())
-            }
+            Start::Mech => crate::bridge_site::mech_view()
+                .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
             Start::Cog => self.enter_cog(),
+            Start::Forge => crate::forge_site::view().map(|(v, s)| {
+                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing");
+            }),
         };
         self.screen.back = None;
         started
@@ -53,20 +54,15 @@ impl Running {
 
     /// Opens the bridge site (G2.11, ADR-0039).
     pub(super) fn enter_bridge(&mut self) -> Result<(), String> {
-        let (view, site) = crate::bridge_site::view()?;
-        self.enter_site(
-            view,
-            crate::bridge_site::camera(&site),
-            "Creëer: the bridge site",
-        );
+        let (v, s) = crate::bridge_site::view()?;
+        self.enter_site(v, crate::bridge_site::camera(&s), "Creëer: the bridge site");
         Ok(())
     }
 
     /// Opens the cog bench (G3.1 phase 2 step 3) by hand, fresh and unsaved.
     pub(super) fn enter_cog(&mut self) -> Result<(), String> {
-        let (view, site) = crate::cog_site::view()?;
-        let cam = crate::cog_site::camera(&site);
-        self.enter_site(view, cam, "Creëer: the cog bench");
+        let (v, s) = crate::cog_site::view()?;
+        self.enter_site(v, crate::cog_site::camera(&s), "Creëer: the cog bench");
         Ok(())
     }
 
