@@ -83,8 +83,9 @@ its exact `PartSolid` solid and maps it into the body node-0 frame. The mapping,
 section's width axis), `+Y` its z, origin the part's birth start (the start node back by
 `origin_z` along the chord, the codebase convention `contact_work/resolve.rs`); then node-0
 local by the node-0 turn.
-Multi-part structures (fastened trusses, severed pieces) measure as no single board and form no
-chamber. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
+Multi-part structures (fastened trusses, matter cut into several parts) measure as no single
+board and form no chamber; a single-part severed piece keeps its birth coordinates offset by
+`origin_z` back along the chord and measures correctly. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
 boards form, pump by hand with positive nozzle flow, and unform when bag or nozzle go; unhinged
 boards and a boreless stick nozzle form no chamber; a nailed truss measures as no single board
 slab).
