@@ -294,7 +294,83 @@ impl ServerWorld {
             self.world.join(joint);
         }
         self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
+        self.re_point_fastener_ties(root, &frag_info, &shifts, &frag_pids, root_origin, root_turn);
         self.world.wake_near(old_pos, 2.0);
         built
     }
 }
+
+impl ServerWorld {
+    /// Fastenings tied to rooted `root`'s body follow the fragment holding their anchor through
+    /// a strike-commit sever (GS-12): fragment 0 keeps the old body slot, the others take their
+    /// fragment's new body; an anchor in dust lays nothing (the fragment's chips carry it).
+    fn re_point_fastener_ties(
+        &mut self,
+        root: EntityId,
+        frag_info: &[(Vec<DVec3>, f64)],
+        shifts: &[DVec3],
+        frag_pids: &[EntityId],
+        root_origin: DVec3,
+        root_turn: creeer_math::glam::DQuat,
+    ) {
+        let Some(root_i) = self.index(root) else {
+            return;
+        };
+        let count = self.world.joints().len();
+        let mut hits: Vec<(usize, DVec3)> = Vec::new();
+        for k in 0..count {
+            let j = &self.world.joints()[k];
+            let root_side_a = j.a.0 == root_i;
+            let root_side_b = j.b.is_some_and(|(b, _)| b == root_i);
+            if !root_side_a && !root_side_b {
+                continue;
+            }
+            let (part_i, part_node, at_side_a) = if root_side_a {
+                match j.b {
+                    Some((i, n)) => (i, n, false),
+                    None => continue,
+                }
+            } else {
+                (j.a.0, j.a.1, true)
+            };
+            let Some(body) = self.world.bodies.get(part_i) else {
+                continue;
+            };
+            let s = &body.structure;
+            let q = s.orientation[part_node];
+            let local = if at_side_a { j.at_a } else { j.at_b };
+            let anchor = s.position[part_node] + q * local;
+            hits.push((k, anchor));
+        }
+        for (k, anchor) in hits {
+            let j = &self.world.joints()[k];
+            let root_side_a = j.a.0 == root_i;
+            let root_node = if root_side_a { j.a.1 } else { j.b.map_or(0, |(_, n)| n) };
+            let anchor_local = root_turn.conjugate() * (anchor - root_origin);
+            let fi = containing(frag_info, anchor_local);
+            if fi == 0 {
+                continue;
+            }
+            let target = frag_pids[fi];
+            let Some(ti) = self.index(target) else {
+                continue;
+            };
+            let origin = root_origin + root_turn * shifts[fi];
+            let local_at = root_turn.conjugate() * (anchor - origin);
+            let frame = root_turn.conjugate();
+            let jm = self.world.joint_mut(k);
+            if root_side_a {
+                jm.a = (ti, root_node);
+                jm.at_a = local_at;
+                jm.frame_a = frame;
+            } else {
+                jm.b = Some((ti, root_node));
+                jm.at_b = local_at;
+                jm.frame_b = frame;
+            }
+            jm.multipliers = creeer_physics::world::joint::Multipliers::default();
+            jm.applied = creeer_physics::world::joint::Applied(DVec3::ZERO);
+        }
+    }
+}
+
