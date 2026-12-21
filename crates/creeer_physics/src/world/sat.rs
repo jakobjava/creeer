@@ -79,6 +79,8 @@ impl OrientedBox {
 }
 
 /// Contacts between box A and box B whose gap is below `margin`.
+/// Test entry (the pair loop goes through the inner path with scratch passed down).
+#[allow(dead_code)]
 pub fn box_box(
     pose_a: Pose,
     half_a: DVec3,

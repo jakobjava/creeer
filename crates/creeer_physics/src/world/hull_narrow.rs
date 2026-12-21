@@ -191,6 +191,8 @@ pub(super) fn patch(
 
 /// A hull (A) against the solid below the plane n·x = offset: every face turned towards the
 /// plane with a corner within `margin` of it is a patch (as a box's, `narrow::box_plane`).
+/// Test entry (the pair loop goes through the inner path with scratch passed down).
+#[allow(dead_code)]
 pub fn hull_plane(
     pose: Pose,
     hull: &Hull,
@@ -236,6 +238,8 @@ pub(in crate::world) fn hull_plane_inner(
 
 /// A ball (centre `c`, A) against a hull: the hull's closest point, or, from inside, the
 /// nearest face. The hull touches with a face, an edge or a corner.
+/// Test entry (the pair loop goes through the inner path with scratch passed down).
+#[allow(dead_code)]
 pub fn sphere_hull(c: DVec3, radius: f64, pose: Pose, hull: &Hull, margin: f64) -> Vec<RawContact> {
     crate::world::scratch::with(|s| sphere_hull_inner(c, radius, pose, hull, margin, s))
 }

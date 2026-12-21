@@ -25,8 +25,6 @@ pub(super) struct Scratch {
     pub found: Vec<crate::world::hull_sat::Pressing>,
     /// Both hulls' edges' quantities (`hull_sat::edge_query`).
     pub edges: [Vec<EdgeBits>; 2],
-    /// A polygon clipped by one side plane (`clip_by_into`'s output).
-    pub clipped: Vec<DVec3>,
 }
 
 impl Scratch {
@@ -39,7 +37,6 @@ impl Scratch {
             order: Vec::new(),
             found: Vec::new(),
             edges: [Vec::new(), Vec::new()],
-            clipped: Vec::new(),
         }
     }
 }
@@ -51,7 +48,8 @@ std::thread_local! {
 }
 
 /// Whether the narrowphase allocates fresh buffers per call (the old behaviour), for tests
-/// that compare the reused buffers against it.
+/// that compare the reused buffers against it (used by `contact::reuse_tests`).
+#[allow(dead_code)]
 pub(super) fn set_fresh(fresh: bool) {
     FRESH.with(|f| f.set(fresh));
 }

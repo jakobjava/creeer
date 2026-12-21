@@ -138,7 +138,7 @@ pub(super) fn with_static_inner(
                 length,
             },
             _,
-        ) => cylinder_static_inner(a, *center, *rotation, *radius, *length, margin, s),
+        ) => cylinder_static(a, *center, *rotation, *radius, *length, margin, s),
     }
 }
 
@@ -149,17 +149,6 @@ pub(super) fn with_static_inner(
 /// point: where the shapes meet at a point or cross at an angle, which is how a pole leans
 /// on a trunk.
 fn cylinder_static(
-    a: (Pose, &Shape),
-    center: DVec3,
-    rotation: DQuat,
-    radius: f64,
-    length: f64,
-    margin: f64,
-) -> Vec<RawContact> {
-    crate::world::scratch::with(|s| cylinder_static_inner(a, center, rotation, radius, length, margin, s))
-}
-
-fn cylinder_static_inner(
     a: (Pose, &Shape),
     center: DVec3,
     rotation: DQuat,

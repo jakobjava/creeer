@@ -22,6 +22,8 @@ mod sweep;
 pub(super) use sweep::{Sweep, surf_caches, with_sweep, with_sweep_cached, with_sweep_inner};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
+/// Test entry (the pair loop goes through the inner path with scratch passed down).
+#[allow(dead_code)]
 pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) -> Vec<RawContact> {
     crate::world::scratch::with(|s| hull_hull_inner(pose_a, a, pose_b, b, margin, s))
 }
