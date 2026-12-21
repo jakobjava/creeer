@@ -187,6 +187,9 @@ mod drag;
 mod drag_rotary;
 #[cfg(test)]
 mod drag_tests;
+#[cfg(test)]
+#[path = "world/rotary_drag_tests.rs"]
+mod rotary_drag_tests;
 mod felling;
 mod friction_heat;
 mod grip_told;

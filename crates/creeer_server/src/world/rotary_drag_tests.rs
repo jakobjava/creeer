@@ -5,7 +5,7 @@
 //! Player-action level throughout: streamed aims and strikes a client
 //! sends, physical outcomes checked.
 
-use super::super::drag_tests::{
+use super::drag_tests::{
     depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
     world_at,
 };

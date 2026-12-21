@@ -398,5 +398,3 @@ mod drag_tests2;
 mod drag_tests3;
 #[path = "drag_tests4.rs"]
 mod drag_tests4;
-#[path = "rotary_drag_tests.rs"]
-mod rotary_drag_tests;
