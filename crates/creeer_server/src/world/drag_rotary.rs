@@ -6,8 +6,8 @@
 //! budget, capped by the player's physical power budget (`CRANK_PEAK_POWER
 //! * DT`), and the one strike handler (`work_entity_ray`) turns it into a
 //! real `SolidCut::Bore` through `apply_contact` — the same sizing an
-//! ordinary auger strike takes, so feed, chips, wear, binding and
-//! recentering all emerge from the physics, never from a rotary mode.
+//!   ordinary auger strike takes, so feed, chips, wear, binding and recentering
+//!   all emerge from the physics, never from a rotary mode.
 //!
 //! Physical basis (docs/research/g3-shafts-and-gears.md §1.1 "Brace and
 //! auger / spoon bit"): a brace's crank is an offset handle at ~130–150 mm
@@ -62,10 +62,7 @@ impl ServerWorld {
         // Touchdown (or a piece switch, like travel): lock the bore point
         // and the surface/bore axis into the material from this contact
         // raycast, and take this aim as the sweep's baseline.
-        let relock = drag
-            .bore_local
-            .as_ref()
-            .is_none_or(|(p, _, _)| *p != piece);
+        let relock = drag.bore_local.as_ref().is_none_or(|(p, _, _)| *p != piece);
         if relock {
             // The contact raycast's hit is already in the solid's local
             // frame (`resolve.rs`: local components), point and normal
@@ -95,10 +92,7 @@ impl ServerWorld {
         };
         // No baseline yet (the touchdown aim sat on the axis), or a piece
         // switch re-locked above: this aim becomes it, pricing nothing.
-        let fresh_base = drag
-            .sweep_base
-            .as_ref()
-            .is_none_or(|(p, _)| *p != piece);
+        let fresh_base = drag.sweep_base.as_ref().is_none_or(|(p, _)| *p != piece);
         if fresh_base {
             drag.sweep_base = Some((piece, u_cur));
             return true;
@@ -209,7 +203,13 @@ impl ServerWorld {
 /// (body-local unit, or `None` when the aim sits on the axis): the sweep
 /// is judged in the workpiece's frame, never skewed by the work's own
 /// settling motion, exactly as travel is (`drag.rs`).
-fn rotary_u_local(inv: DQuat, at: DVec3, pos: DVec3, point_local: &DVec3, axis_local: &DVec3) -> Option<DVec3> {
+fn rotary_u_local(
+    inv: DQuat,
+    at: DVec3,
+    pos: DVec3,
+    point_local: &DVec3,
+    axis_local: &DVec3,
+) -> Option<DVec3> {
     let at_local = inv * (at - pos);
     let off = at_local - *point_local;
     let perp = off - axis_local * off.dot(*axis_local);

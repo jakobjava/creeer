@@ -166,12 +166,16 @@ fn direct_hold_and_initial_hold_support_solid_entities() {
 /// its replacements are drawn: `Despawn` waits until the replacement
 /// snapshot is actually drawn by `Playback::sample` (held.rs), which first
 /// shows a newly spawned entity exactly at its first snapshot's tick.
-
+//
 /// Whether `Playback::sample` draws `id` at `tick` (the rule stated once in
 /// `creeer_net/src/interp.rs`: a body is drawn from the first snapshot
 /// that has it; only in the later one it is absent until that snapshot's
 /// tick; only in the earlier one it stays until the later one drops it).
-fn drawn_entity(receiver: &creeer_net::snapshot::Receiver, tick: f64, id: creeer_net::entity::EntityId) -> bool {
+fn drawn_entity(
+    receiver: &creeer_net::snapshot::Receiver,
+    tick: f64,
+    id: creeer_net::entity::EntityId,
+) -> bool {
     let snapshots: Vec<_> = receiver.snapshots().collect();
     let Some(newest) = snapshots.last() else {
         return false;
@@ -193,12 +197,14 @@ fn a_severed_solid_never_flashes_between_parent_and_pieces() {
     let kind = solid_kind(DVec3::new(0.4, 0.05, 0.05));
     conn.handle(ServerMessage::Spawn(parent, kind.clone()));
     let mut sender = Sender::default();
-    let state = |id: EntityId| BodyState::new(
-        DVec3::new(f64::from(id.0) * 0.1, 0.0, 0.0),
-        DQuat::IDENTITY,
-        (DVec3::ZERO, DVec3::ZERO),
-        true,
-    );
+    let state = |id: EntityId| {
+        BodyState::new(
+            DVec3::new(f64::from(id.0) * 0.1, 0.0, 0.0),
+            DQuat::IDENTITY,
+            (DVec3::ZERO, DVec3::ZERO),
+            true,
+        )
+    };
     // Snapshots before the severance carry the parent.
     for tick in [18u32, 19] {
         let bytes = sender.write(tick, 0, &[(parent, state(parent), 1.0)], (4096, &[]));

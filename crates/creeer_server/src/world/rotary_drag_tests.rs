@@ -9,20 +9,19 @@ use super::drag_tests::{
     depth_at, hold, ledger, recipe_item, slab_world_t, stream_release, stream_tick, top_path,
     world_at,
 };
+use creeer_math::det;
 use creeer_math::glam::DVec3;
 
 /// Slab-local aim points circling `centre` (on the top face) at `radius`,
 /// every `step` rad, `turns` full circles.
+#[allow(clippy::cast_possible_truncation)] // small counts fit i64
 fn circle_path(centre: DVec3, radius: f64, step: f64, turns: f64) -> Vec<DVec3> {
     let n = (turns * 2.0 * std::f64::consts::PI / step).round() as i64;
     (0..n)
         .map(|k| {
             let a = k as f64 * step;
-            DVec3::new(
-                centre.x + radius * a.cos(),
-                centre.y + radius * a.sin(),
-                centre.z,
-            )
+            let (s, c) = det::sin_cos(a);
+            DVec3::new(centre.x + radius * c, centre.y + radius * s, centre.z)
         })
         .collect()
 }
@@ -53,7 +52,10 @@ fn a_circling_auger_stream_bores_progressively_deeper_conserving_mass() {
             deepened = true;
         }
     }
-    assert!(deepened, "the circling aim bored progressively deeper: {depths:?}");
+    assert!(
+        deepened,
+        "the circling aim bored progressively deeper: {depths:?}"
+    );
     let hole = world_at(&w, slab, centre);
     assert!(
         depth_at(&w, slab, hole, up) > 0.004,
@@ -84,7 +86,10 @@ fn a_stationary_auger_stream_prices_no_rotary_work() {
     }
     stream_release(&mut w, ada);
     let rel = ((w.solids.bodies[&slab].mass() - before) / before).abs();
-    assert!(rel < 1e-12, "a stationary auger stream prices nothing: rel {rel}");
+    assert!(
+        rel < 1e-12,
+        "a stationary auger stream prices nothing: rel {rel}"
+    );
 }
 
 #[test]
@@ -101,7 +106,10 @@ fn a_non_sweeping_auger_stream_prices_no_rotary_work() {
     }
     stream_release(&mut w, ada);
     let rel = ((w.solids.bodies[&slab].mass() - before) / before).abs();
-    assert!(rel < 1e-12, "a non-sweeping auger stream prices nothing: rel {rel}");
+    assert!(
+        rel < 1e-12,
+        "a non-sweeping auger stream prices nothing: rel {rel}"
+    );
 }
 
 #[test]

@@ -73,7 +73,9 @@ pub fn engages_drag(profile: &ContactProfile, mark_style: Option<u8>) -> bool {
     mark_style.is_some()
         || matches!(
             profile,
-            ContactProfile::Toothed { .. } | ContactProfile::Wedge(_) | ContactProfile::Auger { .. }
+            ContactProfile::Toothed { .. }
+                | ContactProfile::Wedge(_)
+                | ContactProfile::Auger { .. }
         )
 }
 

@@ -62,8 +62,7 @@ fn a_blunt_tool_stream_engages_nothing() {
 
 #[test]
 fn an_auger_stream_without_a_sweep_bores_nothing_but_its_strikes_still_bore() {
-    // Rotary drag strokes: an auger engages a drag session and turns about
-    // the locked bore axis; an aim that never rotates prices no rotary work.
+    // Rotary drag strokes: an auger turns about its locked bore axis.
     let (mut w, ada, slab, _east, _up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let before = w.solids.bodies[&slab].mass();
@@ -72,8 +71,9 @@ fn an_auger_stream_without_a_sweep_bores_nothing_but_its_strikes_still_bore() {
     for at in &path {
         stream_tick(&mut w, ada, slab, *at);
     }
-    assert!(!w.drag_sessions.is_empty(), "the auger head engaged the drag session");
+    let engaged = !w.drag_sessions.is_empty();
     stream_release(&mut w, ada);
+    assert!(engaged, "the auger engaged the drag session");
     assert_eq!(
         w.solids.bodies[&slab].mass(),
         before,
