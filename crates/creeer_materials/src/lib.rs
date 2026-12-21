@@ -11,6 +11,8 @@ pub mod engineering;
 pub mod formula;
 pub mod friction;
 #[cfg(test)]
+mod friction_spark_tests;
+#[cfg(test)]
 mod kin_gate_tests;
 pub mod law;
 #[cfg(test)]

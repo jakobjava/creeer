@@ -225,3 +225,18 @@ fn a_stray_across_field_is_refused_by_name() {
         .expect_err("a stray across: field is refused");
     assert!(err.contains("across"), "{err}");
 }
+
+/// G3.2 percussion sparks: the facade delegates to the friction table's spark
+/// rows, symmetrically, and an unstated pair sparks nothing (0.0).
+#[test]
+fn spark_yield_facade_delegates_and_defaults_unstated() {
+    let shipped = Densities::from_data(&Data::base()).unwrap();
+    assert_eq!(shipped.spark_yield("steel_hardened", "chert"), 0.04);
+    assert_eq!(shipped.spark_yield("chert", "steel_hardened"), 0.04);
+    assert_eq!(shipped.spark_yield("steel_s235", "chert"), 0.015);
+    assert_eq!(shipped.spark_yield("iron_bloom", "chert"), 0.025);
+    // Unstated pairs, self pairs and unknown ids spark nothing: no fallback.
+    assert_eq!(shipped.spark_yield("spruce_green", "chert"), 0.0);
+    assert_eq!(shipped.spark_yield("chert", "chert"), 0.0);
+    assert_eq!(shipped.spark_yield("no_such_material", "chert"), 0.0);
+}

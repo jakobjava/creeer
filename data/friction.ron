@@ -144,4 +144,22 @@
     (a: "slag_fayalite", b: "slag_fayalite", mu: 0.6),
     (a: "oxide copper ore", b: "oxide copper ore", mu: 0.65),
     (a: "tin vein ore", b: "tin vein ore", mu: 0.7),
+    // G3.2 percussion spark pairs (LAWS law 2): a strike of iron or steel on hard
+    // silica shaves fine metal particles off the striker; the particles oxidize in
+    // air pyrophorically (Fe + O -> FeO, exothermic, research g3-ignition §1.2) and
+    // land as hot spark heat on nearby fuel. spark_yield is the conservative fraction
+    // of the strike's mechanical energy delivered as that spark thermal deposit,
+    // dimensionless (J of spark heat per J of strike energy); a pair the packs leave
+    // unstated sparks nothing. mu stays at the self-pair geometric mean
+    // (0.58 x 0.65)^0.5, so stating the row changes no pair friction.
+    // Hardened high-carbon tool steel (6.0 GPa, HRC 52-58) on chert (~11 GPa silica,
+    // geology/rocks.ron): the classic firesteel pair; its carbon-steel particles burn
+    // hottest. 4 % of strike energy, conservative.
+    (a: "steel_hardened", b: "chert", mu: 0.6140032573203501, spark_yield: 0.04),
+    // Structural mild steel (1.5 GPa, Vickers ~150) on chert: low-carbon particles,
+    // fewer and cooler; 1.5 % conservative.
+    (a: "steel_s235", b: "chert", mu: 0.6140032573203501, spark_yield: 0.015),
+    // Bloom iron (0.95 GPa, slag-rich porous iron) on chert: pure iron oxidizes
+    // readily (pyrophoric), but the soft striker shaves coarser particles; 2.5 %.
+    (a: "iron_bloom", b: "chert", mu: 0.6140032573203501, spark_yield: 0.025),
 ]

@@ -102,6 +102,14 @@ impl Densities {
         self.friction.friction(a, b)
     }
 
+    /// The percussion spark yield of a strike of `a` on `b` (and `b` on `a`),
+    /// dimensionless: the fraction of the strike's mechanical energy delivered
+    /// as spark heat. A pair the packs leave unstated sparks nothing (0.0);
+    /// there is no geometric-mean or self-pair fallback, only an explicit pair row.
+    pub fn spark_yield(&self, a: &str, b: &str) -> f64 {
+        self.friction.spark_yield(a, b)
+    }
+
     /// The ground's self friction (soil on soil): what a world's fixed geometry
     /// carries, combined geometrically with each body's own surface value.
     pub fn ground_friction(&self) -> Option<f64> {
