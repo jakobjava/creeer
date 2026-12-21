@@ -160,3 +160,90 @@ fn direct_hold_and_initial_hold_support_solid_entities() {
             .is_some()
     );
 }
+
+/// A severance at tick `T` (parent despawned, two replacement pieces spawned
+/// in snapshot `T`) must never leave a moment where neither the parent nor
+/// its replacements are drawn: `Despawn` waits until the replacement
+/// snapshot is actually drawn by `Playback::sample` (held.rs), which first
+/// shows a newly spawned entity exactly at its first snapshot's tick.
+//
+/// Whether `Playback::sample` draws `id` at `tick` (the rule stated once in
+/// `creeer_net/src/interp.rs`: a body is drawn from the first snapshot
+/// that has it; only in the later one it is absent until that snapshot's
+/// tick; only in the earlier one it stays until the later one drops it).
+fn drawn_entity(
+    receiver: &creeer_net::snapshot::Receiver,
+    tick: f64,
+    id: creeer_net::entity::EntityId,
+) -> bool {
+    let snapshots: Vec<_> = receiver.snapshots().collect();
+    let Some(newest) = snapshots.last() else {
+        return false;
+    };
+    let after = snapshots.iter().position(|s| f64::from(s.tick) > tick);
+    match after {
+        Some(0) => snapshots[0].states.contains_key(&id),
+        Some(k) => snapshots[k - 1].states.contains_key(&id),
+        None => newest.states.contains_key(&id),
+    }
+}
+
+#[test]
+fn a_severed_solid_never_flashes_between_parent_and_pieces() {
+    let mut conn = Connection::memory(memory().0, "ada", 0);
+    let parent = EntityId(7);
+    let r1 = EntityId(8);
+    let r2 = EntityId(9);
+    let kind = solid_kind(DVec3::new(0.4, 0.05, 0.05));
+    conn.handle(ServerMessage::Spawn(parent, kind.clone()));
+    let mut sender = Sender::default();
+    let state = |id: EntityId| {
+        BodyState::new(
+            DVec3::new(f64::from(id.0) * 0.1, 0.0, 0.0),
+            DQuat::IDENTITY,
+            (DVec3::ZERO, DVec3::ZERO),
+            true,
+        )
+    };
+    // Snapshots before the severance carry the parent.
+    for tick in [18u32, 19] {
+        let bytes = sender.write(tick, 0, &[(parent, state(parent), 1.0)], (4096, &[]));
+        conn.handle(ServerMessage::Snapshot(bytes));
+    }
+    // Snapshot T=20: the parent is gone, the two replacement pieces are in it.
+    let t = 20u32;
+    let view = [(r1, state(r1), 1.0), (r2, state(r2), 1.0)];
+    let bytes = sender.write(t, 0, &view, (4096, &[]));
+    conn.handle(ServerMessage::Snapshot(bytes));
+    conn.handle(ServerMessage::Round(t));
+    conn.handle(ServerMessage::Despawn(parent));
+    conn.handle(ServerMessage::Spawn(r1, kind.clone()));
+    conn.handle(ServerMessage::Spawn(r2, kind));
+    // Step the drawn clock smoothly across the severance tick.
+    let steps: Vec<f64> = {
+        let mut v = Vec::new();
+        let mut x = f64::from(t) - 1.2;
+        while x <= f64::from(t) + 0.6 {
+            v.push(x);
+            x += 0.05;
+        }
+        v
+    };
+    for drawn in steps {
+        conn.drawn_at = drawn;
+        conn.apply_drawn();
+        let drawn_now = |id: EntityId| {
+            drawn_entity(&conn.receiver, conn.drawn_at, id) && conn.kinds.contains_key(&id)
+        };
+        let present = drawn_now(parent) || drawn_now(r1) || drawn_now(r2);
+        assert!(
+            present,
+            "neither the parent nor its pieces is drawn at {drawn}"
+        );
+    }
+    // Once the severance round draws, the parent is gone and the pieces stand.
+    conn.drawn_at = f64::from(t);
+    conn.apply_drawn();
+    assert!(!conn.kinds.contains_key(&parent), "the parent despawned");
+    assert!(conn.kinds.contains_key(&r1) && conn.kinds.contains_key(&r2));
+}

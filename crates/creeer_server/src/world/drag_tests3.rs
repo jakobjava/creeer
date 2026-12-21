@@ -61,10 +61,8 @@ fn a_blunt_tool_stream_engages_nothing() {
 }
 
 #[test]
-fn an_auger_stream_engages_nothing_but_its_strikes_still_bore() {
-    // Review item 1 (server half): an auger (Auger profile) engages no
-    // drag session (step 7 owns rotary strokes), while its ordinary
-    // strikes keep boring at the ordinary cadence.
+fn an_auger_stream_without_a_sweep_bores_nothing_but_its_strikes_still_bore() {
+    // Rotary drag strokes: an auger turns about its locked bore axis.
     let (mut w, ada, slab, _east, _up, pose) =
         slab_world_t("spruce_c24", DVec3::new(0.15, 0.06, 0.026), 420.0);
     let before = w.solids.bodies[&slab].mass();
@@ -73,11 +71,13 @@ fn an_auger_stream_engages_nothing_but_its_strikes_still_bore() {
     for at in &path {
         stream_tick(&mut w, ada, slab, *at);
     }
+    let engaged = !w.drag_sessions.is_empty();
     stream_release(&mut w, ada);
+    assert!(engaged, "the auger engaged the drag session");
     assert_eq!(
         w.solids.bodies[&slab].mass(),
         before,
-        "an auger drag stream bores nothing (step 7 owns it)"
+        "a non-sweeping auger stream prices no rotary work"
     );
     // Ordinary strikes still land: two presses, each waited out. (The
     // staging clamp reads as infinite effective mass to a swing's

@@ -63,16 +63,19 @@ pub enum ContactProfile {
 
 /// Whether a head engages a dragged/pushed stroke (ADR-00XX round 1):
 /// a marker point (lays marks), a toothed blade or a continuous wedge
-/// — the profiles a streamed aim can work with. The one predicate:
-/// the server judges sessions by it and replicates it on the held
-/// item (`ItemLook::drag_engages`) so the client never suppresses an
-/// ordinary strike for a head that cannot drag. Auger and plain blunt
-/// heads do not engage here (rotary boring is step 7's transport).
+/// — the profiles a streamed aim can work with — and a rotary auger
+/// bit, whose streamed aims turn it about the locked bore axis
+/// (`drag_rotary.rs`). The one predicate: the server judges sessions
+/// by it and replicates it on the held item (`ItemLook::drag_engages`)
+/// so the client never suppresses an ordinary strike for a head that
+/// cannot drag. Plain blunt heads do not engage here.
 pub fn engages_drag(profile: &ContactProfile, mark_style: Option<u8>) -> bool {
     mark_style.is_some()
         || matches!(
             profile,
-            ContactProfile::Toothed { .. } | ContactProfile::Wedge(_)
+            ContactProfile::Toothed { .. }
+                | ContactProfile::Wedge(_)
+                | ContactProfile::Auger { .. }
         )
 }
 

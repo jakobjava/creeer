@@ -841,3 +841,31 @@ Validation: `cargo fmt --check`, `cargo clippy -j 2 -p creeer_physics --all-targ
 `cargo test --release -j 2 -p creeer_physics` (277 passed, 0 failed, 4 ignored,
 including `slab_and_fragments_poses_pin_to_base` 1e-9 m pins). Every modified
 `.rs` file is ≤ 396 lines; zero `unsafe`.
+
+## Rotary-boring addendum (G3.1 g3-boring): streamed auger turns ride the drag transport
+
+### Prior work
+`docs/research/g3-shafts-and-gears.md` §1.1 "Brace and auger / spoon bit": a brace is a crank, offset handle at ~130–150 mm from the axis; hand torque at the crank sustained ~5–15 N·m, bursts ~25 N·m (100–150 W at 0.5–1 rev/s); feed per revolution is the lead screw's pitch 3–6 mm/rev, so depth is metered by turns; boring green softwood prices at the pack's own `u_bore` (spruce/pine/birch green 12–21 MJ/m³). The drag transport itself is this ADR's round 1: streamed aims, one contact per tick through `work_entity_ray` → `apply_contact`, priced at the motion source.
+
+### Decision
+An auger head now engages a drag session (`items::engages_drag`, replicated as `ItemLook::drag_engages`), and the session turns rotary instead of stroking linear when the locked head is `ContactProfile::Auger { radius, pitch }` (`world/drag_rotary.rs`, split from `drag.rs` for the line limit):
+
+- Touchdown (or a piece switch, like travel) locks the bore point and the surface/bore axis into the material from the contact raycast's hit, body-local; each cut's `-recenter_shift` shifts the locked point exactly as the kerf tracking shifts its line.
+- Each aim update prices the tangential angular sweep `|delta_theta|` of the aim direction about the locked bore axis (cross-dot angle, `det::atan2`, judged in the workpiece frame like travel). Zero when the aim does not rotate; below `MIN_SWEEP_RAD` = 0.02 rad (~1°, a deliberate crank turn clears it, sub-degree twitch prices nothing, mirroring `kerf_seat_travel`'s half-tooth floor) it prices nothing.
+- The tick's rotary work is `tau * |delta_theta|`, `tau` the player's wrist/arm torque budget: the arm's force (`carry::STRENGTH`, the drag stroke's own arm budget) over the held assembly's real crank/handle lever — its own matter's farthest reach perpendicular to the bore axis, read from the held body's shapes exactly as `hands.rs` reads a load's radius. For `auger_25` (haft ~16 mm round, head block 64×40×25 mm) that lever is ~0.02 m, `tau` ≈ 11 N·m — inside the research band's sustained 5–15 N·m.
+- Capped by the player's physical power budget: `E = min(tau * |delta_theta|, CRANK_PEAK_POWER * DT)` (180 W × the tick), the existing human cranking peak (`mech_world/work.rs`), re-exported rather than restated.
+- The work routes through the existing `work_entity_ray(None, …) → apply_contact → SolidCut::Bore` path unchanged: the handler cast runs from the bore mouth along the locked axis so its hit is the hole's floor; sizing (`work/sizing.rs` step 1) prices depth `E / (pi r² u_bore)` from the pack law, chips lay mass-conserving, Archard wear charges the head, recentering shifts the lock. Ordinary non-drag strikes with an auger are untouched (same handler, same sizing; `drag_tests3` pins them).
+
+No activity name, tool id or per-kind branch: the profile (`Auger { radius, pitch }`) and the locked bore geometry decide; `engages_drag` stays the one predicate.
+
+### Measured and rejected
+| Experiment | Outcome |
+|---|---|
+| Rotary feed metered by lead-screw pitch per full turn instead of energy | Rejected: turns × pitch is content-shaped; the one `u_bore` sizing already prices depth per joule, and the pack's pitch datum stays the bit's geometry, not a feed script. |
+| Hill-like torque decline with crank speed (`crank_torque`) | Rejected for the hand-turn budget: the wrist/arm torque over the real lever with the power cap already bounds the tick; a speed-declining torque would need a measured cadence the stream does not carry. |
+| Sweep judged in the world frame | Rejected, same measurement as round 1's travel row: a settling workpiece skews successive world aims; judged in the workpiece frame. |
+| Per-tick notes from rotary strokes | Rejected as round 1: a note per tick is HUD spam; severance wording ("N pieces lie apart") still fires as before. |
+| Built FEA members engaging rotary streams | Kept deferred (ADR-0089): the stream ends on a built member exactly as linear drags do. |
+
+### Limits / deferrals
+Rotary strokes on built members stay deferred with linear drags; one-way raked auger flutes (reverse sweep prices the same cut at the same law until tool data carries a rake) joins the teeth deferral in `docs/future-improvements.md`.

@@ -61,7 +61,8 @@ pub use types::{
     belt_loop_length,
 };
 pub use work::{
-    CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, crank_torque, winch_rope_force,
+    CRANK_PEAK_POWER, CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, crank_torque,
+    winch_rope_force,
 };
 pub use work_cam::cam_phase;
 pub use work_chamber::CrankBoardGeom;

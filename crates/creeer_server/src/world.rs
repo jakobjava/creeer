@@ -186,6 +186,7 @@ mod contact_work_tests;
 mod courses;
 mod digging;
 mod drag;
+mod drag_rotary;
 #[cfg(test)]
 mod drag_tests;
 mod felling;
@@ -290,6 +291,9 @@ pub mod reach;
 mod regions;
 #[cfg(test)]
 mod rim_tests;
+#[cfg(test)]
+#[path = "world/rotary_drag_tests.rs"]
+mod rotary_drag_tests;
 mod server_world;
 pub mod site;
 mod sleep_skip;
