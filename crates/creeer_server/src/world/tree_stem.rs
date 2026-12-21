@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::world::building::crossing::Bar;
-use creeer_physics::structure::nails::MemberFrame;
 
 /// How far back of the contact station the stem chord's entry cast starts (m), and how far it
 /// may run: past any trunk's far side.

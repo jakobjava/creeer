@@ -1,17 +1,12 @@
 //! Fastened to standing trees (G2.9, ADR-0033): a part (or a built structure) touching a
-//! standing tree's trunk is lashed, pegged or nailed to it as to another part. The tree is the
-//! other member: its wood the species' living wood, as thick as its stem there, its axis where
-//! the joint runs to. It does not bend (a limit): the joint is held fast to the world on the
-//! tree's axis (`Structure::fix_to`), as a post's soil springs are to the ground beside it.
-//!
-//! So nothing about it is kept beyond the structure: a node held fast on a tree's axis is a
-//! joint to that tree, through saves, pieces falling apart and nodes put in. When the tree is
-//! down its joints above the cut let go, and what they held falls.
+//! standing tree's trunk is lashed, pegged or nailed to it as to another part, through the
+//! stem solid as the other member (GS-12): its own wood, sliced along the fastener at the
+//! contact station, its ground end tied to the rooted stem body so severance rides with the
+//! fragment holding the fastener's anchor.
 
 use super::building::{NEAR, TOUCHING};
 use super::*;
-use creeer_building::fasteners::{Fastener, side};
-use creeer_building::law::Placement;
+use creeer_building::fasteners::Fastener;
 use creeer_math::glam::DQuat;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_sim::trees::{Forest, Standing, Tree};
@@ -305,57 +300,6 @@ impl ServerWorld {
                 .resize(self.world.bodies[i].structure.element_count(), None);
         }
         Ok(())
-    }
-
-    /// Where a joint of `fastener` from part `part` (made a structure) to standing tree `tree`
-    /// at `point` goes: the part's node there, the point on the tree's axis it runs to, its law.
-    pub(super) fn tree_joint(
-        &mut self,
-        part: EntityId,
-        tree: u64,
-        point: DVec3,
-        fastener: &Fastener,
-    ) -> Result<(usize, DVec3, creeer_physics::structure::JointLaw), String> {
-        let (standing, stem) = self.standing(tree).ok_or("that tree is down")?;
-        let forest = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
-        let root = self
-            .ensure_rooted(tree)
-            .ok_or("that tree is not materialised")?;
-        let solid = self
-            .solids
-            .bodies
-            .get(&root)
-            .cloned()
-            .ok_or("its stem piece is gone")?;
-        self.make_built(part)?;
-        let i = self.index(part).ok_or("it is gone")?;
-        let count = self.world.bodies[i].structure.element_count();
-        let (node, e, thick) = self.node_at(part, point, 0..count)?;
-        let p = self.world.bodies[i].structure.position[node];
-        let leaned = leaned_of(&forest, &standing);
-        let z = (leaned.conjugate() * (p - standing.base)).z;
-        if !(0.05..stem.height).contains(&z) {
-            return Err("not beside its stem".into());
-        }
-        let axis = axis_at(&standing, &stem, z, leaned);
-        let between = (p - axis).length();
-        let record = self.building.built.get(&part).ok_or("no record")?;
-        let mine = (record.woods.get(e).cloned().flatten()).ok_or("a joint is no part")?;
-        let sa = side(self.wood(&mine)?, thick)?;
-        // The stem piece's own material, as thick as it is along the fastener at the contact
-        // station: sliced from the stem solid itself (GS-12), never a fixed trunk thickness.
-        let way = (axis - p).normalize_or(DVec3::Z);
-        let station = point;
-        let thick_stem = self.stem_thickness_along(&solid, root, station, way)?;
-        let sb = side(self.wood(&solid.material)?, thick_stem)?;
-        let at = Placement {
-            count: 1,
-            spread: 0.0,
-            contact: thick.min(thick_stem) * thick.min(thick_stem),
-        };
-        let materials = self.building.materials.as_ref().ok_or("no materials")?;
-        let law = fastener.law(materials, (&sa, &sb), &at, between)?;
-        Ok((node, axis, law))
     }
 
     /// The tree (standing or a stump) a node held fast at `p` is fixed to, if any.
