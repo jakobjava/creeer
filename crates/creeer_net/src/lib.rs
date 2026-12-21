@@ -82,4 +82,6 @@ pub use renet;
 /// 64 (save v39): `SolidSpec` trails `grain_origin` (DVec3) and `paint_seed` (u32)
 /// so procedural wood grain and severance paint stay stable across recenters and splits.
 /// 65 (save v39 unchanged): `Command::Sleep { seconds }` (tag 36) requests sleep fast-forward.
-pub const PROTOCOL_VERSION: u32 = 65;
+/// 66 (save v39 unchanged): `ServerMessage::Sparks` (tag 24) carries percussion spark bursts
+/// (world position, surface normal, burst thermal energy J) from server strikes to clients.
+pub const PROTOCOL_VERSION: u32 = 66;

@@ -67,7 +67,19 @@ impl ServerWorld {
                 solid, frame, hit, ..
             }) = &struck;
             let hit_world = frame.world_point(hit.point);
+            let normal_world = frame.world_dir(hit.normal).normalize_or(DVec3::Y);
             self.deposit_strike_sparks(&locked.material, &solid.material, energy, hit_world);
+            if let Some(d) = self.items.densities.as_ref() {
+                let spark_yield = d.spark_yield(&locked.material, &solid.material);
+                if spark_yield.is_finite()
+                    && spark_yield > 0.0
+                    && energy.is_finite()
+                    && energy > 0.0
+                    && hit_world.is_finite()
+                {
+                    self.push_spark_burst(by, hit_world, normal_world, energy * spark_yield);
+                }
+            }
         }
         // A marker point's contact lays a mark and works no matter:
         // before the workpiece law (a mark needs a surface, not a

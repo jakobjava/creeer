@@ -41,6 +41,15 @@ pub struct Report {
     pub member: Option<StruckMember>,
 }
 
+/// A percussion spark burst produced by a physical contact strike (`ServerMessage::Sparks`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SparkBurst {
+    pub by: Option<EntityId>,
+    pub at: DVec3,
+    pub normal: DVec3,
+    pub energy_j: f64,
+}
+
 impl ServerWorld {
     /// Where swing `s`'s aim stands now (m; its body point as it has moved with its body).
     /// Its target gone (body, tree, or lying thing taken), the miss falls where the swing
@@ -127,5 +136,29 @@ impl ServerWorld {
     /// swings started, independent of this tick's [`Self::take_blows`]).
     pub fn take_reports(&mut self) -> Vec<Report> {
         std::mem::take(&mut self.reports)
+    }
+
+    /// Records a percussion spark burst emitted by a real contact strike (bounded if undrained).
+    pub(in crate::world) fn push_spark_burst(
+        &mut self,
+        by: Option<EntityId>,
+        at: DVec3,
+        normal: DVec3,
+        energy_j: f64,
+    ) {
+        self.sparks.push(SparkBurst {
+            by,
+            at,
+            normal,
+            energy_j,
+        });
+        if self.sparks.len() > 1024 {
+            self.sparks.drain(..512);
+        }
+    }
+
+    /// The percussion spark bursts since last asked, to tell nearby clients.
+    pub fn take_sparks(&mut self) -> Vec<SparkBurst> {
+        std::mem::take(&mut self.sparks)
     }
 }

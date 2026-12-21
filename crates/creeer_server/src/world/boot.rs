@@ -74,6 +74,7 @@ impl ServerWorld {
             blows: Vec::new(),
             misses: Vec::new(),
             reports: Vec::new(),
+            sparks: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
             items,
             trees,

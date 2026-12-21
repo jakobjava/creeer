@@ -53,6 +53,7 @@ struct Running {
     /// The solar-system sandbox, when it is open.
     system: Option<crate::system_view::SystemView>,
     drag_pacer: drag_stream::DragPacer,
+    spark_fx: crate::spark_fx::SparkFx,
     meshes: DemoMeshes,
     scene: Scene,
     lines: DebugLines,
@@ -237,6 +238,7 @@ impl Running {
             planet: None,
             system: None,
             drag_pacer: drag_stream::DragPacer::default(),
+            spark_fx: crate::spark_fx::SparkFx::new(),
             people,
             meshes,
             scene: Scene::default(),
@@ -382,13 +384,12 @@ impl Running {
     }
 }
 
-/// m5 round 1: occluded blocks the frame and re-bases the clock, so the
-/// hidden span never lands as one dt on un-occluding. Returns blocked.
+/// m5: occluded blocks the frame and re-bases the clock.
 pub(crate) fn occluded_tick(last: &mut Instant, occluded: bool) -> bool {
     let _ = occluded.then(|| *last = Instant::now());
     occluded
 }
-/// m4 round 1: steps the demo benches once, only in the demo (never unseen).
+/// m4: steps the demo benches once, only in the demo.
 pub(crate) fn step_demo_benches(planet: bool, system: bool, dt: f64, mut step: impl FnMut(f64)) {
     if !planet && !system {
         step(dt);

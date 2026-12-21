@@ -164,6 +164,7 @@ pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechPitman
 pub(crate) mod plastic;
 pub(crate) mod profile;
 mod server;
+mod server_types;
 mod trees;
 pub use plastic::MemberBox;
 pub use profile::ProfileReport;

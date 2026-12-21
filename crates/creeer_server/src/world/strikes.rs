@@ -17,7 +17,7 @@ use creeer_sim::{reach, strike};
 
 #[path = "strikes_fall.rs"]
 mod fall;
-pub use fall::{Blow, Miss, Report};
+pub use fall::{Blow, Miss, Report, SparkBurst};
 
 /// What a swing will strike: the ground at a point, or a point on a body's node (in its frame).
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -172,6 +172,7 @@ mod sounds_blows;
 mod sounds_bodies;
 mod sounds_breaks;
 mod sounds_things;
+mod spark_fx;
 mod stress_view;
 #[cfg(test)]
 mod struck_bench_tests;
