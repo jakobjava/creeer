@@ -82,5 +82,6 @@ its exact `PartSolid` solid and maps it into the body node-0 frame. The mapping,
 `+Z` grain from the part chain's start node along its chord, `+X` the member frame's y (the
 section's width axis), `+Y` its z, origin the start node; then node-0 local by the node-0 turn.
 Multi-part structures (fastened trusses, severed pieces) measure as no single board and form no
-chamber. End-to-end verification of hinged built boards through the live scan is staged in the bellows
-tests; the frame mapping above is what `board_view` implements.
+chamber. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
+boards form, pump by hand with positive nozzle flow, and unform when bag or nozzle go; unhinged
+boards, a boreless stick nozzle and a nailed truss form nothing).

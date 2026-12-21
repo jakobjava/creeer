@@ -200,6 +200,8 @@ mod heat_live_shaft;
 #[cfg(test)]
 mod heat_live_tests;
 #[cfg(test)]
+mod heat_live_bellows_tests;
+#[cfg(test)]
 mod heat_live_tests2;
 pub mod heat_scene;
 mod holes;
