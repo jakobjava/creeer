@@ -1,6 +1,6 @@
 # ADR-0042: Moving and looking, as the player meets them
 
-- **Status:** Built (G2.11 stream A4, 2026-11-13/14): decisions 1, 2, 4 and 5 in; two limits found and left open, measured (logs climbed, decision 2; the soles giving way standing, decision 3); the speeds the user's to choose. Waiting on the user's play.
+- **Status:** Built (G2.11 stream A4, 2026-11-13/14): decisions 1, 2, 4 and 5 in; one limit left open, measured (the soles giving way standing, decision 3); the speeds the user's to choose. Decision 2's logs and sills closed by the addendum below (2026-12-21). Waiting on the user's play.
 - **Context:** the user, after playing G2: "plays horrible", "many bugs" (`docs/milestones/playability-plan.md`). The character (ADR-0023) had been validated by physics tests; nobody had measured what the player's eye and hands get while moving. This ADR measures it through the real client, sets targets from human data and other games, and records the fixes.
 - **Builds on:** ADR-0023 (the character: one body on a legs' strut, the walk a force at the feet), ADR-0025 (prediction and its smoothing), ADR-0027 (the gait drawn), ADR-0036 (holding).
 - **Evidence:** `creeer_server/src/play/walking.rs` (the courses and the frame-by-frame harness), `play/walking_tests.rs` (the measurements, by hand), `play/walking_gates.rs` (the gates); `creeer_sim/src/character/legs.rs`, `feet.rs`; `creeer_client/src/planet_camera.rs`; frames `--planet avatar|third-crates|first-down`.
@@ -79,7 +79,7 @@ The legs are one ray down from the hips: whatever passes under the hips is stood
 
 **Found, not mended: falling through a deck's gaps.** *bridge_demo*'s deck boards are 150 mm wide every 250 mm: a tenth of a metre between them, two-fifths of the deck. The one ray under the hips passes through a gap: over a stringer it finds the stringer's top 5 cm down, so a person walking along a stringer bobs at every board (±0.3–0.7 m/s) and climbs each; between stringers (75 mm wide, 0.4 m apart) it finds nothing. Walking, the next board comes within a few ticks; stopping with the hips over a gap between stringers, the body falls freely, 0.37 m in 0.3 s, until its own shape strikes the deck at 2.6–2.9 m/s, and the struck stringers break (tick 580, 4.7 s after the walk began; the pieces then cost 0.2–1.7 million Newton iterations a tick). With A6's held-back wood patch (ADR-0005) the first step pulls a nail with 496 N (0.94), two members break in the first steps, and the whole deck breaks struck at tick 567, both people falling into the gully. A foot is 0.26 m long and spans such a gap. The way: the feet's own footprint, not one point (`docs/future-improvements.md`, *One leg*).
 
-**Found, not mended: logs and sills are climbed.** With one ray under the hips a 10, 20 or 30 cm log lifts the eye 5, 18 or 32 cm as it passes under them, and a 15 cm sill 14 cm, the body hopping at up to 1.8 m/s. Five rays along the way (under the hips, a quarter and half a stride ahead and behind) and their middle by height stepped over every one (the eye 0.3–0.7 cm up, never slowed), as people step over obstacles (Chou et al.); it moved the prediction's gate against crates over a slow link (Measured and rejected), and is left with its test ignored (`stepping_gates.rs`).
+**Found, not mended: logs and sills are climbed.** With one ray under the hips a 10, 20 or 30 cm log lifts the eye 5, 18 or 32 cm as it passes under them, and a 15 cm sill 14 cm, the body hopping at up to 1.8 m/s. Five rays along the way (under the hips, a quarter and half a stride ahead and behind) and their middle by height stepped over every one (the eye 0.3–0.7 cm up, never slowed), as people step over obstacles (Chou et al.); it moved the prediction's gate against crates over a slow link (Measured and rejected). The feet's own footprint (`footprint.rs`) took its place without the crates' cost; only the tallest log stayed climbed, closed by the addendum below (`stepping_gates.rs`, green).
 
 ### 3. Found, not mended: standing, the soles give way
 
@@ -101,6 +101,58 @@ A ragdoll's segments were laid out where the body stood, cleared of the ground o
 - **First person, down:** at the ragdoll's head where it lies, the own body not drawn. (Before: 1.5 m above the pelvis.) No lifting off the ground: the eyes are where the head is.
 - **No bob added.** The eye goes where the body's head goes, the hips' own bob of the drawn walk with it; the view's turn is the mouse's alone, so the far world stays still, as a gaze keeps it (Hirasaki et al.; Pozzo et al.).
 
+## Addendum (2026-12-21): decision 2 closed — logs and sills up to the legs' standing compression past STEPPED_OVER are stepped over
+
+The 30 cm log of the course presented 31.3 cm clearance under the hips on uneven terrain, past
+STEPPED_OVER (0.3 m), so the footprint's astride step-over rejected it and the hips stood on the
+log: the body rose at 0.22 m/s (gate 0.15), though the eye stayed within 2 cm. The test stood
+ignored with its reason.
+
+### Prior work
+
+| Source | What it found or does | For Creëer |
+|---|---|---|
+| Chou, Kaufman et al. (*Gait & Posture* 13, 2001); Patla and Rietdyk (1993), as recorded above | People step over obstacles up to about 15 % of their stature (26 cm), slowing a little, their centre rising only a few centimetres more than in level walking | STEPPED_OVER 0.3 m kept as the step's own bound; the feet step over, the body does not climb |
+| The character's own leg spring (`character.rs`, after Farley & Morgenstern 1999: about 20 kN/m for 70 kg in hopping) | LEG_STIFFNESS 30 kN/m of the 105 kg body presses the legs 3.4 cm standing: the spring alone lifts the body that far without a step | The allowance past STEPPED_OVER is the legs' own standing compression, M·g/LEG_STIFFNESS — the body's spring's room, not a new constant (law 2) |
+| The footprint's four rays (`footprint.rs`, G2.11) | A narrow thing surrounded by ground within a step-out is stood beside, on the ground's mean as it lies under the hips | Kept; only the bound past which it climbs moves |
+
+### Decision
+
+A narrow obstacle surrounded by ground (fixed ground within a step-out on both sides, the thing
+falling away within the feet's own lines) is stepped over up to STEPPED_OVER plus the legs'
+standing compression; beyond that it is stood on or climbed as before. The footprint returns
+the support and the lift separately: the lift is the clearance's excess above STEPPED_OVER,
+clamped to the legs' standing compression; the stance leg's rest is extended by the lift and
+the spring push is computed at the support's distance minus the lift, so the body lifts by the
+excess over the thing instead of climbing onto it. Above the bound nothing changes: a 33 cm log
+(0.345 m clearance, excess past the bound) is climbed as before (measured rising 0.37 m/s, the
+eye 3.5 cm up, slowed to 1.23 m/s).
+
+Measured at 1.4 m/s over the course (`play/stepping_gates.rs`, release):
+
+| Thing | Before | After |
+|---|---|---|
+| 10 cm log | the eye +0.3 cm, rising −0.02 m/s | unchanged |
+| 20 cm log | the eye +0.3 cm, rising −0.01 m/s | unchanged |
+| 30 cm log | rising 0.22 m/s, climbed | rising 0.08 m/s, the eye +0.8 cm, never slower than 1.40 m/s |
+| 15 cm sill | rising 0.03 m/s | unchanged |
+
+### Measured and rejected
+
+| Tried | Measured | Why not |
+|---|---|---|
+| Five rays along the way walking, their middle by height (ADR-0042's row above) | Moved the prediction's gate against crates over a slow link | Not retried: the footprint's four rays cost nothing there (`walking_into_crates_is_predicted` green) |
+| STEPPED_OVER itself widened to 0.35 m for everything | Would step over wide things too, everywhere, a new constant without a source | The allowance is the legs' own standing compression, for narrow obstacles surrounded by ground only |
+| Boundary scratch (uncommitted): a 31 cm log, clearance 0.323 m, excess 2.3 cm | Stepped over gently: rising 0.08 m/s, the eye +0.8 cm, slowest 1.37 m/s | Taken (within the bound) |
+| Boundary scratch: a 32 cm slab, clearance 0.338 m, excess 3.8 cm past the bound | Climbed: rising 0.33 m/s, the eye +2.3 cm | Rejected by the bound: stood on, as before |
+
+### Validation
+
+`cargo test -p creeer_server --release logs_and_a_sill` enabled, 1 passed (578 filtered);
+`stepping` filter 5 passed; `cargo test -p creeer_sim --release footprint` 5 passed;
+`walking_into_crates` 1 passed. The two `content_tests` failures of `creeer_sim` (step counts
+33 against 32) fail on the base commit too (proved in a base worktree) and are untouched.
+
 ## Measured and rejected
 
 | Tried | Measured | Why not |
@@ -120,7 +172,7 @@ A ragdoll's segments were laid out where the body stood, cleared of the ground o
 
 - `feet_tests.rs`: on a node of two members the one stood on carries the balance whole.
 - `play/walking_gates.rs`: over a plank bridge and a deck, on, along and off, with and without a 15 kg box: never down, the box held.
-- `play/stepping_gates.rs`: a 20 cm step at under 0.6 m/s, the eye under 4 cm over; a nailed deck pressed with at most 1.7 body weights stepping on, 1.3 walking, its weight standing; logs and a sill stepped over (ignored: the open limit).
+- `play/stepping_gates.rs`: a 20 cm step at under 0.6 m/s, the eye under 4 cm over; a nailed deck pressed with at most 1.7 body weights stepping on, 1.3 walking, its weight standing; logs and a sill stepped over (green, unignored).
 - `play/walking_loads.rs` (by hand): the legs' push on a deck, what a person costs it, and `measure_the_footbridges_nails` (*bridge_demo*'s nails under people walking over, in release; `TRACE=<tick>` follows each person).
 - `ragdoll_tests.rs`: a ragdoll laid out clear of a crate 13 cm into where its head stood. `server/carry_walk_tests.rs`: holding a post through its backfilling (ignored: the open limit).
 - `planet_camera.rs`: the boom out in the open, pulled in before a wall at once and let out without a jump, the own body hidden at the eyes; the eyes following a stooping head and not one 300,000 km off.
@@ -128,7 +180,7 @@ A ragdoll's segments were laid out where the body stood, cleared of the ground o
 
 ## Limits
 
-- Logs, sills and post holes under the hips are climbed or fallen into, not stepped over; a gap narrower than a foot (between deck boards) is fallen through (decision 2).
+- Logs and sills under the hips taller than the legs' standing compression past STEPPED_OVER are climbed, not stepped over; post holes under the hips are fallen into; a gap narrower than a foot (between deck boards) is fallen through (decision 2, addendum).
 - Standing, any steady push moves the body (decision 3).
 - Stepping down off a deck the body still drops its height freely (2.13 body weights landing on the ground); a descent braked on the trailing foot is not modelled.
 - Walking, the legs press steadily with the body's weight: a gait's two footfalls a stride (1.1–1.5 body weights each) are not in the physics.
