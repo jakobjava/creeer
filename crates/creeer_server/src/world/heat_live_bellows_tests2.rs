@@ -110,7 +110,11 @@ fn a_fastened_truss_is_no_single_board_slab() {
     .expect("begins");
     settle(&mut w, ada, 400);
     let merged = above;
-    let parts = w.building.part_solids.get(&merged).expect("the truss has part solids");
+    let parts = w
+        .building
+        .part_solids
+        .get(&merged)
+        .expect("the truss has part solids");
     assert!(parts.len() != 1, "two nailed poles are not one board slab");
     assert!(
         w.board_view(merged).is_none(),
