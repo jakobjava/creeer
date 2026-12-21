@@ -134,8 +134,7 @@ impl ServerWorld {
     }
 
     /// The standing tree whose trunk point `p` is on (its round segments as laid, on its
-    /// skeleton centreline as drawn), above its foot: the tree and its grown stem. The
-    /// across-distance is measured exactly as `clear_of_trunks` measures the same trunk.
+    /// skeleton centreline as drawn), above its foot: the tree and its grown stem.
     pub(super) fn trunk_at(&self, p: DVec3) -> Option<(Standing, Tree)> {
         let forest = self.trees.forest.as_ref()?;
         (self.trees_about(p).into_iter())
