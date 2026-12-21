@@ -68,3 +68,19 @@ fix the range to come from geometry, not a data number.
   with the friction estimate.
 - `Unfasten` of a hinge is not handled (no withdrawal path for world joints).
 - Hinge joints are not sent to clients; a client-side hinge visual would need a protocol field.
+
+
+## Addendum — hinged boards as chamber matter (G3.2 forge-bellows, frame mapping)
+
+A bellows built by the player hinges two planks with `bast_hinge`; each plank becomes its own
+built structure whose truth is its `PartSolid` in `building.part_solids`, not a loose solid in
+`solids.bodies`. The live chamber scan (`world/heat_live_form.rs`, ADR-0065 live-hook addendum)
+now resolves each hinge side through `ServerWorld::board_view` (`world/heat_live_board.rs`):
+a loose solid measures in its body node-0 frame as before; a single-part built structure measures
+its exact `PartSolid` solid and maps it into the body node-0 frame. The mapping, from
+`contact_work/resolve.rs`' built frame and `building_part_solid.rs`' local axes: PartSolid local
+`+Z` grain from the part chain's start node along its chord, `+X` the member frame's y (the
+section's width axis), `+Y` its z, origin the start node; then node-0 local by the node-0 turn.
+Multi-part structures (fastened trusses, severed pieces) measure as no single board and form no
+chamber. End-to-end verification of hinged built boards through the live scan is staged in the bellows
+tests; the frame mapping above is what `board_view` implements.
