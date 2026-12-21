@@ -95,9 +95,11 @@ fn overnight_burn_completes_fast_conserves_matter_and_has_no_nan() {
 
     assert_eq!(report.stop, SleepStop::Completed);
     assert!((report.elapsed_s - eight_hours_s).abs() < 1e-6);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let expected_ticks = (eight_hours_s / DT).round() as u64;
     assert_eq!(
         w.tick - tick0,
-        (eight_hours_s / DT).round() as u64,
+        expected_ticks,
         "world tick advances by exact slept duration"
     );
     assert!(
@@ -179,6 +181,7 @@ fn coarse_sleep_matches_fine_stepping_within_tolerance() {
     // Fine reference: normal 10 Hz hot-site steps (600 calls = 60 s), observed.
     let _ada = fine.avatar_of("ada");
     fine.hot.entries[0].parked_credit_s = 0.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fine_steps = (duration_s / 0.1).round() as usize;
     for _ in 0..fine_steps {
         fine.hot_sites_step(0.1);
@@ -327,9 +330,11 @@ fn multiplayer_sleep_waits_for_all_players_and_uses_shortest_request() {
     // Second player triggers sleep at the shorter clamped duration (60 s minimum).
     w.apply(&Command::Sleep { seconds: 10.0 }, Some(ben))
         .expect("ben sleeps");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let expected_min_ticks = (SLEEP_MIN_S / DT).round() as u64;
     assert_eq!(
         w.tick - tick0,
-        (SLEEP_MIN_S / DT).round() as u64,
+        expected_min_ticks,
         "clamped minimum duration applied"
     );
     assert!(!w.is_sleeping(ada));
