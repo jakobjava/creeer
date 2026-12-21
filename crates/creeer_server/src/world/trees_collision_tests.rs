@@ -55,15 +55,52 @@ fn trunk_collision_follows_the_curved_trunk() {
         hit.point,
         expect
     );
-    // And the placement clearance measures to that same leaned, curved trunk.
+    // And placement resolves through contact to that same leaned, curved trunk: a crate put
+    // down on the trunk's side is lifted clear of it by the same generic overlap rule as every
+    // other solid body (clear_of_trunks is gone, GS-12) — it never ends inside the stem.
     let z = 5.0f64.min(grown.height * 0.6);
     let cl = grown.centreline_at(z);
     let r = grown.surface_radius(z);
     let dir = DVec3::new(cl.x, cl.y, 0.0).normalize_or(DVec3::X);
     let local_pt = cl + dir * (r + 0.02);
     let world_pt = t.base + leaned * local_pt;
+    let root = w.rooted_of(t.id).expect("the rooted stem");
+    let root_i = w.index(root).expect("there");
+    let before = w.world.bodies.len();
+    w.apply(&Command::Crate(world_pt), None).expect("placed");
+    let crate_i = before;
+    let inside = (w.world.touching(crate_i, 0.0).iter())
+        .any(|t| t.other.is_some_and(|(j, _)| j == root_i) && t.gap < 0.0);
+    assert!(!inside, "the crate is clear of the trunk");
+}
+
+#[test]
+fn a_crate_cannot_be_put_down_inside_a_trunk() {
+    // GS-12: placement overlap with a standing stem is refused by the same generic
+    // solid-contact check as every other solid body (lift_clear reads the rooted compound's
+    // shapes through the world's contacts); clear_of_trunks and its analytic trunk math are
+    // deleted, so no tree-specific code is left in the placement path.
+    let mut w = world();
+    let (t, grown) = a_bowed_tree(&w);
+    let forest = Arc::clone(w.forest().expect("the packs have trees"));
+    let species = &forest.species[usize::from(t.species)];
+    let leaned =
+        creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
+    w.ensure_rooted(t.id).expect("the rooted tree");
+    let root = w.rooted_of(t.id).expect("the rooted stem");
+    let root_i = w.index(root).expect("there");
+    let z = 0.5 * grown.height;
+    let on_axis = t.base + leaned * grown.centreline_at(z);
+    let before = w.world.bodies.len();
+    w.apply(&Command::Crate(on_axis), None).expect("placed");
+    let crate_i = before;
+    let inside = (w.world.touching(crate_i, 0.0).iter())
+        .any(|t| t.other.is_some_and(|(j, _)| j == root_i) && t.gap < 0.0);
+    assert!(!inside, "the crate is not inside the trunk");
+    let centre = w.world.bodies[crate_i].structure.position[0];
+    let up = (centre - t.base).dot(leaned * DVec3::Z);
     assert!(
-        w.clear_of_trunks(world_pt, 0.05).is_err(),
-        "a point on the bowed trunk's side is refused (clear of the trunk)"
+        up > z + 0.5 || (centre - on_axis).length() > 0.5,
+        "it came clear of the trunk"
     );
 }
