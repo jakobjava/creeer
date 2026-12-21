@@ -29,10 +29,13 @@ impl ServerWorld {
         let s = &self.world.bodies[i].structure;
         let mut best: Option<(DVec3, f64)> = None;
         for e in 0..s.element_count() {
-            let Some((a, b, _)) = s.member(e) else { continue };
+            let Some((a, b, _)) = s.member(e) else {
+                continue;
+            };
             let (pa, pb) = (s.position[a], s.position[b]);
             let d = pb - pa;
-            let t = ((at - pa).dot(d) / d.length_squared().clamp(1e-12, f64::INFINITY)).clamp(0.0, 1.0);
+            let t =
+                ((at - pa).dot(d) / d.length_squared().clamp(1e-12, f64::INFINITY)).clamp(0.0, 1.0);
             let p = pa + d * t;
             let off = (p - at).length();
             if best.is_none_or(|(_, o)| off < o) {
@@ -138,7 +141,9 @@ impl ServerWorld {
             let Against::Stem(tree) = self.touching_at(part, at).map(|(a, _)| a)? else {
                 unreachable!("crossing_at returns none only for a tree")
             };
-            let root = self.rooted_of(tree).ok_or("that tree is not materialised")?;
+            let root = self
+                .rooted_of(tree)
+                .ok_or("that tree is not materialised")?;
             let solid = self
                 .solids
                 .bodies

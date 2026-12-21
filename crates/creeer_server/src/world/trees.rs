@@ -174,9 +174,7 @@ impl ServerWorld {
                 }
             };
             for t in trees {
-                if !self.trees.down.contains_key(&t.id)
-                    && (t.base - at).length() <= radius + 1.0
-                {
+                if !self.trees.down.contains_key(&t.id) && (t.base - at).length() <= radius + 1.0 {
                     ids.push(t.id);
                 }
             }

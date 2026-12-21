@@ -302,7 +302,8 @@ impl ServerWorld {
             }
             let body = &mut self.world.bodies[i];
             for &a in &above {
-                body.structure.set_support(a, creeer_physics::structure::Support::Free);
+                body.structure
+                    .set_support(a, creeer_physics::structure::Support::Free);
             }
             for &(a, anchor) in &ties {
                 let joint = creeer_physics::world::joint::Joint::new(

@@ -369,5 +369,4 @@ impl ServerWorld {
             .map(|(id, _)| id)
             .ok_or_else(|| "nothing is fastened to the tree there".into())
     }
-
 }

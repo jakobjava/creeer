@@ -2253,3 +2253,84 @@ a compound with nonzero drag areas reloads with them preserved, and 200 wind
 ticks in the original and reloaded worlds stay within the solver's tolerance
 (≤1e-3 m; the house save tests compare bits only immediately after load —
 `building_hinge_save_tests` documents the solver rebuild tolerance).
+
+## Addendum: GS-12 fastening and placement through solids (rows 15, 49; 2026-12-21)
+
+**Status.** Implemented on branch `track` (commits "GS-12 placement..." and "GS-12 stem
+fastening..."). Deletes audit rows 15 and 49's special paths; the Eurocode-5 joint law
+(`Fastener::law`, ADR-0033) is unchanged.
+
+### What was deleted
+
+- `clear_of_trunks` (`world/trees.rs`) and its five call sites in `world/commands.rs`
+  (`Kit`, `Crate`, `Box`, `Ball`, `Frame`): the analytic trunk-distance refusal. Placement
+  overlap with a standing stem is now read by the same generic body/contact check as every
+  other solid body: `add`/`add_item` lift the thing clear through `lift_clear`
+  (`world/spawn.rs`), which reads the rooted compound's hulls through `world.touching`.
+  Because the check reads shapes, standing trees about the placement point materialise first
+  (`materialise_trees_about`, law 4: what is collided with is what is); no refusal branches
+  on trees anywhere in the placement path.
+- `let_go_of_tree` (`world/tree_joints.rs`): the height rule is gone. At the sever each
+  fastening's ground node follows the fragment holding its anchor
+  (`rider_tree_fastenings`, `world/stem_sever.rs`): above the sever plane the node is freed
+  from the world (`Support::Free`) and tied `Fixed` (collide) to the falling compound's body,
+  so what it held rides the fall; below it the world anchor holds on the clamped stump
+  emergently. Old semantics (`felling_the_tree_lets_the_pole_go_and_it_falls`) unchanged in
+  outcome: the helper's held-fast-on-axis end is freed, the pole falls with the upper
+  compound.
+- `Touched::Tree` / `Against::Tree` rekeyed `Touched::Stem` / `Against::Stem` (kind-named
+  variants gone; the trunk contact itself stays a player action, G2.9/ADR-0033).
+- The fixed tree side in `nailing.rs::sides_at` (audit row 15's `side(wood, 0.3)` of the
+  part's own wood): the stem side is now the stem piece's own wood as thick as it is along
+  the fastener at the contact station.
+
+### What the stem side reads now (law 2, shape is the truth)
+
+`tree_joint` (`world/tree_joints.rs`) targets the materialised stem piece solid
+(`ensure_rooted`), not the analytic grown stem:
+
+- **material law:** the stem piece solid's own `material` id (`solids.bodies[root].material`),
+  through the same `side()`/`Fastener::law` Eurocode-5 path as any part-to-part joint;
+- **thickness:** `stem_thickness_along` slices the stem solid's cells along the fastener axis
+  at the contact station — a raycast chord (enter/exit) in the piece's local frame — never a
+  fixed trunk thickness and never the part's wood. `between`, `Placement.contact` and the law
+  itself are unchanged.
+
+### Placement verification
+
+- `a_crate_cannot_be_put_down_inside_a_trunk` (new, `world/trees_collision_tests.rs`): a
+  crate put down on a standing stem's axis is lifted clear by the generic contact check; the
+  assertion reads only generic body contacts (zero tree-specific code in the placement path).
+- `trunk_collision_follows_the_curved_trunk` re-pointed from `clear_of_trunks(...).is_err()`
+  to the generic refusal (crate beside the bowed trunk never overlaps the rooted stem);
+  staging only, the law-4 fact (clearance measures to the leaned curved trunk) unchanged.
+- `cargo test -p creeer_server --release trees_collision`: 2 passed.
+- Scene spawn rings (`server/play_tests.rs`, `creeer_tools lod_bench`) tolerate the removed
+  refusal string by construction (`Err(e) if e != "a tree stands there"`); crates that would
+  have been refused are lifted clear instead, none left inside a trunk.
+
+### Fastening verification
+
+- `cargo test -p creeer_server --release tree_joints`: 7 passed before and after; assertions
+  unchanged, no test staging re-pointed (the felling test's `let go at once` holds because
+  the freed tied end is no longer a held-fast axis end, and the pole falls with the upper
+  compound as before).
+- Full `cargo test -p creeer_server --release --lib`: 504 passed, 3 failed —
+  `server::reach::items_tests::a_client_knows_a_tool_as_a_tool_and_a_flake_as_a_flake`
+  (word `axe` vs `tool`) and
+  `world::trees_rooted_tests::materialisation_tick_budget_200_tree_stand` (worst tick
+  11.042 ms vs 5 ms) **fail on the base commit `68d2919` identically** (proved in a scratch
+  worktree: same panics, `548 filtered out`), and
+  `world::drag_tests::drag_tests4::tick_budget_worst_tick_mid_cut...` failed only in the
+  full-suite run under shared container load and passes alone (1 passed). Wall-clock
+  numbers are container-load measurements, not claims.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean; `cargo fmt --all --check`:
+  clean.
+
+### Limits
+
+- Fastenings to a stem that parts by a strike commit (not the fall's `go_over`) keep their
+  world anchor until the fall; fragment-following is wired at the sever plane
+  (`go_over`), the one sever the old `let_go_of_tree` covered.
+- A freed tied ground node stays in the part's structure after unfastening (mass 1 kg,
+  no collision) — cosmetic, noted for GS-15.
