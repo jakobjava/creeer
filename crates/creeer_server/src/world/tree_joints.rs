@@ -16,13 +16,6 @@ use creeer_math::glam::DQuat;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_sim::trees::{Forest, Standing, Tree};
 
-/// How far back of the contact station the stem chord's entry cast starts (m), and how far it
-/// may run: past any trunk's far side.
-const CHORD_BACK: f64 = 10.0;
-const CHORD_MAX: f64 = 20.0;
-/// The least sliced chord a fastener may meet (m): below it there is no stem there.
-const CHORD_MIN: f64 = 1e-6;
-
 /// How near a tree's axis a node held fast must lie to be fixed to it (m): it is put there and
 /// never moves, so only rounding stands between.
 const ON_AXIS: f64 = 1e-4;
@@ -88,40 +81,6 @@ pub(super) fn on_axis(forest: &Forest, t: &Standing, p: DVec3) -> Option<f64> {
     let local = leaned_of(forest, t).conjugate() * (p - t.base);
     let aside = (local.truncate() - stem.centreline_at(local.z).truncate()).length();
     (aside < ON_AXIS && local.z > 0.0).then_some(local.z)
-}
-
-impl ServerWorld {
-    /// How thick standing tree `root`'s stem piece is along `way` at the contact station
-    /// `station` (m): the chord of the stem solid itself sliced along the fastener axis
-    /// there (GS-12), read from its cells, never a fixed trunk thickness.
-    pub(super) fn stem_thickness_along(
-        &self,
-        solid: &creeer_sim::solid::SolidBody,
-        root: EntityId,
-        station: DVec3,
-        way: DVec3,
-    ) -> Result<f64, String> {
-        let Some((origin, turn)) = self.piece_world_pose(root) else {
-            return Err("its stem piece is gone".into());
-        };
-        let inv = turn.conjugate();
-        let w = way.normalize_or(DVec3::Z);
-        let local_w = inv * w;
-        let s = inv * (station - origin);
-        let back = s - local_w * CHORD_BACK;
-        let forth = s + local_w * CHORD_BACK;
-        let Some(enter) = solid.raycast(back, local_w, CHORD_MAX) else {
-            return Err("not beside its stem".into());
-        };
-        let Some(exit) = solid.raycast(forth, -local_w, CHORD_MAX) else {
-            return Err("not beside its stem".into());
-        };
-        let along = (exit.point - enter.point).dot(local_w);
-        if along <= CHORD_MIN {
-            return Err("not beside its stem".into());
-        }
-        Ok(along)
-    }
 }
 
 impl ServerWorld {
@@ -429,31 +388,5 @@ impl ServerWorld {
             .min_by(|x, y| x.1.total_cmp(&y.1))
             .map(|(id, _)| id)
             .ok_or_else(|| "nothing is fastened to the tree there".into())
-    }
-}
-
-impl ServerWorld {
-    /// The standing tree body `index`'s node `node` is fastened to, if its ground end is tied
-    /// to that tree's rooted stem (GS-12): the tie a fastener's Fixed joint makes.
-    pub(super) fn tied_tree(
-        &self,
-        index: usize,
-        node: usize,
-    ) -> Option<creeer_net::entity::EntityId> {
-        for j in self.world.joints() {
-            let side = if j.a == (index, node) {
-                j.b
-            } else if j.b == Some((index, node)) {
-                Some(j.a)
-            } else {
-                continue;
-            };
-            let Some((bi, _)) = side else { continue };
-            let root = self.ids[bi];
-            if self.trees.rooted_anchors.contains_key(&root) {
-                return Some(root);
-            }
-        }
-        None
     }
 }

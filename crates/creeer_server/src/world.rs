@@ -342,6 +342,7 @@ mod transfer_tests3;
 mod tree_joints;
 #[cfg(test)]
 mod tree_joints_tests;
+mod tree_stem;
 pub mod trees;
 #[cfg(test)]
 mod trees_collision_tests;

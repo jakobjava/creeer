@@ -128,47 +128,6 @@ fn nearest_points(a: (DVec3, DVec3), b: (DVec3, DVec3), near: DVec3) -> (DVec3, 
 }
 
 impl ServerWorld {
-    /// The stem piece solid `root` as the member a fastener meets it (GS-12): its own wood,
-    /// its pith as its axis, round at the stem's own radius there.
-    fn stem_bar(
-        &self,
-        root: EntityId,
-        solid: &creeer_sim::solid::SolidBody,
-    ) -> Result<Bar, String> {
-        let Some((origin, turn)) = self.piece_world_pose(root) else {
-            return Err("its stem piece is gone".into());
-        };
-        let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
-        let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
-        let ends = (origin + turn * first, origin + turn * last);
-        let axis = (ends.1 - ends.0).normalize_or(DVec3::Z);
-        let y = axis.any_orthonormal_vector();
-        let z = axis.cross(y).normalize_or(DVec3::Y);
-        let r = |at: DVec3| -> f64 {
-            solid
-                .slice_section(at, DVec3::Z)
-                .map_or(0.05, |sec| (sec.area / std::f64::consts::PI).sqrt())
-        };
-        let half = 0.5 * (r(first) + r(last));
-        Ok(Bar {
-            id: root,
-            element: None,
-            ends,
-            frame: creeer_physics::structure::nails::MemberFrame {
-                a: 0,
-                b: 0,
-                y,
-                z,
-                half: [half, half],
-                round: true,
-            },
-            wood: solid.material.clone(),
-            chord: None,
-        })
-    }
-}
-
-impl ServerWorld {
     /// Body `id` as bars: a part not built yet, one; a built structure, each of its members.
     pub(in crate::world) fn bars(&self, id: EntityId) -> Result<Vec<Bar>, String> {
         if let Some(g) = self.part_geometry(id)? {
