@@ -7,6 +7,7 @@
 mod anchor;
 mod apart;
 mod body;
+mod books;
 #[cfg(test)]
 mod born_tests;
 pub mod contact;
@@ -46,6 +47,8 @@ mod hull_sat_contacts;
 #[cfg(test)]
 mod hull_tests;
 mod impact;
+#[cfg(test)]
+mod impact_books_tests;
 pub mod joint;
 mod left;
 #[cfg(test)]

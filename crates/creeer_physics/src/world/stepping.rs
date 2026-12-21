@@ -13,6 +13,7 @@
 //! 0.5 ms within 1 % from 5 to 20 m/s, and smaller steps change it by under 2 %. Rigid
 //! bodies need no substeps: the impact law is exact for them.
 
+use super::books;
 use super::contact::{Contacts, Side};
 use super::{Body, anchor, impact};
 use crate::structure::Scheme;
@@ -81,7 +82,7 @@ pub(super) fn step(
             && contacts.joints.struts.is_empty()
             && contacts.joints.grips.is_empty();
         if unconstrained {
-            substep(bodies, contacts, false, false);
+            substep(bodies, contacts, (false, None), false);
             bodies[0].crushing = false;
             return;
         }
@@ -89,20 +90,18 @@ pub(super) fn step(
         return;
     }
     let impact = contacts.list.iter().any(impact::is_impact);
-    // An impact's own books leave out the contacts found pressed in at its start (`substep`).
-    if impact {
-        contacts.set_left(None);
-    }
+    // What the last step left in the contacts: for an impact, its own books' (`books.rs`).
+    let left = if impact { contacts.carried() } else { None };
     // Ragdoll/character joint groups touching a broken structure never trigger 34-substep
     // crash substeps (their impacts are light and their joints explode Newton iteration counts).
     let jointed = !contacts.joints.list.is_empty();
     let striking = !jointed && impact && contacts.list.iter().any(|c| can_yield(bodies, c));
     if striking || (!jointed && bodies.iter().any(|b| b.crushing)) {
-        crush(bodies, contacts, dt);
+        crush(bodies, contacts, dt, left);
     } else {
         match joint_substeps(bodies, contacts, dt) {
             n if n > 1 && !impact => swing(bodies, contacts, dt, n),
-            _ => substep(bodies, contacts, impact, false),
+            _ => substep(bodies, contacts, (impact, left), false),
         }
         for body in bodies.iter_mut() {
             body.crushing = false;
@@ -156,8 +155,14 @@ fn can_yield(bodies: &[&mut Body], c: &super::contact::Contact) -> bool {
 }
 
 /// One step with the solvers' current time step. `resolved`: the step is short enough to
-/// follow the impact's deceleration (impact substeps).
-fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, resolved: bool) {
+/// follow the impact's deceleration (impact substeps). `impact`: whether it is an impact's, and
+/// what the last step left in the contacts, if known.
+fn substep(
+    bodies: &mut [&mut Body],
+    contacts: &mut Contacts,
+    (impact, left): (bool, Option<f64>),
+    resolved: bool,
+) {
     // The contacts' laws as this step resolves them, before any energy is measured: no
     // contact carries more at rest than the weight of the whole group and its loads.
     let weight: f64 = bodies
@@ -180,16 +185,16 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
         })
         .collect();
     contacts.start_turning(&states);
-    // The bodies' energy and their joints' and struts' (a character's legs on what it stands on),
-    // not the contacts': contacts found pressed into each other at the step's start hold energy
-    // that never existed (a ball found inside a crate held 290 kJ, and the rebound was allowed
-    // to give some of it back, F5). The budget after counts the legs too: left out here, a
-    // character's legs, 17–41 J pressed under its weight, came off its budget, which fell below
-    // nought, and every impact under its feet stopped it and what it stood on dead (a pole it
-    // stood on, every other 1 ms substep, G2.10).
+    // The bodies' energy, their joints' and struts' (a character's legs on what it stands on),
+    // and what the contacts truly held. The energy after counts all of it: whatever is left out
+    // here comes off the group's motion, and stopped it dead at every impact (a character's
+    // 17–41 J in its legs, G2.10; what a loaded bridge's bearings hold, G3). What contacts
+    // found pressed in never held stays out (a ball found inside a crate held 290 kJ, and the
+    // rebound was allowed to give some of it back, F5).
     let before = if impact {
         bodies.iter().map(|b| b.structure.energy()).sum::<f64>()
             + contacts.joints.elastic_energy(&states)
+            + books::held_before(bodies, contacts, left)
     } else {
         0.0
     };
@@ -230,7 +235,8 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
         // the plastic work done in the step (that energy is gone: it heated the metal).
         let kinetic: f64 = bodies.iter().map(|b| b.structure.node_energy().0).sum();
         let plastic: f64 = bodies.iter().map(|b| b.solver.last_yielding.work).sum();
-        let budget = kinetic + before - group_energy(bodies, contacts) - plastic;
+        let owed = books::owed_after(bodies, contacts);
+        let budget = kinetic + before - (group_energy(bodies, contacts) - owed) - plastic;
         let gaps = measured_gaps(bodies, contacts);
         let mut structures: Vec<_> = bodies.iter_mut().map(|b| &mut b.structure).collect();
         let kicked = impact::restitute(&mut structures, (&contacts.list, &gaps), budget);
@@ -253,7 +259,7 @@ fn substep(bodies: &mut [&mut Body], contacts: &mut Contacts, impact: bool, reso
 /// its light joints off the wall would only make them chatter. Contacts between rigid
 /// bodies keep the impact law. The group keeps crushing while members flow faster than
 /// [`FAST_FLOW`].
-fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
+fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64, left: Option<f64>) {
     let rigid_count = bodies
         .iter()
         .filter(|b| b.structure.element_count() == 0)
@@ -290,7 +296,8 @@ fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
             .list
             .iter()
             .any(|c| c.restitution > 0.0 && impact::is_impact(c));
-        substep(bodies, contacts, impact, true);
+        let left = left.filter(|_| k == 0);
+        substep(bodies, contacts, (impact, left), true);
         flowing |= bodies.iter().any(|b| b.solver.last_yielding.flowing > 0);
     }
     // The crush goes on while a member flows as fast as a crash makes it: slower flow (a
@@ -341,7 +348,7 @@ fn swing(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64, n: u32) {
         if k > 0 {
             refresh_approach(bodies, contacts);
         }
-        substep(bodies, contacts, false, false);
+        substep(bodies, contacts, (false, None), false);
     }
     for body in bodies.iter_mut() {
         body.solver.set_time_step(&body.structure, dt);

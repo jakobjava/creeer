@@ -777,3 +777,25 @@ Side contacts of a fixed cylinder carry the round sides' centre points and radii
 |---|---|---|
 | `radius_b` = cylinder radius with the surface point kept (the first attempt) | The pole slept leaning 0.13 m off the trunk surface: `gap()` and the solver subtract the radius from a surface point, so contacts existed a full radius early (phantom support, pose measured in the test probe) | Centre points and radii belong together (the sphere convention); radii alone understate every gap by the radius |
 | Leaning the test pole only on the face the trunk bows toward (previous session) | All tree-joint tests passed, but only on the favourable face | Narrows the fixture to hide the roll-off (REVIEW-3 blocker 1); the +X face is restored and the perpendicular face covered above |
+
+## Amended in G3 (2026-12-21): an impact's budget counts what the contacts truly held
+
+The amendment of G2.10 counted a group's joints before an impact as well as after, and left the contacts out before: a ball found inside a crate held energy that never existed (F5). But contacts at rest hold real energy, and more the more they carry. Counted after the step only, it came off the group's motion, and `impact::cap` stopped every body of the group dead at every impact between faces. On the footbridge the budget fell to -5.5 J and -10.5 J and stopped both players and the bridge in the same tick (`bridge_demo`, tick 1262).
+
+Before the step the books now also count what the contacts held (`world/books.rs`): what is found, but no more than the last step left in them (`Contacts::carried`, the same measure the energy guard uses), and nothing that is owed between bodies put there pressed in (`Contacts::owed_energy`). What is still owed after the step is left out after it too, since it did not come from the motion.
+
+Measured on a 1 kg block with 1 m/s along, landing on a pad of a steel frame that carries a load (`impact_books_tests.rs`):
+
+| The frame carries | Its contacts hold | Least speed along, before | After |
+|---|---|---|---|
+| nothing | 0.20 J | 0.34 m/s | 1.00 m/s |
+| 5 t | 0.88 J | 0 (stopped 8 mm above the pad) | 1.00 m/s |
+| 20 t | 3.5 J | 0 | 1.00 m/s |
+| 100 t | 32 J | 0 | 1.00 m/s |
+
+Prior work: the budget itself follows the energy-consistent impact laws this ADR already cites; only the bookkeeping changed.
+
+### Measured and rejected
+| Tried | Measured | Why rejected |
+|---|---|---|
+| Blaming the rigid solver's settling of nearly still groups (`tgs/mod.rs`) | It fired only while a crate truly rested; without it, a crate pushed past its friction slid the same to 0.4 % | Not the cause; and a group with a bending structure does not pass through that solver |
