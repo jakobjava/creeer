@@ -32,6 +32,17 @@ impl ServerWorld {
         if !(re.ignition_surface.is_finite() && t_hot >= re.ignition_surface) {
             return;
         }
+        // The ember's geometry is constant inside one pass (deliveries move
+        // heat, never mass): measured once, shared by every heap's live
+        // delivery so a pass over many heaps re-reads temperatures only.
+        let mass = solid.mass();
+        let two =
+            creeer_sim::heat_state::min_thickness(solid) > creeer_sim::heat_state::TWO_NODE_OVER_M;
+        let shell_kg = if two { creeer_sim::heat_state::SHELL_FRACTION * mass } else { mass };
+        let area_m2 = creeer_sim::heat_state::surface_area(solid);
+        if !(mass.is_finite() && mass > 0.0 && area_m2.is_finite() && area_m2 > 0.0) {
+            return;
+        }
         let mut plan: Vec<EntityId> = Vec::new();
         for (bid, item) in &self.items.bodies {
             let Item::Bulk(bulk) = item else {
@@ -61,7 +72,7 @@ impl ServerWorld {
         // next heap (a heap overshooting the ember's live temperature, the
         // ember overcooling below the heaps). Entity order, no randomness.
         for &bid in &plan {
-            self.ember_deliver_live(id, bid, i, dt, densities, margin);
+            self.ember_deliver_live(id, bid, i, dt, densities, margin, shell_kg, area_m2);
         }
     }
 
@@ -76,6 +87,8 @@ impl ServerWorld {
         dt: f64,
         densities: &Densities,
         margin: f64,
+        shell_kg: f64,
+        area_m2: f64,
     ) {
         let Some(solid) = self.solids.bodies.get(&id) else {
             return;
@@ -84,23 +97,13 @@ impl ServerWorld {
             return;
         };
         let t_hot = solid.heat.surface_k;
+        if !t_hot.is_finite() {
+            return;
+        }
         let cp_hot = row.specific_heat.at(t_hot);
         let k_hot = row.conductivity.at(t_hot);
-        let mass = solid.mass();
-        let two = creeer_sim::heat_state::min_thickness(solid)
-            > creeer_sim::heat_state::TWO_NODE_OVER_M;
-        let shell_kg = if two { creeer_sim::heat_state::SHELL_FRACTION * mass } else { mass };
-        let area_m2 = creeer_sim::heat_state::surface_area(solid);
         let enthalpy = creeer_thermal::Enthalpy::new(&row.specific_heat, row.melting);
-        if !(mass.is_finite()
-            && mass > 0.0
-            && k_hot.is_finite()
-            && k_hot > 0.0
-            && cp_hot.is_finite()
-            && cp_hot > 0.0
-            && area_m2.is_finite()
-            && area_m2 > 0.0)
-        {
+        if !(k_hot.is_finite() && k_hot > 0.0 && cp_hot.is_finite() && cp_hot > 0.0) {
             return;
         }
         let Some(Item::Bulk(bulk)) = self.items.bodies.get(&bid) else {
