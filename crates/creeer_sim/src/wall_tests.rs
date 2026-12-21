@@ -309,7 +309,7 @@ fn bond_damage_hook_severs_scattered_bonds() {
 }
 
 #[test]
-fn wall_stepping_costs_a_tick_share() {
+fn wall_stepping_costs_a_share_of_the_tick_budget() {
     // §5.4 node bound: <= ~60 nodes/hearth. 30 wall solids = 60 mass
     // nodes. Estimator (fix round, minor 9): worst-of-5 reps at
     // dt 0.1 s, each rep scored by its cleanest 50-step window
