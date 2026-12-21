@@ -192,10 +192,51 @@ impl ServerWorld {
             self.solids.bodies.remove(&pid);
             self.solids.stems.remove(&pid);
             self.solids.foliage.remove(&pid);
+            self.solids.pending.remove(&pid);
         }
         self.solids.prev_motion.remove(&id);
         self.solids.bonds.retain(|b| b.stem != id && b.branch != id);
         self.world.wake_near(body.structure.position[0], 1.0);
         Some(body)
+    }
+}
+
+#[cfg(test)]
+mod pending_leak_tests {
+    use super::*;
+    use crate::world::tests::world;
+    use creeer_sim::items::{Form, Item, Piece};
+
+    #[test]
+    fn remove_entity_prunes_staged_promotion_for_root_and_compound_pieces() {
+        let mut w = world();
+        let up = w.spawn().normalize();
+        let piece = Piece::solid(
+            "spruce_c24",
+            420.0,
+            Form::Block {
+                size: DVec3::new(0.4, 0.2, 0.2),
+            },
+        );
+        let root = w.add_item(Item::Piece(piece, Vec::new()), w.spawn() + up * 0.5, true);
+        let (staged, align) = w.ensure_solid(root).expect("staged solid");
+        assert!(w.solids.pending.contains_key(&root));
+
+        let branch = EntityId(root.0 + 10_000);
+        w.solids.piece_pose.insert(
+            branch,
+            (root, DVec3::X * 0.2, creeer_math::glam::DQuat::IDENTITY),
+        );
+        w.solids.pending.insert(branch, (staged, align));
+
+        w.remove_entity(root).expect("removed root");
+        assert!(
+            !w.solids.pending.contains_key(&root),
+            "root entry must be pruned from solids.pending"
+        );
+        assert!(
+            !w.solids.pending.contains_key(&branch),
+            "compound piece entry must be pruned from solids.pending"
+        );
     }
 }

@@ -4,6 +4,12 @@
 use super::resolve::WorkFrame;
 use super::*;
 
+const WOOD_CHIP_GRAIN_M: f64 = 0.03;
+const WOOD_CHIP_PACK: f64 = 0.35;
+const WOOD_CHIP_FALLBACK_CP: f64 = 2700.0;
+const GRIT_PACK: f64 = 0.6;
+const GRIT_FALLBACK_CP: f64 = 800.0;
+
 impl ServerWorld {
     /// Lays `mass` kg of wood chips/sawdust of `material` at `at`.
     pub(in crate::world) fn lay_wood_chips(
@@ -13,7 +19,26 @@ impl ServerWorld {
         mass: f64,
         at: DVec3,
     ) {
-        self.lay_bulk(material, density, mass, at, 0.03, 0.35, 2700.0, 0.0);
+        self.lay_wood_chips_comp(&[(material.to_owned(), 1.0)], density, mass, at);
+    }
+
+    fn lay_wood_chips_comp(
+        &mut self,
+        composition: &[(String, f64)],
+        density: f64,
+        mass: f64,
+        at: DVec3,
+    ) {
+        self.lay_bulk_composition(
+            composition,
+            density,
+            mass,
+            at,
+            WOOD_CHIP_GRAIN_M,
+            WOOD_CHIP_PACK,
+            WOOD_CHIP_FALLBACK_CP,
+            0.0,
+        );
     }
 
     /// The loose-matter composition a solid's removed matter lays with:
@@ -27,34 +52,8 @@ impl ServerWorld {
         }
     }
 
-    /// Lays `mass` kg of loose `material` at `at` (offset `side_m` along
-    /// the ground's tangent): wood chips or stone grit, removed mass whole.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::world) fn lay_bulk(
-        &mut self,
-        material: &str,
-        density: f64,
-        mass: f64,
-        at: DVec3,
-        grain: f64,
-        pack: f64,
-        specific_heat: f64,
-        side_m: f64,
-    ) {
-        self.lay_bulk_composition(
-            &[(material.to_owned(), 1.0)],
-            density,
-            mass,
-            at,
-            grain,
-            pack,
-            specific_heat,
-            side_m,
-        );
-    }
-
-    /// [`Self::lay_bulk`] at an explicit composition (an alloy casting's
-    /// chips, `composition_of`).
+    /// Lays `mass` kg of loose matter of `composition` at `at` (offset `side_m`
+    /// along the ground's tangent): wood chips or stone grit, removed mass whole.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::world) fn lay_bulk_composition(
         &mut self,
@@ -70,15 +69,21 @@ impl ServerWorld {
         if mass <= 0.0 {
             return;
         }
-        let bulk = Item::Bulk(Bulk {
-            mass,
-            composition: composition.to_vec(),
-            temperature: 288.15,
-            specific_heat,
-            grain,
-            bulk_density: pack * density,
-            phase_fraction_solid: 1.0,
-        });
+        let temp = creeer_sim::items::OUTDOOR_TEMP_K;
+        let cp = match composition {
+            [(name, _)] => self
+                .items
+                .densities
+                .as_ref()
+                .and_then(|d| d.material(name))
+                .map_or(specific_heat, |m| m.specific_heat.at(temp)),
+            _ => specific_heat,
+        };
+        let Some(bulk) = Bulk::of_composition(composition, mass, density, temp, cp, grain, pack)
+        else {
+            return;
+        };
+        let bulk = Item::Bulk(bulk);
         let up = character::plumb(&self.world, at);
         let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
         self.lay(
@@ -227,15 +232,11 @@ impl ServerWorld {
                             )
                             .err();
                     } else {
-                        self.lay_bulk_composition(
+                        self.lay_wood_chips_comp(
                             composition_before,
                             density,
                             removed_mass,
                             hit_world,
-                            0.03,
-                            0.35,
-                            2700.0,
-                            0.0,
                         );
                     }
                 }
@@ -280,16 +281,7 @@ impl ServerWorld {
                 // Any removal lays its matter whole, however small: the
                 // solid has lost the volume either way (LAWS 3).
                 if removed_mass > 0.0 {
-                    self.lay_bulk_composition(
-                        composition_before,
-                        density,
-                        removed_mass,
-                        hit_world,
-                        0.03,
-                        0.35,
-                        2700.0,
-                        0.0,
-                    );
+                    self.lay_wood_chips_comp(composition_before, density, removed_mass, hit_world);
                 }
                 None
             }
@@ -375,8 +367,8 @@ impl ServerWorld {
                 removed_mass,
                 hit_world,
                 grain,
-                0.6,
-                800.0,
+                GRIT_PACK,
+                GRIT_FALLBACK_CP,
                 0.12,
             );
             "it crumbled to grit".to_owned()

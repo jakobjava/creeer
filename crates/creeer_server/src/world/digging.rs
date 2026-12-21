@@ -35,7 +35,7 @@ const SWELL_ROCK: f64 = 1.5;
 const SWELL_SOIL: f64 = 1.25;
 /// Rock and soil's specific heat (J/(kg·K)), and the ground's temperature where it is dug (K).
 const SPECIFIC_HEAT: f64 = 800.0;
-const GROUND: f64 = 288.15;
+const GROUND: f64 = creeer_sim::items::OUTDOOR_TEMP_K;
 
 /// What is dug, by spot.
 #[derive(Clone, Debug, Default)]
@@ -207,14 +207,16 @@ impl ServerWorld {
             Strength::Solid { .. } => SWELL_ROCK,
             Strength::Loose { .. } => SWELL_SOIL,
         };
-        let bulk = Bulk {
-            mass: r.density * volume,
-            composition: geology.rocks.composition(rock, grade),
-            temperature: GROUND,
-            specific_heat: SPECIFIC_HEAT,
-            grain: 0.5 * creeer_math::det::cbrt(volume),
-            bulk_density: r.density / swell,
-            phase_fraction_solid: 1.0,
+        let Some(bulk) = Bulk::of_composition(
+            &geology.rocks.composition(rock, grade),
+            r.density * volume,
+            r.density,
+            GROUND,
+            SPECIFIC_HEAT,
+            0.5 * creeer_math::det::cbrt(volume),
+            1.0 / swell,
+        ) else {
+            return;
         };
         let key = self.spot_of(at);
         let pit = (self.digging.pits.entry(key)).or_insert_with(|| Pit::new(at, 0.0));

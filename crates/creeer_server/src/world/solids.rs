@@ -4,7 +4,7 @@
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
-use creeer_sim::items::{Bulk, Form, Item};
+use creeer_sim::items::{Form, Item};
 use creeer_sim::solid::{
     FaceSurface, STEM_GEN, STEM_SIDES, SolidBase, SolidBody, SolidCut, StemRing,
 };

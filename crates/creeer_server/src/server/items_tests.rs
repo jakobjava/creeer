@@ -1,5 +1,6 @@
-//! What a client is told of items (G1.6): a made tool's body as a tool drawn by its pieces, and a
-//! flake lying on the ground as a flake: never by the shape the physics gives it.
+//! What a client is told of items (G1.6): a made tool's body as its shape-derived display word
+//! (LAWS 7: `describe_made` names a 0.6 m haft with a 4 cm sharp edge an "axe") drawn by its
+//! pieces, and a flake lying on the ground as a flake: never by the shape the physics gives it.
 
 use crate::server::tests::{Game, still};
 use crate::world::tests::world;
@@ -42,8 +43,10 @@ fn a_client_knows_a_tool_as_a_tool_and_a_flake_as_a_flake() {
         },
     );
     let made = creeer_sim::making::bind(haft, flake.clone(), strip, 20e6, 0.4).unwrap();
+    let tool_item = Item::Made(Box::new(made));
+    assert_eq!(creeer_sim::items::kit::word(&tool_item), "tool");
     let at = w.ground_under(w.spawn() + east * 3.0) + up * 0.2;
-    let tool = w.add_item(Item::Made(Box::new(made)), at, true);
+    let tool = w.add_item(tool_item, at, true);
     let lying = w.lay(
         Item::Piece(flake, Vec::new()),
         w.spawn() - east * 3.0,
@@ -53,7 +56,11 @@ fn a_client_knows_a_tool_as_a_tool_and_a_flake_as_a_flake() {
     let client = &game.clients[0].0;
     let creeer_net::message::ItemLook { word, parts, .. } =
         client.items.get(&tool).expect("told what the tool is");
-    assert_eq!((word.as_str(), parts.len()), ("tool", 2));
+    // Commit 115513a3 switched `ItemLook.word` from the generic inventory word
+    // ("tool", still returned by `kit::word`) to `describe_made` (display-only,
+    // derived from parts and working end per LAWS 7). A 0.6 m haft with a 4 cm
+    // edge (angle 0.5 rad ~ 29 deg) reads as "axe".
+    assert_eq!((word.as_str(), parts.len()), ("axe", 2));
     let laid = client.laid.get(&lying).expect("told what lies there");
     assert_eq!(laid.word, "flake");
 }

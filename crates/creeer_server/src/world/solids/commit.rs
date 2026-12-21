@@ -19,17 +19,7 @@ impl ServerWorld {
         if kg <= 1e-12 || kg.is_nan() {
             return;
         }
-        let bulk = Bulk {
-            mass: kg,
-            composition: vec![(material.to_owned(), 1.0)],
-            temperature: 288.15,
-            specific_heat: 2700.0,
-            grain: 0.03,
-            bulk_density: 0.35 * density,
-            phase_fraction_solid: 1.0,
-        };
-        let up = character::plumb(&self.world, at);
-        self.lay(Item::Bulk(bulk), at, DQuat::from_rotation_arc(DVec3::Z, up));
+        self.lay_wood_chips(material, density, kg, at);
     }
 
     /// Commits a mutated `SolidBody` in place or severed; applied `cut` told as one message (rule e).

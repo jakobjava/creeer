@@ -32,33 +32,9 @@ impl ServerWorld {
                 .unwrap_or_else(|| {
                     panic!("shed phase {name} has no material row: refusing to invent its density")
                 });
-            // Liquid share across the phase's melting interval; the bulk
-            // books the solid share.
-            let liquid = match m.melting {
-                Some(melt) if melt.liquidus > melt.solidus => {
-                    ((surface_k - melt.solidus) / (melt.liquidus - melt.solidus)).clamp(0.0, 1.0)
-                }
-                Some(melt) => {
-                    if surface_k < melt.solidus {
-                        0.0
-                    } else {
-                        1.0
-                    }
-                }
-                None => 0.0,
-            };
-            let (density, cp, phase) = (m.density, m.specific_heat.at(surface_k), 1.0 - liquid);
             #[allow(clippy::cast_precision_loss)]
             let offset = 0.05 + 0.04 * i as f64;
-            let bulk = Item::Bulk(Bulk {
-                mass: *kg,
-                composition: vec![(name.clone(), 1.0)],
-                temperature: surface_k,
-                specific_heat: cp,
-                grain: 0.004,
-                bulk_density: density,
-                phase_fraction_solid: phase,
-            });
+            let bulk = Item::Bulk(Bulk::of(m, *kg, surface_k).with_grain(0.004));
             self.lay(
                 bulk,
                 at + side * offset + up * 0.02,
