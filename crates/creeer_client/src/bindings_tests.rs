@@ -6,7 +6,14 @@ fn all() -> Vec<Action> {
     fn listed(a: Action) {
         match a {
             A::Menu | A::Debug | A::Profiler | A::Forward | A::Back | A::Left | A::Right => {}
-            A::Jump | A::Run | A::Jetpack | A::Look | A::FlySpeed | A::WalkOrFly | A::Camera => {}
+            A::Jump
+            | A::Run
+            | A::Jetpack
+            | A::Sleep
+            | A::Look
+            | A::FlySpeed
+            | A::WalkOrFly
+            | A::Camera => {}
             A::Use | A::Take | A::Pocket | A::PutIn | A::Throw | A::Inventory | A::Kit => {}
             A::StressOverlay => {}
             A::Tool1 | A::Tool2 | A::Tool3 | A::Tool4 | A::ToolAway => {}
@@ -32,6 +39,7 @@ fn all() -> Vec<Action> {
         A::Jump,
         A::Run,
         A::Jetpack,
+        A::Sleep,
         A::Look,
         A::FlySpeed,
         A::WalkOrFly,

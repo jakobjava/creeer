@@ -175,6 +175,7 @@ impl Running {
             planet.constrain_camera(&mut self.camera);
         }
         planet.advance_day(dt);
+        crate::sleep_ui::sync_sky(planet);
         planet.update_terrain(&mut self.renderer, self.camera.position);
 
         let build_start = Instant::now();

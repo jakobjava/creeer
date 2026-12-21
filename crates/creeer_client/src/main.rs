@@ -158,6 +158,9 @@ mod prompts;
 mod sandbox;
 mod settings;
 mod shimmer;
+mod sleep_ui;
+#[cfg(test)]
+mod sleep_ui_tests;
 mod solid_end_grain;
 mod solid_foliage;
 mod solid_marks;

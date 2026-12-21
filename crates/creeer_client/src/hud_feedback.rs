@@ -77,6 +77,17 @@ pub(crate) fn plain(why: &str) -> String {
     if why.starts_with("beyond reach") || why.ends_with(": out of reach") {
         return "Too far".to_owned();
     }
+    if why == "woken after 0.0 s" {
+        return "Woken immediately".to_owned();
+    }
+    if let Some((elapsed, interrupted)) = crate::sleep_ui::parse_sleep_note(why) {
+        let span = crate::sleep_ui::format_duration(elapsed);
+        return if interrupted {
+            format!("Woken after {span}")
+        } else {
+            format!("Slept {span}")
+        };
+    }
     if let Some(kg) = why.strip_suffix(": too heavy to move") {
         return format!("Too heavy to move ({kg})");
     }

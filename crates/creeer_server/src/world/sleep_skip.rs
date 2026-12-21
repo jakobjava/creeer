@@ -101,6 +101,7 @@ impl ServerWorld {
         let all_sleeping = !live_players.is_empty()
             && live_players.iter().all(|id| self.sleeping.contains_key(id));
         if !all_sleeping {
+            self.note(avatar, "waiting for others to sleep".into());
             return Ok(None);
         }
         let target_s = live_players
@@ -108,7 +109,15 @@ impl ServerWorld {
             .filter_map(|id| self.sleeping.get(id).copied())
             .fold(f64::INFINITY, f64::min);
         self.sleeping.clear();
-        self.advance_sleep(target_s).map(Some)
+        let report = self.advance_sleep(target_s)?;
+        let note = match report.stop {
+            SleepStop::Completed => format!("slept {:.1} s", report.elapsed_s),
+            SleepStop::AwakeHazard(_) => format!("woken after {:.1} s", report.elapsed_s),
+        };
+        for id in live_players {
+            self.note(id, note.clone());
+        }
+        Ok(Some(report))
     }
 
     /// Scans awake bodies for any fast-moving hazard that should abort sleep.

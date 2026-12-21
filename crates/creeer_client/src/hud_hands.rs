@@ -44,7 +44,7 @@ pub(crate) fn draw(
     ctx: &egui::Context,
     (inventory, held): (&Inventory, Option<&str>),
     tool: Option<&str>,
-    (keys, creative): (&Bindings, bool),
+    (keys, creative, walking): (&Bindings, bool, bool),
 ) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
@@ -109,7 +109,10 @@ pub(crate) fn draw(
         let cap = paint::keycap(&painter, pos2(x, y), &keys.name(action), SMALL);
         text(pos2(cap.right() + 8.0, y), words, SMALL, TEXT)
     };
-    keyed(left, y, Action::Inventory, "What you carry");
+    let inv = keyed(left, y, Action::Inventory, "What you carry");
+    if walking {
+        keyed(inv.right() + 18.0, y, Action::Sleep, "Sleep (8 h)");
+    }
     if creative {
         y += line;
         let kit = keyed(left, y, Action::Kit, "Creative kit");

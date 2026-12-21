@@ -81,6 +81,12 @@ impl PlanetView {
                 self.stress.on = !self.stress.on;
                 return true;
             }
+            Action::Sleep => {
+                if self.walking {
+                    self.send(crate::sleep_ui::sleep_command());
+                }
+                return true;
+            }
             Action::Tool1 => Some(0),
             Action::Tool2 => Some(1),
             Action::Tool3 => Some(2),
