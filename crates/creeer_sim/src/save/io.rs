@@ -180,7 +180,8 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut bdra = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
-        let body = r.bytes_with_length()?;        match &tag {
+        let body = r.bytes_with_length()?;
+        match &tag {
             b"META" => meta = Some(body),
             b"EDIT" => edits = Some(body),
             b"WRLD" => world = Some(body),
@@ -211,10 +212,11 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let edits = Edits::from_bytes(edits.ok_or_else(|| missing("EDIT"))?)
         .map_err(|e| SaveError::Damaged(e.0))?;
     let mut world = World::from_bytes_of(world.ok_or_else(|| missing("WRLD"))?, version)?;
-    let mut e = Reader::new(ents.ok_or_else(|| missing("ENTS"))?);    let entities = (0..e.count(5)?)
+    let mut e = Reader::new(ents.ok_or_else(|| missing("ENTS"))?);
+    let entities = (0..e.count(5)?)
         .map(|_| {
             let id = e.u32()?;
-            let pl = e.get::<Option<String>>()?;            Ok((id, pl))
+            Ok((id, e.get::<Option<String>>()?))
         })
         .collect::<Result<Vec<_>, DecodeError>>()?;
     e.end()?;
@@ -236,10 +238,13 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut water = Vec::new();
     if let Some(body) = surr {
         let mut s = Reader::new(body);
-        let nw = s.count(8)?;        for _ in 0..nw {
-            let v = s.f64()?;            water.push(v);
+        for _ in 0..s.count(8)? {
+            let v = s.f64()?;
+            water.push(v);
         }
-        s.end()?;    }    let machines = match mach {
+        s.end()?;
+    }
+    let machines = match mach {
         Some(bytes) => machines::machines_from(bytes)?,
         None => Vec::new(),
     };
@@ -254,7 +259,9 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let items = item.map_or_else(
         || Ok(SavedItems::default()),
         |bytes| items::items_from(bytes, version),
-    )?;    let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;    let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
+    )?;
+    let trees = tree.map_or_else(|| Ok(SavedTrees::default()), trees::trees_from)?;
+    let pits = pit.map_or_else(|| Ok(Vec::new()), pits::pits_from)?;
     let built = bilt.map_or_else(|| Ok(Vec::new()), built::built_from)?;
     let mech = mech_sec.map_or_else(
         || Ok(SavedMech::default()),

@@ -186,13 +186,7 @@ impl ServerWorld {
                 None => continue,
             };
             let centre = *pos + *rel * cen;
-            branch_loads.push((
-                bond.branch,
-                m,
-                centre,
-                bond.foliage_kg,
-                bond.stem_local,
-            ));
+            branch_loads.push((bond.branch, m, centre, bond.foliage_kg, bond.stem_local));
             // Wind takes hold of what rides the bond at the branch piece's
             // centre (ADR-0071 D3: per branch bond F = ½·ρ·drag_area·|v|·v at
             // the branch centre); the bond's anchor gates which stations see it.
@@ -254,12 +248,7 @@ impl ServerWorld {
                     })
                     .collect();
                 let (weight_n, load_at) = creeer_sim::solid::compound_load(
-                    &masses,
-                    &carried,
-                    &drags,
-                    station,
-                    axis,
-                    wind_local,
+                    &masses, &carried, &drags, station, axis, wind_local,
                 );
                 (weight_n * axial, load_at)
             });

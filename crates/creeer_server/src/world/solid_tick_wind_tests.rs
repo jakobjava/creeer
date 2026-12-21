@@ -17,7 +17,15 @@ fn spruce(w: &ServerWorld) -> (creeer_sim::trees::Standing, creeer_sim::trees::T
 /// Notches `root`'s stem piece at height `z` with a wedge `depth`-fraction of
 /// the surface radius deep on the side toward `toward` (tree frame), the one
 /// staging the felling tests cut.
-fn notch_toward(w: &mut ServerWorld, root: EntityId, t: &creeer_sim::trees::Standing, tree: &creeer_sim::trees::Tree, z: f64, toward: DVec3, depth: f64) {
+fn notch_toward(
+    w: &mut ServerWorld,
+    root: EntityId,
+    t: &creeer_sim::trees::Standing,
+    tree: &creeer_sim::trees::Tree,
+    z: f64,
+    toward: DVec3,
+    depth: f64,
+) {
     let forest = w.forest().expect("the packs have trees").clone();
     let species = &forest.species[usize::from(t.species)];
     let leaned =
@@ -46,7 +54,9 @@ fn notch_toward(w: &mut ServerWorld, root: EntityId, t: &creeer_sim::trees::Stan
 /// Whether tree `id` went over toward `dir` (world, horizontal): its falling
 /// stem's base lies `dir`-ward of its stump's.
 fn fell_toward(w: &ServerWorld, id: u64, dir: DVec3) -> bool {
-    let Some(root) = w.rooted_of(id) else { return false };
+    let Some(root) = w.rooted_of(id) else {
+        return false;
+    };
     let stump_base = w
         .index(root)
         .map_or(DVec3::ZERO, |i| w.world.bodies[i].structure.position[0]);
@@ -117,11 +127,11 @@ fn a_pre_notched_rooted_compound_severs_in_wind_without_a_blow_and_falls_downwin
             break;
         }
     }
-    assert!(severed, "real wind severs the notched tree in the tick, no blow");
     assert!(
-        fell_toward(&w, t.id, east),
-        "the tree fell downwind"
+        severed,
+        "real wind severs the notched tree in the tick, no blow"
     );
+    assert!(fell_toward(&w, t.id, east), "the tree fell downwind");
 }
 
 #[test]
@@ -203,13 +213,22 @@ fn a_zero_drag_compound_is_unaffected_by_wind_change() {
             "zero drag: wind severs nothing"
         );
     }
-    assert!(w.solids.bonds.iter().all(|b| b.stem == root || ids.contains(&b.branch)));
+    assert!(
+        w.solids
+            .bonds
+            .iter()
+            .all(|b| b.stem == root || ids.contains(&b.branch))
+    );
 }
 
 /// Distance between root body `id` in worlds `x`/`y` first node.
 fn apart(x: &ServerWorld, id: EntityId, y: &ServerWorld, yid: EntityId) -> f64 {
-    let p = x.index(id).map_or(DVec3::ZERO, |i| x.world.bodies[i].structure.position[0]);
-    let q = y.index(yid).map_or(DVec3::ZERO, |i| y.world.bodies[i].structure.position[0]);
+    let p = x
+        .index(id)
+        .map_or(DVec3::ZERO, |i| x.world.bodies[i].structure.position[0]);
+    let q = y
+        .index(yid)
+        .map_or(DVec3::ZERO, |i| y.world.bodies[i].structure.position[0]);
     (p - q).length()
 }
 
@@ -241,14 +260,20 @@ fn a_drag_compound_save_round_trip_keeps_drag_area_and_bit_identical_wind_outcom
         b.drag_area = 0.75;
         b.break_stress = 1.0e9;
     }
-    for _ in 0..10 { w.step(); }
+    for _ in 0..10 {
+        w.step();
+    }
     let bytes = w.to_save().to_bytes();
     let mut loaded = ServerWorld::from_save(
         creeer_data::Data::base(),
         Save::from_bytes(&bytes).expect("reads"),
         super::tests::terrain(),
     );
-    let kept = loaded.solids.bonds.iter().any(|b| (b.drag_area - 0.75).abs() < 1e-12);
+    let kept = loaded
+        .solids
+        .bonds
+        .iter()
+        .any(|b| (b.drag_area - 0.75).abs() < 1e-12);
     assert!(kept, "reload preserves the bond drag area");
     let root_l = loaded.solids.bonds.first().map_or(root, |b| b.stem);
     w.set_wind(east * 12.0);
@@ -266,7 +291,13 @@ fn a_drag_compound_save_round_trip_keeps_drag_area_and_bit_identical_wind_outcom
         assert_eq!(w.solids.bonds.len(), loaded.solids.bonds.len());
         let gap = apart(&w, root, &loaded, root_l);
         worst = worst.max(gap);
-        assert!(worst < 1e-3, "wind tick outcomes alike after reload: {worst} m");
+        assert!(
+            worst < 1e-3,
+            "wind tick outcomes alike after reload: {worst} m"
+        );
     }
-    assert!(worst < 1e-3, "wind tick outcomes alike after reload: {worst} m");
+    assert!(
+        worst < 1e-3,
+        "wind tick outcomes alike after reload: {worst} m"
+    );
 }

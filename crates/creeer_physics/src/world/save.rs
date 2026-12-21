@@ -198,12 +198,22 @@ impl World {
     /// # Errors
     /// If the bytes are not a whole world.
     pub fn from_bytes_of(bytes: &[u8], version: u32) -> Result<Self, DecodeError> {
-        let mut r = Reader::versioned(bytes, version);        let dt = r.finite()?;        if dt <= 0.0 {
+        let mut r = Reader::versioned(bytes, version);
+        let dt = r.finite()?;
+        if dt <= 0.0 {
             return Err(r.error("a world without a time step"));
         }
-        let mut world = Self::new(dt);        world.static_friction = r.finite()?;        world.static_restitution = r.finite()?;        world.static_surface = r.get()?;        world.planet = r.get()?;        world.statics = r.get()?;        world.bodies = r.get()?;        let nanc = r.count(8)?;        let anchors = (0..nanc)
+        let mut world = Self::new(dt);
+        world.static_friction = r.finite()?;
+        world.static_restitution = r.finite()?;
+        world.static_surface = r.get()?;
+        world.planet = r.get()?;
+        world.statics = r.get()?;
+        world.bodies = r.get()?;
+        let anchors = (0..r.count(8)?)
             .map(|_| read_anchor(&mut r))
-            .collect::<Result<Vec<_>, _>>()?;        let n = world.bodies.len();
+            .collect::<Result<Vec<_>, _>>()?;
+        let n = world.bodies.len();
         let fits = |(body, node): (usize, usize)| {
             body < n && node < world.bodies[body].structure.node_count()
         };
@@ -214,8 +224,12 @@ impl World {
             return Err(r.error("an anchor on a body the world lacks"));
         }
         world.anchors = anchors;
-        if r.version() >= 5 {            world.left = read_left(&mut r, &world)?;        }
-        if r.version() >= 8 {            let joints: Vec<super::joint::Joint> = r.get()?;            let fits = |(body, node): (usize, usize)| {
+        if r.version() >= 5 {
+            world.left = read_left(&mut r, &world)?;
+        }
+        if r.version() >= 8 {
+            let joints: Vec<super::joint::Joint> = r.get()?;
+            let fits = |(body, node): (usize, usize)| {
                 world
                     .bodies
                     .get(body)
@@ -227,7 +241,7 @@ impl World {
             world.joints = joints;
         }
         if r.version() >= 15 {
-            let nw = r.count(8)?;            for _ in 0..nw {
+            for _ in 0..r.count(8)? {
                 let a: usize = r.get()?;
                 let b: usize = r.get()?;
                 if a >= n || (b != usize::MAX && b >= n) {
@@ -242,7 +256,9 @@ impl World {
                 let ft = r.get()?;
                 world.tgs_warm.insert((a, b, q), (fn_prev, ft));
             }
-        }        r.end()?;        Ok(world)
+        }
+        r.end()?;
+        Ok(world)
     }
 }
 

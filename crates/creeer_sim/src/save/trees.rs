@@ -260,7 +260,8 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
     let pending = (0..r.count(8)?)
         .map(|_| r.u64())
         .collect::<Result<_, _>>()?;
-    let edits = r.u64()?;    // Node-bond records (version 24): present only when bytes remain (older saves end here).
+    let edits = r.u64()?;
+    // Node-bond records (version 24): present only when bytes remain (older saves end here).
     let bonds = if r.remaining() > 0 {
         (0..r.count(9)?)
             .map(|_| {
@@ -285,7 +286,8 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
             .collect::<Result<_, DecodeError>>()?
     } else {
         Vec::new()
-    };    // Foliage seed records (version 24): present only when bytes remain after the bonds.
+    };
+    // Foliage seed records (version 24): present only when bytes remain after the bonds.
     let foliage = if r.remaining() > 0 {
         (0..r.count(12)?)
             .map(|_| Ok((r.u32()?, r.u64()?)))
@@ -355,7 +357,8 @@ pub(super) fn trees_from(bytes: &[u8]) -> Result<SavedTrees, SaveError> {
             .collect::<Result<_, DecodeError>>()?
     } else {
         Vec::new()
-    };    r.end()?;
+    };
+    r.end()?;
     Ok(SavedTrees {
         cuts,
         down,
