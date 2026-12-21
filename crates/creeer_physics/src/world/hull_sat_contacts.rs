@@ -2,7 +2,7 @@
 //! presses, its clipped polygon on scratch buffers, and the patch's contacts.
 
 use crate::world::contact::law::FACING;
-use crate::world::hull_narrow::{domain_into, patch, Placed};
+use crate::world::hull_narrow::{Placed, domain_into, patch};
 use crate::world::sat::BIAS;
 use crate::world::scratch::Scratch;
 use crate::world::shape::{Domain, Follows, RawContact};
@@ -77,7 +77,11 @@ pub(in crate::world) fn pressing(
             }
             src_is_poly0 = !src_is_poly0;
         }
-        let polygon = if src_is_poly0 { &mut s.poly0 } else { &mut s.poly1 };
+        let polygon = if src_is_poly0 {
+            &mut s.poly0
+        } else {
+            &mut s.poly1
+        };
         polygon.dedup_by(|x, y| (*x - *y).length() < 1e-9);
         if polygon.len() > 1 && (polygon[0] - polygon[polygon.len() - 1]).length() < 1e-9 {
             polygon.pop();
@@ -137,7 +141,11 @@ pub(in crate::world) fn clip(
 }
 
 /// `polygon` without the part where `distance` is positive.
-pub(in crate::world) fn clip_by_into(polygon: &[DVec3], distance: impl Fn(DVec3) -> f64, clipped: &mut Vec<DVec3>) {
+pub(in crate::world) fn clip_by_into(
+    polygon: &[DVec3],
+    distance: impl Fn(DVec3) -> f64,
+    clipped: &mut Vec<DVec3>,
+) {
     clipped.clear();
     clipped.reserve(polygon.len() + 1);
     for m in 0..polygon.len() {

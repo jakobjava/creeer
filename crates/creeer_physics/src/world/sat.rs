@@ -190,7 +190,11 @@ fn clip(
     s.poly0.clear();
     s.poly0.extend(corners.iter().copied());
     let final_is_poly0 = clip_to_in(&ref_face, ref_normal, middle, s) == 0;
-    let polygon: &[DVec3] = if final_is_poly0 { &s.poly0[..] } else { &s.poly1[..] };
+    let polygon: &[DVec3] = if final_is_poly0 {
+        &s.poly0[..]
+    } else {
+        &s.poly1[..]
+    };
     let least = polygon
         .iter()
         .map(|&p| depth(p))
@@ -300,7 +304,11 @@ fn clip_to_in(
         src_is_poly0 = !src_is_poly0;
     }
     // Coinciding edges produce the same corner twice.
-    let polygon = if src_is_poly0 { &mut s.poly0 } else { &mut s.poly1 };
+    let polygon = if src_is_poly0 {
+        &mut s.poly0
+    } else {
+        &mut s.poly1
+    };
     polygon.dedup_by(|a, b| (*a - *b).length() < 1e-9);
     if polygon.len() > 1 && (polygon[0] - polygon[polygon.len() - 1]).length() < 1e-9 {
         polygon.pop();

@@ -14,9 +14,6 @@ pub mod contact;
 mod crush_tests;
 mod detect;
 pub mod frame;
-mod scratch;
-mod segment;
-mod hull_sat_contacts;
 mod friction;
 #[cfg(test)]
 mod friction_heat_tests;
@@ -43,6 +40,7 @@ mod hull_ground_tests;
 mod hull_motion_tests;
 mod hull_narrow;
 mod hull_sat;
+mod hull_sat_contacts;
 #[cfg(test)]
 mod hull_tests;
 mod impact;
@@ -66,6 +64,8 @@ pub mod ray;
 mod regression_tests;
 mod sat;
 mod save;
+mod scratch;
+mod segment;
 pub mod shape;
 mod sleep;
 #[cfg(test)]

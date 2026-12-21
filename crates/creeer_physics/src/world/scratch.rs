@@ -44,7 +44,7 @@ impl Scratch {
 std::thread_local! {
     static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::new());
     /// Differential tests force fresh buffers per call to compare against the reused ones.
-    static FRESH: std::cell::Cell<bool> = std::cell::Cell::new(false);
+    static FRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the narrowphase allocates fresh buffers per call (the old behaviour), for tests

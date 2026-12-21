@@ -8,9 +8,9 @@ use super::contact::law::FACING;
 use super::hull::Hull;
 use super::hull_narrow::{hull_plane_inner, sphere_hull_inner};
 use super::hull_sat::hull_hull_inner;
+use super::narrow_cyl::cylinder_static;
 use super::sat::box_box_inner;
 use super::shape::{Domain, Follows, PatchVertex, Pose, RawContact, Shape, StaticShape};
-use super::narrow_cyl::cylinder_static;
 use super::surface::Feature;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
@@ -59,7 +59,9 @@ pub(super) fn shapes_inner(
                 .map(flip)
                 .collect()
         }
-        (Shape::Box { half: ha }, Shape::Box { half: hb }) => box_box_inner(a.0, *ha, b.0, *hb, margin, s),
+        (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
+            box_box_inner(a.0, *ha, b.0, *hb, margin, s)
+        }
         (Shape::Sphere { radius }, Shape::Hull(hull)) => {
             sphere_hull_inner(a.0.position, *radius, b.0, hull, margin, s)
         }
@@ -142,7 +144,6 @@ pub(super) fn with_static_inner(
         ) => cylinder_static(a, *center, *rotation, *radius, *length, margin, s),
     }
 }
-
 
 /// A box (A) against the solid below the plane n·x = offset: every face turned towards the
 /// plane is a patch of its four corners, if any of them is within `margin`. Together the

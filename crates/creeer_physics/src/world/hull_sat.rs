@@ -12,7 +12,7 @@
 
 use super::hull::Hull;
 use super::hull_narrow::Placed;
-use super::hull_sat_contacts::{clip, pressing, Pressing};
+use super::hull_sat_contacts::{Pressing, clip, pressing};
 use super::sat::{ACROSS, BIAS, closest_points};
 use super::scratch::{EdgeBits, Scratch};
 use super::shape::{Follows, Pose, RawContact};
@@ -39,7 +39,13 @@ pub(in crate::world) fn hull_hull_inner(
     with_sweep_inner((pose_a, a), (pose_b, b), margin, None, s)
 }
 
-fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>, s: &mut Scratch) -> Vec<RawContact> {
+fn contacts(
+    a: &Placed<'_>,
+    b: &Placed<'_>,
+    margin: f64,
+    sweep: Option<&Sweep>,
+    s: &mut Scratch,
+) -> Vec<RawContact> {
     let (separation_a, face_a) = face_query(a, b, margin);
     if separation_a > margin {
         return Vec::new();
@@ -131,7 +137,8 @@ fn edge_on_face(
     for (reference, edge, incident, other, is_a) in [(a, i, b, j, true), (b, j, a, i, false)] {
         // The face beside one edge, pressed by a face beside the edge lying across it.
         for f in beside(reference, edge) {
-            let Some(p) = pressing(reference, f, incident, &beside(incident, other), margin, s) else {
+            let Some(p) = pressing(reference, f, incident, &beside(incident, other), margin, s)
+            else {
                 continue;
             };
             // As deep as the edges, and of those the face the other edge lies flattest
@@ -149,7 +156,14 @@ fn edge_on_face(
     }
     let (_, p, reference_is_a) = best?;
     let (reference, incident) = if reference_is_a { (a, b) } else { (b, a) };
-    Some(clip_flat(reference, incident, &p, reference_is_a, margin, s))
+    Some(clip_flat(
+        reference,
+        incident,
+        &p,
+        reference_is_a,
+        margin,
+        s,
+    ))
 }
 
 /// The patch of `pressing` and of the reference hull's other faces in its plane (within
@@ -210,7 +224,11 @@ fn face_query(reference: &Placed<'_>, other: &Placed<'_>, margin: f64) -> (f64, 
 /// The largest separation along the cross product of an edge of `a` and an edge of `b` that
 /// can touch (their arcs on the Gauss map cross): (separation, edge of a, edge of b, axis
 /// pointing out of a).
-fn edge_query(a: &Placed<'_>, b: &Placed<'_>, s: &mut Scratch) -> Option<(f64, usize, usize, DVec3)> {
+fn edge_query(
+    a: &Placed<'_>,
+    b: &Placed<'_>,
+    s: &mut Scratch,
+) -> Option<(f64, usize, usize, DVec3)> {
     let centre = a.inside();
     // Each edge's own quantities, taken once: the outer loop used to rebuild the
     // inner edge's direction and both Gauss-map crosses for every pair, so a
@@ -264,4 +282,3 @@ fn edge_query(a: &Placed<'_>, b: &Placed<'_>, s: &mut Scratch) -> Option<(f64, u
     }
     best
 }
-

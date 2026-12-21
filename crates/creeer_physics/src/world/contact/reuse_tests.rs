@@ -1,4 +1,3 @@
-
 //! The narrowphase's scratch buffers are reused across pairs; a call with fresh buffers per
 //! call (the old allocation pattern) must give the same contacts bit for bit.
 
@@ -19,14 +18,18 @@ fn pose(at: DVec3, turn: f64) -> Pose {
     }
 }
 
+fn bits(v: DVec3) -> (u64, u64, u64) {
+    (v.x.to_bits(), v.y.to_bits(), v.z.to_bits())
+}
+
 fn same(a: &[RawContact], b: &[RawContact]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
-            x.point_a == y.point_a
-                && x.point_b == y.point_b
-                && x.normal == y.normal
-                && x.radius_a == y.radius_a
-                && x.radius_b == y.radius_b
+            bits(x.point_a) == bits(y.point_a)
+                && bits(x.point_b) == bits(y.point_b)
+                && bits(x.normal) == bits(y.normal)
+                && x.radius_a.to_bits() == y.radius_a.to_bits()
+                && x.radius_b.to_bits() == y.radius_b.to_bits()
                 && x.features == y.features
                 && x.patch == y.patch
                 && x.follows == y.follows
@@ -37,8 +40,9 @@ fn many_faced() -> Hull {
     let mut points = Vec::new();
     for k in 0..40 {
         let a = k as f64 * 2.0 * std::f64::consts::PI / 40.0;
-        points.push(DVec3::new(a.cos() * 0.5, -1.0, a.sin() * 0.5));
-        points.push(DVec3::new(a.cos() * 0.5, 1.0, a.sin() * 0.5));
+        let (s, c) = creeer_math::det::sin_cos(a);
+        points.push(DVec3::new(c * 0.5, -1.0, s * 0.5));
+        points.push(DVec3::new(c * 0.5, 1.0, s * 0.5));
     }
     Hull::new(&points).expect("a cylinder").0
 }
@@ -64,10 +68,7 @@ fn reused_scratch_matches_fresh_buffers_bit_for_bit() {
     for i in 0..5 {
         for j in 0..5 {
             for turn in [0.0, 0.7, 2.1, -1.3] {
-                let pa = pose(
-                    DVec3::new(0.1 * i as f64, 0.05 * j as f64, 0.02),
-                    turn,
-                );
+                let pa = pose(DVec3::new(0.1 * i as f64, 0.05 * j as f64, 0.02), turn);
                 let pb = pose(DVec3::new(0.13, 0.04, 0.07), turn * 0.9 + 0.3);
                 let margin = 0.01;
                 let reused = shapes((pa, &kinds[i]), (pb, &kinds[j]), margin);
@@ -89,11 +90,21 @@ fn reused_scratch_matches_fresh_buffers_bit_for_bit() {
         let fresh = hull_hull(pa, &ha, pb, &hb, 0.01);
         set_fresh(false);
         assert!(same(&reused, &fresh));
-        let reused =
-            box_box(pa, DVec3::new(0.3, 0.2, 0.1), pb, DVec3::new(0.2, 0.25, 0.15), 0.01);
+        let reused = box_box(
+            pa,
+            DVec3::new(0.3, 0.2, 0.1),
+            pb,
+            DVec3::new(0.2, 0.25, 0.15),
+            0.01,
+        );
         set_fresh(true);
-        let fresh =
-            box_box(pa, DVec3::new(0.3, 0.2, 0.1), pb, DVec3::new(0.2, 0.25, 0.15), 0.01);
+        let fresh = box_box(
+            pa,
+            DVec3::new(0.3, 0.2, 0.1),
+            pb,
+            DVec3::new(0.2, 0.25, 0.15),
+            0.01,
+        );
         set_fresh(false);
         assert!(same(&reused, &fresh));
         let reused = sphere_hull(DVec3::new(0.0, 0.3, 0.0), 0.2, pb, &hb, 0.01);

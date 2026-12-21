@@ -49,7 +49,8 @@ pub(in crate::world) fn cylinder_static(
                 (point, feature)
             }
             Shape::Hull(hull) => {
-                let (point, _, feature) = crate::world::hull_narrow::closest_on_hull_inner(p, a.0, hull, s);
+                let (point, _, feature) =
+                    crate::world::hull_narrow::closest_on_hull_inner(p, a.0, hull, s);
                 (point, feature)
             }
         }

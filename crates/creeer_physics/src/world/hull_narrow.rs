@@ -302,7 +302,11 @@ pub(super) fn nearest_surface(
         .expect("nonempty surface")
 }
 
-fn closest(local: DVec3, surface: Surface<'_>, ring: &mut Vec<DVec3>) -> (f64, DVec3, DVec3, Feature) {
+fn closest(
+    local: DVec3,
+    surface: Surface<'_>,
+    ring: &mut Vec<DVec3>,
+) -> (f64, DVec3, DVec3, Feature) {
     let distance = |f: usize| {
         let (n, d) = surface.plane(f);
         n.dot(local) - d
