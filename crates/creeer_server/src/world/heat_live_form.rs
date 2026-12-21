@@ -7,9 +7,7 @@ use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::joint::Kind as JointKind;
 use creeer_sim::chamber::ChamberGeom;
-use creeer_sim::chamber::form::{
-    BORE_CD, BagMeasure, measure_bag, measure_board, measure_bore_area_m2,
-};
+use creeer_sim::chamber::form::{BORE_CD, BagMeasure, measure_bag, measure_bore_area_m2};
 use creeer_sim::hearth::Port;
 use creeer_sim::items::Item;
 
@@ -27,14 +25,6 @@ struct Candidate {
     normal: DVec3,
     hinge_axis: DVec3,
     face_offset_m: f64,
-}
-
-fn axis_coord(v: DVec3, axis: usize) -> f64 {
-    v.to_array()[axis]
-}
-
-fn axis_unit(axis: usize, sign: f64) -> DVec3 {
-    [DVec3::X, DVec3::Y, DVec3::Z][axis] * sign
 }
 
 impl ServerWorld {
@@ -63,9 +53,9 @@ impl ServerWorld {
     }
 
     /// Board axis sign pointing from the hinge toward the board tip.
-    fn tip_sign(turn: DQuat, pos: DVec3, hinge: DVec3, centroid_local: DVec3, axis: usize) -> f64 {
+    fn tip_sign(turn: DQuat, pos: DVec3, hinge: DVec3, centroid_local: DVec3, axis: DVec3) -> f64 {
         let hinge_local = turn.conjugate() * (hinge - pos);
-        if axis_coord(hinge_local, axis) < axis_coord(centroid_local, axis) {
+        if hinge_local.dot(axis) < centroid_local.dot(axis) {
             1.0
         } else {
             -1.0
@@ -95,11 +85,7 @@ impl ServerWorld {
             if self.players[joint.a.0].is_some() || self.players[b_side.0].is_some() {
                 continue;
             }
-            let (Some(sa), Some(sb)) = (self.solids.bodies.get(&ea), self.solids.bodies.get(&eb))
-            else {
-                continue;
-            };
-            let (Some(ma), Some(mb)) = (measure_board(sa), measure_board(sb)) else {
+            let (Some(va), Some(vb)) = (self.board_view(ea), self.board_view(eb)) else {
                 continue;
             };
             let body_a = &self.world.bodies[joint.a.0];
@@ -109,7 +95,7 @@ impl ServerWorld {
                 body_a.structure.orientation[joint.a.1],
             );
             let hinge = pa + ta * joint.at_a;
-            let (ca, cb) = (sa.mass_properties().1, sb.mass_properties().1);
+            let (ca, cb) = (va.centroid, vb.centroid);
             let (wa, wb) = (body_a.structure.position[0], body_b.structure.position[0]);
             let ta0 = body_a.structure.orientation[0];
             let tb0 = body_b.structure.orientation[0];
@@ -124,32 +110,25 @@ impl ServerWorld {
                 centre_a.dot(up) >= centre_b.dot(up)
             };
             let (free_id, fixed_id, fm, xm, fpos, fturn, fcent, xpos, xturn, xcent) = if free_is_a {
-                (ea, eb, &ma, &mb, wa, ta0, ca, wb, tb0, cb)
+                (ea, eb, &va, &vb, wa, ta0, ca, wb, tb0, cb)
             } else {
-                (eb, ea, &mb, &ma, wb, tb0, cb, wa, ta0, ca)
+                (eb, ea, &vb, &va, wb, tb0, cb, wa, ta0, ca)
             };
             if (fm.board_length_m - xm.board_length_m).abs() > 0.10 * fm.board_length_m {
                 continue;
             }
-            let along = axis_unit(
-                fm.along_axis,
-                Self::tip_sign(fturn, fpos, hinge, fcent, fm.along_axis),
-            );
-            let along_x = axis_unit(
-                xm.along_axis,
-                Self::tip_sign(xturn, xpos, hinge, xcent, xm.along_axis),
-            );
+            let along = fm.along * Self::tip_sign(fturn, fpos, hinge, fcent, fm.along);
+            let along_x = xm.along * Self::tip_sign(xturn, xpos, hinge, xcent, xm.along);
             if (fturn * along).dot(xturn * along_x) <= 0.5 {
                 continue;
             }
             let free_minus_fixed = (if free_is_a { 1.0 } else { -1.0 }) * (centre_a - centre_b);
-            let n_sign = if (fturn * axis_unit(fm.thickness_axis, 1.0)).dot(free_minus_fixed) >= 0.0
-            {
+            let n_sign = if (fturn * fm.thickness_dir).dot(free_minus_fixed) >= 0.0 {
                 1.0
             } else {
                 -1.0
             };
-            let normal = axis_unit(fm.thickness_axis, n_sign);
+            let normal = fm.thickness_dir * n_sign;
             let hinge_axis = along.cross(normal);
             let face_offset_m = 0.5 * (fm.thickness_m + xm.thickness_m);
             let mut bag: Option<(EntityId, BagMeasure)> = None;
@@ -175,8 +154,8 @@ impl ServerWorld {
             let Some((bag_id, bag)) = bag else {
                 continue;
             };
-            let x_sign = Self::tip_sign(xturn, xpos, hinge, xcent, xm.along_axis);
-            let hinge_local = axis_coord(xturn.conjugate() * (hinge - xpos), xm.along_axis);
+            let x_sign = Self::tip_sign(xturn, xpos, hinge, xcent, xm.along);
+            let hinge_local = (xturn.conjugate() * (hinge - xpos)).dot(xm.along);
             let mut nozzle: Option<(EntityId, f64)> = None;
             for (iid, item) in &self.items.bodies {
                 if *iid == bag_id {
@@ -194,7 +173,7 @@ impl ServerWorld {
                 };
                 let near_hinge =
                     (npos - hinge).length() <= 0.35 * fm.board_length_m + rn + CONTACT_BAND_M;
-                let n_local = axis_coord(xturn.conjugate() * (npos - xpos), xm.along_axis);
+                let n_local = (xturn.conjugate() * (npos - xpos)).dot(xm.along);
                 let at_mouth = (n_local - hinge_local) * x_sign <= rn + CONTACT_BAND_M;
                 if near_hinge
                     && at_mouth
@@ -227,6 +206,26 @@ impl ServerWorld {
                     continue;
                 }
                 let m = solid.mass_properties().0;
+                load_mass += m;
+                if m > heaviest {
+                    heaviest = m;
+                    load_entity = Some(*eid);
+                }
+            }
+            for eid in self.building.part_solids.keys() {
+                if *eid == ea || *eid == eb {
+                    continue;
+                }
+                let Some((m, scentre)) = self.load_matter(*eid) else {
+                    continue;
+                };
+                let offset = scentre - free_centre;
+                if offset.dot(n_world) <= 0.5 * offset.length() {
+                    continue;
+                }
+                if !self.touches(&mut touch_cache, *eid, free_id) {
+                    continue;
+                }
                 load_mass += m;
                 if m > heaviest {
                     heaviest = m;

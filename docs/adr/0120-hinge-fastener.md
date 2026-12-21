@@ -68,3 +68,24 @@ fix the range to come from geometry, not a data number.
   with the friction estimate.
 - `Unfasten` of a hinge is not handled (no withdrawal path for world joints).
 - Hinge joints are not sent to clients; a client-side hinge visual would need a protocol field.
+
+
+## Addendum — hinged boards as chamber matter (G3.2 forge-bellows, frame mapping)
+
+A bellows built by the player hinges two planks with `bast_hinge`; each plank becomes its own
+built structure whose truth is its `PartSolid` in `building.part_solids`, not a loose solid in
+`solids.bodies`. The live chamber scan (`world/heat_live_form.rs`, ADR-0065 live-hook addendum)
+now resolves each hinge side through `ServerWorld::board_view` (`world/heat_live_board.rs`):
+a loose solid measures in its body node-0 frame as before; a single-part built structure measures
+its exact `PartSolid` solid and maps it into the body node-0 frame. The mapping, from
+`contact_work/resolve.rs`' built frame and `building_part_solid.rs`' local axes: PartSolid local
+`+Z` grain from the part chain's start node along its chord, `+X` the member frame's y (the
+section's width axis), `+Y` its z, origin the part's birth start (the start node back by
+`origin_z` along the chord, the codebase convention `contact_work/resolve.rs`); then node-0
+local by the node-0 turn.
+Multi-part structures (fastened trusses, matter cut into several parts) measure as no single
+board and form no chamber; a single-part severed piece keeps its birth coordinates offset by
+`origin_z` back along the chord and measures correctly. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
+boards form, pump by hand with positive nozzle flow, and unform when bag or nozzle go; unhinged
+boards and a boreless stick nozzle form no chamber; a nailed truss measures as no single board
+slab).
