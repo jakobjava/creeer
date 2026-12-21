@@ -20,11 +20,13 @@
 //!   the hips, in the gap, they pushed a loose board beyond its edge and tipped it).
 //! - **A narrow thing the feet step over or stand astride:** the thing under the hips falls away
 //!   on a side, and a step out on both sides (twice as far: two more rays, in this case alone)
-//!   lies the fixed ground, lower by at most [`STEPPED_OVER`]: the legs stand on that ground as
+//!   lies the fixed ground, lower by at most [`STEPPED_OVER`] plus the legs' own standing
+//!   compression (the excess above [`STEPPED_OVER`] up to it is lifted over the thing, ADR-0042
+//!   decision 2 addendum): the legs stand on that ground as
 //!   it lies under the hips (the two's mean, so a slope is not climbed), as people step over
 //!   what lies across their way, their centre rising only a few centimetres (Chou et al. 2001),
 //!   and stand astride a beam lying along it. Anything narrower than a step is so: a log up to
-//!   0.3 m, a sleeper, a stringer. A plank over a gap, a crate and a deck are stood on: beside
+//!   0.3 m and as far past it as the legs' standing compression, a sleeper, a stringer. A plank over a gap, a crate and a deck are stood on: beside
 //!   them lies no fixed ground within the step (a deck board between two gaps falls away to
 //!   the stringer under them, and a step out lies its next board; stepping down onto either, a
 //!   person bobbed at every board and stepped over the deck's first board onto its bank).
