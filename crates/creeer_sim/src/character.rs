@@ -206,7 +206,7 @@ pub fn steer(
             .try_normalize()
             .unwrap_or_else(|| up.any_orthonormal_vector())
     });
-    let hit = footprint::ground(world, index, (hip, up), facing);
+    let (hit, lift) = footprint::ground(world, index, (hip, up), facing);
     let standing = hit.filter(|h| h.normal.dot(up) > 0.0);
     // The ground's motion at the foot (a raft, a crate, a lift), the body's rise over it, and
     // how far the legs press what they step onto (`legs.rs`).
@@ -220,7 +220,9 @@ pub fn steer(
     let rising = standing.map(|hit| {
         let rise = (v - ground_v(&hit)).dot(up);
         let onto = legs::stepped_onto(world, &hit);
-        (ground_v(&hit), legs::rest(hit.distance, rise, (onto, mass)))
+        // Stepping over a narrow thing, the legs push at the support's distance minus the
+        // lift the body must clear it by (ADR-0042, decision 2 addendum).
+        (ground_v(&hit), legs::rest(hit.distance - lift, rise, (onto, mass)))
     });
     // The legs' spring and damper: a strut from the body's centre to the foot on what the
     // ray found, solved in the step with it (`world/strut.rs`; a load from it on a light body
@@ -237,7 +239,7 @@ pub fn steer(
             b,
             at_b,
             direction: up,
-            rest: rest + CENTRE - HIP,
+            rest: rest + lift + CENTRE - HIP,
             stiffness: LEG_STIFFNESS,
             damping: LEG_DAMPING,
             most,
@@ -250,7 +252,7 @@ pub fn steer(
     // bits, and a changed load wakes a body: it never slept, and was never parked.)
     if world.bodies[index].sleep.asleep && intent == Intent::default() {
         let legs = standing.map_or(0.0, |h| {
-            (LEG_STIFFNESS * (LEG_LENGTH - h.distance)).clamp(0.0, LEG_MOST)
+            (LEG_STIFFNESS * (LEG_LENGTH - (h.distance - lift))).clamp(0.0, LEG_MOST)
         });
         return Footing {
             legs: up * legs,

@@ -75,7 +75,7 @@ pub(super) fn jump(
 }
 
 /// How far the body's weight presses the legs standing (m).
-fn standing() -> f64 {
+pub(super) fn standing() -> f64 {
     MASS * 9.806_65 / LEG_STIFFNESS
 }
 

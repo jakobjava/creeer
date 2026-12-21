@@ -63,14 +63,14 @@ pub(super) fn ground(
     index: usize,
     (hip, up): (DVec3, DVec3),
     ahead: DVec3,
-) -> Option<Hit> {
+) -> (Option<Hit>, f64) {
     // Support rays skip shapes containing the hip (a pile she stands in): their
     // nearest face is not the ground under her feet (physics-core #9, W3-7 piles).
     let ray = |at: DVec3| world.support_ray(at, -up, LEG_REACH, Some(index));
     let centre = ray(hip);
     let plain = |h: Hit| h.body.is_none() && h.distance <= LEG_LENGTH;
     if centre.is_some_and(plain) && !near(world, index, (hip, up)) {
-        return centre;
+        return (centre, 0.0);
     }
     let under = |h: Option<Hit>| h.filter(|h| h.normal.dot(up) > 0.0);
     let c = under(centre).map_or(f64::INFINITY, |h| h.distance);
@@ -92,19 +92,33 @@ pub(super) fn ground(
         let distance = 0.5 * (p.distance + q.distance);
         let below = distance - c;
         let fixed = p.body.is_none() && q.body.is_none();
-        (fixed && below > SPANNED && below <= STEPPED_OVER).then(|| Hit {
-            distance,
-            point: hip - up * distance,
-            normal: (p.normal + q.normal).normalize(),
-            body: None,
+        // A narrow thing surrounded by ground is stepped over even past [`STEPPED_OVER`],
+        // up to the legs' own standing compression beyond it: the body lifts that excess
+        // over it instead of climbing onto it (ADR-0042, decision 2 addendum).
+        let excess = (below - STEPPED_OVER).clamp(0.0, super::legs::standing());
+        let over = fixed && below > SPANNED && below <= STEPPED_OVER + super::legs::standing();
+        over.then(|| {
+            (
+                Hit {
+                    distance,
+                    point: hip - up * distance,
+                    normal: (p.normal + q.normal).normalize(),
+                    body: None,
+                },
+                excess,
+            )
         })
     };
     let stepped_over = || {
         (ways.into_iter().zip(lines))
             .filter_map(astride)
-            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .min_by(|(a, _), (b, _)| a.distance.total_cmp(&b.distance))
     };
-    spanned.or_else(stepped_over).or(centre)
+    spanned
+        .map(|h| (h, 0.0))
+        .or_else(stepped_over)
+        .or_else(|| centre.map(|h| (h, 0.0)))
+        .map_or((None, 0.0), |(h, l)| (Some(h), l))
 }
 
 /// Whether a body other than character `index` may lie under its feet: within a step of the
