@@ -268,6 +268,10 @@ Limits that later work already lifted are not listed. Examples: members that cou
 | **Solid bodies in saves** (the other half of the persistence audit): promoted `SolidBody` geometry — a saw's groove, a hand-cut notch in a loose log — is still not saved (only the `MechWorld` half landed, save v16), so such matter comes back as its pre-promotion body or not at all | Waits for the axe-calibration branch, which owns solid geometry | R, G | Medium | ADR-0048, Limits; `docs/audits/g3-architecture-audit.md` §1.9 |
 | **Dissipated sliding-contact heat traced inward, live** (G3.2 step 3 live, `world/heat_inward.rs`): friction heat booked into surface shells migrates inward once the sliding pair separates, loose bodies outside hot sites included — remaining limits: ambient cooling absent on the inward path (hearth work), refractory damage hooks skipped (step 7 owns them), fuel solids inside hot sites wait for their enclosure's 1 Hz sync-back between syncs, parked islands freeze with their island (ADR-0019), saves without an `HTID` section load with the gate open while touching, and the per-hot-solid touching scan is a full-world query per tick (clean-load perf unproven; perf test covers partner-less cubes) | Enclosure feed of wall solids and the step-7/9 hooks own the neighbours; a persisted pair-history for section-less saves cannot re-derive | R, G | Medium | ADR-0065 step-3-live addendum |
 
+Live chamber formation staging (`heat_live_bellows_tests.rs`) pins the free board and clamps
+the fixed board while the chamber forms; free unheld hinged boards drifted and lost bag contact
+in staging runs, so formation under player hands only is unproven in the test.
+
 ## Contacts
 
 | What | Why deferred | Improves | Size | Recorded in |
