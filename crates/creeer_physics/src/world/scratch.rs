@@ -43,13 +43,17 @@ impl Scratch {
 
 std::thread_local! {
     static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::new());
+}
+
+#[cfg(test)]
+std::thread_local! {
     /// Differential tests force fresh buffers per call to compare against the reused ones.
     static FRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the narrowphase allocates fresh buffers per call (the old behaviour), for tests
 /// that compare the reused buffers against it (used by `contact::reuse_tests`).
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn set_fresh(fresh: bool) {
     FRESH.with(|f| f.set(fresh));
 }
@@ -58,10 +62,12 @@ pub(super) fn set_fresh(fresh: bool) {
 /// scratch context (a public wrapper reached from an inner path) a call falls back to fresh
 /// buffers: the reuse is the outer call's, the values are the same either way.
 pub(super) fn with<T>(f: impl FnOnce(&mut Scratch) -> T) -> T {
+    #[cfg(test)]
     if FRESH.with(|f| f.get()) {
         let mut fresh = Scratch::new();
-        f(&mut fresh)
-    } else {
+        return f(&mut fresh);
+    }
+    {
         if SCRATCH.with(|s| s.try_borrow_mut().is_err()) {
             let mut fresh = Scratch::new();
             f(&mut fresh)
