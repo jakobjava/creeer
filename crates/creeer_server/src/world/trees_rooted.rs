@@ -208,7 +208,8 @@ impl ServerWorld {
             .all(|i| {
                 let s = &self.world.bodies[i].structure;
                 (0..s.node_count()).all(|n| {
-                    !s.held_fast(n)
+                    let fastened = s.held_fast(n) || self.tied_tree(i, n).is_some();
+                    !fastened
                         || super::tree_joints::on_axis(forest, &standing, s.position[n]).is_none()
                 })
             })

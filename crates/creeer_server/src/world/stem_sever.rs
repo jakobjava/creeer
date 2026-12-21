@@ -268,62 +268,75 @@ impl ServerWorld {
         normal: DVec3,
         butt: EntityId,
     ) {
-        let Some(forest) = self.trees.forest.clone() else {
-            return;
-        };
         let plane_at = porigin + pturn * pivot3;
         let plane_n = pturn * normal;
         let Some(butt_i) = self.index(butt) else {
             return;
         };
-        let built: Vec<EntityId> = self.building.built.keys().copied().collect();
-        for id in built {
-            let Some(i) = self.index(id) else {
+        let root = match self.trees.rooted.get(&standing.id) {
+            Some(&r) => r,
+            None => return,
+        };
+        let root_i = match self.index(root) {
+            Some(i) => i,
+            None => return,
+        };
+        let count = self.world.joints().len();
+        let mut above: Vec<(usize, bool, DVec3, usize)> = Vec::new();
+        for k in 0..count {
+            let j = &self.world.joints()[k];
+            let root_side_a = j.a.0 == root_i;
+            let root_side_b = j.b.is_some_and(|(b, _)| b == root_i);
+            if !root_side_a && !root_side_b {
+                continue;
+            }
+            let (part_i, part_node, at_side_a) = if root_side_a {
+                match j.b {
+                    Some((i, n)) => (i, n, false),
+                    None => continue,
+                }
+            } else {
+                (j.a.0, j.a.1, true)
+            };
+            let Some(body) = self.world.bodies.get(part_i) else {
                 continue;
             };
-            let s = &self.world.bodies[i].structure;
-            let above: Vec<usize> = (0..s.element_count())
-                .filter_map(|e| s.joint_ends(e).map(|(a, _)| a))
-                .filter(|&a| {
-                    s.held_fast(a)
-                        && super::tree_joints::on_axis(&forest, standing, s.position[a]).is_some()
-                        && plane_n.dot(s.position[a] - plane_at) >= 0.0
-                })
-                .collect();
-            if above.is_empty() {
+            let s = &body.structure;
+            let q = s.orientation[part_node];
+            let local = if at_side_a { j.at_a } else { j.at_b };
+            let anchor = s.position[part_node] + q * local;
+            if plane_n.dot(anchor - plane_at) < 0.0 {
                 continue;
             }
-            let mut ties: Vec<(usize, DVec3)> = Vec::new();
-            {
-                let s = &self.world.bodies[i].structure;
-                for &a in &above {
-                    ties.push((a, s.position[a]));
+            above.push((k, root_side_a, anchor, part_node));
+        }
+        for (k, root_side_a, world_at, _part_node) in above {
+            let butt_node = {
+                let j = &self.world.joints()[k];
+                if root_side_a {
+                    j.a.1
+                } else {
+                    j.b.map_or(0, |(_, n)| n)
                 }
+            };
+            let (butt_pos, butt_q) = {
+                let s = &self.world.bodies[butt_i].structure;
+                (s.position[butt_node], s.orientation[butt_node])
+            };
+            let local = butt_q.conjugate() * (world_at - butt_pos);
+            let frame = butt_q.conjugate();
+            let j = self.world.joint_mut(k);
+            if root_side_a {
+                j.a = (butt_i, butt_node);
+                j.at_a = local;
+                j.frame_a = frame;
+            } else {
+                j.b = Some((butt_i, butt_node));
+                j.at_b = local;
+                j.frame_b = frame;
             }
-            let body = &mut self.world.bodies[i];
-            for &a in &above {
-                body.structure
-                    .set_support(a, creeer_physics::structure::Support::Free);
-            }
-            for &(a, anchor) in &ties {
-                let joint = creeer_physics::world::joint::Joint::new(
-                    &self.world,
-                    ((i, a), Some((butt_i, 0))),
-                    (anchor, DVec3::X, DVec3::Y),
-                    creeer_physics::world::joint::Kind::Fixed,
-                );
-                let mut joint = joint;
-                joint.collide = true;
-                self.world.join(joint);
-            }
-            let body = &mut self.world.bodies[i];
-            body.solver = creeer_physics::structure::ImplicitSolver::new(
-                &body.structure,
-                creeer_physics::structure::Scheme::Newmark,
-                super::DT,
-                1,
-            );
-            body.wake();
+            j.multipliers = creeer_physics::world::joint::Multipliers::default();
+            j.applied = creeer_physics::world::joint::Applied(DVec3::ZERO);
         }
     }
 }

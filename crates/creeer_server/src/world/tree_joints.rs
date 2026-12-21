@@ -71,7 +71,7 @@ pub(super) fn leaned_of(forest: &Forest, t: &Standing) -> DQuat {
 /// The point of standing tree `t`'s grown centreline at height `z` (m up the stem), in
 /// the world: the skeleton centreline the render draws and the rooted stem stands on,
 /// in its leaned frame at `t.base`.
-fn axis_at(t: &Standing, stem: &Tree, z: f64, leaned: DQuat) -> DVec3 {
+pub(super) fn axis_at(t: &Standing, stem: &Tree, z: f64, leaned: DQuat) -> DVec3 {
     t.base + leaned * stem.centreline_at(z)
 }
 
@@ -273,19 +273,47 @@ impl ServerWorld {
     ) -> Result<(), String> {
         // Its solver made anew whether the joint is made or refused: the node put in where it
         // touches changes the structure (refused after it, the next step fell over, G2.10).
-        let joint = self.tree_joint(part, tree, point, fastener);
+        let root = self.ensure_rooted(tree).ok_or("that tree is not materialised")?;
+        self.make_built(part)?;
+        let c = self.crossing(None, part, super::building::crossing::Against::Stem(tree), point)?;
+        let law = self.crossing_law(&c, fastener, (1, 0.0))?;
         let i = self.index(part).ok_or("it is gone")?;
-        let body = &mut self.world.bodies[i];
-        if let Ok((node, axis, law)) = &joint {
-            body.structure.fix_to(*node, *axis, law);
+        let root_i = self.index(root).expect("rooted");
+        let count = self.world.bodies[i].structure.element_count();
+        let (node, _, _) = self.node_at(part, point, 0..count)?;
+        let p = self.world.bodies[i].structure.position[node];
+        let (standing2, stem2) = self.standing(tree).ok_or("that tree is down")?;
+        let forest2 = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
+        let leaned2 = leaned_of(&forest2, &standing2);
+        let z2 = (leaned2.conjugate() * (p - standing2.base)).z;
+        let axis = axis_at(&standing2, &stem2, z2.clamp(0.05, stem2.height - 1e-9), leaned2);
+        let ground = {
+            let body = &mut self.world.bodies[i];
+            let ground = body.structure.ground_node(axis);
+            body.structure.join(ground, node, &law);
+            body.structure
+                .set_support(ground, creeer_physics::structure::Support::Free);
+            ground
+        };
+        {
+            let body = &mut self.world.bodies[i];
+            body.solver = ImplicitSolver::new(&body.structure, Scheme::Newmark, DT, 1);
+            body.wake();
         }
-        body.solver = ImplicitSolver::new(&body.structure, Scheme::Newmark, DT, 1);
-        body.wake();
+        let tie = creeer_physics::world::joint::Joint::new(
+            &self.world,
+            ((i, ground), Some((root_i, 0))),
+            (axis, DVec3::X, DVec3::Y),
+            creeer_physics::world::joint::Kind::Fixed,
+        );
+        let mut tie = tie;
+        tie.collide = true;
+        self.world.join(tie);
         if let Some(r) = self.building.built.get_mut(&part) {
             r.woods
                 .resize(self.world.bodies[i].structure.element_count(), None);
         }
-        joint.map(|_| ())
+        Ok(())
     }
 
     /// Where a joint of `fastener` from part `part` (made a structure) to standing tree `tree`
@@ -354,11 +382,13 @@ impl ServerWorld {
         let forest = self.trees.forest.as_ref().expect("trees");
         (self.building.built.keys())
             .filter_map(|&id| {
-                let s = &self.world.bodies[self.index(id)?].structure;
+                let i = self.index(id)?;
+                let s = &self.world.bodies[i].structure;
                 (0..s.element_count())
                     .filter_map(|e| s.joint_ends(e))
                     .filter(|(a, _)| {
-                        s.held_fast(*a) && on_axis(forest, &tree, s.position[*a]).is_some()
+                        (s.held_fast(*a) || self.tied_tree(i, *a).is_some())
+                            && on_axis(forest, &tree, s.position[*a]).is_some()
                     })
                     .map(|(_, b)| (s.position[b] - at).length())
                     .fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| m.min(d))))
@@ -367,5 +397,29 @@ impl ServerWorld {
             .min_by(|x, y| x.1.total_cmp(&y.1))
             .map(|(id, _)| id)
             .ok_or_else(|| "nothing is fastened to the tree there".into())
+    }
+}
+
+impl ServerWorld {
+    /// The standing tree body `index`'s node `node` is fastened to, if its ground end is tied
+    /// to that tree's rooted stem (GS-12): the tie a fastener's Fixed joint makes.
+    pub(super) fn tied_tree(&self, index: usize, node: usize) -> Option<u64> {
+        for j in self.world.joints() {
+            let side = if j.a == (index, node) {
+                j.b
+            } else if j.b == Some((index, node)) {
+                Some(j.a)
+            } else {
+                continue;
+            };
+            let Some((bi, _)) = side else { continue };
+            let root = self.ids[bi];
+            if self.trees.rooted_anchors.contains_key(&root) {
+                if let Some(tree) = self.solids.stems.get(&root).copied() {
+                    return Some(tree);
+                }
+            }
+        }
+        None
     }
 }

@@ -277,7 +277,7 @@ impl ServerWorld {
     pub(super) fn mass_of(&self, index: usize) -> f64 {
         let s = &self.world.bodies[index].structure;
         (0..s.node_count())
-            .filter(|&n| !s.held_fast(n))
+            .filter(|&n| !s.held_fast(n) && self.tied_tree(index, n).is_none())
             .map(|n| self.world.effective_mass(index, n, s.position[n], DVec3::X))
             .sum()
     }

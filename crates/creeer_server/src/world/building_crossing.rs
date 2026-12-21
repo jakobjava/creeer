@@ -35,6 +35,9 @@ pub(in crate::world) struct Bar {
     pub(in crate::world) ends: (DVec3, DVec3),
     pub(in crate::world) frame: MemberFrame,
     pub(in crate::world) wood: String,
+    /// How thick it is along the fastener at the contact station regardless of frame (m): a
+    /// stem piece's sliced chord (GS-12); none: the frame's own thickness.
+    pub(in crate::world) chord: Option<f64>,
 }
 
 impl Bar {
@@ -52,6 +55,9 @@ impl Bar {
     /// How thick it is along `way` (m). Into the end of a member (a T-joint on a post's top),
     /// its length along its axis is available; across it, twice its section's reach.
     pub(in crate::world) fn thickness(&self, way: DVec3) -> f64 {
+        if let Some(chord) = self.chord {
+            return chord;
+        }
         if way.dot(self.axis()).abs() > 0.5 {
             (self.ends.1 - self.ends.0).length()
         } else {
@@ -122,6 +128,43 @@ fn nearest_points(a: (DVec3, DVec3), b: (DVec3, DVec3), near: DVec3) -> (DVec3, 
 }
 
 impl ServerWorld {
+    /// The stem piece solid `root` as the member a fastener meets it (GS-12): its own wood,
+    /// its pith as its axis, round at the stem's own radius there.
+    fn stem_bar(&self, root: EntityId, solid: &creeer_sim::solid::SolidBody) -> Result<Bar, String> {
+        let Some((origin, turn)) = self.piece_world_pose(root) else {
+            return Err("its stem piece is gone".into());
+        };
+        let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
+        let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
+        let ends = (origin + turn * first, origin + turn * last);
+        let axis = (ends.1 - ends.0).normalize_or(DVec3::Z);
+        let y = axis.any_orthonormal_vector();
+        let z = axis.cross(y).normalize_or(DVec3::Y);
+        let r = |at: DVec3| -> f64 {
+            solid
+                .slice_section(at, DVec3::Z)
+                .map_or(0.05, |sec| (sec.area / std::f64::consts::PI).sqrt())
+        };
+        let half = 0.5 * (r(first) + r(last));
+        Ok(Bar {
+            id: root,
+            element: None,
+            ends,
+            frame: creeer_physics::structure::nails::MemberFrame {
+                a: 0,
+                b: 0,
+                y,
+                z,
+                half: [half, half],
+                round: true,
+            },
+            wood: solid.material.clone(),
+            chord: None,
+        })
+    }
+}
+
+impl ServerWorld {
     /// Body `id` as bars: a part not built yet, one; a built structure, each of its members.
     pub(in crate::world) fn bars(&self, id: EntityId) -> Result<Vec<Bar>, String> {
         if let Some(g) = self.part_geometry(id)? {
@@ -152,6 +195,7 @@ impl ServerWorld {
                     round,
                 },
                 wood: g.wood,
+                chord: None,
             }]);
         }
         let s = &self.world.bodies[self.index(id).ok_or("it is gone")?].structure;
@@ -166,6 +210,7 @@ impl ServerWorld {
                     ends: (s.position[frame.a], s.position[frame.b]),
                     frame,
                     wood,
+                    chord: None,
                 })
             })
             .collect())
@@ -281,7 +326,21 @@ impl ServerWorld {
                 };
                 (of(ea)?, of(eb)?)
             }
-            Against::Stem(_) => return Err("a tree is no part".into()),
+            Against::Stem(tree) => {
+                let root = self.rooted_of(tree).ok_or("that tree is not materialised")?;
+                let solid = self
+                    .solids
+                    .bodies
+                    .get(&root)
+                    .cloned()
+                    .ok_or("its stem piece is gone")?;
+                let mine = self.bars(part)?;
+                let mut stem = self.stem_bar(root, &solid)?;
+                let m = nearest(mine)?;
+                let approx = (stem.nearest(touch) - m.nearest(touch)).normalize_or(DVec3::Z);
+                stem.chord = Some(self.stem_thickness_along(&solid, root, touch, approx)?);
+                (m, stem)
+            }
         };
         let (_, pa, pb, way) = between(&a, &b, touch).ok_or("they do not cross there")?;
         let touch = pa + way * a.frame.reach(way);
@@ -299,7 +358,7 @@ impl ServerWorld {
         } else {
             true
         };
-        let (head, tail, on_head, on_tail, toward) = if a_first {
+        let (mut head, mut tail, on_head, on_tail, toward) = if a_first {
             (a, b, pa, pb, way)
         } else {
             (b, a, pb, pa, -way)
@@ -317,6 +376,24 @@ impl ServerWorld {
         } else {
             z
         };
+        // A stem piece's sliced thickness along the fastener as it finally runs (GS-12): the
+        // arm's chord was along an estimate, this is the law's.
+        if let Against::Stem(tree) = against {
+            let root = self.rooted_of(tree).ok_or("that tree is not materialised")?;
+            let solid = self
+                .solids
+                .bodies
+                .get(&root)
+                .cloned()
+                .ok_or("its stem piece is gone")?;
+            let station = touch;
+            let chord = self.stem_thickness_along(&solid, root, station, way)?;
+            if tail.id == root {
+                tail.chord = Some(chord);
+            } else if head.id == root {
+                head.chord = Some(chord);
+            }
+        }
         Ok(Crossing {
             head,
             tail,
