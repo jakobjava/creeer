@@ -82,13 +82,13 @@ G3.0 (Pen & paper 2D drafting + site guides + measuring tape) → **the user pla
 - **G3.2 (heat and metal) and the symmetry pen start now,** in parallel with the W3 chain and before the G3.1 playtest.
 - Research for all of this: `docs/research/g3-*.md`.
 
-## Status (2026-12-16)
+## Status (2026-12-21)
 
 | Step | State |
 |---|---|
 | First-person look-down fix | Done (`e6c7bc9` on `g3`): headless first-person outfit, pitch-down eye clearance, first-person facing |
-| G3.0 Pen & paper 2D drafting | Done (`docs/adr/0044-pen-and-paper-drafting.md`, bare white paper, Ring tool, bridge-grounding fix `95a9cd4`) |
-| G3.1 Mechanical power & unified physical solids | Core merged, in progress (`docs/adr/0045-composable-mechanical-power.md`, `docs/adr/0046-unified-solid-interactions.md`): marks, gear mount, transfer, compound registry (GS-6/8), powered finishes (GS-13), peel/bind (GS-14). Loose solids check cut surfaces inside eight hulls (ADR-0121). Recheck the worst `g3-hand-strokes` tick, then `g3-boring`. GS-9 is merged. GS-10 to GS-12 and GS-15 remain. Hand-lumber Phase 4 not started |
-| G3.2 Physical heat & casting | Steps 0–9 and S0–S7 merged, live hook in (formation, nozzle routing, enclosure feed). Not yet player-playable: missing hinge fastener (in progress), ignition from friction and sparks (friction heat in progress), board solids the scan can read. Kit has charcoal, clay, leather (raw matter only) |
-| G3.3 Play scenes & demo | Not started |
-| User playtests of G3.1 / G3.2 | None yet |
+| G3.0 Pen & paper 2D drafting | Done (`docs/adr/0044-pen-and-paper-drafting.md`, bare white paper, Ring tool, bridge-grounding fix `95a9cd4`). Workbench starter folio in `draft_ui` in progress |
+| G3.1 Mechanical power & unified physical solids | Mostly done (`docs/adr/0045`, `0046`, `0121`, `0124`, `0125`): hand strokes, rotary boring, Phase 4 rip-sawing & wedge chamfering, 1-tick severance sync fix, GS-6/8/9/10 (incl. wind drag), GS-12 (generic trunk fastening & placement), GS-13 (powered saw/cam on non-wood & anchored built members), cut built-member FEA mass conservation + overload-break partitioning, TGS SoA + compound BVH perf (`<= 5 ms` saw-drag gate passing). GS-11 and GS-14 in progress; GS-15 allowlist cleanup remains |
+| G3.2 Physical heat & casting | End-to-end physical chain proven in `forge_e2e_tests`: friction heat step 3 (`heat_inward`), data-driven `spark_yield` + visible/audible sparks (protocol 66), 3-strike real flint-and-steel `char_cloth` ignition, player-hinged built-board bellows + face-patch strip detection, `[X]` overnight sleep fast-forward (ADR-0123), `[Y]` player molten pouring (`Command::Pour`, protocol 67) → cooled `Cu-Sn-10` casting with real `MatterLaw`. Heated bulk/solid glow pass and bellows built-weight polish in progress |
+| G3.3 Play scenes & demo | Playable raw-matter clearings ready: `--woodworking-preview`, `--sawmill-preview`, `--forge-preview` |
+| User playtests of G3.1 / G3.2 | Woodworking preview playtested once (fixes merged); `--sawmill-preview` and `--forge-preview` awaiting first human playtest |

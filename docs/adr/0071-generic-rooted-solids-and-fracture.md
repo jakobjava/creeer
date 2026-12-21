@@ -2339,11 +2339,10 @@ fastening..."). Deletes audit rows 15 and 49's special paths; the Eurocode-5 joi
 
 ### Limits
 
-- Fastenings to a stem that parts by a strike commit (not the fall's `go_over`) keep their
-  world anchor until the fall; fragment-following is wired at the sever plane
-  (`go_over`), the one sever the old `let_go_of_tree` covered.
 - A freed tied ground node stays in the part's structure after unfastening (mass 1 kg,
   no collision) — cosmetic, noted for GS-15.
+- Dust-fragment anchors at strike-commit severance are skipped when re-pointing ties
+  (`re_point_fastener_ties` in `solids/commit_root.rs`).
 
 
 ### Review round (after REVIEW.md FIX FIRST)

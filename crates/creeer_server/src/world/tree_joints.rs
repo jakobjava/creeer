@@ -239,6 +239,19 @@ impl ServerWorld {
         point: DVec3,
         fastener: &Fastener,
     ) -> Result<(), String> {
+        self.fasten_to_stem_inner(part, root, point, fastener, None)
+    }
+
+    /// Shared stem-fastening path (used by both immediate `fasten_to_stem` and tacking
+    /// completion when replacing a temporary tack edge `sever_edge`).
+    pub(super) fn fasten_to_stem_inner(
+        &mut self,
+        part: EntityId,
+        root: creeer_net::entity::EntityId,
+        point: DVec3,
+        fastener: &Fastener,
+        sever_edge: Option<usize>,
+    ) -> Result<(), String> {
         // Its solver made anew whether the joint is made or refused: the node put in where it
         // touches changes the structure (refused after it, the next step fell over, G2.10).
         let tree = self
@@ -254,7 +267,7 @@ impl ServerWorld {
         let c = self.crossing(
             None,
             part,
-            super::building::crossing::Against::Stem(root),
+            super::building::crossing::Against::Stem(rooted),
             point,
         )?;
         let law = self.crossing_law(&c, fastener, (1, 0.0))?;
@@ -275,6 +288,9 @@ impl ServerWorld {
         );
         let ground = {
             let body = &mut self.world.bodies[i];
+            if let Some(e) = sever_edge {
+                body.structure.sever(e);
+            }
             let ground = body.structure.ground_node(axis);
             body.structure.join(ground, node, &law);
             body.structure
@@ -286,13 +302,12 @@ impl ServerWorld {
             body.solver = ImplicitSolver::new(&body.structure, Scheme::Newmark, DT, 1);
             body.wake();
         }
-        let tie = creeer_physics::world::joint::Joint::new(
+        let mut tie = creeer_physics::world::joint::Joint::new(
             &self.world,
             ((i, ground), Some((root_i, 0))),
             (axis, DVec3::X, DVec3::Y),
             creeer_physics::world::joint::Kind::Fixed,
         );
-        let mut tie = tie;
         tie.collide = true;
         self.world.join(tie);
         if let Some(r) = self.building.built.get_mut(&part) {

@@ -60,13 +60,13 @@ impl SparkFx {
     }
 
     /// Number of currently live sparks.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.sparks.len()
     }
 
     /// True when no sparks are currently alive.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.sparks.is_empty()
     }
