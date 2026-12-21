@@ -21,8 +21,11 @@ use creeer_sim::heat_state::book_surface_joules;
 
 #[path = "ignition_conduction.rs"]
 mod ignition_conduction;
+#[path = "ignition_ember.rs"]
+mod ignition_ember;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Bulk, Item};
+pub(super) use ignition_ember::EmberStates;
 
 /// Spark reach (m): a receiver whose nearest bounding surface is this far
 /// from the struck hit point receives sparks (surface-aware: the centre may
@@ -194,6 +197,7 @@ impl ServerWorld {
             return;
         };
         book_surface_joules(solid, material, q);
+        self.record_spark_spot(id, q, densities);
     }
 
     /// Adds `q` J of spark heat to bulk heap `id`'s temperature

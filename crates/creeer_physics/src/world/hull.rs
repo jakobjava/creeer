@@ -9,7 +9,7 @@
 //! the square. The hull is centred on its centroid, where its body's node is, and its mass
 //! properties are exact for a solid of uniform density.
 
-use super::hull_build::{edges, merge, triangles};
+use super::hull_build::{merge, triangles, try_edges};
 use super::hull_narrow::rectangle;
 
 mod detail;
@@ -87,8 +87,9 @@ impl Hull {
         let eps = PLANAR * (hi - lo).length();
         let triangles = triangles(points, eps)?;
         let (vertices, faces) = merge(points, &triangles, eps);
+        let built_edges = try_edges(&faces).ok_or(HullError::Flat)?;
         let mut hull = Self {
-            edges: edges(&faces),
+            edges: built_edges,
             vertices,
             faces,
             volume: 0.0,
@@ -97,6 +98,20 @@ impl Hull {
             detail: None,
         };
         let centroid = hull.centre();
+        let valid = hull.vertices.len() >= 4
+            && hull.faces.len() >= 4
+            && hull.volume.is_finite()
+            && hull.volume > 0.0
+            && hull.radius.is_finite()
+            && hull.radius > 0.0
+            && centroid.is_finite()
+            && hull
+                .faces
+                .iter()
+                .all(|f| f.normal.is_finite() && f.normal.length_squared() > 0.5 && f.offset > 0.0);
+        if !valid {
+            return Err(HullError::Flat);
+        }
         Ok((hull, centroid))
     }
 

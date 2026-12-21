@@ -232,7 +232,8 @@ impl ServerWorld {
             .clone();
         let mut bed_bulk = Bulk::of(&char_row, 0.50, AMBIENT_K);
         bed_bulk.grain = 0.0;
-        let bed_h = heap_half(&bed_bulk).y * 0.5;
+        let bed_half = heap_half(&bed_bulk);
+        let bed_h = bed_half.y * 0.5;
         let bed_item = Item::Bulk(bed_bulk);
         let mut bed_body = body_of(
             &bed_item,
@@ -352,8 +353,10 @@ impl ServerWorld {
             at(0.22, fn_s.y * 0.5, -0.39),
             q,
         );
-        let td = DVec3::new(0.12, 0.025, 0.09);
-        let tinder = solid_box(self, td, "spruce_c24", cut, at(0.14, td.y * 0.5, -0.54), q);
+        let td = DVec3::new(0.10, 0.015, 0.10);
+        // Local `forge_site` keeps line count compact.
+        let (x_t, y_t) = (bed_half.x + td.x * 0.5 - 0.001, fl.y + td.y * 0.5 + 0.002);
+        let tinder = solid_box(self, td, "char_cloth", nat, at(x_t, y_t, 0.05), q);
 
         let stand = self.ground_under(ground - north * STAND_SOUTH_M);
         self.set_spawn(stand);

@@ -49,6 +49,7 @@ impl ServerWorld {
             // Ember-to-bulk conduction beside the hot sites at the same 10 Hz
             // island (ADR-0016 multi-rate): a glowing solid touching cooler
             // combustible heaps transfers heat before the sites step.
+            self.step_glowing_embers(hot_site::HOT_DT_S);
             self.transfer_contact_ignition(hot_site::HOT_DT_S);
             self.hot_sites_step(hot_site::HOT_DT_S);
             self.enclosure_live_step(hot_site::HOT_DT_S);
