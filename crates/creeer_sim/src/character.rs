@@ -222,7 +222,10 @@ pub fn steer(
         let onto = legs::stepped_onto(world, &hit);
         // Stepping over a narrow thing, the legs push at the support's distance minus the
         // lift the body must clear it by (ADR-0042, decision 2 addendum).
-        (ground_v(&hit), legs::rest(hit.distance - lift, rise, (onto, mass)))
+        (
+            ground_v(&hit),
+            legs::rest(hit.distance - lift, rise, (onto, mass)),
+        )
     });
     // The legs' spring and damper: a strut from the body's centre to the foot on what the
     // ray found, solved in the step with it (`world/strut.rs`; a load from it on a light body
