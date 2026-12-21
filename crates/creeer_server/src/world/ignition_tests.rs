@@ -215,7 +215,7 @@ fn striking_steel_on_chert_sparks_nearby_fuel_past_ignition_and_wakes_the_site()
     let gained = mass * cp * (t1 - t0);
     println!("gained {gained:.3} J of budget 120000 J");
     assert!(
-        gained <= 120000.0 * 1.000001,
+        gained <= 3000000.0 * 0.04 * (1.0 + 1e-9),
         "booked {gained} J over budget"
     );
     w.hot_sites_step(0.1);
@@ -323,4 +323,38 @@ fn invented_pair_spark_yield_sparks_with_zero_rust_changes() {
         _ => 0.0,
     };
     assert!(t1 > 293.15 + 100.0, "the invented pair sparks ({t1} K)");
+}
+
+#[test]
+fn large_touching_fuel_heap_receives_sparks_past_centre_reach() {
+    let mut w = super::tests::world();
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let at = feet + east * 0.5 + up * 0.2;
+    let id = chert_lump(&mut w, at);
+    // A big heap whose centre sits past SPARK_REACH_M from the strike yet
+    // whose surface touches the struck lump: surface-aware reach must find it.
+    let d = w.items.densities.clone().expect("d");
+    let row = d.material("charcoal_wood").expect("row").clone();
+    let mut bulk = Bulk::of(&row, 20.0, 293.15);
+    bulk.grain = 0.03;
+    let item = Item::Bulk(bulk.clone());
+    let hbody =
+        super::item_bodies::body_of(&item, at + east * 0.35, w.items.densities.as_ref());
+    let fuel = w.add_unlifted(hbody);
+    w.items.bodies.insert(fuel, item);
+    let head = steel_head(&w);
+    let cpos = w.world.bodies[w.index(id).unwrap()].structure.position[0];
+    let centre_dist = {
+        let fpos = w.world.bodies[w.index(fuel).unwrap()].structure.position[0];
+        (fpos - cpos).length()
+    };
+    assert!(centre_dist > 0.25, "the heap's centre is past the old reach {centre_dist}");
+    w.work_entity(None, id, (cpos + up * 0.4, -up), (3000000.0, 0.0, &head));
+    let t1 = match &w.items.bodies[&fuel] {
+        Item::Bulk(b) => b.temperature,
+        _ => 0.0,
+    };
+    assert!(t1 > 293.15 + 1.0, "the touching heap received sparks ({t1} K)");
 }

@@ -24,7 +24,9 @@ mod ignition_conduction;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Bulk, Item};
 
-/// Spark reach (m): receivers this far of the struck hit point receive sparks.
+/// Spark reach (m): a receiver whose nearest bounding surface is this far
+/// from the struck hit point receives sparks (surface-aware: the centre may
+/// sit past this, LAWS 4).
 const SPARK_REACH_M: f64 = 0.25;
 
 impl ServerWorld {
@@ -64,10 +66,19 @@ impl ServerWorld {
             if reaction.ignition_surface <= 0.0 {
                 continue;
             }
-            let Some((centre, _)) = self.pose(*id) else {
+            // Eligible before the budget splits (LAWS 3): a receiver that
+            // cannot hold the joules -- zero mass, no heat capacity -- never
+            // consumes a share, so deliverable spark energy is never silently
+            // discarded on an ineligible candidate.
+            let mass = solid.mass();
+            let cp = row.specific_heat.at(solid.heat.surface_k);
+            if !(mass.is_finite() && mass > 0.0 && cp.is_finite() && cp > 0.0) {
+                continue;
+            }
+            let Some(gap) = self.spark_surface_gap(*id, hit_world) else {
                 continue;
             };
-            if (centre - hit_world).length() > SPARK_REACH_M {
+            if gap > SPARK_REACH_M {
                 continue;
             }
             receivers.push(*id);
@@ -85,10 +96,24 @@ impl ServerWorld {
             if row.reaction.is_none() {
                 continue;
             }
-            let Some((centre, _)) = self.pose(*id) else {
+            // Eligible before the budget splits (LAWS 3): zero mass or no
+            // heat capacity cannot hold joules; an awake site whose bed lumps
+            // hold no mass would drop its share, so none of these consume a
+            // share of `spark_j`.
+            let mass = bulk.mass;
+            let cp = row.specific_heat.at(bulk.temperature);
+            if !(mass.is_finite() && mass > 0.0 && cp.is_finite() && cp > 0.0) {
+                continue;
+            }
+            if let Some(total) = self.spark_awake_bed_lumps(*id) {
+                if !(total.is_finite() && total > 0.0) {
+                    continue;
+                }
+            }
+            let Some(gap) = self.spark_surface_gap(*id, hit_world) else {
                 continue;
             };
-            if (centre - hit_world).length() > SPARK_REACH_M {
+            if gap > SPARK_REACH_M {
                 continue;
             }
             receivers.push(*id);
@@ -114,6 +139,50 @@ impl ServerWorld {
                 self.book_spark_bulk(id, q, densities);
             }
         }
+    }
+
+    /// The gap (m) from `hit_world` to the nearest bounding surface of entity
+    /// `id`'s physics body: each shape's ball around its node, the real shape
+    /// bounding radius read from [`World::bodies`]' shapes (LAWS 4: the shape
+    /// you collide with), floored at zero inside it. A receiver whose centre
+    /// sits past [`SPARK_REACH_M`] still receives when its surface is within
+    /// reach.
+    fn spark_surface_gap(&self, id: EntityId, hit_world: DVec3) -> Option<f64> {
+        let i = self.index(id)?;
+        let body = &self.world.bodies[i];
+        let mut gap = f64::INFINITY;
+        for (node, shape) in &body.shapes {
+            let centre = body.structure.position[*node];
+            gap = gap.min((centre - hit_world).length() - shape.bounding_radius());
+        }
+        if body.shapes.is_empty() {
+            let (centre, _) = self.pose(id)?;
+            gap = (centre - hit_world).length();
+        }
+        Some(gap.max(0.0))
+    }
+
+    /// The bed lumps' total mass (kg) of bulk `id` when it is the bed of a
+    /// live awake hot site, else None: a spark share fed to zero-mass lumps
+    /// would drop, so receivers whose awake bed holds no mass are refused
+    /// before the budget splits (LAWS 3).
+    fn spark_awake_bed_lumps(&self, id: EntityId) -> Option<f64> {
+        let awake = self.hot.entries.iter().any(|e| {
+            e.bed == id
+                && (e.site.bed_temperature_k() >= super::hot_site::SLEEP_K
+                    || e.site.charge_temperature_k() >= super::hot_site::SLEEP_K)
+        });
+        if !awake {
+            return None;
+        }
+        let total: f64 = self
+            .hot
+            .entries
+            .iter()
+            .find(|e| e.bed == id)
+            .map(|e| e.site.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum())
+            .unwrap_or(0.0);
+        Some(total)
     }
 
     /// Books `q` J of spark heat into solid `id`'s surface shell.
