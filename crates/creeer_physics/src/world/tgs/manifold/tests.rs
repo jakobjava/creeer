@@ -45,7 +45,7 @@ fn warm_start_force_is_seeded_once_per_key_bucket() {
     warm_in.insert((0, usize::MAX, [0, 0, 0]), (1000.0, DVec3::ZERO));
     let cm = build(&tb, &contacts, &[0], &warm_in, h);
     assert_eq!(cm.len(), 2);
-    let seeded: f64 = cm.iter().map(|c| c.jn).sum();
+    let seeded: f64 = cm.normal.iter().map(|c| c.jn).sum();
     assert!(
         (seeded - 1000.0 * h).abs() < 1e-9,
         "seeded {seeded} Ns, the bucket force only once is {}",
@@ -53,7 +53,7 @@ fn warm_start_force_is_seeded_once_per_key_bucket() {
     );
     // Write-back: each point carrying 100 N writes one summed 200 N bucket entry.
     let mut cm = cm;
-    for c in &mut cm {
+    for c in &mut cm.normal {
         c.jn = 100.0 * h;
     }
     let mut warm_out = Vec::new();

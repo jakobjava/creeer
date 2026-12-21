@@ -794,3 +794,50 @@ Median of run maxima fell from 14.202 to 10.984 ms. Path index 15 median
 fell from 13.40 to 10.84 ms. The gate still fails. Physics library tests
 277 passed, 4 ignored. Server drag and heat_live filters 36 passed, only the
 5 ms gate failed at 12.825 ms in the suite. Both crates passed Clippy.
+
+## TGS SoA split, dry-body diagonal mass, and PassSetup O(1) lookup
+
+Audited `codex/prime-drafting-bench` against `2483aad5`. The earlier mobility,
+anchor, rigid-face `Geometry`, and directed `touches_body` commits (`3720ad4e`,
+`af3816fa`, `f54fc43f`, `558a2e5b`) were already merged on `g3`. Applied the
+three remaining unmerged generic commits (`a34b05fb`, `5f259921`, `4976b372`:
+hoisting the exact `kn > 0`, `friction > 0 && jn > 0`, and `friction > 0`
+guards in `tgs/mod.rs` and hot-field ordering in `TgsContact`), then applied
+bit-exact data-layout and redundant-work improvements with `VEL_EPS = 1e-5` and
+all solver limits untouched:
+
+- **SoA split (`TgsContacts`)**: split `TgsContact` (~456 B) into
+  `TgsNormal` (112 B, < 2 cache lines), `TgsFriction` (104 B), and `TgsCold`,
+  using `u32` body indices (`NO_BODY = u32::MAX`) and `FLAG_JT_NONZERO` /
+  `FLAG_HAS_FRICTION` / `FLAG_EXTRA_FRICTION` bits so `solve_normal` skips
+  `TgsFriction` except on the cold separation-release path, and `solve_friction`
+  skips `TgsCold` unless drilling/rolling is active. Iterated with `.zip()` to
+  eliminate per-contact bounds checks. Split `contact/setup.rs` for the
+  400-line file gate.
+- **`TgsBody` layout and dry diagonal fast path**: placed `vel`, `ang`,
+  `inv_mass_diag`, mobility flags, and `inv_inertia_world` first (~152 B), and
+  applied `inv_mass_diag * imp` for dry bodies (`!has_added`) instead of a 3×3
+  matrix multiply. Split `body/forces.rs` for the 400-line file gate.
+- **`solve_friction` deduplication**: computed `vt` and `vt_len2` once with
+  lazy `sqrt` (guarded by `SLIP_HEAT_SQ_GUARD`) and reused `wrel`.
+- **`pass.rs` O(1) `member_of`**: replaced per-contact linear `.position()`
+  scans with a direct `member_of` array and reused `local_a`.
+- **`tgs/manifold.rs` stack patch points**: replaced the per-patch heap `Vec`
+  in non-sampled manifold extraction with a stack `[[f64; 4]; 8]` array, and
+  cached warm-start keys across occupancy counting and seeding.
+
+Release measurements on Windows (`-j 2`, shared machine with active Docker
+workers; baseline = `2483aad5`):
+
+- `tick_budget_slab_and_fresh_fragments_step` (160 contacts, 155 ticks):
+  - Baseline: clean-window worst `1.390 ms`, overall worst `1.635 ms`, median `1.161 ms`
+  - + hoisted guards: clean-window worst `1.383 ms`, overall worst `1.641 ms`, median `1.100 ms`
+  - + SoA/body/pass/manifold: clean-window worst `1.150 ms` (`1.089 ms` prior run), overall worst `1.577 ms` (`1.342 ms`), median `0.801 ms` (-31.0% median)
+- `tick_budget_worst_tick_mid_cut_with_the_saw_dragging_stays_in_budget` (153 cells, 18 passes, 31 ticks):
+  - Baseline: worst `3.768 / 3.791 / 3.221 ms`, median `0.630 / 0.664 / 0.590 ms`
+  - Final: worst `3.459 / 3.684 ms`, median `0.581 / 0.557 ms`
+
+Validation: `cargo fmt --check`, `cargo clippy -j 2 -p creeer_physics --all-targets -- -D warnings`,
+`cargo test --release -j 2 -p creeer_physics` (277 passed, 0 failed, 4 ignored,
+including `slab_and_fragments_poses_pin_to_base` 1e-9 m pins). Every modified
+`.rs` file is ≤ 396 lines; zero `unsafe`.

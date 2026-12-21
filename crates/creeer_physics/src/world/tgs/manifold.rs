@@ -1,6 +1,6 @@
 //! Contact manifold extraction, bottom-up sorting, warm-start seeding, and force write-back.
 
-use super::contact::{Report, TgsContact};
+use super::contact::{FLAG_JT_NONZERO, Report, TgsContacts};
 use super::{TgsBody, WarmEntry, WarmKey, WarmMap};
 use crate::world::contact::{Contacts, Law, Side};
 use creeer_math::glam::DVec3;
@@ -74,8 +74,8 @@ pub(super) fn build(
     group: &[usize],
     warm_in: &WarmMap,
     h: f64,
-) -> Vec<TgsContact> {
-    let mut out = Vec::with_capacity(contacts.list.len());
+) -> TgsContacts {
+    let mut out = TgsContacts::with_capacity(contacts.list.len());
     for (ci, c) in contacts.list.iter().enumerate() {
         match c.law {
             Law::Hertz(hertz) => {
@@ -85,7 +85,7 @@ pub(super) fn build(
                 let (b, lb) = side_parts(c.b);
                 let drill = ((c.radius_a > 0.0 || c.radius_b > 0.0) && hertz.k > 0.0)
                     .then_some((hertz.radius, hertz.k));
-                out.push(TgsContact::new(
+                out.push(
                     a,
                     b,
                     la,
@@ -99,7 +99,7 @@ pub(super) fn build(
                     false,
                     (c.friction, c.restitution),
                     Report::Single(ci),
-                ));
+                );
             }
             Law::Patch { patch, vertex } => {
                 if vertex != 0 {
@@ -202,7 +202,7 @@ pub(super) fn build(
                         picked.push((la, sampled.feet[vi].0, sampled.feet[vi].1));
                     }
                     for (la, foot, n) in picked {
-                        out.push(TgsContact::new(
+                        out.push(
                             a,
                             None,
                             la,
@@ -216,18 +216,24 @@ pub(super) fn build(
                             roll_bed,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
-                        ));
+                        );
                     }
                 } else {
-                    let mut pts: Vec<[f64; 4]> = p.triangles.iter().map(|t| t.1[1]).collect();
-                    if pts.len() > 8 {
+                    let mut pts = [[0.0; 4]; 8];
+                    let count = if p.triangles.len() > 8 {
                         #[allow(clippy::cast_precision_loss)]
-                        let step = pts.len() as f64 / 8.0;
+                        let step = p.triangles.len() as f64 / 8.0;
                         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        {
-                            pts = (0..8).map(|k| pts[(k as f64 * step) as usize]).collect();
+                        for (k, slot) in pts.iter_mut().enumerate() {
+                            *slot = p.triangles[(k as f64 * step) as usize].1[1];
                         }
-                    }
+                        8
+                    } else {
+                        for (slot, t) in pts.iter_mut().zip(&p.triangles) {
+                            *slot = t.1[1];
+                        }
+                        p.triangles.len()
+                    };
                     // Rolling resistance on a long patch only (a pole's generator line on the
                     // ground, aspect ≫ 1): a face patch already resists tipping by its own
                     // pressure shifting within it, and a lever there held a plate tilted
@@ -240,10 +246,10 @@ pub(super) fn build(
                     } else {
                         0.0
                     };
-                    for w in pts {
+                    for &w in &pts[..count] {
                         let la = bilinear(&la_corners, w);
                         let lb = bilinear(&lb_corners, w);
-                        out.push(TgsContact::new(
+                        out.push(
                             a,
                             b,
                             la,
@@ -257,45 +263,53 @@ pub(super) fn build(
                             false,
                             (base.friction, base.restitution),
                             Report::PatchCorner(first),
-                        ));
+                        );
                     }
                 }
             }
         }
     }
     // Stable sort: fixed/ground contacts first (bottom-up stack convergence).
-    out.sort_by_key(|c| usize::from(c.b.is_some()));
+    out.sort_fixed_first();
     if !warm_in.is_empty() {
         // Several manifold points can fall in one 1 cm bucket: the stored force is
         // the bucket's, shared between them, not seeded in full into each.
         let mut occupancy: std::collections::HashMap<WarmKey, usize> =
             std::collections::HashMap::new();
-        for c in &out {
-            let key = warm_key(group, c.a, c.b, c.local_a);
+        let mut keys: Vec<Option<WarmKey>> = Vec::with_capacity(out.len());
+        for (n, c) in out.normal.iter().zip(&out.cold) {
+            let key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
             if warm_in.contains_key(&key) {
                 *occupancy.entry(key).or_insert(0) += 1;
+                keys.push(Some(key));
+            } else {
+                keys.push(None);
             }
         }
-        for c in &mut out {
-            let key = warm_key(group, c.a, c.b, c.local_a);
-            if let Some(&(fn_prev, ft_world)) = warm_in.get(&key) {
+        for ((n, f), key) in out.normal.iter_mut().zip(&mut out.friction).zip(keys) {
+            if let Some(key) = key
+                && let Some(&(fn_prev, ft_world)) = warm_in.get(&key)
+            {
                 #[allow(clippy::cast_precision_loss)]
                 let share = 1.0 / occupancy[&key] as f64;
-                c.jn = (fn_prev * h * share).max(0.0);
-                c.jt1 = ft_world.dot(c.t1) * h * share;
-                c.jt2 = ft_world.dot(c.t2) * h * share;
+                n.jn = (fn_prev * h * share).max(0.0);
+                f.jt1 = ft_world.dot(f.t1) * h * share;
+                f.jt2 = ft_world.dot(f.t2) * h * share;
+                if f.jt1 != 0.0 || f.jt2 != 0.0 {
+                    n.flags |= FLAG_JT_NONZERO;
+                }
             }
         }
     }
-    for c in &mut out {
-        c.jn_seed = c.jn;
+    for (n, c) in out.normal.iter().zip(&mut out.cold) {
+        c.jn_seed = n.jn;
     }
     out
 }
 
 /// Writes solved normal forces back onto `contacts.list` and saves warm-start forces for next tick.
 pub(super) fn write_back(
-    cm: &[TgsContact],
+    cm: &TgsContacts,
     contacts: &mut Contacts,
     dt: f64,
     h: f64,
@@ -311,12 +325,12 @@ pub(super) fn write_back(
     // together (last-point-wins would store whichever happened to be last).
     let mut buckets: std::collections::HashMap<WarmKey, WarmEntry> =
         std::collections::HashMap::new();
-    for c in cm {
-        if c.jn > 0.0 {
-            let key = warm_key(group, c.a, c.b, c.local_a);
-            let ft = (c.t1 * c.jt1 + c.t2 * c.jt2) * inv_h;
+    for ((n, f_data), c) in cm.normal.iter().zip(&cm.friction).zip(&cm.cold) {
+        if n.jn > 0.0 {
+            let key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
+            let ft = (f_data.t1 * f_data.jt1 + f_data.t2 * f_data.jt2) * inv_h;
             let entry = buckets.entry(key).or_insert((0.0, DVec3::ZERO));
-            entry.0 += c.jn * inv_h;
+            entry.0 += n.jn * inv_h;
             entry.1 += ft;
         }
         let f = c.jn_total * inv_dt;
