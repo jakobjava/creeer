@@ -40,6 +40,8 @@ mod normal;
 pub mod patch;
 #[cfg(test)]
 mod patch_tests;
+#[cfg(test)]
+mod reuse_tests;
 pub mod turning;
 mod twist;
 

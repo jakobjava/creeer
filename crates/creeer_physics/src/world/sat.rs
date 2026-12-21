@@ -79,12 +79,25 @@ impl OrientedBox {
 }
 
 /// Contacts between box A and box B whose gap is below `margin`.
+/// Test entry (the pair loop goes through the inner path with scratch passed down).
+#[allow(dead_code)]
 pub fn box_box(
     pose_a: Pose,
     half_a: DVec3,
     pose_b: Pose,
     half_b: DVec3,
     margin: f64,
+) -> Vec<RawContact> {
+    crate::world::scratch::with(|s| box_box_inner(pose_a, half_a, pose_b, half_b, margin, s))
+}
+
+pub(in crate::world) fn box_box_inner(
+    pose_a: Pose,
+    half_a: DVec3,
+    pose_b: Pose,
+    half_b: DVec3,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
 ) -> Vec<RawContact> {
     let (a, b) = (
         OrientedBox::new(pose_a, half_a),
@@ -125,10 +138,10 @@ pub fn box_box(
     // Normal from B to A.
     let normal = if t.dot(axis) > 0.0 { -axis } else { axis };
     match kind {
-        0 => clip(&a, &b, -normal, margin, true).0,
-        1 => clip(&b, &a, normal, margin, false).0,
+        0 => clip(&a, &b, -normal, margin, true, s).0,
+        1 => clip(&b, &a, normal, margin, false, s).0,
         _ => {
-            if let Some(patch) = edge_on_face(&a, &b, normal, separation, margin) {
+            if let Some(patch) = edge_on_face(&a, &b, normal, separation, margin, s) {
                 return patch;
             }
             let (i, j) = ((kind - 2) / 3, (kind - 2) % 3);
@@ -167,13 +180,21 @@ fn clip(
     towards: DVec3,
     margin: f64,
     reference_is_a: bool,
+    s: &mut crate::world::scratch::Scratch,
 ) -> (Vec<RawContact>, f64) {
     let (ref_face, ref_normal) = reference.face(towards);
     let middle = (ref_face[0] + ref_face[1] + ref_face[2] + ref_face[3]) * 0.25;
     let ref_point = ref_face[0];
     let depth = |p: DVec3| ref_normal.dot(p - ref_point);
     let (corners, _) = incident.face(-towards);
-    let polygon = clip_to(&ref_face, ref_normal, middle, corners.to_vec());
+    s.poly0.clear();
+    s.poly0.extend(corners.iter().copied());
+    let final_is_poly0 = clip_to_in(&ref_face, ref_normal, middle, s) == 0;
+    let polygon: &[DVec3] = if final_is_poly0 {
+        &s.poly0[..]
+    } else {
+        &s.poly1[..]
+    };
     let least = polygon
         .iter()
         .map(|&p| depth(p))
@@ -183,17 +204,16 @@ fn clip(
     }
     // The domain in the face's coordinates: s towards corner 1, t towards corner 3.
     let (u, v) = (corners[1] - corners[0], corners[3] - corners[0]);
-    let points: Vec<[f64; 2]> = polygon
-        .iter()
-        .map(|&p| {
-            let d = p - corners[0];
-            [
-                (d.dot(u) / u.length_squared()).clamp(0.0, 1.0),
-                (d.dot(v) / v.length_squared()).clamp(0.0, 1.0),
-            ]
-        })
-        .collect();
-    let domain = Domain::part(&points);
+    s.points.clear();
+    s.points.reserve(polygon.len());
+    for &p in polygon {
+        let d = p - corners[0];
+        s.points.push([
+            (d.dot(u) / u.length_squared()).clamp(0.0, 1.0),
+            (d.dot(v) / v.length_squared()).clamp(0.0, 1.0),
+        ]);
+    }
+    let domain = Domain::part(&s.points[..]);
     let contacts = corners
         .iter()
         .enumerate()
@@ -241,6 +261,7 @@ fn edge_on_face(
     normal: DVec3,
     separation: f64,
     margin: f64,
+    s: &mut crate::world::scratch::Scratch,
 ) -> Option<Vec<RawContact>> {
     // A's face turned to B, and B's turned to A; the one nearer the axis.
     let (_, on_a) = a.face(-normal);
@@ -253,18 +274,19 @@ fn edge_on_face(
     if towards.dot(if is_a { -normal } else { normal }) < ACROSS {
         return None;
     }
-    let (patch, least) = clip(reference, incident, towards, margin, is_a);
+    let (patch, least) = clip(reference, incident, towards, margin, is_a, s);
     (!patch.is_empty() && (least - separation).abs() <= BIAS).then_some(patch)
 }
 
 /// `polygon` clipped by the side planes of the face `ref_face` (normal `ref_normal`, centre
 /// `middle`).
-fn clip_to(
+fn clip_to_in(
     ref_face: &[DVec3; 4],
     ref_normal: DVec3,
     middle: DVec3,
-    mut polygon: Vec<DVec3>,
-) -> Vec<DVec3> {
+    s: &mut crate::world::scratch::Scratch,
+) -> usize {
+    let mut src_is_poly0 = true;
     for k in 0..4 {
         let (p, q) = (ref_face[k], ref_face[(k + 1) % 4]);
         // Side plane through edge p–q, normal pointing out of the face (the corner order
@@ -274,60 +296,44 @@ fn clip_to(
             side = -side;
         }
         let distance = |v: DVec3| side.dot(v - p);
-        let mut clipped = Vec::with_capacity(polygon.len() + 1);
-        for m in 0..polygon.len() {
-            let (u, w) = (polygon[m], polygon[(m + 1) % polygon.len()]);
-            let (du, dw) = (distance(u), distance(w));
-            if du <= 0.0 {
-                clipped.push(u);
-            }
-            if (du < 0.0) != (dw < 0.0) {
-                clipped.push(u + (w - u) * (du / (du - dw)));
-            }
+        if src_is_poly0 {
+            clip_side(&s.poly0[..], &distance, &mut s.poly1);
+        } else {
+            clip_side(&s.poly1[..], &distance, &mut s.poly0);
         }
-        polygon = clipped;
+        src_is_poly0 = !src_is_poly0;
     }
     // Coinciding edges produce the same corner twice.
+    let polygon = if src_is_poly0 {
+        &mut s.poly0
+    } else {
+        &mut s.poly1
+    };
     polygon.dedup_by(|a, b| (*a - *b).length() < 1e-9);
     if polygon.len() > 1 && (polygon[0] - polygon[polygon.len() - 1]).length() < 1e-9 {
         polygon.pop();
     }
-    polygon
+    if src_is_poly0 { 0 } else { 1 }
 }
 
-/// Closest points between segments p1–q1 and p2–q2.
-pub(super) fn closest_points(p1: DVec3, q1: DVec3, p2: DVec3, q2: DVec3) -> (DVec3, DVec3) {
-    let (d1, d2, r) = (q1 - p1, q2 - p2, p1 - p2);
-    let (a, e, f) = (d1.dot(d1), d2.dot(d2), d2.dot(r));
-    let (c, b) = (d1.dot(r), d1.dot(d2));
-    // A zero-length segment is a point: closest point on the other segment to it.
-    if a == 0.0 && e == 0.0 {
-        return (p1, p2);
+/// `polygon` clipped by one side plane whose signed distances `distance` gives, into
+/// `clipped` (reused scratch).
+fn clip_side(polygon: &[DVec3], distance: &impl Fn(DVec3) -> f64, clipped: &mut Vec<DVec3>) {
+    clipped.clear();
+    clipped.reserve(polygon.len() + 1);
+    for m in 0..polygon.len() {
+        let (u, w) = (polygon[m], polygon[(m + 1) % polygon.len()]);
+        let (du, dw) = (distance(u), distance(w));
+        if du <= 0.0 {
+            clipped.push(u);
+        }
+        if (du < 0.0) != (dw < 0.0) {
+            clipped.push(u + (w - u) * (du / (du - dw)));
+        }
     }
-    if a == 0.0 {
-        return (p1, p2 + d2 * (f / e).clamp(0.0, 1.0));
-    }
-    if e == 0.0 {
-        return (p1 + d1 * (-c / a).clamp(0.0, 1.0), p2);
-    }
-    // Parallel when sin²θ = denom/(a·e) is negligible (sinθ < 1e-6, as `hull_sat`
-    // skips parallel edges): a relative test, so millimetre edges still meet.
-    let denom = a * e - b * b;
-    let mut s = if denom > 1e-12 * a * e {
-        ((b * f - c * e) / denom).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let mut t = (b * s + f) / e;
-    if t < 0.0 {
-        t = 0.0;
-        s = (-c / a).clamp(0.0, 1.0);
-    } else if t > 1.0 {
-        t = 1.0;
-        s = ((b - c) / a).clamp(0.0, 1.0);
-    }
-    (p1 + d1 * s, p2 + d2 * t)
 }
+
+pub(super) use super::segment::closest_points;
 
 #[cfg(test)]
 mod tests {

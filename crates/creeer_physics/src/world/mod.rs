@@ -40,6 +40,7 @@ mod hull_ground_tests;
 mod hull_motion_tests;
 mod hull_narrow;
 mod hull_sat;
+mod hull_sat_contacts;
 #[cfg(test)]
 mod hull_tests;
 mod impact;
@@ -49,6 +50,7 @@ mod left;
 mod load_tests;
 mod membership;
 pub mod narrow;
+mod narrow_cyl;
 #[cfg(test)]
 mod overlap_tests;
 mod pass;
@@ -62,6 +64,8 @@ pub mod ray;
 mod regression_tests;
 mod sat;
 mod save;
+mod scratch;
+mod segment;
 pub mod shape;
 mod sleep;
 #[cfg(test)]

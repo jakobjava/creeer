@@ -61,7 +61,9 @@ impl Shape {
             }
             Self::Hull(hull) => {
                 if hull.detail.is_some() {
-                    return super::super::hull_narrow::nearest_surface(local, hull).0;
+                    return crate::world::scratch::with(|s| {
+                        super::super::hull_narrow::nearest_surface(local, hull, &mut s.ring).0
+                    });
                 }
                 let plane_max = (hull.faces().iter())
                     .map(|f| f.normal.dot(local) - f.offset)
