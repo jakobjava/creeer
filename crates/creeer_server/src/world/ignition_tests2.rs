@@ -86,7 +86,7 @@ fn two_fuel_heaps_share_the_spark_budget_within_it() {
     let cp = row.specific_heat.at(293.15);
     let gained = 0.2 * cp * ((ta - 293.15) + (tb - 293.15));
     println!("two heaps gained {gained} of budget 120000");
-    assert!(gained <= 120000.0 * 1.000001, "over budget {gained}");
+    assert!(gained <= 120000.0 * (1.0 + 1e-9), "over budget {gained}");
 }
 
 #[test]
@@ -284,4 +284,105 @@ fn cool_solid_and_far_heap_conduct_nothing() {
         _ => panic!("heap"),
     };
     assert!((t1 - 293.15).abs() < 1e-9, "untouched heap stays cold {t1}");
+}
+
+#[test]
+fn two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them() {
+    let mut w = super::tests::world();
+    let spawn = w.spawn();
+    let up = spawn.normalize();
+    let feet = w.ground_under(spawn);
+    let densities = w.items.densities.clone().expect("densities");
+    let wood = densities.material("spruce_c24").expect("wood row").clone();
+    let charcoal = densities
+        .material("charcoal_wood")
+        .expect("charcoal row")
+        .clone();
+    let solid = SolidBody::from_base(
+        creeer_sim::solid::SolidBase::Box {
+            half: DVec3::splat(0.12),
+            surface: creeer_sim::solid::FaceSurface::Natural,
+        },
+        "spruce_c24",
+        wood.density,
+        None,
+    );
+    let body = super::solids::body_for_solid(
+        &solid,
+        feet + up * 0.12,
+        creeer_math::glam::DQuat::IDENTITY,
+        w.items.densities.as_ref(),
+    )
+    .expect("ember body");
+    let eid = w.add_unlifted(body);
+    w.solids.bodies.insert(eid, solid);
+    w.solids.bodies.get_mut(&eid).unwrap().heat =
+        creeer_sim::heat_state::SolidHeat::uniform(1200.0);
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    let mut ids = Vec::new();
+    for dir in [east, -east] {
+        let mut bulk = Bulk::of(&charcoal, 2.0, 293.15);
+        bulk.grain = 0.03;
+        let item = Item::Bulk(bulk.clone());
+        let hbody = super::item_bodies::body_of(
+            &item,
+            feet + up * 0.239 + dir * 0.16,
+            w.items.densities.as_ref(),
+        );
+        let hid = w.add_unlifted(hbody);
+        w.items.bodies.insert(hid, item);
+        ids.push(hid);
+    }
+    let i = w.index(eid).expect("ember body indexed");
+    for &hid in &ids {
+        let j = w.index(hid).expect("heap body indexed");
+        assert!(
+            w.world
+                .touches_body(i, j, w.heat_live.defaults.contact_margin_m),
+            "the glowing solid touches heap {hid:?}"
+        );
+    }
+    let t0s: Vec<f64> = ids
+        .iter()
+        .map(|&hid| match &w.items.bodies[&hid] {
+            Item::Bulk(b) => b.temperature,
+            _ => panic!("heap"),
+        })
+        .collect();
+    let s0 = w.solids.bodies[&eid].heat.surface_k;
+    w.transfer_contact_ignition(10.0);
+    let t1s: Vec<f64> = ids
+        .iter()
+        .map(|&hid| match &w.items.bodies[&hid] {
+            Item::Bulk(b) => b.temperature,
+            _ => panic!("heap"),
+        })
+        .collect();
+    let s1 = w.solids.bodies[&eid].heat.surface_k;
+    println!("ember {s0:.2} -> {s1:.2} K; heaps {t0s:?} -> {t1s:?} K");
+    assert!(
+        (t1s[0] - t1s[1]).abs() < 0.05,
+        "the two identical touching heaps heat symmetrically ({t1s:?} K)"
+    );
+    for &t in &t1s {
+        assert!(t > 293.15 + 1.0, "every touching heap heated ({t} K)");
+        assert!(
+            s1 >= t - 1e-6,
+            "the ember never cools below a touching heap ({s1} K vs {t} K)"
+        );
+    }
+    let enth = creeer_thermal::Enthalpy::new(&charcoal.specific_heat, charcoal.melting);
+    let wood_enth = creeer_thermal::Enthalpy::new(&wood.specific_heat, wood.melting);
+    let shell_kg = creeer_sim::heat_state::SHELL_FRACTION * w.solids.bodies[&eid].mass();
+    let lost = shell_kg * (wood_enth.at(s0) - wood_enth.at(s1));
+    let gained: f64 = t1s
+        .iter()
+        .zip(&t0s)
+        .map(|(&t1, &t0)| 2.0 * (enth.at(t1) - enth.at(t0)))
+        .sum();
+    println!("gained {gained:.3} J lost {lost:.3} J");
+    assert!(
+        (lost - gained).abs() <= 1e-6 * lost.abs().max(1.0),
+        "joules conserved across the touching heaps"
+    );
 }

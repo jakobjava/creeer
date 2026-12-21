@@ -2650,3 +2650,55 @@ spark or conduction deposit on a parked island's matter is not island-gated here
 contact query is, so a parked glowing solid conducts nothing while parked (ADR-0019 freeze);
 one-node solids lose the surface/core distribution by enthalpy exactly as step 1 documents;
 the conductance patch is a volume-scale estimate, not a measured contact area.
+
+## Addendum 2026-12-21: spark-hardening fixes (ignition review follow-up, track spark-hardening)
+
+The independent review of forge-ignition found four edge cases; this addendum records the
+dispositions. No save/protocol change, no data change, no tick wiring change: the pass shape
+(`transfer_contact_ignition` at 10 Hz beside the hot sites) stands.
+
+**1. Surface-aware spark reach.** Receiver discovery measured centre distance only, so a large
+touching fuel heap whose centre sat past `SPARK_REACH_M` received nothing although its surface
+touched the strike (LAWS 4: the shape you collide with). Reach is now measured from
+`hit_world` to the receiver body's nearest bounding surface: each physics shape's ball around
+its node (`Shape::bounding_radius` read from `world.bodies[idx].shapes`, the real collision
+shape, not the piece's data half-extents), centre distance less that radius floored at zero
+inside it, `<= SPARK_REACH_M`. The `0.5 m` surface-separated negative control still receives
+exactly 0 J (`fuel_half_a_metre_away_receives_nothing`, green); a regression test pins the
+bug: a 20 kg heap whose centre sits 0.35 m from the struck lump (past the old 0.25 m centre
+rule) yet touching receives sparks. Prior work: the ball-around-node bound is the engine's own
+membership/island measure (`creeer_sim::lod::bounds` uses the same shapes); nothing new.
+
+**2. No dropped spark joules on ineligible receivers.** The budget split gave every receiver
+within reach an equal share before asking whether it could hold joules, so a zero-mass heap,
+a non-positive-`c_p` matter or a live awake site whose bed lumps hold no mass consumed a share
+that `book_spark_bulk` then dropped (LAWS 3: nothing from nothing). Receivers are now filtered
+**before** the split: solids need positive finite mass and `c_p` at their surface, bulks
+positive mass and `c_p` at their temperature, and an awake-bed heap whose lumps total zero
+mass is refused outright (the conduction delivery refuses the same heap before the ember
+loses joules). Conservation tests tightened from the `1.000001` slack to
+`<= spark_j * (1.0 + 1e-9)` in `ignition_tests.rs` (and the identical slack in
+`ignition_tests2.rs`), green at 11/11.
+
+**3. Sequential multi-heap ember cooling.** `ember_conduction_pass` paid the pass-start
+`t_hot` to every touching heap while cooling the ember inside the pass, so with two touching
+heaps the second could overshoot the ember's live temperature (`t_new.min(t_hot)` clamped to
+the stale pass-start value) and the ember could overcool below the heaps. Delivery is now one
+heap at a time against the ember's **live** surface temperature: after each delivery the pass
+re-reads `surface_k`, `k_hot`, `cp_hot`, the shell and the enthalpy curve, recomputes the
+conductance `G = k*A/CONTACT_GAP_M`, the `d_t` gap, both caps (`q_cap_equal` so the heap never
+passes the live ember, `q_cap_hot` so the shell never gives more than its share of the gap
+holds) and the clamped `t_new.min(t_hot_live)`; a heap at or above the live ember conducts
+nothing. Entity order preserved, no randomness (LAWS 10). Regression test
+`two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them`: two touching
+charcoal heaps heat (ember 1200 K -> 1194.54 K, heaps 293.15 -> ~295.79 K each,
+joules conserved across both heaps to 1e-6 relative, ember above both heaps' post-step
+temperatures). Prior work: sequential pass against stale boundary temperature is the
+operator-split error the ADR-0010 lump networks avoid by stepping one network; here the
+per-delivery re-read is the same idea per heap, no new solver.
+
+**4. One `SHELL_FRACTION`.** The 0.25 shell weighting existed as a private const in
+`creeer_sim/src/heat_state.rs` while `ignition_conduction.rs` duplicated the literal twice
+(LAWS 12, one path). Exported `pub const SHELL_FRACTION: f64 = 0.25;` (value unchanged,
+`heat_state::contact` already imported it) and both conduction sites read it; tests that
+spelled 0.25 keep their numbers.

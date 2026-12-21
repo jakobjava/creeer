@@ -38,8 +38,11 @@ pub const AMBIENT_K: f64 = 293.15;
 /// (surface shell, core); thinner ones one. A modelling threshold, labelled
 /// as such (research step 1: starting value 0.08 m) — geometry, not material.
 pub const TWO_NODE_OVER_M: f64 = 0.08;
-/// Fraction of a two-node solid's mass in its surface shell.
-const SHELL_FRACTION: f64 = 0.25;
+/// Fraction of a two-node solid's mass in its surface shell: the one
+/// shell weighting every enthalpy book uses, exported so the conduction
+/// path reads it here instead of duplicating the literal (LAWS 12, one
+/// path for each thing).
+pub const SHELL_FRACTION: f64 = 0.25;
 
 /// A solid's thermal and reaction state: intensive quantities, so a severed
 /// fragment inherits them unchanged and the enthalpy books close by mass.
