@@ -40,11 +40,11 @@ pub(in crate::world) fn hull_hull_inner(
 }
 
 fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>, s: &mut Scratch) -> Vec<RawContact> {
-    let (separation_a, face_a) = face_query(a, b);
+    let (separation_a, face_a) = face_query(a, b, margin);
     if separation_a > margin {
         return Vec::new();
     }
-    let (separation_b, face_b) = face_query(b, a);
+    let (separation_b, face_b) = face_query(b, a, margin);
     if separation_b > margin {
         return Vec::new();
     }
@@ -186,7 +186,7 @@ fn clip_flat(
 }
 
 /// The largest separation of `other` from a face plane of `reference`, and that face.
-fn face_query(reference: &Placed<'_>, other: &Placed<'_>) -> (f64, usize) {
+fn face_query(reference: &Placed<'_>, other: &Placed<'_>, margin: f64) -> (f64, usize) {
     let mut best = (f64::NEG_INFINITY, 0);
     for (f, (&n, &d)) in reference.normals.iter().zip(&reference.offsets).enumerate() {
         let deepest = other
@@ -196,6 +196,12 @@ fn face_query(reference: &Placed<'_>, other: &Placed<'_>) -> (f64, usize) {
             .fold(f64::INFINITY, f64::min);
         if deepest - d > best.0 {
             best = (deepest - d, f);
+        }
+        // One face alone separating them past the margin ends the pair: no contact either
+        // way, and the faces after it need not be tested (the scan otherwise always paid
+        // every face of both hulls before the edge test).
+        if best.0 > margin {
+            break;
         }
     }
     best
