@@ -135,24 +135,6 @@ fn part_solid_of(profile: Profile, length: f64, wood: &str, density: f64) -> Sol
     }
 }
 
-pub(super) fn split_for_piece(parts: &[PartSolid], kept: &[usize]) -> Vec<PartSolid> {
-    let mut out = Vec::new();
-    for part in parts {
-        let elements: Vec<usize> = kept
-            .iter()
-            .enumerate()
-            .filter_map(|(k, e)| part.elements.contains(e).then_some(k))
-            .collect();
-        if elements.is_empty() {
-            continue;
-        }
-        let mut mine = part.clone();
-        mine.elements = elements;
-        out.push(mine);
-    }
-    out
-}
-
 /// A piece as a member: half its length along its axis (in its frame), its
 /// up, its profile. (Moved from `building_parts.rs` for the line limit.)
 pub(super) fn piece_profile(p: &Piece) -> Result<(DVec3, DVec3, Profile), String> {

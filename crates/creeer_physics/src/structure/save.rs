@@ -176,6 +176,7 @@ impl Decode for Element {
             broken: r.get()?,
             crooked: false,
             fastened: None,
+            mass_kg: None,
         }
         .with_flags(r)
     }

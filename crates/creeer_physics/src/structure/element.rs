@@ -143,6 +143,10 @@ pub(crate) struct Element {
     pub crooked: bool,
     /// A fastened joint's own capacities (`fastened.rs`); none for a member.
     pub fastened: Option<super::fastened::Fastened>,
+    /// True integrated mass (kg) when a member's governing section represents
+    /// a local notch rather than a uniform prism; `None` computes
+    /// `density * section.area * rest_length` identically as before.
+    pub mass_kg: Option<f64>,
 }
 
 impl Element {
@@ -180,12 +184,14 @@ impl Element {
             broken: false,
             crooked: false,
             fastened: None,
+            mass_kg: None,
         }
     }
 
     /// Mass of the member (kg).
     pub(crate) fn mass(&self) -> f64 {
-        self.material.density * self.section.area * self.rest_length
+        self.mass_kg
+            .unwrap_or(self.material.density * self.section.area * self.rest_length)
     }
 
     /// Rotational inertia this member adds to each of its end nodes (rest frame, kg·m²):

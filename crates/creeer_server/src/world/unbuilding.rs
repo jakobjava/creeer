@@ -9,7 +9,7 @@
 
 use super::building::UnderWay;
 use super::building_cut::Link;
-use super::building_cut_gap::crosswise_gap;
+use super::building_cut_gap::{crosswise_gap, element_masses_from_solid};
 use super::building_section::section_from_cross;
 use super::*;
 use creeer_sim::solid::SolidBody;
@@ -130,6 +130,7 @@ impl ServerWorld {
         let solid_after: SolidBody = self.building.part_solids[&id][part].solid.clone();
         let comps = solid_after.components_with_law(Some(law));
         let severed_gap = crosswise_gap(&solid_after, &comps, hit_z, SEVER_AREA);
+        let elem_masses = element_masses_from_solid(&solid_after, origin_z, chain);
         let (writes, spent_at) = {
             let part_ref = &self.building.part_solids[&id][part];
             let mut writes = Vec::new();
@@ -158,8 +159,16 @@ impl ServerWorld {
             }
             (writes, spent_at)
         };
-        if let Some(gap_z) = severed_gap.or(spent_at)
-            && self.sever_part_at(
+        if let Some(gap_z) = severed_gap.or(spent_at) {
+            {
+                let body = &mut self.world.bodies[i];
+                for &(el, mass_kg) in &elem_masses {
+                    if mass_kg > 0.0 {
+                        body.structure.set_member_mass(el, mass_kg);
+                    }
+                }
+            }
+            if self.sever_part_at(
                 id,
                 i,
                 part,
@@ -168,19 +177,26 @@ impl ServerWorld {
                 origin_z,
                 severed_gap.is_some(),
                 &solid_after,
-            )
-        {
-            if let Some(by) = by {
-                self.note(by, "cut through".into());
+            ) {
+                if let Some(by) = by {
+                    self.note(by, "cut through".into());
+                }
+                return true;
             }
-            return true;
         }
         // Not severed: the shrunk sections take effect (refactored, woken)
-        // and the struck element's hulls show the notch deepening.
+        // with true integrated element masses, and the struck element's hulls
+        // show the notch deepening.
         {
             let body = &mut self.world.bodies[i];
             for (el, section) in writes {
-                body.structure.set_member_section(el, section);
+                let mass_kg = elem_masses
+                    .iter()
+                    .find(|(e, _)| *e == el)
+                    .map(|(_, m)| *m)
+                    .filter(|m| *m > 0.0);
+                body.structure
+                    .set_member_section_with_mass(el, section, mass_kg);
             }
             body.solver.refactor(&body.structure);
             body.wake();
