@@ -11,6 +11,8 @@
 use super::contact_work::{WorkLay, WorkRay};
 use super::locked_head::LockedHead;
 use super::*;
+#[path = "drag_wedge.rs"]
+mod drag_wedge;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Target;
 use creeer_sim::items::ContactProfile;
@@ -213,7 +215,13 @@ impl ServerWorld {
         // refreshed only by a near-parallel one — a blade seated in a
         // kerf keeps cutting along its entry face however the aim ray
         // grazes the slot walls (see `Drag::into_local`).
-        let mut into_local = (-hit.normal).normalize_or_zero();
+        let mut into_local = match drag.locked.profile {
+            ContactProfile::Wedge(w) => {
+                let reach = (0.15 * w.length).clamp(0.005, 0.010);
+                drag_wedge::wedge_inward_normal(&solid, &hit, reach)
+            }
+            _ => (-hit.normal).normalize_or_zero(),
+        };
         if into_local == DVec3::ZERO {
             return true;
         }
@@ -385,3 +393,7 @@ impl ServerWorld {
 
 /// Sessions by avatar (the bounded per-player state of ADR-00XX).
 pub(super) type DragSessions = BTreeMap<EntityId, Drag>;
+
+#[cfg(test)]
+#[path = "lumber_rip_tests.rs"]
+mod timber_rip_tests;
