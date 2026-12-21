@@ -5,7 +5,7 @@
 //! over the split table deck (LAWS 1, 2, 6, 7).
 
 #[path = "sawmill_preview_stage.rs"]
-mod stage;
+pub(crate) mod stage;
 
 use super::item_bodies::body_of;
 use super::*;

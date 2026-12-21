@@ -19,6 +19,7 @@ pub mod scenes;
 mod steel;
 pub(crate) mod toolmaking;
 pub mod walking;
+pub mod woodworking;
 mod work;
 
 use crate::client::{Connection, Status};

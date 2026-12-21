@@ -127,7 +127,9 @@ fn a_refused_or_timed_out_grab_stops_the_predicted_reach() {
     let Intent::Grab { at: later, .. } = holding.intent.get().expect("grab") else {
         panic!("a grab");
     };
-    assert!(holding.live_intent(false, Some(at)).is_some());
+    // (Two readings of the clock in a row may be the same instant.)
+    let before = later - Duration::from_millis(1);
+    assert!(holding.live_intent(false, Some(before)).is_some());
     // Confirmation clears it; so does the two-second bound, backdated here.
     assert!(holding.live_intent(true, None).is_none());
     holding.intent.set(Some(Intent::Grab {
@@ -137,5 +139,4 @@ fn a_refused_or_timed_out_grab_stops_the_predicted_reach() {
     }));
     assert!(holding.live_intent(false, None).is_none());
     assert!(holding.intent.get().is_none());
-    let _ = later;
 }

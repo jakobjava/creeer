@@ -240,6 +240,8 @@ mod rotary_drag_tests;
 pub mod sawmill_preview;
 #[cfg(test)]
 mod sawmill_preview_tests;
+#[cfg(test)]
+mod sawmill_preview_tests2;
 mod server_world;
 pub mod site;
 mod sleep_skip;

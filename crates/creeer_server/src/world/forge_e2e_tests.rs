@@ -385,3 +385,7 @@ fn forge_e2e_hinged_bellows_boosts_hearth_temp_and_melts_crucible() {
 #[cfg(test)]
 #[path = "forge_e2e_tests2.rs"]
 mod tests2;
+
+#[cfg(test)]
+#[path = "forge_e2e_tests3.rs"]
+mod tests3;

@@ -52,6 +52,9 @@
 //! `creeer_client --sawmill-preview` starts at the G3.3 mechanical sawmill & drivetrain clearing
 //! (`sawmill_site.rs`): anchored timber frame, shafts, meshed gears, belt drive, crank, steel
 //! circular saw, spruce stock, granite block, and hand framing tools.
+//!
+//! `creeer_client --woodworking-preview` starts at the same bench as `--cog`, with hand tools
+//! and raw spruce lying beside it (`woodworking_site.rs`).
 
 mod action_wheel;
 mod animate;
@@ -200,6 +203,7 @@ mod tree_aim;
 mod tree_draw;
 mod tree_view;
 mod water_bench;
+mod woodworking_site;
 
 use app::App;
 use headless::{ScreenshotOptions, bench, screenshot};
@@ -328,6 +332,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
         None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
         None if args.iter().any(|a| a == "--sawmill-preview") => app::Start::Sawmill,
+        None if args.iter().any(|a| a == "--woodworking-preview") => app::Start::Woodworking,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;
