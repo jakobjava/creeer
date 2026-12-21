@@ -220,8 +220,7 @@ pub fn steer(
     let rising = standing.map(|hit| {
         let rise = (v - ground_v(&hit)).dot(up);
         let onto = legs::stepped_onto(world, &hit);
-        // Stepping over a narrow thing, the legs push at the support's distance minus the
-        // lift the body must clear it by (ADR-0042, decision 2 addendum).
+        // Stepping over a narrow thing: push at the support's distance minus the lift.
         (
             ground_v(&hit),
             legs::rest(hit.distance - lift, rise, (onto, mass)),
