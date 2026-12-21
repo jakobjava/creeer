@@ -49,7 +49,25 @@ const PROJECTED: f64 = 1e-5;
 /// a slot open to the sky the steps went up and down above its floor for good, every point
 /// there in the air, the walls 14 cm to either side).
 pub(in crate::world) fn project(ground: &dyn Ground, p: DVec3) -> Option<(DVec3, DVec3)> {
-    let first = onto(ground, p, false)?;
+    project_inner(ground, p, None)
+}
+
+/// Same as [`project`], reusing an already-sampled `(density, gradient)` at `p`
+/// to avoid a duplicate `density_gradient(p)` call on step 0.
+pub(in crate::world) fn project_from(
+    ground: &dyn Ground,
+    p: DVec3,
+    first_dg: (f64, DVec3),
+) -> Option<(DVec3, DVec3)> {
+    project_inner(ground, p, Some(first_dg))
+}
+
+fn project_inner(
+    ground: &dyn Ground,
+    p: DVec3,
+    first_dg: Option<(f64, DVec3)>,
+) -> Option<(DVec3, DVec3)> {
+    let first = onto(ground, p, false, first_dg)?;
     let (step, n) = first.start;
     if !first.reached {
         return Some((p - n * step, n));
@@ -62,7 +80,7 @@ pub(in crate::world) fn project(ground: &dyn Ground, p: DVec3) -> Option<(DVec3,
             if sideways.length() < PROJECTED {
                 break;
             }
-            match onto(ground, q + sideways, true) {
+            match onto(ground, q + sideways, true, None) {
                 Some(on) if on.reached => (q, normal) = (on.at, on.normal),
                 _ => break,
             }
@@ -92,7 +110,12 @@ struct Onto {
 /// up to a wall that is not there, the slot being open: the first step went 14 cm up into the
 /// air above the ground, the second 11 cm down to the level of the ground over the slot, and a
 /// point 14 cm from the walls was taken as touching the ground, G2.10.)
-fn onto(ground: &dyn Ground, p: DVec3, converge: bool) -> Option<Onto> {
+fn onto(
+    ground: &dyn Ground,
+    p: DVec3,
+    converge: bool,
+    first_dg: Option<(f64, DVec3)>,
+) -> Option<Onto> {
     let mut path = Onto {
         at: p,
         normal: DVec3::Y,
@@ -102,7 +125,13 @@ fn onto(ground: &dyn Ground, p: DVec3, converge: bool) -> Option<Onto> {
     };
     let mut densities = [f64::INFINITY; 4];
     for k in 0..MOST_STEPS {
-        let (d, g) = ground.density_gradient(path.at);
+        let (d, g) = if k == 0
+            && let Some(dg) = first_dg
+        {
+            dg
+        } else {
+            ground.density_gradient(path.at)
+        };
         let length = g.length();
         if length <= 1e-9 {
             return None;

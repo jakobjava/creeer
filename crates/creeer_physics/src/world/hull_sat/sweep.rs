@@ -201,24 +201,31 @@ pub(in crate::world) struct SurfCache<'a> {
     pub bounds: (DVec3, DVec3),
 }
 
-/// Every hull item's placed surfaces, built once per detect call and reused by every pair
-/// that item takes part in (see [`with_sweep_cached`]).
-pub(in crate::world) fn surf_caches(
-    items: &[crate::world::detect::Item],
-) -> Vec<Option<Vec<SurfCache<'_>>>> {
+/// Every hull item's placed surfaces for items flagged in `need`, built once per
+/// detect call and reused by every pair that item takes part in (see [`with_sweep_cached`]).
+pub(in crate::world) fn surf_caches_masked<'a>(
+    items: &'a [crate::world::detect::Item],
+    need: &[bool],
+) -> Vec<Option<Vec<SurfCache<'a>>>> {
     items
         .iter()
-        .map(|it| match &it.shape {
-            crate::world::shape::Shape::Hull(h) => Some(
-                h.surfaces()
-                    .map(|s| SurfCache {
-                        surf: s,
-                        placed: Placed::place(s, it.pose),
-                        bounds: s.bounds(it.pose),
-                    })
-                    .collect(),
-            ),
-            _ => None,
+        .zip(need)
+        .map(|(it, &want)| {
+            if !want {
+                return None;
+            }
+            match &it.shape {
+                crate::world::shape::Shape::Hull(h) => Some(
+                    h.surfaces()
+                        .map(|s| SurfCache {
+                            surf: s,
+                            placed: Placed::place(s, it.pose),
+                            bounds: s.bounds(it.pose),
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            }
         })
         .collect()
 }

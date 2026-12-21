@@ -11,7 +11,7 @@
 //! landing on the terrain spent 2 ms a step finding their contacts, F5.)
 
 use super::contact::law::FACING;
-use super::ground::{FLAT, Ground, estimate, project};
+use super::ground::{FLAT, Ground, project, project_from};
 use super::ground_rise::{FaceGround, reach};
 use super::shape::{Domain, Sampled};
 use creeer_math::glam::{DMat3, DVec3};
@@ -30,6 +30,7 @@ const MOST_TRIANGLES: usize = 64;
 pub(super) struct Feet<'g> {
     ground: &'g dyn Ground,
     found: HashMap<[u64; 3], Option<(DVec3, DVec3)>>,
+    samples: HashMap<[u64; 3], (f64, DVec3)>,
 }
 
 impl<'g> Feet<'g> {
@@ -38,16 +39,39 @@ impl<'g> Feet<'g> {
         Self {
             ground,
             found: HashMap::new(),
+            samples: HashMap::new(),
         }
+    }
+
+    /// Records an already-computed `density_gradient(p)` sample for reuse by [`Self::at`].
+    pub fn seed(&mut self, p: DVec3, dg: (f64, DVec3)) {
+        self.samples
+            .entry(p.to_array().map(f64::to_bits))
+            .or_insert(dg);
+    }
+
+    /// Raw `(density, gradient)` at `p`, cached for reuse by [`Self::at`].
+    fn sample(&mut self, p: DVec3) -> (f64, DVec3) {
+        let ground = self.ground;
+        *self
+            .samples
+            .entry(p.to_array().map(f64::to_bits))
+            .or_insert_with(|| ground.density_gradient(p))
     }
 
     /// The ground's surface point nearest `p` and its outward normal there.
     pub fn at(&mut self, p: DVec3) -> Option<(DVec3, DVec3)> {
-        let ground = self.ground;
-        *self
-            .found
-            .entry(p.to_array().map(f64::to_bits))
-            .or_insert_with(|| project(ground, p))
+        let key = p.to_array().map(f64::to_bits);
+        if let Some(&cached) = self.found.get(&key) {
+            return cached;
+        }
+        let first_dg = self.samples.get(&key).copied();
+        let res = match first_dg {
+            Some(dg) => project_from(self.ground, p, dg),
+            None => project(self.ground, p),
+        };
+        self.found.insert(key, res);
+        res
     }
 }
 
@@ -79,7 +103,9 @@ pub(super) fn measure_face(
         .iter()
         .map(|&p| (at(p) - mid).length())
         .fold(0.0, f64::max);
-    if estimate(feet.ground, mid).is_some_and(|est| est > radius + margin + 0.15) {
+    let (d, g) = feet.sample(mid);
+    let slope = g.length();
+    if slope > 1e-9 && d / slope.max(1.0) > radius + margin + 0.15 {
         return None;
     }
     let (q, up) = feet.at(mid)?;

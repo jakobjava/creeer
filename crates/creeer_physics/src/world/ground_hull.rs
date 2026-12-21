@@ -6,7 +6,7 @@
 //! size. (Inside the faces and along the edges apart: a point on an
 //! edge sampled with both its faces would press twice.)
 
-use super::ground::{BOX_SAMPLE_SPACING, Ground, estimate, project};
+use super::ground::{BOX_SAMPLE_SPACING, Ground, estimate, project_from};
 use super::ground_rise::{Kept, Pressing, bump, face_gap};
 use super::ground_sample::{Feet, measure_face};
 use super::hull::Hull;
@@ -25,10 +25,22 @@ pub fn hull_contacts(
     kept: Kept<'_>,
 ) -> Vec<RawContact> {
     let placed = Placed::new(hull, pose);
-    let gaps: Vec<f64> = placed
+    // Sample density_gradient once per vertex and reuse for both `gaps` and `Feet`.
+    let raw_dg: Vec<(f64, DVec3)> = placed
         .vertices
         .iter()
-        .map(|&v| estimate(ground, v).unwrap_or(f64::INFINITY))
+        .map(|&v| ground.density_gradient(v))
+        .collect();
+    let gaps: Vec<f64> = raw_dg
+        .iter()
+        .map(|&(d, g)| {
+            let slope = g.length();
+            if slope > 1e-9 {
+                d / slope.max(1.0)
+            } else {
+                f64::INFINITY
+            }
+        })
         .collect();
     let (lowest, &deepest) = gaps
         .iter()
@@ -43,31 +55,24 @@ pub fn hull_contacts(
     );
     let local_radius = 0.5 * (hi - lo).length();
     // Only if the hull is close enough for the ground to reach it.
-    if deepest > margin + local_radius || project(ground, placed.vertices[lowest]).is_none() {
+    if deepest > margin + local_radius
+        || project_from(ground, placed.vertices[lowest], raw_dg[lowest]).is_none()
+    {
         return Vec::new();
     }
     // The faces that press as patches (`faces`), and other surface points where the ground
     // rises beyond what the patches see.
-    let (mut found, patched) = faces(ground, &placed, margin);
+    let (mut found, patched) = faces(ground, &placed, &raw_dg, margin);
     let spacing = |length: f64| {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small, positive
         let n = ((length / BOX_SAMPLE_SPACING).ceil() as u32).clamp(2, 16);
         n
     };
-    let mut sample = |p: DVec3, plane: f64, feature: Feature| {
-        // On a face pressing as a patch, the gap its patch sees there: a bump is what rises
-        // beyond.
-        let plane = face_gap(&patched, p).unwrap_or(plane);
-        let Some(gap) = estimate(ground, p) else {
-            return;
-        };
-        found.extend(bump(ground, (p, feature), (gap, plane), margin, kept));
-    };
     for f in 0..hull.faces().len() {
         let ring = placed.ring(f);
         let normal = placed.normals[f];
         let rect = placed.rectangle(f);
-        let corner_gaps = rect.map(|c| estimate(ground, c).unwrap_or(f64::INFINITY));
+        let mut corner_gaps: Option<[f64; 4]> = None;
         let (ns, nt) = (
             spacing((rect[1] - rect[0]).length()),
             spacing((rect[3] - rect[0]).length()),
@@ -80,9 +85,19 @@ pub fn hull_contacts(
                 if !strictly_inside(&ring, normal, p) {
                     continue;
                 }
-                // The corners' gaps interpolated to p: the gap a flat ground would have.
-                let plane: f64 = (0..4).map(|k| corner_gaps[k] * w[k]).sum();
-                sample(p, plane, Feature::Face);
+                let Some(gap) = estimate(ground, p) else {
+                    continue;
+                };
+                // Skip computing rectangle corner gaps unless this point can actually emit a bump.
+                if kept(p).is_none() && gap >= margin {
+                    continue;
+                }
+                let cg = *corner_gaps.get_or_insert_with(|| {
+                    rect.map(|c| estimate(ground, c).unwrap_or(f64::INFINITY))
+                });
+                let plane: f64 = (0..4).map(|k| cg[k] * w[k]).sum();
+                let plane = face_gap(&patched, p).unwrap_or(plane);
+                found.extend(bump(ground, (p, Feature::Face), (gap, plane), margin, kept));
             }
         }
     }
@@ -92,11 +107,21 @@ pub fn hull_contacts(
         let n = spacing((q - p).length());
         for k in 1..n {
             let t = f64::from(k) / f64::from(n);
-            sample(
-                p + (q - p) * t,
-                gaps[u] + (gaps[v] - gaps[u]) * t,
-                Feature::Edge,
-            );
+            let at = p + (q - p) * t;
+            let Some(gap) = estimate(ground, at) else {
+                continue;
+            };
+            if kept(at).is_none() && gap >= margin {
+                continue;
+            }
+            let plane = face_gap(&patched, at).unwrap_or(gaps[u] + (gaps[v] - gaps[u]) * t);
+            found.extend(bump(
+                ground,
+                (at, Feature::Edge),
+                (gap, plane),
+                margin,
+                kept,
+            ));
         }
     }
     found
@@ -117,9 +142,13 @@ fn strictly_inside(ring: &[DVec3], normal: DVec3, p: DVec3) -> bool {
 fn faces(
     ground: &dyn Ground,
     placed: &Placed<'_>,
+    raw_dg: &[(f64, DVec3)],
     margin: f64,
 ) -> (Vec<RawContact>, Vec<Pressing>) {
     let mut feet = Feet::new(ground);
+    for (&v, &dg) in placed.vertices.iter().zip(raw_dg) {
+        feet.seed(v, dg);
+    }
     let mut out = Vec::new();
     let mut patched = Vec::new();
     for f in 0..placed.surface.len() {

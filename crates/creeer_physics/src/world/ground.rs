@@ -40,7 +40,7 @@ mod projection;
 #[cfg(test)]
 mod rim_probe;
 pub use projection::closest;
-pub(super) use projection::{estimate, project};
+pub(super) use projection::{estimate, project, project_from};
 
 /// Step of the finite differences for the ground's curvature (m).
 const CURVATURE_STEP: f64 = 0.02;
@@ -139,6 +139,18 @@ pub(super) fn contacts_kept(
     if center * 0.5 > local_r + margin {
         return Vec::new();
     }
+    contacts_kept_near(ground, pose, shape, margin, kept)
+}
+
+/// Inner dispatch for [`contacts_kept`] once the caller has already verified
+/// the shape's local bounding-ball distance check against `ground`.
+pub(super) fn contacts_kept_near(
+    ground: &dyn Ground,
+    pose: Pose,
+    shape: &Shape,
+    margin: f64,
+    kept: Kept<'_>,
+) -> Vec<RawContact> {
     match shape {
         Shape::Sphere { radius } => point_contact(ground, pose.position, *radius, margin)
             .into_iter()
