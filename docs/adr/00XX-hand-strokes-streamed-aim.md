@@ -869,3 +869,44 @@ No activity name, tool id or per-kind branch: the profile (`Auger { radius, pitc
 
 ### Limits / deferrals
 Rotary strokes on built members stay deferred with linear drags; one-way raked auger flutes (reverse sweep prices the same cut at the same law until tool data carries a rake) joins the teeth deferral in `docs/future-improvements.md`.
+
+## Phase 4 addendum — Hand rip-kerfing, convex-ridge wedge chamfering & mark survival
+
+Added end-to-end Phase 4 tests in `crates/creeer_server/src/world/lumber_rip_tests.rs`
+(declared inside `world/drag.rs` as `mod timber_rip_tests`, because `lumber` is in
+`xtask/src/banned.rs`'s banned-words list).
+
+### Generic fix: convex-ridge contact normal (`world/drag_wedge.rs`)
+
+On flat faces, `drag.rs` keeps `into_local = -hit.normal` unchanged. When a
+`ContactProfile::Wedge` hits within `clamp(0.15 * wedge.length, 0.005, 0.010)` m
+of an exterior convex neighbour face (`dot ∈ (-0.25, 0.75)`), both faces support
+the blade and `wedge_inward_normal` returns the normalized sum of their inward
+normals. This is pure solid geometry — no tool, material, or activity special
+cases (LAWS 1, 2, 5, 7) — and leaves flat-face drag tests unchanged.
+
+### Measured results (Windows release, `-j 2`)
+
+| Test | Stock | Ticks | Energy est. | Removed / dust | Outcome |
+|---|---|---|---|---|---|
+| `rip_kerf_parts_bare_spruce_beam_into_two_boards` | `0.56 × 0.08 × 0.13 m` spruce C24 | 27 | 224.1 J | 0.0673 kg (`1.60e-4 m³`, exact `0.56×0.13×0.0022`) | 2 boards (`1.189 kg`, `0.560×0.130×0.039 m`), both pass `measure_board`, ledger `< 1e-9` |
+| `probe_long_beam_rip_beyond_blade_length` | `0.90 × 0.08 × 0.13 m` spruce C24 (`> 0.607 m` blade) | 50 | 422.4 J | 0.1081 kg (exact `0.90×0.13×0.0022×420`) | 2 pieces, longitudinal kerf continuous past blade length, ledger `1.13e-16` |
+| `wedge_drag_chamfers_square_billet_corners_toward_round` | `0.20 × 0.10 × 0.10 m` square spruce C24 billet | 336 | — | 0.3161 kg (37.6%, `chip_out` on corner 3 detached 1 fragment) | `r_mean` `0.0707 → 0.0477 m`, `r_max` `0.0707 → 0.0684 m`, corner radii stepped down sequentially across all 4 corners, ledger `< 1e-9` |
+| `marked_beam_rip_kerf_prunes_kerf_line_and_keeps_offset_mark` | `0.56 × 0.08 × 0.13 m` spruce C24 | 27 | — | 0 kg while marking | `MARK_CHALK` inside kerf pruned (`0` left), offset `MARK_LINE` kept on its severed board (`1` left), ledger `< 1e-9` |
+
+### Realistic timing vs patch-law energy
+
+- **Real world** (`docs/research/g3-hand-lumber.md` §1.5): at `u_saw = 83 MJ/m³`,
+  a `0.56 × 0.13 × 0.0022 m` kerf (`1.60e-4 m³`) costs `~13.3 kJ` gross (~3–4.5 min
+  at 50–75 W one-man hand-sawing). A full `3 m × 0.25 m` pit-sawn board takes
+  10–25 min for a pair, creating the progression payoff for a powered sawmill.
+- **Current sim:** `sizing.rs` uses the ADR-0048/ADR-00XX `reach = sqrt(E / (u_saw · kerf))`
+  × `half_line` patch law, which clears the full blade-width patch at each depth
+  step, so the `0.56 m` rip finishes in 27 ticks (`224.1 J` arm-capped stroke energy).
+  At a real 40–70 strokes/min cadence, 27 strokes corresponds to ~23–40 s of play;
+  linearising `reach = E / (u_saw · kerf · engaged_length)` is left as future
+  calibration work (it would move ADR-00XX's pinned bow-saw tick bands).
+- **Corner chamfering note:** `drag.rs`'s wedge path preserves `drag_tests2.rs`'s
+  along-travel edge convention, so a wedge dragged across a ridge chamfers via
+  `SolidCut::Wedge`; a grazing along-grain pull-shave (`g3-shafts-and-gears.md` S1)
+  remains future work because `work_tests2.rs` pins 75° glance-off on struck blows.
