@@ -318,3 +318,6 @@ fn hinged_board_geometry() {
         }
     }
 }
+
+#[path = "building_hinge_tests2.rs"]
+mod tests2;

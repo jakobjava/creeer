@@ -7,9 +7,11 @@ use super::*;
 use crate::world::building::{NEAR, TOUCHING};
 use creeer_building::fasteners::{Fastener, Kind};
 use creeer_math::glam::DVec2;
-use creeer_physics::structure::{ImplicitSolver, Scheme};
-use creeer_physics::world::Touch;
+use creeer_physics::structure::{ImplicitSolver, NodeId, Scheme};
 use creeer_physics::world::joint::{Joint, Kind as JointKind};
+use creeer_physics::world::narrow;
+use creeer_physics::world::shape::RawContact;
+use creeer_physics::world::{Touch, World};
 use std::f64::consts::PI;
 
 impl ServerWorld {
@@ -53,9 +55,7 @@ impl ServerWorld {
     ) -> Result<(), String> {
         let xi = self.index(x).ok_or("it is gone")?;
         let yi = self.index(y).ok_or("what it touches is gone")?;
-        let contacts: Vec<Touch> = (self.world.touching(xi, TOUCHING).into_iter())
-            .filter(|t| t.other.is_some_and(|(j, _)| j == yi))
-            .collect();
+        let contacts = pair_contacts(&self.world, xi, yi, TOUCHING);
         let (axis, reference) = hinge_axis(&contacts, point, strip)?;
         let count = |w: &Self, b: usize| w.world.bodies[b].structure.element_count();
         let (cx, cy) = (count(self, xi), count(self, yi));
@@ -93,6 +93,97 @@ impl ServerWorld {
         joint.damping = damping;
         self.world.join(joint);
         Ok(())
+    }
+}
+
+/// Contacts between bodies `xi` and `yi` within `margin` (m), keeping each
+/// face patch's clipped overlap polygon corners instead of collapsing the
+/// patch to its midpoint (as [`World::touching`] does). Non-patch contacts
+/// stay single points, so genuinely point-touching shapes are still refused.
+pub(in crate::world) fn pair_contacts(
+    world: &World,
+    xi: usize,
+    yi: usize,
+    margin: f64,
+) -> Vec<Touch> {
+    let (bx, by) = (&world.bodies[xi], &world.bodies[yi]);
+    let (sx, sy) = (&bx.structure, &by.structure);
+    let mut out = Vec::new();
+    for (nx, shape_x) in &bx.shapes {
+        let pose_x = narrow::pose(sx.position[*nx], sx.orientation[*nx]);
+        for (ny, shape_y) in &by.shapes {
+            let pose_y = narrow::pose(sy.position[*ny], sy.orientation[*ny]);
+            let reach = shape_x.bounding_radius() + shape_y.bounding_radius() + margin;
+            if (pose_y.position - pose_x.position).length() > reach {
+                continue;
+            }
+            let raw = narrow::shapes((pose_x, shape_x), (pose_y, shape_y), margin);
+            collect_patch_points(&raw, (yi, *ny), margin, &mut out);
+        }
+    }
+    // Deduplicate shared seam corners from adjacent element hulls so internal
+    // subdivision never skews the covariance of the physical contact patch.
+    let mut unique: Vec<Touch> = Vec::with_capacity(out.len());
+    for t in out {
+        if !unique
+            .iter()
+            .any(|u| (u.point - t.point).length_squared() < 1e-12)
+        {
+            unique.push(t);
+        }
+    }
+    unique
+}
+
+/// Expands 4-corner face patches in `raw` to their clipped pressing-polygon
+/// corners on body B (within `margin`), leaving point/edge contacts single.
+fn collect_patch_points(
+    raw: &[RawContact],
+    other: (usize, NodeId),
+    margin: f64,
+    out: &mut Vec<Touch>,
+) {
+    let mut corners: Vec<&RawContact> = Vec::with_capacity(4);
+    for c in raw {
+        let Some(v) = &c.patch else {
+            let gap = c.gap();
+            if gap < margin {
+                out.push(Touch {
+                    normal: c.normal,
+                    gap,
+                    point: c.point_b,
+                    other: Some(other),
+                });
+            }
+            continue;
+        };
+        corners.push(c);
+        if v.index < 3 || corners.len() < 4 {
+            continue;
+        }
+        let four = &corners[corners.len() - 4..];
+        let a: [DVec3; 4] = std::array::from_fn(|k| four[k].point_a);
+        let b: [DVec3; 4] = std::array::from_fn(|k| four[k].point_b);
+        let (normal, offset) = (four[0].normal, four[0].offset());
+        let lerp = |pts: [DVec3; 4], [s, t]: [f64; 2]| {
+            pts[0] * ((1.0 - s) * (1.0 - t))
+                + pts[1] * (s * (1.0 - t))
+                + pts[2] * (s * t)
+                + pts[3] * ((1.0 - s) * t)
+        };
+        for &uv in v.domain.points() {
+            let (pa, pb) = (lerp(a, uv), lerp(b, uv));
+            let gap = normal.dot(pa - pb) - offset;
+            if gap < margin {
+                out.push(Touch {
+                    normal,
+                    gap,
+                    point: pb,
+                    other: Some(other),
+                });
+            }
+        }
+        corners.clear();
     }
 }
 

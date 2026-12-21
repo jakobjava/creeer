@@ -62,17 +62,34 @@ impl ServerWorld {
         }
     }
 
-    /// After the step: every small item body that has come to rest, and nobody holds, is laid.
+    /// Whether body `i` rests on another body (not bare planet terrain): laying
+    /// unconditionally clamps to bare terrain height (`ground_under`), which
+    /// would drop an item resting on a slab, hearth floor, or pad through it.
+    fn rests_on_body(&self, i: usize) -> bool {
+        let pos = self.world.bodies[i].structure.position[0];
+        let up = character::plumb(&self.world, pos);
+        self.world
+            .touching(i, 0.01)
+            .into_iter()
+            .any(|t| t.other.is_some() && t.normal.dot(up) > 0.5)
+    }
+
+    /// After the step: every small item body that has come to rest on bare
+    /// terrain, is not a hollow vessel, and nobody holds, is laid.
     pub(super) fn lay_resting(&mut self) {
         let resting: Vec<EntityId> = (self.items.bodies.iter())
             .filter(|(id, item)| {
                 let small = item.extents().is_some_and(|e| e[0] <= LAID_LARGEST);
-                let still = (self.index(**id)).is_some_and(|i| self.world.bodies[i].sleep.asleep);
-                // Hot-site matter stays a body while its site lives (the
-                // held/aimed precedent): a laid crucible would leave the
-                // matter the site steps, and laying clamps to the terrain
-                // in any case. Membership is derived (hot_site_discover).
+                let hollow = matches!(item, Item::Piece(p, _) if p.inside().is_some());
+                let Some(i) = self.index(**id) else {
+                    return false;
+                };
+                let still = self.world.bodies[i].sleep.asleep;
+                // Hollow vessels keep their real body/cavity geometry for pouring
+                // and loading; items resting on another body keep their support
+                // height instead of clamping to bare terrain.
                 small
+                    && !hollow
                     && still
                     && !self.in_hands(**id)
                     && !self.aimed_at(**id)
@@ -80,6 +97,7 @@ impl ServerWorld {
                     && !self.chamber_matter(**id)
                     && !self.hot_site_member(**id)
                     && !self.casting_member(**id)
+                    && !self.rests_on_body(i)
             })
             .map(|(id, _)| *id)
             .collect();
