@@ -155,7 +155,7 @@ impl ServerWorld {
                         .iter()
                         .map(|(_, s)| s.bounding_radius())
                         .fold(0.1, f64::max),
-                    is_timber: !b.structure.is_anchored() && self.is_sawable_timber(self.ids[i]),
+                    workable: self.is_workable_solid(self.ids[i]),
                 });
             }
         }

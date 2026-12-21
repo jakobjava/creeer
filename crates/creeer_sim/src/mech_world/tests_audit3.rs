@@ -87,7 +87,7 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
                 velocity: DVec3::ZERO,
                 mass: 50.0,
                 radius: 0.2,
-                is_timber: false,
+                workable: false,
             },
             BodyProbe {
                 entity: 55,
@@ -96,7 +96,7 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
                 velocity: DVec3::ZERO,
                 mass: 10.0,
                 radius: 0.12,
-                is_timber: true,
+                workable: true,
             },
         ]
     };

@@ -85,7 +85,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
             radius: 0.2,
-            is_timber: false,
+            workable: false,
         });
         let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
@@ -124,7 +124,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
             radius: 0.2,
-            is_timber: false,
+            workable: false,
         });
         let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
@@ -151,7 +151,7 @@ fn winch_hoists_load_applies_reaction_and_brake_holds() {
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
             radius: 0.2,
-            is_timber: false,
+            workable: false,
         });
         let out = mw.step(&c, |_, _| Some(HostPose::default()));
         let fy: f64 = out
@@ -208,7 +208,7 @@ fn trip_hammer_cam_delivers_periodic_drop_impulses() {
         velocity: DVec3::ZERO,
         mass: 10.0,
         radius: 0.15,
-        is_timber: false,
+        workable: false,
     });
     for _ in 0..180 {
         let out = mw.step(&c, |_, _| None);
@@ -286,7 +286,7 @@ fn winch_pauses_when_hooked_load_is_absent() {
                 velocity: DVec3::ZERO,
                 mass: 25.0,
                 radius: 0.2,
-                is_timber: false,
+                workable: false,
             });
         }
         c

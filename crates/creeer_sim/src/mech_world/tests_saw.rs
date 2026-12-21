@@ -37,7 +37,7 @@ fn saw_hit_carries_blade_power() {
         velocity: DVec3::ZERO,
         mass: 5.0,
         radius: 0.12,
-        is_timber: true,
+        workable: true,
     };
     // Below SAW_MIN_OMEGA an uncranked blade in timber emits nothing.
     c.bodies.push(probe(DVec3::ZERO));

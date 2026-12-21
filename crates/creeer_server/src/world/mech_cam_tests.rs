@@ -12,7 +12,7 @@ const ROD_R: f64 = 0.12;
 
 /// A dynamic lump of `material` (0.5 m cube) resting east of spawn:
 /// `(world, stone, centre, up, north, mass_kg)`.
-fn stone_world(
+pub(super) fn stone_world(
     material: &str,
 ) -> (
     ServerWorld,

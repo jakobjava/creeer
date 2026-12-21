@@ -1779,11 +1779,21 @@ their refusal assertions were the behaviour this task deletes).
 **Limits (GS-13).** (i) Disc inertia still sizes the blade from a steel density and the
 sim's saw load is still the constant `14·R` resisting torque — neither reads the spec's
 `head_material` yet (audit row 20's remaining half; feed/stall following workpiece
-resistance is the pre-existing future-improvements row). (ii) Full-step presentation
-stays timber-gated in the sim engagement probe (`is_timber`): the handler works any
-resolved solid, but a blade is only *presented* with grain matter in ordinary play;
-the palette mounts stock hardened-steel 8 mm heads as mount-time data defaults
-(changeable by spec). Futures row added for the presentation gate.
+resistance is the pre-existing future-improvements row). (ii) The palette mounts stock
+hardened-steel 8 mm heads as mount-time data defaults (changeable by spec).
+
+**Follow-up (2026-12-21, GS-13 presentation gate deleted).** The remaining timber-only
+and unanchored presentation gates are deleted: `BodyProbe::is_timber` is renamed
+`BodyProbe::workable` (`creeer_sim/src/mech_world/{types,work}.rs`), `is_sawable_timber`
+is replaced by `is_workable_solid` (`creeer_server/src/world/solids.rs`, no `grain.is_some()`
+or `is_wood` filter — any committed solid, built part solid, or loose solid piece with a
+pack law row is workable), and `mech_step.rs` drops `!b.structure.is_anchored()`. The
+one handler and sizing now decide every full-step powered saw contact by hardness, grain,
+and contact energy. Verified by `the_powered_saw_presents_and_works_non_wood_solids`
+(full-step spinning steel chips granite into one grit heap with ledger conserved; soft
+copper is presented and refused by hardness with 0 dust and mass exact to 1e-9) and
+`an_anchored_built_member_is_presented_to_the_powered_saw` (`mech_saw_tests3.rs`).
+No save or protocol format changed (in-memory `BodyProbe` only).
 ## Addendum: GS-8 the fall births a compound (2026-12-15; rows 4, 5, 14)
 
 Re-baselined at `9259818b` (GS-6 merged): W3-7 had already landed the
