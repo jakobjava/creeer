@@ -18,6 +18,8 @@ use creeer_sim::chamber::form::measure_board;
 
 /// One board's measured matter in its body's node-0 local frame.
 pub(super) struct BoardView {
+    /// Mass (kg).
+    pub(super) mass_kg: f64,
     /// Centroid in node-0 local coordinates (m).
     pub(super) centroid: DVec3,
     pub(super) stations: Vec<Station>,
@@ -35,8 +37,9 @@ impl ServerWorld {
     pub(super) fn board_view(&self, id: EntityId) -> Option<BoardView> {
         if let Some(solid) = self.solids.bodies.get(&id) {
             let m = measure_board(solid)?;
-            let (_, centre, _) = solid.mass_properties();
+            let (mass, centre, _) = solid.mass_properties();
             return Some(BoardView {
+                mass_kg: mass,
                 centroid: centre,
                 stations: m.stations.clone(),
                 board_length_m: m.board_length_m,
@@ -76,8 +79,9 @@ impl ServerWorld {
         };
         let solid = &part.solid;
         let m = measure_board(solid)?;
-        let (_, centre, _) = solid.mass_properties();
+        let (mass, centre, _) = solid.mass_properties();
         Some(BoardView {
+            mass_kg: mass,
             centroid: at(centre),
             stations: m.stations.clone(),
             board_length_m: m.board_length_m,
@@ -85,6 +89,26 @@ impl ServerWorld {
             along: dir(m.along_axis),
             thickness_dir: dir(m.thickness_axis),
         })
+    }
+}
+
+impl ServerWorld {
+    /// `id`'s matter as (mass kg, world centroid) for a chamber load,
+    /// loose or a single-part built structure; `None` where it carries
+    /// no single slab (multi-member matter weighs nothing here).
+    pub(super) fn load_matter(&self, id: EntityId) -> Option<(f64, DVec3)> {
+        if let Some(solid) = self.solids.bodies.get(&id) {
+            let (mass, centre, _) = solid.mass_properties();
+            let Some((pos, turn)) = self.pose(id) else {
+                return None;
+            };
+            return Some((mass, pos + turn * centre));
+        }
+        let view = self.board_view(id)?;
+        let Some((pos, turn)) = self.pose(id) else {
+            return None;
+        };
+        Some((view.mass_kg, pos + turn * view.centroid))
     }
 }
 

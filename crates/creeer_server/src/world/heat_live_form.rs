@@ -212,6 +212,26 @@ impl ServerWorld {
                     load_entity = Some(*eid);
                 }
             }
+            for eid in self.building.part_solids.keys() {
+                if *eid == ea || *eid == eb {
+                    continue;
+                }
+                let Some((m, scentre)) = self.load_matter(*eid) else {
+                    continue;
+                };
+                let offset = scentre - free_centre;
+                if offset.dot(n_world) <= 0.5 * offset.length() {
+                    continue;
+                }
+                if !self.touches(&mut touch_cache, *eid, free_id) {
+                    continue;
+                }
+                load_mass += m;
+                if m > heaviest {
+                    heaviest = m;
+                    load_entity = Some(*eid);
+                }
+            }
             let port = |area_m2: f64| Port {
                 area_m2,
                 discharge_coeff: BORE_CD,

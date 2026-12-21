@@ -122,10 +122,7 @@ impl ServerWorld {
         else {
             return 0.0;
         };
-        let Some((lpos, lturn)) = self.pose(load_id) else {
-            return 0.0;
-        };
-        let Some(solid) = self.solids.bodies.get(&load_id) else {
+        let Some((load_mass_kg, centre)) = self.load_matter(load_id) else {
             return 0.0;
         };
         let g = &a.chamber.geom;
@@ -137,14 +134,13 @@ impl ServerWorld {
         if du_dtheta.abs() < 1e-9 {
             return 0.0;
         }
-        let centre = lpos + lturn * solid.mass_properties().1;
         let up = character::plumb(&self.world, fpos);
         let gravity = self
             .world
             .planet
             .as_ref()
             .map_or(-up * 9.806_65, |p| p.acceleration(fpos));
-        solid.mass_properties().0 * gravity.dot(axis.cross(centre - hinge)) / du_dtheta
+        load_mass_kg * gravity.dot(axis.cross(centre - hinge)) / du_dtheta
     }
 
     /// Reservoir transfer + weight step (after `chambers_after`):
