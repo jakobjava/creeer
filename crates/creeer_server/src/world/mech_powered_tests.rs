@@ -287,7 +287,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
         .collect();
     assert!(!branches.is_empty(), "premise: the stem carries branches");
     assert!(
-        w.is_sawable_timber(id),
+        w.is_workable_solid(id),
         "premise: crowned grain matter passes the engagement gate (GS-13)"
     );
     let pos = w.world.bodies[w.index(id).unwrap()].structure.position[0];

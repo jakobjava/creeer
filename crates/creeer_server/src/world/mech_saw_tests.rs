@@ -1,5 +1,5 @@
-//! Machines in a save, and the powered saw's physics (G3.1): parts and belts survive
-//! save/load; the saw refuses crowned trunks, cuts only by feeding, and lays its dust in one
+//! Machines in a save, and the powered saw's physics (G3.1, GS-13): parts and belts survive
+//! save/load; the saw works any workable solid only by feeding, and lays its dust in one
 //! heap. (Split from `mech_tests` at the 400-line limit.)
 
 use super::DT;

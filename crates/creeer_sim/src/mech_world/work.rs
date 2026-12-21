@@ -11,7 +11,7 @@ pub const CRANK_PEAK_POWER: f64 = 180.0;
 /// No-load cadence ceiling for a hand crank (rad/s; ~105 rpm).
 const CRANK_MAX_OMEGA: f64 = 11.0;
 
-/// Minimum angular speed (rad/s) for a circular saw blade to cut timber cleanly (~76 rpm).
+/// Minimum angular speed (rad/s) for a circular saw blade to work solid matter (~76 rpm).
 pub const SAW_MIN_OMEGA: f64 = 8.0;
 
 /// Human cranking torque (N·m) applied in direction `dir` (`±1.0`) on a crank of `arm_radius` (m)
@@ -351,7 +351,7 @@ pub(super) fn gather_work(
                     continue;
                 }
                 for b in &ctx.bodies {
-                    if !b.is_timber {
+                    if !b.workable {
                         continue;
                     }
                     let off = b.position - p.world_pos;

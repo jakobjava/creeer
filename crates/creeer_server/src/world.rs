@@ -274,6 +274,8 @@ mod mech_saw;
 mod mech_saw_tests;
 #[cfg(test)]
 mod mech_saw_tests2;
+#[cfg(test)]
+mod mech_saw_tests3;
 mod mech_showcase;
 mod mech_step;
 #[cfg(test)]

@@ -235,33 +235,24 @@ impl ServerWorld {
             .collect()
     }
 
-    /// Whether `id` carries sawable timber matter: a grain solid, a built
-    /// member with a grain part solid, or a loose solid wood piece. GS-13:
-    /// bonded branches no longer refuse a stem here (nor anywhere on the
-    /// saw path) -- the crowned stem is ordinary workable matter through
-    /// the one handler, and this gate only asks whether grain-bearing
-    /// matter stands behind the entity.
-    pub(super) fn is_sawable_timber(&self, id: EntityId) -> bool {
-        if let Some(solid) = self.solids.bodies.get(&id) {
-            return solid.grain.is_some();
-        }
-        // A built member's timber is its part solid (GS-5: the handler
-        // resolves it there, so a powered saw can be presented with it).
-        if let Some(parts) = self.building.part_solids.get(&id) {
-            return parts.iter().any(|p| p.solid.grain.is_some());
-        }
-        if let Some(Item::Piece(piece, inside)) = self.items.bodies.get(&id)
-            && inside.is_empty()
-            && piece.wall == 0.0
-            && self
-                .items
-                .densities
-                .as_ref()
-                .is_some_and(|d| d.is_wood(&piece.material))
-        {
+    /// Whether `id` carries workable solid matter: a committed solid
+    /// (wood, crowned compound, stone, metal, bone), a built member with
+    /// a part solid, or a loose solid piece whose material has a law in
+    /// the loaded packs. GS-13: no timber/grain gate remains here.
+    pub(super) fn is_workable_solid(&self, id: EntityId) -> bool {
+        if self.solids.bodies.contains_key(&id) {
             return true;
         }
-        false
+        if let Some(parts) = self.building.part_solids.get(&id) {
+            return !parts.is_empty();
+        }
+        matches!(
+            self.items.bodies.get(&id),
+            Some(Item::Piece(piece, inside))
+                if inside.is_empty()
+                    && piece.wall == 0.0
+                    && self.items.densities.as_ref().is_some_and(|d| d.law(&piece.material).is_some())
+        )
     }
 
     /// Removes registry entries promotion supersedes (commit only).

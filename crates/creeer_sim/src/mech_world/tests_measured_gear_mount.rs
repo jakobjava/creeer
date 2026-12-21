@@ -310,7 +310,7 @@ fn measured_mesh_carries_power_to_winch_on_the_mate_shaft() {
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
             radius: 0.2,
-            is_timber: false,
+            workable: false,
         });
         let out = mw.step(&c, |_, _| None);
         let fy: f64 = out
@@ -349,7 +349,7 @@ fn measured_mesh_carries_power_to_winch_on_the_mate_shaft() {
             velocity: DVec3::new(0.0, load_vy, 0.0),
             mass,
             radius: 0.2,
-            is_timber: false,
+            workable: false,
         });
         let out = mw.step(&c, |_, _| None);
         let fy: f64 = out

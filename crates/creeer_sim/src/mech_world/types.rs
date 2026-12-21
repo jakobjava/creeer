@@ -306,7 +306,7 @@ pub struct BodyProbe {
     pub velocity: DVec3,
     pub mass: f64,
     pub radius: f64,
-    pub is_timber: bool,
+    pub workable: bool, // workable solid matter (GS-13: no timber gate)
 }
 
 /// The flow sampled at one rotor for one tick: what is actually moving past
@@ -375,12 +375,12 @@ pub struct CamStrike {
     pub energy: f64,
 }
 
-/// A spinning blade in contact with a timber body this tick, carrying the blade power (W)
+/// A spinning blade in contact with a workable body this tick, carrying the blade power (W)
 /// the contact loads on the shaft this tick (`|ω|·τ_resist`, the same torque the drivetrain
 /// solves against): the server turns it into a toothed contact of `power_w·dt` joules, so the
 /// shaft work removed is the cutting energy delivered. How much material the blade has taken
 /// is read from the body's own cut geometry, never accumulated here: a blade merely touching
-/// wood it is not fed into removes nothing further, however long it spins. The blade's pose
+/// matter it is not fed into removes nothing further, however long it spins. The blade's pose
 /// is the part's own, so no position rides along.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SawHit {

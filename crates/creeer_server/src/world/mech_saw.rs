@@ -35,20 +35,21 @@ impl ServerWorld {
         }
     }
 
-    /// Powered circular sawblade (`MechKind::Saw`) cutting timber solids: each
-    /// hit becomes a toothed contact of `power_w·DT` joules (the shaft power
-    /// the sim already loads on the axle, so shaft work removed is cutting
-    /// energy delivered) along the feed — the blade centre's velocity less
-    /// the material's point velocity there, in the disc plane. Material
-    /// presented slower than the clip resolves (0.1 mm/tick) is not
-    /// presented at all: a blade spinning against stationary wood removes
-    /// nothing, however long it spins, and withdrawn wood keeps its groove.
-    /// The edge lies across the feed in the disc plane (`axis × into`, so
-    /// `into × edge = axis` is the disc plane the sizing cuts). Dust is the
-    /// kerf's removed volume at the solid's density, in the one heap at the
-    /// blade. Every matter the handler resolves is worked the same,
-    /// crowned compounds included (GS-13): no branch shape refuses or
-    /// promotes a stem here.
+    /// Powered circular sawblade (`MechKind::Saw`) working any workable
+    /// solid (wood, crowned compounds, built members, stone, metal, bone):
+    /// each hit becomes a toothed contact of `power_w·DT` joules (the shaft
+    /// power the sim already loads on the axle, so shaft work removed is
+    /// cutting energy delivered) along the feed — the blade centre's
+    /// velocity less the material's point velocity there, in the disc
+    /// plane. Material presented slower than the clip resolves (0.1
+    /// mm/tick) is not presented at all: a blade spinning against
+    /// stationary matter removes nothing, however long it spins, and
+    /// withdrawn matter keeps its groove. The edge lies across the feed in
+    /// the disc plane (`axis × into`, so `into × edge = axis` is the disc
+    /// plane the sizing cuts). Dust is the removed volume at the solid's
+    /// density, in the one heap at the blade. Every matter the handler
+    /// resolves is worked the same, crowned compounds included (GS-13): no
+    /// branch shape or timber gate refuses or promotes a body here.
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
         for hit in hits {
             let id = EntityId(hit.entity);

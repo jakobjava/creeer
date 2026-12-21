@@ -54,7 +54,7 @@ fn winch_hook_uses_hooked_joint_not_node0() {
         velocity: DVec3::ZERO,
         mass: 80.0,
         radius: 0.2,
-        is_timber: true,
+        workable: true,
     });
     let out = mw.step(&c, |_, _| None::<HostPose>);
     let reaction = out
@@ -126,7 +126,7 @@ fn distant_machine_uses_local_gravity() {
             velocity: DVec3::ZERO,
             mass: 10.0,
             radius: 1.2,
-            is_timber: false,
+            workable: false,
         });
     }
     let downs = [DVec3::NEG_Y, DVec3::NEG_X];
