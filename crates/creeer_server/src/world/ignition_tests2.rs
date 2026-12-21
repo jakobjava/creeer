@@ -337,7 +337,8 @@ fn two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them() {
     for &hid in &ids {
         let j = w.index(hid).expect("heap body indexed");
         assert!(
-            w.world.touches_body(i, j, w.heat_live.defaults.contact_margin_m),
+            w.world
+                .touches_body(i, j, w.heat_live.defaults.contact_margin_m),
             "the glowing solid touches heap {hid:?}"
         );
     }
@@ -385,6 +386,3 @@ fn two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them() {
         "joules conserved across the touching heaps"
     );
 }
-
-
-

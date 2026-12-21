@@ -340,8 +340,7 @@ fn large_touching_fuel_heap_receives_sparks_past_centre_reach() {
     let mut bulk = Bulk::of(&row, 20.0, 293.15);
     bulk.grain = 0.03;
     let item = Item::Bulk(bulk.clone());
-    let hbody =
-        super::item_bodies::body_of(&item, at + east * 0.35, w.items.densities.as_ref());
+    let hbody = super::item_bodies::body_of(&item, at + east * 0.35, w.items.densities.as_ref());
     let fuel = w.add_unlifted(hbody);
     w.items.bodies.insert(fuel, item);
     let head = steel_head(&w);
@@ -350,11 +349,17 @@ fn large_touching_fuel_heap_receives_sparks_past_centre_reach() {
         let fpos = w.world.bodies[w.index(fuel).unwrap()].structure.position[0];
         (fpos - cpos).length()
     };
-    assert!(centre_dist > 0.25, "the heap's centre is past the old reach {centre_dist}");
+    assert!(
+        centre_dist > 0.25,
+        "the heap's centre is past the old reach {centre_dist}"
+    );
     w.work_entity(None, id, (cpos + up * 0.4, -up), (3000000.0, 0.0, &head));
     let t1 = match &w.items.bodies[&fuel] {
         Item::Bulk(b) => b.temperature,
         _ => 0.0,
     };
-    assert!(t1 > 293.15 + 1.0, "the touching heap received sparks ({t1} K)");
+    assert!(
+        t1 > 293.15 + 1.0,
+        "the touching heap received sparks ({t1} K)"
+    );
 }

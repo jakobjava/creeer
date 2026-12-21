@@ -105,10 +105,10 @@ impl ServerWorld {
             if !(mass.is_finite() && mass > 0.0 && cp.is_finite() && cp > 0.0) {
                 continue;
             }
-            if let Some(total) = self.spark_awake_bed_lumps(*id) {
-                if !(total.is_finite() && total > 0.0) {
-                    continue;
-                }
+            if let Some(total) = self.spark_awake_bed_lumps(*id)
+                && !(total.is_finite() && total > 0.0)
+            {
+                continue;
             }
             let Some(gap) = self.spark_surface_gap(*id, hit_world) else {
                 continue;

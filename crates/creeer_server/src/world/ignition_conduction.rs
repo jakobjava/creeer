@@ -15,10 +15,6 @@ impl ServerWorld {
         densities: &Densities,
         margin: f64,
     ) {
-        let root = self.compound_root_of(id);
-        let Some(i) = self.index(root) else {
-            return;
-        };
         let Some(solid) = self.solids.bodies.get(&id) else {
             return;
         };
@@ -38,7 +34,11 @@ impl ServerWorld {
         let mass = solid.mass();
         let two =
             creeer_sim::heat_state::min_thickness(solid) > creeer_sim::heat_state::TWO_NODE_OVER_M;
-        let shell_kg = if two { creeer_sim::heat_state::SHELL_FRACTION * mass } else { mass };
+        let shell_kg = if two {
+            creeer_sim::heat_state::SHELL_FRACTION * mass
+        } else {
+            mass
+        };
         let area_m2 = creeer_sim::heat_state::surface_area(solid);
         if !(mass.is_finite() && mass > 0.0 && area_m2.is_finite() && area_m2 > 0.0) {
             return;
@@ -71,8 +71,9 @@ impl ServerWorld {
         // itself must not keep paying the pass-start temperature to the
         // next heap (a heap overshooting the ember's live temperature, the
         // ember overcooling below the heaps). Entity order, no randomness.
+        let geom = EmberGeom { shell_kg, area_m2 };
         for &bid in &plan {
-            self.ember_deliver_live(id, bid, i, dt, densities, margin, shell_kg, area_m2);
+            self.ember_deliver_live(id, bid, dt, densities, margin, &geom);
         }
     }
 
@@ -83,13 +84,14 @@ impl ServerWorld {
         &mut self,
         id: EntityId,
         bid: EntityId,
-        i: usize,
         dt: f64,
         densities: &Densities,
         margin: f64,
-        shell_kg: f64,
-        area_m2: f64,
+        geom: &EmberGeom,
     ) {
+        let Some(i) = self.index(self.compound_root_of(id)) else {
+            return;
+        };
         let Some(solid) = self.solids.bodies.get(&id) else {
             return;
         };
@@ -141,7 +143,7 @@ impl ServerWorld {
         // capped by the ember's own exterior area, over a labelled modelling
         // contact gap (ADR addendum, ember-to-bulk conduction).
         let scale = creeer_math::det::cbrt(vol);
-        let patch = (scale * scale).min(area_m2);
+        let patch = (scale * scale).min(geom.area_m2);
         let g_w_per_k = k_hot * patch / CONTACT_GAP_M;
         let q = g_w_per_k * d_t * dt;
         let cp_cold = brow.specific_heat.at(t_cold);
@@ -152,11 +154,11 @@ impl ServerWorld {
         // share of the gap), and the ember's surface shell never gives
         // more than its share of the gap holds in enthalpy.
         let q_cap_equal = d_t * bulk.mass * cp_cold;
-        let avail = shell_kg * (enthalpy.at(t_hot) - enthalpy.at(t_cold));
+        let avail = geom.shell_kg * (enthalpy.at(t_hot) - enthalpy.at(t_cold));
         let q_cap_hot = if avail.is_finite() && avail > 0.0 {
             avail
         } else {
-            d_t * shell_kg * cp_hot
+            d_t * geom.shell_kg * cp_hot
         };
         let q = q.min(q_cap_equal).min(q_cap_hot);
         if q <= 0.0 {
@@ -255,6 +257,14 @@ impl ServerWorld {
 /// Modelling contact gap (m) of the ember-to-bulk conduction link: the labelled
 /// L of G = k*A/L, not a material constant (ADR addendum, ember-to-bulk).
 const CONTACT_GAP_M: f64 = 0.01;
+
+/// The ember's pass-constant geometry: its surface shell's mass (kg) and its
+/// exterior area (m2), measured once per pass and shared by every heap's
+/// live delivery (deliveries move heat, never mass).
+pub(super) struct EmberGeom {
+    shell_kg: f64,
+    area_m2: f64,
+}
 
 /// Takes `joules` J out of the surface shell of `solid` (of `material`), the
 /// mirror of [`book_surface_joules`]: the same enthalpy inversion, sign flipped,
