@@ -37,6 +37,7 @@ impl ServerWorld {
                 | Command::Stance { .. }
                 | Command::DragAim { .. }
                 | Command::Sleep { .. }
+                | Command::Pour { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -76,6 +77,9 @@ impl ServerWorld {
             }
             Command::Sleep { seconds } => {
                 self.request_sleep(by, *seconds)?;
+            }
+            Command::Pour { target } => {
+                self.pour(by.ok_or("only a player pours")?, *target)?;
             }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),

@@ -53,6 +53,16 @@ impl PlanetView {
             Command::Open(t)
         });
     }
+
+    /// Tips what the hands hold to pour molten matter into the reached vessel.
+    pub fn pour(&mut self, camera: &Camera) {
+        let Some(target) = self.reached(camera).and_then(|t| t.body) else {
+            return;
+        };
+        if self.carrying() {
+            self.send(Command::Pour { target });
+        }
+    }
 }
 
 /// The inventory window, while `view.inventory` is shown: what the hands hold, each pocket

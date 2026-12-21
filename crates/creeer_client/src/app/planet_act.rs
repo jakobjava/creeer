@@ -42,6 +42,10 @@ impl PlanetView {
                 self.put_in_or_open(camera);
                 return true;
             }
+            Action::Pour => {
+                self.pour(camera);
+                return true;
+            }
             Action::Inventory => {
                 self.inventory = !self.inventory;
                 if self.inventory {

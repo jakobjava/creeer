@@ -51,8 +51,10 @@ pub(crate) fn draw(
         egui::Id::new("hands"),
     ));
     let line = BODY + 6.0;
+    let show_pour = walking && held.is_some() && tool.is_none();
     let rows = 2
         + usize::from(tool.is_some())
+        + usize::from(show_pour)
         + usize::from(creative)
         + inventory.pockets.len().div_ceil(2);
     #[allow(clippy::cast_precision_loss)] // a few rows
@@ -112,6 +114,10 @@ pub(crate) fn draw(
     let inv = keyed(left, y, Action::Inventory, "What you carry");
     if walking {
         keyed(inv.right() + 18.0, y, Action::Sleep, "Sleep (8 h)");
+    }
+    if show_pour {
+        y += line;
+        keyed(left, y, Action::Pour, "Pour into vessel");
     }
     if creative {
         y += line;

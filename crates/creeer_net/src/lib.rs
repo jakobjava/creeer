@@ -84,4 +84,6 @@ pub use renet;
 /// 65 (save v39 unchanged): `Command::Sleep { seconds }` (tag 36) requests sleep fast-forward.
 /// 66 (save v39 unchanged): `ServerMessage::Sparks` (tag 24) carries percussion spark bursts
 /// (world position, surface normal, burst thermal energy J) from server strikes to clients.
-pub const PROTOCOL_VERSION: u32 = 66;
+/// 67 (save v39 unchanged): `Command::Pour { target }` (tag 37) tips a held hollow vessel into
+/// a reached hollow vessel for one server-authoritative Torricelli drain pulse.
+pub const PROTOCOL_VERSION: u32 = 67;

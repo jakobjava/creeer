@@ -153,9 +153,11 @@ pub fn from_bytes<T: Decode>(bytes: &[u8]) -> Result<T, DecodeError> {
 mod blow;
 mod command;
 mod command_pattern;
+mod command_stance;
 mod inputs;
-pub use command::{Command, StanceView, Target};
+pub use command::{Command, Target};
 pub use command_pattern::PatternPrint;
+pub use command_stance::StanceView;
 mod inventory;
 mod laid;
 pub use laid::{ItemLook, Laid, Part, SwingParams};

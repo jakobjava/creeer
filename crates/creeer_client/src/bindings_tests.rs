@@ -14,7 +14,14 @@ fn all() -> Vec<Action> {
             | A::FlySpeed
             | A::WalkOrFly
             | A::Camera => {}
-            A::Use | A::Take | A::Pocket | A::PutIn | A::Throw | A::Inventory | A::Kit => {}
+            A::Use
+            | A::Take
+            | A::Pocket
+            | A::PutIn
+            | A::Pour
+            | A::Throw
+            | A::Inventory
+            | A::Kit => {}
             A::StressOverlay => {}
             A::Tool1 | A::Tool2 | A::Tool3 | A::Tool4 | A::ToolAway => {}
             A::Fasten | A::NextFastener | A::Unfasten | A::SetPost | A::StandOrLay | A::Roll => {}
@@ -48,6 +55,7 @@ fn all() -> Vec<Action> {
         A::Take,
         A::Pocket,
         A::PutIn,
+        A::Pour,
         A::Throw,
         A::Inventory,
         A::Kit,

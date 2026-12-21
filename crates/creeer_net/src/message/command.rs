@@ -94,45 +94,9 @@ pub enum Command {
     PrintPattern(super::PatternPrint),
     /// Request sleep fast-forward of real thermal physics by `seconds` (ADR-0123).
     Sleep { seconds: f64 },
-}
-
-/// A work surface as the server measured it for a player's stance (the bench
-/// view's anchor): the solid, the aim projected on its plane and the plane's
-/// normal and principal axis (world frame), and how far the surface runs
-/// along that axis either way from the point (m). Carried by
-/// [`super::ServerMessage::Stance`]; the client aims the bench camera from it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StanceView {
-    pub body: EntityId,
-    pub point: DVec3,
-    pub up: DVec3,
-    pub tangent: DVec3,
-    pub span_min: f64,
-    pub span_max: f64,
-}
-
-impl Encode for StanceView {
-    fn encode(&self, w: &mut Writer) {
-        w.put(&self.body);
-        w.put(&self.point);
-        w.put(&self.up);
-        w.put(&self.tangent);
-        w.f64(self.span_min);
-        w.f64(self.span_max);
-    }
-}
-
-impl Decode for StanceView {
-    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        Ok(Self {
-            body: r.get()?,
-            point: r.get()?,
-            up: r.get()?,
-            tangent: r.get()?,
-            span_min: r.f64()?,
-            span_max: r.f64()?,
-        })
-    }
+    /// Tip a held hollow vessel to pour molten bulk into hollow vessel `target`
+    /// for one server-authoritative pulse (G3.2, Torricelli drain physics).
+    Pour { target: EntityId },
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -312,6 +276,10 @@ impl Encode for Command {
                 w.u8(36);
                 w.f64(*seconds);
             }
+            Self::Pour { target } => {
+                w.u8(37);
+                w.put(target);
+            }
         }
     }
 }
@@ -385,6 +353,7 @@ impl Decode for Command {
                 held: r.u8()? != 0,
             },
             36 => Self::Sleep { seconds: r.f64()? },
+            37 => Self::Pour { target: r.get()? },
             _ => return Err(r.error("unknown command")),
         })
     }

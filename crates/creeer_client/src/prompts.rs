@@ -216,6 +216,9 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             Action::PutIn,
             if empty { "Look inside" } else { "Put inside" },
         );
+        if !empty && !seen.hands_part && !seen.tool && !a.in_hands {
+            add(Action::Pour, "Pour");
+        }
     }
     if a.stone && seen.hands.is_some() {
         // A head aimed at with a haft in the hands: fastening it there with

@@ -128,6 +128,9 @@ fn client_messages_read_back() {
             held: false,
         },
         Command::Sleep { seconds: 28_800.0 },
+        Command::Pour {
+            target: EntityId(9),
+        },
     ] {
         back(&ClientMessage::Command(command));
     }
