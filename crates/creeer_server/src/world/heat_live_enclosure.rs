@@ -93,7 +93,7 @@ impl ServerWorld {
 
     /// Partitions fuel+cover candidates into contact clusters and
     /// rebuilds only clusters whose matter key moved (R-B3).
-    fn enclosure_rebuild_clusters(&mut self, densities: &Densities) {
+    pub(super) fn enclosure_rebuild_clusters(&mut self, densities: &Densities) {
         // Formed-chamber boards are machine matter in motion: their
         // moving centres would churn the key (registry rebuilds cost
         // ~30 ms measured, R-B4). They re-enter when unformed.

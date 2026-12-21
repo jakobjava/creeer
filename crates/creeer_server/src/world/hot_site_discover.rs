@@ -397,4 +397,4 @@ mod parked_tests;
 mod round1_tests;
 #[cfg(test)]
 #[path = "hot_site_discover_tests.rs"]
-mod tests;
+pub(super) mod tests;

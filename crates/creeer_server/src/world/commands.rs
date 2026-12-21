@@ -36,6 +36,7 @@ impl ServerWorld {
                 | Command::WantSolid(_)
                 | Command::Stance { .. }
                 | Command::DragAim { .. }
+                | Command::Sleep { .. }
         );
         if sandbox && by.is_some() && !self.creative {
             return Err("only on a creative server".into());
@@ -72,6 +73,9 @@ impl ServerWorld {
             Command::PrintPattern(print) => {
                 within(print.at)?;
                 self.print_pattern(by.ok_or("only a player prints")?, print)?;
+            }
+            Command::Sleep { seconds } => {
+                self.request_sleep(by, *seconds)?;
             }
             Command::Mech(cmd) => self.apply_mech(cmd, by)?,
             Command::Drop => self.let_go(by.ok_or("only a player lets go")?),

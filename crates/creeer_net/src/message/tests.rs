@@ -127,6 +127,7 @@ fn client_messages_read_back() {
             },
             held: false,
         },
+        Command::Sleep { seconds: 28_800.0 },
     ] {
         back(&ClientMessage::Command(command));
     }

@@ -38,13 +38,13 @@ fn seated_rule_centre_over_top_within_the_band() {
 
 /// One staged world: slab solid, crucible item and bed bulk seated on it
 /// and settled 60 ticks (several 10 Hz hot passes included).
-pub(super) struct Staged {
-    pub(super) solid_id: EntityId,
-    pub(super) crucible_id: EntityId,
-    pub(super) bed_id: EntityId,
+pub(crate) struct Staged {
+    pub(crate) solid_id: EntityId,
+    pub(crate) crucible_id: EntityId,
+    pub(crate) bed_id: EntityId,
 }
 
-pub(super) fn stage(crucible_item: Item, bed: Bulk) -> (ServerWorld, Staged) {
+pub(crate) fn stage(crucible_item: Item, bed: Bulk) -> (ServerWorld, Staged) {
     let mut w = world();
     let spawn = w.spawn();
     let up = spawn.normalize();
@@ -116,12 +116,12 @@ pub(super) fn stage(crucible_item: Item, bed: Bulk) -> (ServerWorld, Staged) {
 }
 
 /// Rows for staging bulks/pieces (the core tests' precedent).
-pub(super) fn densities() -> Densities {
+pub(crate) fn densities() -> Densities {
     Densities::from_data(&creeer_data::Data::base()).expect("packs load")
 }
 
 /// A hollow fired-clay cube crucible (0.06 m, 5 mm wall) holding `inside`.
-pub(super) fn crucible(inside: Vec<Item>) -> Item {
+pub(crate) fn crucible(inside: Vec<Item>) -> Item {
     let mut piece = Piece::solid(
         "fired_clay",
         1900.0,
