@@ -80,7 +80,9 @@ a loose solid measures in its body node-0 frame as before; a single-part built s
 its exact `PartSolid` solid and maps it into the body node-0 frame. The mapping, from
 `contact_work/resolve.rs`' built frame and `building_part_solid.rs`' local axes: PartSolid local
 `+Z` grain from the part chain's start node along its chord, `+X` the member frame's y (the
-section's width axis), `+Y` its z, origin the start node; then node-0 local by the node-0 turn.
+section's width axis), `+Y` its z, origin the part's birth start (the start node back by
+`origin_z` along the chord, the codebase convention `contact_work/resolve.rs`); then node-0
+local by the node-0 turn.
 Multi-part structures (fastened trusses, severed pieces) measure as no single board and form no
 chamber. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
 boards form, pump by hand with positive nozzle flow, and unform when bag or nozzle go; unhinged

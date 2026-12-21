@@ -9,7 +9,8 @@
 //! part's birth start, +X the section's y (the part's up), +Y its z.
 //! Into the body node-0 frame: +Z the chord from the part chain's
 //! start node, +X = member frame y, +Y = member frame z, origin the
-//! start node, then node-0 local by the node-0 turn.
+//! birth start (start node back by origin_z along the chord), then
+//! node-0 local by the node-0 turn.
 
 use super::*;
 use creeer_sim::chamber::Station;
@@ -57,11 +58,14 @@ impl ServerWorld {
         let (pa, pb) = (s.position[frame.a], s.position[frame.b]);
         let chord = (pb - pa).normalize_or(DVec3::Z);
         // PartSolid local axes as world columns: +X section y, +Y
-        // section z, +Z the chord from the start node, origin there.
+        // section z, +Z the chord from the start node. The part's
+        // birth start (local z = 0) stands origin_z back along the
+        // chord from the start node (contact_work/resolve.rs).
         let (x, y, z) = (frame.y, frame.z, chord);
+        let origin = pa - chord * part.origin_z;
         let q = s.orientation[0].conjugate();
         let p0 = s.position[0];
-        let at = |p: DVec3| q * (pa + x * p.x + y * p.y + z * p.z - p0);
+        let at = |p: DVec3| q * (origin + x * p.x + y * p.y + z * p.z - p0);
         let dir = |axis: usize| -> DVec3 {
             let w = match axis {
                 0 => x,
