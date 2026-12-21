@@ -21,7 +21,7 @@ pub(in crate::world) enum Against {
     /// Another body.
     Part(EntityId),
     /// A standing tree's trunk.
-    Stem(u64),
+    Stem(creeer_net::entity::EntityId),
     /// Another member of the same built structure: its two members (elements).
     Itself(usize, usize),
 }
@@ -330,10 +330,7 @@ impl ServerWorld {
                 };
                 (of(ea)?, of(eb)?)
             }
-            Against::Stem(tree) => {
-                let root = self
-                    .rooted_of(tree)
-                    .ok_or("that tree is not materialised")?;
+            Against::Stem(root) => {
                 let solid = self
                     .solids
                     .bodies
@@ -384,10 +381,7 @@ impl ServerWorld {
         };
         // A stem piece's sliced thickness along the fastener as it finally runs (GS-12): the
         // arm's chord was along an estimate, this is the law's.
-        if let Against::Stem(tree) = against {
-            let root = self
-                .rooted_of(tree)
-                .ok_or("that tree is not materialised")?;
+        if let Against::Stem(root) = against {
             let solid = self
                 .solids
                 .bodies

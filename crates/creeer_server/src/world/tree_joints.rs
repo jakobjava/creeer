@@ -39,7 +39,7 @@ const ABOUT: f64 = 2.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Touched {
     Part(EntityId),
-    Stem(u64),
+    Stem(creeer_net::entity::EntityId),
 }
 
 /// The points of segments `a` and `b` nearest each other (Ericson, *Real-Time Collision
@@ -164,7 +164,11 @@ impl ServerWorld {
     /// round stem facing the part's axis where it comes nearest the stem's. (A touch's own point
     /// is no guide: a pole's side face leaning on a trunk's box presses at its patch's middle,
     /// found 0.8 m down from the pole's top that touched.)
-    pub(super) fn touching_tree(&self, part: EntityId, at: DVec3) -> Result<(u64, DVec3), String> {
+    pub(super) fn touching_tree(
+        &self,
+        part: EntityId,
+        at: DVec3,
+    ) -> Result<(creeer_net::entity::EntityId, DVec3), String> {
         let i = self.index(part).ok_or("that part is gone")?;
         let axes = self.part_axes(part)?;
         if self.trees.forest.is_none() {
@@ -183,7 +187,7 @@ impl ServerWorld {
                 trees.push((tree, stem));
             }
         }
-        let mut best: Option<(u64, DVec3, f64)> = None;
+        let mut best: Option<(creeer_net::entity::EntityId, DVec3, f64)> = None;
         let forest = self.trees.forest.as_ref().expect("trees checked above");
         for (tree, stem) in &trees {
             let leaned = leaned_of(forest, tree);
@@ -210,7 +214,10 @@ impl ServerWorld {
                     let on = on_axis + (p - on_axis).normalize_or_zero() * r;
                     let far = (on - at).length();
                     if far < NEAR && best.is_none_or(|b| far < b.2) {
-                        best = Some((tree.id, on, far));
+                        let root = self.trees.rooted.get(&tree.id).copied();
+                        if let Some(root) = root {
+                            best = Some((root, on, far));
+                        }
                     }
                 }
             }
@@ -261,7 +268,7 @@ impl ServerWorld {
             .filter_map(|(i, _)| {
                 let id = self.ids[i];
                 let (t, q) = self.touching_tree(id, at).ok()?;
-                (t == tree.id).then(|| (id, (q - at).length()))
+                (self.trees.rooted.get(&tree.id) == Some(&t)).then(|| (id, (q - at).length()))
             })
             .min_by(|x, y| x.1.total_cmp(&y.1))
             .map(|(id, _)| id)
@@ -271,28 +278,34 @@ impl ServerWorld {
     /// Fastens part `part` to standing tree `tree` where it touches it at `point`, with one of
     /// `fastener` driven through the part into the tree (or a lashing round both): the joint
     /// from the part's member there to the tree's axis, held fast to the world.
-    pub(super) fn fasten_to_tree(
+    pub(super) fn fasten_to_stem(
         &mut self,
         part: EntityId,
-        tree: u64,
+        root: creeer_net::entity::EntityId,
         point: DVec3,
         fastener: &Fastener,
     ) -> Result<(), String> {
         // Its solver made anew whether the joint is made or refused: the node put in where it
         // touches changes the structure (refused after it, the next step fell over, G2.10).
-        let root = self
+        let tree = self
+            .solids
+            .stems
+            .get(&root)
+            .copied()
+            .ok_or("that tree is gone")?;
+        let rooted = self
             .ensure_rooted(tree)
             .ok_or("that tree is not materialised")?;
         self.make_built(part)?;
         let c = self.crossing(
             None,
             part,
-            super::building::crossing::Against::Stem(tree),
+            super::building::crossing::Against::Stem(root),
             point,
         )?;
         let law = self.crossing_law(&c, fastener, (1, 0.0))?;
         let i = self.index(part).ok_or("it is gone")?;
-        let root_i = self.index(root).expect("rooted");
+        let root_i = self.index(rooted).expect("rooted");
         let count = self.world.bodies[i].structure.element_count();
         let (node, _, _) = self.node_at(part, point, 0..count)?;
         let p = self.world.bodies[i].structure.position[node];
@@ -422,7 +435,11 @@ impl ServerWorld {
 impl ServerWorld {
     /// The standing tree body `index`'s node `node` is fastened to, if its ground end is tied
     /// to that tree's rooted stem (GS-12): the tie a fastener's Fixed joint makes.
-    pub(super) fn tied_tree(&self, index: usize, node: usize) -> Option<u64> {
+    pub(super) fn tied_tree(
+        &self,
+        index: usize,
+        node: usize,
+    ) -> Option<creeer_net::entity::EntityId> {
         for j in self.world.joints() {
             let side = if j.a == (index, node) {
                 j.b
@@ -434,9 +451,7 @@ impl ServerWorld {
             let Some((bi, _)) = side else { continue };
             let root = self.ids[bi];
             if self.trees.rooted_anchors.contains_key(&root) {
-                if let Some(tree) = self.solids.stems.get(&root).copied() {
-                    return Some(tree);
-                }
+                return Some(root);
             }
         }
         None

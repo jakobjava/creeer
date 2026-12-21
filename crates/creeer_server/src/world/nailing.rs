@@ -145,13 +145,10 @@ impl ServerWorld {
                     return Ok((side(self.wood(&wa)?, ta)?, side(self.wood(&wa)?, ta)?));
                 }
             };
-            let root = self
-                .rooted_of(tree)
-                .ok_or("that tree is not materialised")?;
             let solid = self
                 .solids
                 .bodies
-                .get(&root)
+                .get(&tree)
                 .cloned()
                 .ok_or("its stem piece is gone")?;
             let (_, q) = self.touching_tree(part, at)?;
@@ -159,7 +156,7 @@ impl ServerWorld {
             // The fastener's way: from the part's member where it meets the trunk contact (a
             // lashing round the trunk included) across into the stem.
             let way = (q - m).normalize_or(DVec3::Z);
-            let thick = self.stem_thickness_along(&solid, root, q, way)?;
+            let thick = self.stem_thickness_along(&solid, tree, q, way)?;
             return Ok((
                 side(self.wood(&wa)?, ta)?,
                 side(self.wood(&solid.material)?, thick)?,

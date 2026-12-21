@@ -359,7 +359,7 @@ impl ServerWorld {
                 self.hands_off(&[u.part]);
             }
             Against::Stem(tree) => {
-                self.fasten_to_tree(u.part, tree, point, &fastener)?;
+                self.fasten_to_stem(u.part, tree, point, &fastener)?;
                 self.hands_off(&[u.part]);
             }
         }

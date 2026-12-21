@@ -294,7 +294,14 @@ impl ServerWorld {
             self.world.join(joint);
         }
         self.solids.bonds.sort_by_key(|b| (b.stem, b.branch));
-        self.re_point_fastener_ties(root, &frag_info, &shifts, &frag_pids, root_origin, root_turn);
+        self.re_point_fastener_ties(
+            root,
+            &frag_info,
+            &shifts,
+            &frag_pids,
+            root_origin,
+            root_turn,
+        );
         self.world.wake_near(old_pos, 2.0);
         built
     }
@@ -345,7 +352,11 @@ impl ServerWorld {
         for (k, anchor) in hits {
             let j = &self.world.joints()[k];
             let root_side_a = j.a.0 == root_i;
-            let root_node = if root_side_a { j.a.1 } else { j.b.map_or(0, |(_, n)| n) };
+            let root_node = if root_side_a {
+                j.a.1
+            } else {
+                j.b.map_or(0, |(_, n)| n)
+            };
             let anchor_local = root_turn.conjugate() * (anchor - root_origin);
             let fi = containing(frag_info, anchor_local);
             if fi == 0 {
@@ -373,4 +384,3 @@ impl ServerWorld {
         }
     }
 }
-

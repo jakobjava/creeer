@@ -57,10 +57,17 @@ impl ServerWorld {
             (s.held_fast(a))
                 .then(|| self.tree_holding(s.position[a]))
                 .flatten()
+                .and_then(|tid| self.trees.rooted.get(&tid).copied())
         });
         let pb = s.position[b];
-        if let Some(tree) = tree {
+        if let Some(root) = tree {
             // To a tree: through the stem solid as the other member, as it lies now.
+            let tree = self
+                .solids
+                .stems
+                .get(&root)
+                .copied()
+                .ok_or("that tree is gone")?;
             let root = self
                 .ensure_rooted(tree)
                 .ok_or("that tree is not materialised")?;
@@ -68,7 +75,7 @@ impl ServerWorld {
             let c = self.crossing(
                 None,
                 u.part,
-                super::building::crossing::Against::Stem(tree),
+                super::building::crossing::Against::Stem(root),
                 pb,
             )?;
             let law = self.crossing_law(&c, &whole, (1, 0.0))?;
