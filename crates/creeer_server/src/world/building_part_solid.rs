@@ -1,12 +1,5 @@
-//! A built part's solid (W3-10, ARCHITECTURE §1.5, ADR-0046 addendum): the
-//! truth of one part of a built structure is a [`SolidBody`] born beside its
-//! FEA assembly from the same transient `Part`. Cutting the part edits this
-//! solid through the one contact path; its FEA sections are re-sliced from
-//! it. Local frame: grain along `+Z` from the part's start (0..length m),
-//! `+X` along the section's y (the part's up, its width), `+Y` along the
-//! section's z (its depth), matching `Section`'s local axes and the beam
-//! element's rest axes, so a slice in this frame maps straight onto a
-//! [`Section`].
+//! A built part's solid (W3-10): a [`SolidBody`] beside its FEA assembly.
+//! Local frame: grain `+Z`, `+X` section `y`, `+Y` section `z`.
 
 use super::building::Built;
 use super::*;
@@ -191,6 +184,45 @@ pub(super) fn piece_profile(p: &Piece) -> Result<(DVec3, DVec3, Profile), String
 /// A log's form as an item: a rod of its mean radius.
 pub(super) fn log_form(radius: f64, length: f64) -> Form {
     Form::Rod { radius, length }
+}
+
+/// Local `(start, end, up, profile, form)` of a loose `SolidBody` wood part:
+/// sawn boards (empty `pith`) measure their bounds as a rectangular `Board`,
+/// while felled stems/branches follow their `pith` as a round log.
+pub(super) fn solid_part_profile(
+    solid: &SolidBody,
+) -> Result<(DVec3, DVec3, DVec3, Profile, Form), String> {
+    if solid.pith.is_empty() {
+        let (lo, hi) = solid.bounds().ok_or("it has no shape")?;
+        let size = hi - lo;
+        let mid = (lo + hi) * 0.5;
+        let mut axes = [(size.x, DVec3::X), (size.y, DVec3::Y), (size.z, DVec3::Z)];
+        axes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let half = axes[0].1 * (0.5 * axes[0].0);
+        let prof = Profile::Board {
+            width: axes[1].0,
+            depth: axes[2].0,
+        };
+        Ok((
+            mid - half,
+            mid + half,
+            axes[1].1,
+            prof,
+            Form::Block { size },
+        ))
+    } else {
+        let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
+        let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
+        let diam = |at: DVec3| {
+            solid
+                .slice_section(at, DVec3::Z)
+                .map_or(0.05, |sec| 2.0 * (sec.area / std::f64::consts::PI).sqrt())
+        };
+        let (d0, d1) = (diam(first), diam(last));
+        let form = log_form(0.25 * (d0 + d1), (last - first).length());
+        let prof = Profile::Round { start: d0, end: d1 };
+        Ok((first, last, DVec3::X, prof, form))
+    }
 }
 
 impl ServerWorld {

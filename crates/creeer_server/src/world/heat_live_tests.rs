@@ -166,7 +166,7 @@ pub(super) fn build_hearth(
     let heap_half = super::hot_site_seat::heap_half(&bed_bulk);
     let bed_body = body_of(
         &bed_item,
-        slab_top + east * 0.055 + north * 0.03 + up * (heap_half.y - 0.005),
+        slab_top + east * 0.055 + north * 0.03 + up * (heap_half.y * 0.5 + 0.002),
         w.items.densities.as_ref(),
     );
     let bed = w.add_unlifted(bed_body);

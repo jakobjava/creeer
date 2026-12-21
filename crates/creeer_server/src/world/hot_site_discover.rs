@@ -1,12 +1,8 @@
-//! Hot-site discovery, registry and tick stepping (G3.2 S2, ADR-0056): a site
-//! is derived from matter, never declared (LAWS 7) — a hollow piece holding a
-//! bulk charge and a reaction-row bulk, both seated on one built solid
-//! (`hot_site_seat.rs` band). The registry caches the parcel per site; matter
-//! is the truth (a bulk change rebuilds it), charges write back every awake
-//! step, save v36 persists the parcel, and joined chamber flow replaces the
-//! stated airflow per step (`heat_live.rs`; parcel in `hot_site_parked.rs`).
+//! Hot-site discovery, registry and stepping (G3.2 S2, ADR-0056): derived from
+//! matter (hollow piece + bulk charge + reaction-row bulk seated on one solid),
+//! cached between 10 Hz passes, synced to bulks, persisted in save v36.
 use super::hot_site_registry::{Entry, ShaftEntry};
-use super::hot_site_seat::{Seat, dominant, frame, heap_half, projected, solid_geom};
+use super::hot_site_seat::{Seat, body_seat, dominant, frame, projected, solid_geom};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
@@ -122,7 +118,8 @@ impl ServerWorld {
             if row.reaction.is_none() || b.mass <= 0.0 {
                 continue;
             }
-            let Some(seat) = self.seat_of(*bid, heap_half(b), scentre, slo, shi, basis) else {
+            let Some(i) = self.index(*bid) else { continue };
+            let Some(seat) = body_seat(&self.world.bodies[i], scentre, slo, shi, basis) else {
                 continue;
             };
             if seat.seated() {

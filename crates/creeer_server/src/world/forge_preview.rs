@@ -1,14 +1,5 @@
 //! Playable G3.3 raw-matter forge clearing (`creeer_client --forge-preview`):
-//! stages ONLY real physical matter with pack-derived densities and zero
-//! prebuilt machines or magic hot-site bindings (LAWS 1, 2, 6, 7).
-//!
-//! Layout on a settled flat basalt pad in front of the player's spawn:
-//! - U-shaped open-front hearth (fired-clay floor slab, granite walls with a
-//!   west tuyere gap), charcoal bulk bed + three charcoal lumps, hollow
-//!   fired-clay crucible, hollow bar & tool-head moulds, raw copper/iron ore;
-//! - West side: two spruce planks, spruce-bast hinge cordage, leather hide
-//!   sheet, and hollow fired-clay nozzle for hand-assembling a bellows;
-//! - Front-centre: hardened steel striker, chert cobble, dry spruce tinder.
+//! real physical matter only, pack-derived densities, no prebuilt machines (LAWS 1, 2, 6, 7).
 
 use super::hot_site_seat::heap_half;
 use super::item_bodies::body_of;
@@ -241,7 +232,7 @@ impl ServerWorld {
             .clone();
         let mut bed_bulk = Bulk::of(&char_row, 0.50, AMBIENT_K);
         bed_bulk.grain = 0.0;
-        let bed_h = heap_half(&bed_bulk).y;
+        let bed_h = heap_half(&bed_bulk).y * 0.5;
         let bed_item = Item::Bulk(bed_bulk);
         let mut bed_body = body_of(
             &bed_item,
@@ -332,7 +323,7 @@ impl ServerWorld {
             at(-0.70, lth.y * 0.5, -0.35),
             q,
         );
-        let nz = DVec3::new(0.28, 0.045, 0.045);
+        let nz = DVec3::new(0.36, 0.045, 0.045);
         let nozzle = raw_piece(
             self,
             "fired_clay",
@@ -398,3 +389,7 @@ impl ServerWorld {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "forge_e2e_tests.rs"]
+mod forge_e2e_tests;

@@ -133,9 +133,71 @@ pub(super) fn solid_geom(
 
 /// A heap bulk's bounding half extents (its body is the repose cone of
 /// `item_bodies::heap`): cone radius from the volume at the repose angle.
+/// Note: a cone's centroid sits `h/4` above its base (`0.5 * heap_half.y`),
+/// not `h/2`; use [`projected_body_lo`] for seating checks against real hulls.
 pub(super) fn heap_half(bulk: &Bulk) -> DVec3 {
     let v = bulk.volume().max(0.0);
     let tan = creeer_math::det::tan(REPOSE_RAD);
     let r = creeer_math::det::cbrt(3.0 * v / (std::f64::consts::PI * tan));
     DVec3::new(r, 0.5 * r * tan, r)
+}
+
+/// Projects the actual physics shapes of `body` onto `basis`, returning the
+/// lowest point relative to `body.structure.position[0]` (LAWS 4: seat checks
+/// read the real simulated shape, so a cone heap uses its true `-h/4` base).
+pub(super) fn projected_body_lo(
+    body: &creeer_physics::world::Body,
+    basis: (DVec3, DVec3, DVec3),
+) -> Option<DVec3> {
+    use creeer_physics::world::shape::Shape;
+    let origin = body.structure.position[0];
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut any = false;
+    let mut push = |p: DVec3| {
+        let rel = p - origin;
+        let v = DVec3::new(rel.dot(basis.0), rel.dot(basis.1), rel.dot(basis.2));
+        lo = lo.min(v);
+        any = true;
+    };
+    for (node, shape) in &body.shapes {
+        let pos = body.structure.position[*node];
+        let turn = body.structure.orientation[*node];
+        match shape {
+            Shape::Sphere { radius } => push(pos - basis.2 * *radius),
+            Shape::Box { half } => {
+                for sx in [-half.x, half.x] {
+                    for sy in [-half.y, half.y] {
+                        for sz in [-half.z, half.z] {
+                            push(pos + turn * DVec3::new(sx, sy, sz));
+                        }
+                    }
+                }
+            }
+            Shape::Hull(hull) => {
+                for v in hull.vertices() {
+                    push(pos + turn * *v);
+                }
+            }
+        }
+    }
+    any.then_some(lo)
+}
+
+/// [`Seat`] of `body` on a solid, using the body's real physics shapes.
+pub(super) fn body_seat(
+    body: &creeer_physics::world::Body,
+    scentre: DVec3,
+    solid_lo: DVec3,
+    solid_hi: DVec3,
+    basis: (DVec3, DVec3, DVec3),
+) -> Option<Seat> {
+    let lo = projected_body_lo(body, basis)?;
+    let rel = body.structure.position[0] - scentre;
+    let rel_centre = DVec3::new(rel.dot(basis.0), rel.dot(basis.1), rel.dot(basis.2));
+    Some(Seat {
+        solid_lo,
+        solid_hi,
+        rel_centre,
+        lo,
+    })
 }
