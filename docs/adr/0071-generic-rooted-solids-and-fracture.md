@@ -2334,3 +2334,19 @@ fastening..."). Deletes audit rows 15 and 49's special paths; the Eurocode-5 joi
   (`go_over`), the one sever the old `let_go_of_tree` covered.
 - A freed tied ground node stays in the part's structure after unfastening (mass 1 kg,
   no collision) — cosmetic, noted for GS-15.
+
+
+### Review round (after REVIEW.md FIX FIRST)
+
+- Fastening now goes through `crossing()`/`crossing_law` with the stem piece solid as the
+  other member (`Against::Stem(root entity)`, pith-axis Bar, own wood, sliced chord along the
+  fastener at the contact station read from its cells); `Structure::fix_to` tree use deleted
+  (ground node via `Structure::ground_node`, `Support::Free`, tied `Fixed(collide)` to the
+  rooted stem body node 0 from creation). `fasten_to_tree` -> `fasten_to_stem`; `Touched::Stem`
+  / `Against::Stem` carry the stem solid entity, not a tree id.
+- Sever-follow attaches from creation: the rider re-points each tie's rooted side to the
+  falling compound above the sever plane (below stays on the stump emergently), and
+  strike-commit severs re-point ties to the fragment holding each fastener's anchor
+  (`re_point_fastener_ties` in `solids/commit_root.rs`).
+- `materialise_trees_about` filters by trunk proximity (grown stem surface at the point's
+  height), not base distance; the crate test no longer pre-roots the tree.
