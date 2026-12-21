@@ -359,6 +359,10 @@ fn two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them() {
         .collect();
     let s1 = w.solids.bodies[&eid].heat.surface_k;
     println!("ember {s0:.2} -> {s1:.2} K; heaps {t0s:?} -> {t1s:?} K");
+    assert!(
+        (t1s[0] - t1s[1]).abs() < 0.05,
+        "the two identical touching heaps heat symmetrically ({t1s:?} K)"
+    );
     for &t in &t1s {
         assert!(t > 293.15 + 1.0, "every touching heap heated ({t} K)");
         assert!(
@@ -381,5 +385,6 @@ fn two_touching_charcoal_heaps_heat_without_the_ember_overcooling_below_them() {
         "joules conserved across the touching heaps"
     );
 }
+
 
 
