@@ -1,6 +1,6 @@
 //! GS-10 wind drag areas wired (ADR-0071 D3 wind clause): bonded compound
 //! roots re-price under real wind loads — bond drag areas born with the bonds
-//! (`felling.rs attach_branches`), the sky wind turned into the root frame,
+//! (`attach_branches`), the sky wind turned into the root frame,
 //! wind-change dirty gating (`last_wind`) — so a pre-notched rooted compound
 //! severs in the structural tick with no blow, and calm, sub-threshold and
 //! zero-drag controls hold.
@@ -9,14 +9,14 @@ use super::tests::world;
 use super::*;
 
 /// The nearest standing spruce near spawn with a clear eastern lean (the
-/// felling tests' picker), grown.
+/// strike tests' picker), grown.
 fn spruce(w: &ServerWorld) -> (creeer_sim::trees::Standing, creeer_sim::trees::Tree) {
     super::trees_tests::a_tree(w)
 }
 
 /// Notches `root`'s stem piece at height `z` with a wedge `depth`-fraction of
-/// the surface radius deep on the side toward `toward` (tree frame), the one
-/// staging the felling tests cut.
+/// the surface radius deep on the side toward `toward` (tree frame), the
+/// staging the strike tests cut.
 fn notch_toward(
     w: &mut ServerWorld,
     root: EntityId,
@@ -53,7 +53,7 @@ fn notch_toward(
 
 /// Whether tree `id` went over toward `dir` (world, horizontal): its falling
 /// stem's base lies `dir`-ward of its stump's.
-fn fell_toward(w: &ServerWorld, id: u64, dir: DVec3) -> bool {
+fn went_toward(w: &ServerWorld, id: u64, dir: DVec3) -> bool {
     let Some(root) = w.rooted_of(id) else {
         return false;
     };
@@ -131,7 +131,7 @@ fn a_pre_notched_rooted_compound_severs_in_wind_without_a_blow_and_falls_downwin
         severed,
         "real wind severs the notched tree in the tick, no blow"
     );
-    assert!(fell_toward(&w, t.id, east), "the tree fell downwind");
+    assert!(went_toward(&w, t.id, east), "the tree went downwind");
 }
 
 #[test]

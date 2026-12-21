@@ -10,7 +10,7 @@
 //! The load is the net of gravity and the compound's own acceleration
 //! `g − a`: a body at rest prices its weight, a free-falling body prices
 //! nothing (its fibres carry no load), a hung body prices the hang. Wind
-//! rides bond drag areas (born with the bonds in `felling.rs`
+//! rides bond drag areas (born with the bonds in
 //! `attach_branches`, saved as the optional `BDRA` chunk): every drag-carrying
 //! or rooted compound root re-prices when `surroundings.sky.wind` moves by
 //! more than the dirty tolerance, and steady wind costs nothing (the
