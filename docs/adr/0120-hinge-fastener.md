@@ -86,4 +86,5 @@ local by the node-0 turn.
 Multi-part structures (fastened trusses, severed pieces) measure as no single board and form no
 chamber. Verified by the bellows end-to-end tests in `heat_live_bellows_tests.rs` (hinged built
 boards form, pump by hand with positive nozzle flow, and unform when bag or nozzle go; unhinged
-boards, a boreless stick nozzle and a nailed truss form nothing).
+boards and a boreless stick nozzle form no chamber; a nailed truss measures as no single board
+slab).
