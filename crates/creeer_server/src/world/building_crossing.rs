@@ -130,7 +130,11 @@ fn nearest_points(a: (DVec3, DVec3), b: (DVec3, DVec3), near: DVec3) -> (DVec3, 
 impl ServerWorld {
     /// The stem piece solid `root` as the member a fastener meets it (GS-12): its own wood,
     /// its pith as its axis, round at the stem's own radius there.
-    fn stem_bar(&self, root: EntityId, solid: &creeer_sim::solid::SolidBody) -> Result<Bar, String> {
+    fn stem_bar(
+        &self,
+        root: EntityId,
+        solid: &creeer_sim::solid::SolidBody,
+    ) -> Result<Bar, String> {
         let Some((origin, turn)) = self.piece_world_pose(root) else {
             return Err("its stem piece is gone".into());
         };
@@ -327,7 +331,9 @@ impl ServerWorld {
                 (of(ea)?, of(eb)?)
             }
             Against::Stem(tree) => {
-                let root = self.rooted_of(tree).ok_or("that tree is not materialised")?;
+                let root = self
+                    .rooted_of(tree)
+                    .ok_or("that tree is not materialised")?;
                 let solid = self
                     .solids
                     .bodies
@@ -379,7 +385,9 @@ impl ServerWorld {
         // A stem piece's sliced thickness along the fastener as it finally runs (GS-12): the
         // arm's chord was along an estimate, this is the law's.
         if let Against::Stem(tree) = against {
-            let root = self.rooted_of(tree).ok_or("that tree is not materialised")?;
+            let root = self
+                .rooted_of(tree)
+                .ok_or("that tree is not materialised")?;
             let solid = self
                 .solids
                 .bodies

@@ -53,13 +53,17 @@ impl ServerWorld {
         let whole = self.building.fasteners[u.fastener].clone();
         let s = &self.world.bodies[i].structure;
         let (a, b) = s.joint_ends(e).ok_or("no tack there to finish")?;
-        let tree = self
-            .tied_tree(i, a)
-            .or_else(|| (s.held_fast(a)).then(|| self.tree_holding(s.position[a])).flatten());
+        let tree = self.tied_tree(i, a).or_else(|| {
+            (s.held_fast(a))
+                .then(|| self.tree_holding(s.position[a]))
+                .flatten()
+        });
         let pb = s.position[b];
         if let Some(tree) = tree {
             // To a tree: through the stem solid as the other member, as it lies now.
-            let root = self.ensure_rooted(tree).ok_or("that tree is not materialised")?;
+            let root = self
+                .ensure_rooted(tree)
+                .ok_or("that tree is not materialised")?;
             self.make_built(u.part)?;
             let c = self.crossing(
                 None,
@@ -77,7 +81,12 @@ impl ServerWorld {
             let forest2 = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
             let leaned2 = super::tree_joints::leaned_of(&forest2, &standing2);
             let z2 = (leaned2.conjugate() * (pb_node - standing2.base)).z;
-            let axis = super::tree_joints::axis_at(&standing2, &stem2, z2.clamp(0.05, stem2.height - 1e-9), leaned2);
+            let axis = super::tree_joints::axis_at(
+                &standing2,
+                &stem2,
+                z2.clamp(0.05, stem2.height - 1e-9),
+                leaned2,
+            );
             let ground = {
                 let s = &mut self.world.bodies[i].structure;
                 s.sever(e);

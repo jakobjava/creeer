@@ -138,8 +138,12 @@ impl ServerWorld {
             // as thick as it is along the fastener at the contact station (GS-12) — never a
             // fixed 0.3 m of the part's wood.
             let (wa, ta) = self.side_at(part, at)?;
-            let Against::Stem(tree) = self.touching_at(part, at).map(|(a, _)| a)? else {
-                unreachable!("crossing_at returns none only for a tree")
+            let tree = match self.touching_at(part, at).map(|(a, _)| a) {
+                Ok(Against::Stem(tree)) => tree,
+                _ => {
+                    let (wa, ta) = self.side_at(part, at)?;
+                    return Ok((side(self.wood(&wa)?, ta)?, side(self.wood(&wa)?, ta)?));
+                }
             };
             let root = self
                 .rooted_of(tree)
@@ -152,6 +156,8 @@ impl ServerWorld {
                 .ok_or("its stem piece is gone")?;
             let (_, q) = self.touching_tree(part, at)?;
             let m = self.member_point(part, at)?;
+            // The fastener's way: from the part's member where it meets the trunk contact (a
+            // lashing round the trunk included) across into the stem.
             let way = (q - m).normalize_or(DVec3::Z);
             let thick = self.stem_thickness_along(&solid, root, q, way)?;
             return Ok((

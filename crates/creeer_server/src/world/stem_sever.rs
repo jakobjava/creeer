@@ -308,9 +308,10 @@ impl ServerWorld {
             if plane_n.dot(anchor - plane_at) < 0.0 {
                 continue;
             }
-            above.push((k, root_side_a, anchor, part_node));
+            above.push((k, root_side_a, anchor, part_i));
         }
-        for (k, root_side_a, world_at, _part_node) in above {
+        let parts: Vec<usize> = above.iter().map(|a| a.3).collect();
+        for (k, root_side_a, world_at, _part_i) in above {
             let butt_node = {
                 let j = &self.world.joints()[k];
                 if root_side_a {
@@ -337,6 +338,17 @@ impl ServerWorld {
             }
             j.multipliers = creeer_physics::world::joint::Multipliers::default();
             j.applied = creeer_physics::world::joint::Applied(DVec3::ZERO);
+        }
+        let mut woken: Vec<usize> = Vec::new();
+        for part_i in parts {
+            if !woken.contains(&part_i) {
+                woken.push(part_i);
+            }
+        }
+        for i in woken {
+            if let Some(body) = self.world.bodies.get_mut(i) {
+                body.wake();
+            }
         }
     }
 }

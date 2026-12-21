@@ -16,6 +16,13 @@ use creeer_math::glam::DQuat;
 use creeer_physics::structure::{ImplicitSolver, Scheme};
 use creeer_sim::trees::{Forest, Standing, Tree};
 
+/// How far back of the contact station the stem chord's entry cast starts (m), and how far it
+/// may run: past any trunk's far side.
+const CHORD_BACK: f64 = 10.0;
+const CHORD_MAX: f64 = 20.0;
+/// The least sliced chord a fastener may meet (m): below it there is no stem there.
+const CHORD_MIN: f64 = 1e-6;
+
 /// How near a tree's axis a node held fast must lie to be fixed to it (m): it is put there and
 /// never moves, so only rounding stands between.
 const ON_AXIS: f64 = 1e-4;
@@ -101,16 +108,16 @@ impl ServerWorld {
         let w = way.normalize_or(DVec3::Z);
         let local_w = inv * w;
         let s = inv * (station - origin);
-        let back = s - local_w * 10.0;
-        let forth = s + local_w * 10.0;
-        let Some(enter) = solid.raycast(back, local_w, 20.0) else {
+        let back = s - local_w * CHORD_BACK;
+        let forth = s + local_w * CHORD_BACK;
+        let Some(enter) = solid.raycast(back, local_w, CHORD_MAX) else {
             return Err("not beside its stem".into());
         };
-        let Some(exit) = solid.raycast(forth, -local_w, 20.0) else {
+        let Some(exit) = solid.raycast(forth, -local_w, CHORD_MAX) else {
             return Err("not beside its stem".into());
         };
         let along = (exit.point - enter.point).dot(local_w);
-        if along <= 1e-6 {
+        if along <= CHORD_MIN {
             return Err("not beside its stem".into());
         }
         Ok(along)
@@ -273,9 +280,16 @@ impl ServerWorld {
     ) -> Result<(), String> {
         // Its solver made anew whether the joint is made or refused: the node put in where it
         // touches changes the structure (refused after it, the next step fell over, G2.10).
-        let root = self.ensure_rooted(tree).ok_or("that tree is not materialised")?;
+        let root = self
+            .ensure_rooted(tree)
+            .ok_or("that tree is not materialised")?;
         self.make_built(part)?;
-        let c = self.crossing(None, part, super::building::crossing::Against::Stem(tree), point)?;
+        let c = self.crossing(
+            None,
+            part,
+            super::building::crossing::Against::Stem(tree),
+            point,
+        )?;
         let law = self.crossing_law(&c, fastener, (1, 0.0))?;
         let i = self.index(part).ok_or("it is gone")?;
         let root_i = self.index(root).expect("rooted");
@@ -286,7 +300,12 @@ impl ServerWorld {
         let forest2 = Arc::clone(self.trees.forest.as_ref().ok_or("no trees")?);
         let leaned2 = leaned_of(&forest2, &standing2);
         let z2 = (leaned2.conjugate() * (p - standing2.base)).z;
-        let axis = axis_at(&standing2, &stem2, z2.clamp(0.05, stem2.height - 1e-9), leaned2);
+        let axis = axis_at(
+            &standing2,
+            &stem2,
+            z2.clamp(0.05, stem2.height - 1e-9),
+            leaned2,
+        );
         let ground = {
             let body = &mut self.world.bodies[i];
             let ground = body.structure.ground_node(axis);

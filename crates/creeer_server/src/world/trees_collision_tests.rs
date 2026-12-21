@@ -79,20 +79,22 @@ fn a_crate_cannot_be_put_down_inside_a_trunk() {
     // GS-12: placement overlap with a standing stem is refused by the same generic
     // solid-contact check as every other solid body (lift_clear reads the rooted compound's
     // shapes through the world's contacts); clear_of_trunks and its analytic trunk math are
-    // deleted, so no tree-specific code is left in the placement path.
+    // deleted, so no tree-specific refusal is left in the placement path (trees about the
+    // point materialise first, materialise_trees_about, so the contact check sees them).
     let mut w = world();
     let (t, grown) = a_bowed_tree(&w);
     let forest = Arc::clone(w.forest().expect("the packs have trees"));
     let species = &forest.species[usize::from(t.species)];
     let leaned =
         creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, species.form.trunk_curve);
-    w.ensure_rooted(t.id).expect("the rooted tree");
-    let root = w.rooted_of(t.id).expect("the rooted stem");
-    let root_i = w.index(root).expect("there");
     let z = 0.5 * grown.height;
     let on_axis = t.base + leaned * grown.centreline_at(z);
     let before = w.world.bodies.len();
     w.apply(&Command::Crate(on_axis), None).expect("placed");
+    let root = w
+        .rooted_of(t.id)
+        .expect("the rooted stem materialised by the placement");
+    let root_i = w.index(root).expect("there");
     let crate_i = before;
     let inside = (w.world.touching(crate_i, 0.0).iter())
         .any(|t| t.other.is_some_and(|(j, _)| j == root_i) && t.gap < 0.0);

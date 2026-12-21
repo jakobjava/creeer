@@ -174,7 +174,18 @@ impl ServerWorld {
                 }
             };
             for t in trees {
-                if !self.trees.down.contains_key(&t.id) && (t.base - at).length() <= radius + 1.0 {
+                if self.trees.down.contains_key(&t.id) {
+                    continue;
+                }
+                // Its trunk itself reaches the placement (a leaning or bowed trunk can from
+                // farther than its base): the grown stem's surface at the point's height.
+                let stem = forest.grow(t);
+                let leaned = super::tree_joints::leaned_of(&forest, t);
+                let local = leaned.conjugate() * (at - t.base);
+                let top = stem.height;
+                let across = (local - stem.centreline_at(local.z.clamp(0.0, top))).length();
+                let r = stem.surface_radius(local.z.clamp(0.0, top));
+                if local.z > -radius && local.z < top + radius && across < r + radius {
                     ids.push(t.id);
                 }
             }

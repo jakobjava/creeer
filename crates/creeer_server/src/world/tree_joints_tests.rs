@@ -131,9 +131,7 @@ fn tree_joint(w: &ServerWorld, id: EntityId) -> Option<(usize, usize)> {
     (0..s.element_count())
         .filter_map(|e| s.joint_ends(e).map(|(a, b)| (e, a, b)))
         .find(|(_, a, _)| {
-            let tied = w
-                .index(id)
-                .is_some_and(|i| w.tied_tree(i, *a).is_some());
+            let tied = w.index(id).is_some_and(|i| w.tied_tree(i, *a).is_some());
             (s.held_fast(*a) || tied) && w.tree_holding(s.position[*a]).is_some()
         })
         .map(|(e, _, b)| (e, b))
