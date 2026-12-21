@@ -17,6 +17,7 @@ pub(crate) enum Start {
     Cog,
     Forge,
     Sawmill,
+    Woodworking,
 }
 
 const BACK: &str = "Back to the tech sandbox";
@@ -45,6 +46,9 @@ impl Running {
             Start::Mech => crate::bridge_site::mech_view()
                 .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
             Start::Cog => self.enter_cog(),
+            Start::Woodworking => crate::woodworking_site::view().map(|(v, s)| {
+                self.enter_site(v, crate::cog_site::camera(&s), "Creëer: woodworking")
+            }),
             Start::Forge => crate::forge_site::view().map(|(v, s)| {
                 self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing")
             }),

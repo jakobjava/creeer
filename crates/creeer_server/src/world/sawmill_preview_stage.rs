@@ -13,7 +13,7 @@ use creeer_terrain::geology::deposits::tangent_frame;
 pub(super) const PAD_SIZE: DVec3 = DVec3::new(2.80, 0.08, 2.00);
 const PAD_NORTH_M: f64 = 2.00;
 
-pub(super) fn frame_quat(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
+pub(crate) fn frame_quat(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(east, up, north)).normalize()
 }
 
@@ -25,7 +25,7 @@ pub(super) fn density_of(w: &ServerWorld, mat: &str) -> f64 {
         .unwrap_or_else(|| panic!("pack missing density for `{mat}`"))
 }
 
-pub(super) fn solid_box(
+pub(crate) fn solid_box(
     w: &mut ServerWorld,
     size: DVec3,
     mat: &str,
@@ -62,7 +62,7 @@ pub(super) fn solid_box(
     id
 }
 
-pub(super) fn tool_item(
+pub(crate) fn tool_item(
     w: &mut ServerWorld,
     name: &str,
     pad: (DVec3, DVec3, DVec3),

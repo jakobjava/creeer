@@ -184,6 +184,9 @@ Limits that later work already lifted are not listed. Examples: members that cou
 
 ### Heat, electricity, drivetrains
 
+- **The powered saw blade is no solid thing (found 2026-12-21, playing the sawmill as one player would; `sawmill_preview_tests2.rs`, ignored until fixed).** `mech_world/work.rs` brakes the blade for any workable body whose *bounding ball* comes near (a 72 cm cant held 10 cm clear of the teeth takes it from 19 to 7 rad/s in half a second), and matter meets the blade only while it moves toward it, so a cant rests on nothing and passes through steel that stands still. Needed: the drag only from real contact with the teeth, and the blade's push back on the matter it cannot remove yet, so that timber laid on it sinks as fast as the crank's power cuts. Coasting alone cannot saw a cant: at 19 rad/s the train holds tens of joules, a crosscut takes far more.
+- **The friction of a sliding body just past its hold is a little low (found 2026-12-21).** A crate pushed 0.05 m/s² past its friction slides 13.4 cm in 2 s instead of 10 (42 instead of 40 cm at 0.2 m/s²).
+
 | What | Why deferred | Improves | Size | Recorded in |
 |---|---|---|---|---|
 | **Radiation between many surfaces**: pairwise only, no radiosity network | Pairwise was enough for the sandbox scenes | R | Medium | ADR-0010 |
@@ -301,6 +304,8 @@ in staging runs, so formation under player hands only is unproven in the test.
 | **Friction on stale normal forces**: the lag's cap of three refreshes leaves 19 % of the rock pile's steps (3 % of the stacks') ending with some contact's friction on a normal force more than 5 % off its own | Refreshing until consistent costs the pile 27 % more iterations; following λ every iterate (ADR-0017, C) fixes most of it at no cost in iterations but worse worst steps. To be fixed with the speed it costs | R | Medium | ADR-0017 (Measured) |
 
 ## Solvers and performance
+
+- **Rooting trees near the player is close to the tick's budget (measured 2026-12-21).** `materialisation_tick_budget_200_tree_stand`: worst tick 4.6-5.0 ms of 5 on a quiet machine (four runs), 5.2-5.6 ms with other work running. It needs a real saving, not a wider bound.
 
 | What | Why deferred | Improves | Size | Recorded in |
 |---|---|---|---|---|

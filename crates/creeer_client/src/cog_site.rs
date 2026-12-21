@@ -27,7 +27,18 @@ const STAND: f64 = 0.625;
 pub fn view() -> Result<(PlanetView, CogSite), String> {
     let data = crate::content::data();
     let terrain = load_terrain(&data, crate::planet_net::PLANET)?;
-    let (mut world, site) = cog_world(terrain);
+    let (world, site) = cog_world(terrain);
+    start_at_bench(world, site)
+}
+
+/// A game in `world`, the player at the front of its bench.
+///
+/// # Errors
+/// If the world cannot be hosted.
+pub(crate) fn start_at_bench(
+    mut world: creeer_server::ServerWorld,
+    site: CogSite,
+) -> Result<(PlanetView, CogSite), String> {
     world.prepare_workpiece(site.slab)?;
     // The player starts at the bench's front, ready for hand work (staging: avatars appear
     // at `set_spawn` from now on, as a scene played elsewhere than the spawn does).
