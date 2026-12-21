@@ -193,9 +193,9 @@ mod grip_told;
 mod grip_told_tests;
 mod hands;
 mod heat_live;
+mod heat_live_board;
 mod heat_live_enclosure;
 mod heat_live_form;
-mod heat_live_board;
 mod heat_live_shaft;
 #[cfg(test)]
 mod heat_live_tests;

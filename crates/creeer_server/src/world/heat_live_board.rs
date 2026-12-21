@@ -1,4 +1,3 @@
-
 //! A chamber board's matter, from either registry (G3.2 live hinge
 //! boards): a loose solid in `solids.bodies`, or a single-part built
 //! structure's `PartSolid` in `building.part_solids`. The view carries
@@ -13,8 +12,8 @@
 //! start node, then node-0 local by the node-0 turn.
 
 use super::*;
-use creeer_sim::chamber::form::measure_board;
 use creeer_sim::chamber::Station;
+use creeer_sim::chamber::form::measure_board;
 
 /// One board's measured matter in its body's node-0 local frame.
 pub(super) struct BoardView {
@@ -53,12 +52,8 @@ impl ServerWorld {
         let i = self.index(id)?;
         let s = &self.world.bodies[i].structure;
         let chain = super::building_cut::part_chain(s, &part.elements);
-        let Some(link) = chain.first() else {
-            return None;
-        };
-        let Some(frame) = s.member_frame(link.e) else {
-            return None;
-        };
+        let link = chain.first()?;
+        let frame = s.member_frame(link.e)?;
         let (pa, pb) = (s.position[frame.a], s.position[frame.b]);
         let chord = (pb - pa).normalize_or(DVec3::Z);
         // PartSolid local axes as world columns: +X section y, +Y
