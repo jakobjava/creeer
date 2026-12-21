@@ -63,6 +63,20 @@ pub(super) struct Castings {
 }
 
 impl ServerWorld {
+    /// Whether `id` is a hollow mould piece currently holding a molten pool
+    /// (or cached freeze node), so `lay_resting` never removes it from play.
+    pub(super) fn casting_member(&self, id: EntityId) -> bool {
+        self.casts.entries.contains_key(&id)
+            || self.items.bodies.get(&id).is_some_and(|item| {
+                let Item::Piece(piece, inside) = item else {
+                    return false;
+                };
+                piece.inside().is_some()
+                    && pool_bulk(inside)
+                        .is_some_and(|b| b.mass > 0.0 && b.phase_fraction_solid < 1.0)
+            })
+    }
+
     /// One 10 Hz mould-pool step beside the hot-site tick (called from
     /// `step.rs` in the same every-sixth-tick island). Discovers mould
     /// pools, steps their freeze nodes, writes pools back, and births

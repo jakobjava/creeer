@@ -79,6 +79,7 @@ impl ServerWorld {
                     && !self.bind_involves(**id)
                     && !self.chamber_matter(**id)
                     && !self.hot_site_member(**id)
+                    && !self.casting_member(**id)
             })
             .map(|(id, _)| *id)
             .collect();

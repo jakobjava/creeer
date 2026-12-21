@@ -4,9 +4,9 @@
 //! between them where they touch, at nodes put into their members there.
 
 use super::building::Built;
-use super::building_part_solid::{log_form, piece_profile};
+use super::building_part_solid::{piece_profile, solid_part_profile};
 use super::*;
-use creeer_building::assembly::{Motion, Part, Profile, assemble};
+use creeer_building::assembly::{Motion, Part, assemble};
 use creeer_building::fasteners::{Fastener, side};
 use creeer_building::law::Placement;
 use creeer_physics::structure::{ImplicitSolver, Scheme, statics};
@@ -82,29 +82,17 @@ impl ServerWorld {
             if self.trees.hinged.contains(&id) || joined {
                 return Err("it is still joined to the tree".into());
             }
-            let first = solid.pith.first().copied().unwrap_or(DVec3::ZERO);
-            let last = solid.pith.last().copied().unwrap_or(DVec3::Z);
-            let diam = |at: DVec3| -> f64 {
-                solid
-                    .slice_section(at, DVec3::Z)
-                    .map_or(0.05, |sec| 2.0 * (sec.area / std::f64::consts::PI).sqrt())
-            };
-            let (d0, d1) = (diam(first), diam(last));
             let wood = solid.material.clone();
-            let length = (last - first).length();
-            let form = log_form(0.25 * (d0 + d1), length);
-            let log = Item::Piece(
-                Piece::solid(&wood, self.wood_density(&wood)?, form),
-                Vec::new(),
-            );
-            let profile = Profile::Round { start: d0, end: d1 };
+            let (first, last, up_local, profile, form) = solid_part_profile(&solid)?;
+            let part_item =
+                Item::Piece(Piece::solid(&wood, self.wood_density(&wood)?, form), vec![]);
             (
                 centre + turn * first,
                 centre + turn * last,
-                turn * DVec3::X,
+                turn * up_local,
                 profile,
                 wood,
-                log,
+                part_item,
             )
         } else {
             return Err("it is no part to build with".into());
