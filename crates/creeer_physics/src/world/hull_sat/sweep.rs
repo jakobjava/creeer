@@ -9,8 +9,18 @@ pub(in crate::world) fn with_sweep(
     margin: f64,
     sweep: Option<&Sweep>,
 ) -> Vec<RawContact> {
-    let margin = sweep.map_or(margin, |s| {
-        margin.min(s.reach(
+    crate::world::scratch::with(|s| with_sweep_inner((pose_a, a), (pose_b, b), margin, sweep, s))
+}
+
+pub(in crate::world) fn with_sweep_inner(
+    (pose_a, a): (Pose, &Hull),
+    (pose_b, b): (Pose, &Hull),
+    margin: f64,
+    sweep: Option<&Sweep>,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
+    let margin = sweep.map_or(margin, |sv| {
+        margin.min(sv.reach(
             pose_b.position - pose_a.position,
             a.bounding_radius(),
             b.bounding_radius(),
@@ -22,19 +32,21 @@ pub(in crate::world) fn with_sweep(
             &Placed::new(b, pose_b),
             margin,
             sweep,
+            s,
         );
     }
     let mut out = Vec::new();
-    let right: Vec<_> = b.surfaces().map(|s| (s, s.bounds(pose_b))).collect();
+    let right: Vec<_> = b.surfaces().map(|sv| (sv, sv.bounds(pose_b))).collect();
     for left in a.surfaces() {
         let (lo, hi) = left.bounds(pose_a);
-        for &(s, (min, max)) in &right {
+        for &(sv, (min, max)) in &right {
             if (lo - max).max(min - hi).max_element() <= margin {
                 let raw = contacts(
                     &Placed::place(left, pose_a),
-                    &Placed::place(s, pose_b),
+                    &Placed::place(sv, pose_b),
                     margin,
                     sweep,
+                    s,
                 );
                 out.extend(raw);
             }
@@ -142,8 +154,20 @@ pub(in crate::world) fn with_sweep_cached<'a>(
     margin: f64,
     sweep: Option<&Sweep>,
 ) -> Vec<RawContact> {
-    let margin = sweep.map_or(margin, |s| {
-        margin.min(s.reach(
+    crate::world::scratch::with(|s| with_sweep_cached_inner(a, b, ra, rb, margin, sweep, s))
+}
+
+pub(in crate::world) fn with_sweep_cached_inner<'a>(
+    a: &[SurfCache<'a>],
+    b: &[SurfCache<'a>],
+    ra: f64,
+    rb: f64,
+    margin: f64,
+    sweep: Option<&Sweep>,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
+    let margin = sweep.map_or(margin, |sv| {
+        margin.min(sv.reach(
             b[0].placed.pose.position - a[0].placed.pose.position,
             ra,
             rb,
@@ -151,18 +175,18 @@ pub(in crate::world) fn with_sweep_cached<'a>(
     });
     let single_outer = |c: &[SurfCache<'a>]| c.len() == 1 && matches!(c[0].surf, Surface::Outer(_));
     if single_outer(a) && single_outer(b) {
-        return contacts(&a[0].placed, &b[0].placed, margin, sweep);
+        return contacts(&a[0].placed, &b[0].placed, margin, sweep, s);
     }
     let mut out = Vec::new();
     let right: Vec<&SurfCache<'a>> = b.iter().collect();
     for left in a {
-        for s in &right {
-            if (left.bounds.0 - s.bounds.1)
-                .max(s.bounds.0 - left.bounds.1)
+        for sv in &right {
+            if (left.bounds.0 - sv.bounds.1)
+                .max(sv.bounds.0 - left.bounds.1)
                 .max_element()
                 <= margin
             {
-                let raw = contacts(&left.placed, &s.placed, margin, sweep);
+                let raw = contacts(&left.placed, &sv.placed, margin, sweep, s);
                 out.extend(raw);
             }
         }

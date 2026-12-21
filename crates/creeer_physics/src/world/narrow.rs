@@ -6,15 +6,24 @@
 
 use super::contact::law::FACING;
 use super::hull::Hull;
-use super::hull_narrow::{hull_plane, sphere_hull};
-use super::hull_sat::hull_hull;
-use super::sat::box_box;
+use super::hull_narrow::{hull_plane_inner, sphere_hull_inner};
+use super::hull_sat::hull_hull_inner;
+use super::sat::box_box_inner;
 use super::shape::{Domain, Follows, PatchVertex, Pose, RawContact, Shape, StaticShape};
 use super::surface::Feature;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// Contacts of shape `a` with shape `b` (normal from b to a).
 pub fn shapes(a: (Pose, &Shape), b: (Pose, &Shape), margin: f64) -> Vec<RawContact> {
+    crate::world::scratch::with(|s| shapes_inner(a, b, margin, s))
+}
+
+pub(super) fn shapes_inner(
+    a: (Pose, &Shape),
+    b: (Pose, &Shape),
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
     match (a.1, b.1) {
         (Shape::Sphere { radius: ra }, Shape::Sphere { radius: rb }) => {
             let diff = a.0.position - b.0.position;
@@ -49,31 +58,40 @@ pub fn shapes(a: (Pose, &Shape), b: (Pose, &Shape), margin: f64) -> Vec<RawConta
                 .map(flip)
                 .collect()
         }
-        (Shape::Box { half: ha }, Shape::Box { half: hb }) => box_box(a.0, *ha, b.0, *hb, margin),
+        (Shape::Box { half: ha }, Shape::Box { half: hb }) => box_box_inner(a.0, *ha, b.0, *hb, margin, s),
         (Shape::Sphere { radius }, Shape::Hull(hull)) => {
-            sphere_hull(a.0.position, *radius, b.0, hull, margin)
+            sphere_hull_inner(a.0.position, *radius, b.0, hull, margin, s)
         }
         (Shape::Hull(hull), Shape::Sphere { radius }) => {
-            sphere_hull(b.0.position, *radius, a.0, hull, margin)
+            sphere_hull_inner(b.0.position, *radius, a.0, hull, margin, s)
                 .into_iter()
                 .map(flip)
                 .collect()
         }
-        (Shape::Hull(ha), Shape::Hull(hb)) => hull_hull(a.0, ha, b.0, hb, margin),
+        (Shape::Hull(ha), Shape::Hull(hb)) => hull_hull_inner(a.0, ha, b.0, hb, margin, s),
         // A box against a hull is a hull against a hull.
         (Shape::Hull(hull), Shape::Box { half }) => {
             let cuboid = Hull::cuboid_arc(*half);
-            hull_hull(a.0, hull, b.0, &cuboid, margin)
+            hull_hull_inner(a.0, hull, b.0, &cuboid, margin, s)
         }
         (Shape::Box { half }, Shape::Hull(hull)) => {
             let cuboid = Hull::cuboid_arc(*half);
-            hull_hull(a.0, &cuboid, b.0, hull, margin)
+            hull_hull_inner(a.0, &cuboid, b.0, hull, margin, s)
         }
     }
 }
 
 /// Contacts of shape `a` with fixed geometry.
 pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawContact> {
+    crate::world::scratch::with(|s| with_static_inner(a, b, margin, s))
+}
+
+pub(super) fn with_static_inner(
+    a: (Pose, &Shape),
+    b: &StaticShape,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
     match (b, a.1) {
         (StaticShape::Plane { normal, offset }, Shape::Sphere { radius }) => {
             let c = a.0.position;
@@ -94,10 +112,10 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
             )
         }
         (StaticShape::Plane { normal, offset }, Shape::Box { half }) => {
-            box_plane(a.0, *half, *normal, *offset, margin)
+            box_plane_inner(a.0, *half, *normal, *offset, margin)
         }
         (StaticShape::Plane { normal, offset }, Shape::Hull(hull)) => {
-            hull_plane(a.0, hull, *normal, *offset, margin)
+            hull_plane_inner(a.0, hull, *normal, *offset, margin, s)
         }
         (
             StaticShape::Box {
@@ -106,10 +124,11 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
                 half,
             },
             _,
-        ) => shapes(
+        ) => shapes_inner(
             a,
             (pose(*center, *rotation), &Shape::Box { half: *half }),
             margin,
+            s,
         ),
         (
             StaticShape::Cylinder {
@@ -119,7 +138,7 @@ pub fn with_static(a: (Pose, &Shape), b: &StaticShape, margin: f64) -> Vec<RawCo
                 length,
             },
             _,
-        ) => cylinder_static(a, *center, *rotation, *radius, *length, margin),
+        ) => cylinder_static_inner(a, *center, *rotation, *radius, *length, margin, s),
     }
 }
 
@@ -137,6 +156,18 @@ fn cylinder_static(
     length: f64,
     margin: f64,
 ) -> Vec<RawContact> {
+    crate::world::scratch::with(|s| cylinder_static_inner(a, center, rotation, radius, length, margin, s))
+}
+
+fn cylinder_static_inner(
+    a: (Pose, &Shape),
+    center: DVec3,
+    rotation: DQuat,
+    radius: f64,
+    length: f64,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
     let axis = rotation * DVec3::Z;
     let half = 0.5 * length;
     let on_cylinder = |p: DVec3| -> DVec3 {
@@ -151,7 +182,7 @@ fn cylinder_static(
         };
         center + axis * axial + clamped
     };
-    let on_shape = |p: DVec3| -> (DVec3, Feature) {
+    let mut on_shape = |p: DVec3| -> (DVec3, Feature) {
         match a.1 {
             Shape::Sphere { radius } => {
                 let d = p - a.0.position;
@@ -167,7 +198,7 @@ fn cylinder_static(
                 (point, feature)
             }
             Shape::Hull(hull) => {
-                let (point, _, feature) = super::hull_narrow::closest_on_hull(p, a.0, hull);
+                let (point, _, feature) = super::hull_narrow::closest_on_hull_inner(p, a.0, hull, s);
                 (point, feature)
             }
         }
@@ -238,6 +269,16 @@ fn cylinder_static(
 /// faces turned down are the box's underside, each counted with its area seen along the
 /// normal, so the pressure is integrated over the box's whole footprint.
 pub fn box_plane(
+    pose: Pose,
+    half: DVec3,
+    normal: DVec3,
+    offset: f64,
+    margin: f64,
+) -> Vec<RawContact> {
+    box_plane_inner(pose, half, normal, offset, margin)
+}
+
+fn box_plane_inner(
     pose: Pose,
     half: DVec3,
     normal: DVec3,

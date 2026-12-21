@@ -60,12 +60,19 @@ impl<'a> Placed<'a> {
 
     /// The corners of face `f`, in order around it.
     pub fn ring(&self, f: usize) -> Vec<DVec3> {
-        self.surface
-            .face(f)
-            .1
-            .iter()
-            .map(|&i| self.vertices[i])
-            .collect()
+        let mut out = Vec::new();
+        self.ring_into(f, &mut out);
+        out
+    }
+
+    /// As [`Self::ring`], filling `out` (reused scratch: the pair loop asks for a face's
+    /// corners per candidate face per pair).
+    pub fn ring_into(&self, f: usize, out: &mut Vec<DVec3>) {
+        out.clear();
+        out.reserve(self.surface.face(f).1.len());
+        for &i in self.surface.face(f).1 {
+            out.push(self.vertices[i]);
+        }
     }
 
     /// The rectangle of face `f` (`hull::Face::rectangle`), in order around it.
@@ -123,18 +130,23 @@ pub(super) fn rectangle(ring: &[DVec3], normal: DVec3) -> [DVec3; 4] {
 
 /// `polygon` (in the plane of `rectangle`) in the rectangle's coordinates.
 pub(super) fn domain(rectangle: &[DVec3; 4], polygon: &[DVec3]) -> Domain {
-    let (u, v) = (rectangle[1] - rectangle[0], rectangle[3] - rectangle[0]);
-    let points: Vec<[f64; 2]> = polygon
-        .iter()
-        .map(|&p| {
-            let d = p - rectangle[0];
-            [
-                (d.dot(u) / u.length_squared()).clamp(0.0, 1.0),
-                (d.dot(v) / v.length_squared()).clamp(0.0, 1.0),
-            ]
-        })
-        .collect();
+    let mut points = Vec::new();
+    domain_into(rectangle, polygon, &mut points);
     Domain::part(&points)
+}
+
+/// As [`domain`], filling `points` (reused scratch: per patch per pair).
+pub(super) fn domain_into(rectangle: &[DVec3; 4], polygon: &[DVec3], points: &mut Vec<[f64; 2]>) {
+    let (u, v) = (rectangle[1] - rectangle[0], rectangle[3] - rectangle[0]);
+    points.clear();
+    points.reserve(polygon.len());
+    for &p in polygon {
+        let d = p - rectangle[0];
+        points.push([
+            (d.dot(u) / u.length_squared()).clamp(0.0, 1.0),
+            (d.dot(v) / v.length_squared()).clamp(0.0, 1.0),
+        ]);
+    }
 }
 
 /// The four contacts of a patch: the rectangle's corners on body A (`corner_on_a`) or B, each
@@ -186,18 +198,31 @@ pub fn hull_plane(
     offset: f64,
     margin: f64,
 ) -> Vec<RawContact> {
+    crate::world::scratch::with(|s| hull_plane_inner(pose, hull, normal, offset, margin, s))
+}
+
+pub(in crate::world) fn hull_plane_inner(
+    pose: Pose,
+    hull: &Hull,
+    normal: DVec3,
+    offset: f64,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
     let placed = Placed::new(hull, pose);
     let mut out = Vec::new();
     for f in 0..hull.faces().len() {
         if placed.normals[f].dot(normal) >= -FACING {
             continue;
         }
-        let ring = placed.ring(f);
+        placed.ring_into(f, &mut s.ring);
+        let ring = &s.ring[..];
         if ring.iter().all(|&v| normal.dot(v) - offset >= margin) {
             continue;
         }
         let rectangle = placed.rectangle(f);
-        let domain = domain(&rectangle, &ring);
+        domain_into(&rectangle, ring, &mut s.points);
+        let domain = Domain::part(&s.points[..]);
         out.extend(patch(
             &rectangle,
             &domain,
@@ -212,7 +237,18 @@ pub fn hull_plane(
 /// A ball (centre `c`, A) against a hull: the hull's closest point, or, from inside, the
 /// nearest face. The hull touches with a face, an edge or a corner.
 pub fn sphere_hull(c: DVec3, radius: f64, pose: Pose, hull: &Hull, margin: f64) -> Vec<RawContact> {
-    let (point_b, normal, feature) = closest_on_hull(c, pose, hull);
+    crate::world::scratch::with(|s| sphere_hull_inner(c, radius, pose, hull, margin, s))
+}
+
+pub(in crate::world) fn sphere_hull_inner(
+    c: DVec3,
+    radius: f64,
+    pose: Pose,
+    hull: &Hull,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
+    let (point_b, normal, feature) = closest_on_hull_inner(c, pose, hull, s);
     let contact = RawContact {
         point_a: c,
         point_b,
@@ -236,20 +272,33 @@ pub fn sphere_hull(c: DVec3, radius: f64, pose: Pose, hull: &Hull, margin: f64) 
 /// the normal there towards `c` (out of the hull); and the feature it lies on. Worked out in
 /// the hull's own frame (no placed copy: it is measured at every evaluation of a step).
 pub(super) fn closest_on_hull(c: DVec3, pose: Pose, hull: &Hull) -> (DVec3, DVec3, Feature) {
+    crate::world::scratch::with(|s| closest_on_hull_inner(c, pose, hull, s))
+}
+
+pub(super) fn closest_on_hull_inner(
+    c: DVec3,
+    pose: Pose,
+    hull: &Hull,
+    s: &mut crate::world::scratch::Scratch,
+) -> (DVec3, DVec3, Feature) {
     let r = DMat3::from_quat(pose.rotation);
     let local = r.transpose() * (c - pose.position);
-    let (_, point, normal, feature) = nearest_surface(local, hull);
+    let (_, point, normal, feature) = nearest_surface(local, hull, &mut s.ring);
     (pose.position + r * point, r * normal, feature)
 }
 
-pub(super) fn nearest_surface(local: DVec3, hull: &Hull) -> (f64, DVec3, DVec3, Feature) {
+pub(super) fn nearest_surface(
+    local: DVec3,
+    hull: &Hull,
+    ring: &mut Vec<DVec3>,
+) -> (f64, DVec3, DVec3, Feature) {
     hull.surfaces()
-        .map(|s| closest(local + s.origin(), s))
+        .map(|s| closest(local + s.origin(), s, ring))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .expect("nonempty surface")
 }
 
-fn closest(local: DVec3, surface: Surface<'_>) -> (f64, DVec3, DVec3, Feature) {
+fn closest(local: DVec3, surface: Surface<'_>, ring: &mut Vec<DVec3>) -> (f64, DVec3, DVec3, Feature) {
     let distance = |f: usize| {
         let (n, d) = surface.plane(f);
         n.dot(local) - d
@@ -267,8 +316,10 @@ fn closest(local: DVec3, surface: Surface<'_>) -> (f64, DVec3, DVec3, Feature) {
         let mut best = (f64::INFINITY, DVec3::ZERO, Feature::Face);
         for f in (0..surface.len()).filter(|&f| distance(f) > 0.0) {
             let (n, indices) = surface.face(f);
-            let ring: Vec<_> = indices.iter().map(|&i| surface.vertices()[i]).collect();
-            let (point, feature) = closest_on_face(&ring, n, local);
+            ring.clear();
+            ring.reserve(indices.len());
+            ring.extend(indices.iter().map(|&i| surface.vertices()[i]));
+            let (point, feature) = closest_on_face(&ring[..], n, local);
             let d = (local - point).length_squared();
             if d < best.0 {
                 best = (d, point, feature);

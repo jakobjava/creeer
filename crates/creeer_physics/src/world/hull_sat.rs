@@ -12,20 +12,32 @@
 
 use super::contact::law::FACING;
 use super::hull::Hull;
-use super::hull_narrow::{Placed, domain, patch};
+use super::hull_narrow::{Placed, domain_into, patch};
 use super::sat::{ACROSS, BIAS, closest_points};
-use super::shape::{Follows, Pose, RawContact};
+use super::scratch::{EdgeBits, Scratch};
+use super::shape::{Domain, Follows, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::DVec3;
 mod sweep;
-pub(super) use sweep::{Sweep, surf_caches, with_sweep, with_sweep_cached};
+pub(super) use sweep::{Sweep, surf_caches, with_sweep, with_sweep_cached, with_sweep_inner};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
 pub fn hull_hull(pose_a: Pose, a: &Hull, pose_b: Pose, b: &Hull, margin: f64) -> Vec<RawContact> {
-    with_sweep((pose_a, a), (pose_b, b), margin, None)
+    crate::world::scratch::with(|s| hull_hull_inner(pose_a, a, pose_b, b, margin, s))
 }
 
-fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) -> Vec<RawContact> {
+pub(in crate::world) fn hull_hull_inner(
+    pose_a: Pose,
+    a: &Hull,
+    pose_b: Pose,
+    b: &Hull,
+    margin: f64,
+    s: &mut crate::world::scratch::Scratch,
+) -> Vec<RawContact> {
+    with_sweep_inner((pose_a, a), (pose_b, b), margin, None, s)
+}
+
+fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>, s: &mut Scratch) -> Vec<RawContact> {
     let (separation_a, face_a) = face_query(a, b);
     if separation_a > margin {
         return Vec::new();
@@ -44,7 +56,7 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
             return Vec::new();
         }
     }
-    let edges = edge_query(a, b);
+    let edges = edge_query(a, b, s);
     if edges.is_some_and(|(separation, ..)| separation > margin) {
         return Vec::new();
     }
@@ -53,7 +65,7 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
     // face's patch whichever axis the test would take, so the contact does not change with it.
     if let Some((separation, i, j, axis)) = edges
         && separation > face - BIAS
-        && let Some(patch) = edge_on_face(a, (i, j), b, (separation, axis), margin)
+        && let Some(patch) = edge_on_face(a, (i, j), b, (separation, axis), margin, s)
     {
         return patch;
     }
@@ -82,13 +94,13 @@ fn contacts(a: &Placed<'_>, b: &Placed<'_>, margin: f64, sweep: Option<&Sweep>) 
         }];
     }
     let pressing = if separation_a >= separation_b {
-        pressing(a, face_a, b, &[], margin).map(|p| (p, true))
+        pressing(a, face_a, b, &[], margin, s).map(|p| (p, true))
     } else {
-        pressing(b, face_b, a, &[], margin).map(|p| (p, false))
+        pressing(b, face_b, a, &[], margin, s).map(|p| (p, false))
     };
     pressing.map_or_else(Vec::new, |(p, reference_is_a)| {
         let (reference, incident) = if reference_is_a { (a, b) } else { (b, a) };
-        clip_flat(reference, incident, &p, reference_is_a, margin)
+        clip_flat(reference, incident, &p, reference_is_a, margin, s)
     })
 }
 
@@ -110,13 +122,14 @@ fn edge_on_face(
     b: &Placed<'_>,
     (separation, axis): (f64, DVec3),
     margin: f64,
+    s: &mut Scratch,
 ) -> Option<Vec<RawContact>> {
     let beside = |p: &Placed<'_>, e: usize| p.edges()[e].faces;
     let mut best: Option<(f64, Pressing, bool)> = None;
     for (reference, edge, incident, other, is_a) in [(a, i, b, j, true), (b, j, a, i, false)] {
         // The face beside one edge, pressed by a face beside the edge lying across it.
         for f in beside(reference, edge) {
-            let Some(p) = pressing(reference, f, incident, &beside(incident, other), margin) else {
+            let Some(p) = pressing(reference, f, incident, &beside(incident, other), margin, s) else {
                 continue;
             };
             // As deep as the edges, and of those the face the other edge lies flattest
@@ -134,7 +147,7 @@ fn edge_on_face(
     }
     let (_, p, reference_is_a) = best?;
     let (reference, incident) = if reference_is_a { (a, b) } else { (b, a) };
-    Some(clip_flat(reference, incident, &p, reference_is_a, margin))
+    Some(clip_flat(reference, incident, &p, reference_is_a, margin, s))
 }
 
 /// The patch of `pressing` and of the reference hull's other faces in its plane (within
@@ -155,15 +168,16 @@ fn clip_flat(
     pressing_face: &Pressing,
     reference_is_a: bool,
     margin: f64,
+    s: &mut Scratch,
 ) -> Vec<RawContact> {
-    let mut contacts = clip(reference, incident, pressing_face, reference_is_a);
+    let mut contacts = clip(reference, incident, pressing_face, reference_is_a, s);
     let normal = reference.normals[pressing_face.face];
     for (g, n) in reference.normals.iter().enumerate() {
         if g == pressing_face.face || n.dot(normal) < ACROSS {
             continue;
         }
-        if let Some(p) = pressing(reference, g, incident, &[pressing_face.incident], margin) {
-            contacts.extend(clip(reference, incident, &p, reference_is_a));
+        if let Some(p) = pressing(reference, g, incident, &[pressing_face.incident], margin, s) {
+            contacts.extend(clip(reference, incident, &p, reference_is_a, s));
         }
     }
     contacts
@@ -188,30 +202,29 @@ fn face_query(reference: &Placed<'_>, other: &Placed<'_>) -> (f64, usize) {
 /// The largest separation along the cross product of an edge of `a` and an edge of `b` that
 /// can touch (their arcs on the Gauss map cross): (separation, edge of a, edge of b, axis
 /// pointing out of a).
-fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec3)> {
+fn edge_query(a: &Placed<'_>, b: &Placed<'_>, s: &mut Scratch) -> Option<(f64, usize, usize, DVec3)> {
     let centre = a.inside();
     // Each edge's own quantities, taken once: the outer loop used to rebuild the
     // inner edge's direction and both Gauss-map crosses for every pair, so a
     // many-faced pair paid edges² crosses where edges suffice. The values are
     // the same ones, computed the same way; only the repetition is gone.
-    type EdgeBits = (DVec3, DVec3, DVec3, DVec3, DVec3, f64);
-    let bits = |p: &Placed<'_>, mirror: bool| -> Vec<EdgeBits> {
-        p.edges()
-            .iter()
-            .map(|e| {
-                let (pa, qa) = (p.vertices[e.ends[0]], p.vertices[e.ends[1]]);
-                let (f1, f2) = (p.normals[e.faces[0]], p.normals[e.faces[1]]);
-                // B's Gauss map is mirrored: the Minkowski difference A − B.
-                let (n1, n2) = if mirror { (-f1, -f2) } else { (f1, f2) };
-                let d = qa - pa;
-                (pa, d, n1, n2, n2.cross(n1), d.length())
-            })
-            .collect()
+    let bits = |p: &Placed<'_>, mirror: bool, out: &mut Vec<EdgeBits>| {
+        out.clear();
+        out.reserve(p.edges().len());
+        for e in p.edges().iter() {
+            let (pa, qa) = (p.vertices[e.ends[0]], p.vertices[e.ends[1]]);
+            let (f1, f2) = (p.normals[e.faces[0]], p.normals[e.faces[1]]);
+            // B's Gauss map is mirrored: the Minkowski difference A − B.
+            let (n1, n2) = if mirror { (-f1, -f2) } else { (f1, f2) };
+            let d = qa - pa;
+            out.push((pa, d, n1, n2, n2.cross(n1), d.length()));
+        }
     };
-    let (edges_a, edges_b) = (bits(a, false), bits(b, true));
+    bits(a, false, &mut s.edges[0]);
+    bits(b, true, &mut s.edges[1]);
     let mut best: Option<(f64, usize, usize, DVec3)> = None;
-    for (i, &(pa, da, u1, u2, a_cross, len_a)) in edges_a.iter().enumerate() {
-        for (j, &(pb, db, w1, w2, dxc, len_b)) in edges_b.iter().enumerate() {
+    for (i, &(pa, da, u1, u2, a_cross, len_a)) in s.edges[0].iter().enumerate() {
+        for (j, &(pb, db, w1, w2, dxc, len_b)) in s.edges[1].iter().enumerate() {
             // The Gauss-map arcs cross (the Minkowski-face test), each sign
             // tested as soon as its products are known; a failed sign is the
             // same refusal the combined test gave.
@@ -246,7 +259,8 @@ fn edge_query(a: &Placed<'_>, b: &Placed<'_>) -> Option<(f64, usize, usize, DVec
 
 /// A face of the reference hull, the incident hull's face that presses on it, and the part
 /// of that face over it.
-struct Pressing {
+#[derive(Clone)]
+pub(super) struct Pressing {
     /// The reference face.
     face: usize,
     /// The incident face.
@@ -275,31 +289,44 @@ fn pressing(
     incident: &Placed<'_>,
     among: &[usize],
     margin: f64,
+    s: &mut Scratch,
 ) -> Option<Pressing> {
     let (normal, offset) = (reference.normals[f], reference.offsets[f]);
     let depth = |p: DVec3| normal.dot(p) - offset;
     let facing = |g: usize| incident.normals[g].dot(normal);
-    let mut order: Vec<usize> = if among.is_empty() {
-        (0..incident.normals.len()).collect()
+    let order = &mut s.order;
+    order.clear();
+    if among.is_empty() {
+        order.extend(0..incident.normals.len());
     } else {
-        among.to_vec()
-    };
+        order.extend(among.iter().copied());
+    }
     order.sort_by(|&x, &y| facing(x).total_cmp(&facing(y)));
-    let ring = reference.ring(f);
-    let mut found: Vec<Pressing> = Vec::new();
+    reference.ring_into(f, &mut s.ring);
+    let ring = &s.ring[..];
+    let found = &mut s.found;
+    found.clear();
     for (k, &opposed) in order.iter().enumerate() {
         let first = k == 0 && among.is_empty();
         if !first && facing(opposed) >= -FACING {
             break;
         }
-        let mut polygon = incident.ring(opposed);
+        incident.ring_into(opposed, &mut s.poly0);
+        let mut src_is_poly0 = true;
         for k in 0..ring.len() {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
             // The side plane through edge p–q, normal out of the face (rings run
             // counter-clockwise seen from outside).
             let side = (q - p).cross(normal).normalize();
-            polygon = clip_by(&polygon, |v| side.dot(v - p));
+            let dist = |v: DVec3| side.dot(v - p);
+            if src_is_poly0 {
+                clip_by_into(&s.poly0[..], dist, &mut s.poly1);
+            } else {
+                clip_by_into(&s.poly1[..], dist, &mut s.poly0);
+            }
+            src_is_poly0 = !src_is_poly0;
         }
+        let polygon = if src_is_poly0 { &mut s.poly0 } else { &mut s.poly1 };
         polygon.dedup_by(|x, y| (*x - *y).length() < 1e-9);
         if polygon.len() > 1 && (polygon[0] - polygon[polygon.len() - 1]).length() < 1e-9 {
             polygon.pop();
@@ -312,7 +339,7 @@ fn pressing(
             found.push(Pressing {
                 face: f,
                 incident: opposed,
-                polygon,
+                polygon: polygon.clone(),
                 separation,
             });
         }
@@ -321,7 +348,10 @@ fn pressing(
         .iter()
         .map(|p| p.separation)
         .fold(f64::INFINITY, f64::min);
-    found.into_iter().find(|p| p.separation <= deepest + BIAS)
+    found
+        .iter()
+        .find(|p| p.separation <= deepest + BIAS)
+        .cloned()
 }
 
 /// The patch of `pressing`: its corners on the incident hull. `reference_is_a` says which
@@ -331,12 +361,14 @@ fn clip(
     incident: &Placed<'_>,
     pressing: &Pressing,
     reference_is_a: bool,
+    s: &mut Scratch,
 ) -> Vec<RawContact> {
     let f = pressing.face;
     let (normal, offset) = (reference.normals[f], reference.offsets[f]);
     let depth = |p: DVec3| normal.dot(p) - offset;
     let rectangle = incident.rectangle(pressing.incident);
-    let domain = domain(&rectangle, &pressing.polygon);
+    domain_into(&rectangle, &pressing.polygon, &mut s.points);
+    let domain = Domain::part(&s.points[..]);
     // The normal from B to A.
     let along = if reference_is_a { -normal } else { normal };
     let follows = if reference_is_a {
@@ -354,8 +386,9 @@ fn clip(
 }
 
 /// `polygon` without the part where `distance` is positive.
-fn clip_by(polygon: &[DVec3], distance: impl Fn(DVec3) -> f64) -> Vec<DVec3> {
-    let mut clipped = Vec::with_capacity(polygon.len() + 1);
+fn clip_by_into(polygon: &[DVec3], distance: impl Fn(DVec3) -> f64, clipped: &mut Vec<DVec3>) {
+    clipped.clear();
+    clipped.reserve(polygon.len() + 1);
     for m in 0..polygon.len() {
         let (u, w) = (polygon[m], polygon[(m + 1) % polygon.len()]);
         let (du, dw) = (distance(u), distance(w));
@@ -366,5 +399,4 @@ fn clip_by(polygon: &[DVec3], distance: impl Fn(DVec3) -> f64) -> Vec<DVec3> {
             clipped.push(u + (w - u) * (du / (du - dw)));
         }
     }
-    clipped
 }

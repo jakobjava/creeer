@@ -14,6 +14,7 @@ pub mod contact;
 mod crush_tests;
 mod detect;
 pub mod frame;
+mod scratch;
 mod friction;
 #[cfg(test)]
 mod friction_heat_tests;
