@@ -13,6 +13,8 @@ pub mod contact;
 #[cfg(test)]
 mod crush_tests;
 mod detect;
+#[cfg(test)]
+mod detect_cull_tests;
 pub mod frame;
 mod friction;
 #[cfg(test)]
@@ -67,6 +69,8 @@ mod save;
 mod scratch;
 mod segment;
 pub mod shape;
+mod shape_bvh;
+mod shape_cull;
 mod sleep;
 #[cfg(test)]
 mod step_perf_tests;

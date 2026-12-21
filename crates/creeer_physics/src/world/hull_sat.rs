@@ -19,7 +19,9 @@ use super::shape::{Follows, Pose, RawContact};
 use super::surface::Feature;
 use creeer_math::glam::DVec3;
 mod sweep;
-pub(super) use sweep::{Sweep, surf_caches, with_sweep, with_sweep_cached, with_sweep_inner};
+pub(super) use sweep::{
+    Sweep, surf_caches_masked, with_sweep, with_sweep_cached, with_sweep_inner,
+};
 
 /// Contacts between hull A and hull B whose gap is below `margin`.
 /// Test entry (the pair loop goes through the inner path with scratch passed down).

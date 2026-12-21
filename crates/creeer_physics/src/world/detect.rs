@@ -1,8 +1,12 @@
-//! Finding contacts: sort and sweep over bounding balls, then exact shape pairs.
+//! Finding contacts: conservative body/shape AABB & BVH culling, then exact shape pairs.
 
 use super::anchor::SAME_BUMP;
-use super::ground::contacts_kept;
-use super::shape::{Pose, RawContact, Shape, StaticShape};
+use super::ground::contacts_kept_near;
+use super::shape::{Pose, RawContact, Shape};
+use super::shape_cull::{
+    BodySummary, BoxBounds, CullStats, MULTI_THRESHOLD, active_bodies, candidate_pairs, overlaps,
+    shape_bounds_and_ball, static_bounds,
+};
 use super::{World, narrow};
 use crate::structure::NodeId;
 use creeer_math::glam::DVec3;
@@ -21,100 +25,17 @@ pub(in crate::world) struct Item {
     pub shape: Shape,
     pub pose: Pose,
     /// Bounding radius plus the speculative margin.
-    reach: f64,
-    margin: f64,
-    /// A ball about the shape's middle in its node's frame (`ball`), for bodies on several nodes.
-    middle: (DVec3, f64),
-    /// The shape's world AABB (lo, hi; m): the midphase cull — a shape is only
-    /// narrowphase-tested where its box actually overlaps the other's (a
-    /// compound body's far-flung hulls have node-centred balls metres wide
-    /// but thin boxes of their own).
-    bounds: (DVec3, DVec3),
-}
-
-/// A shape's world AABB at `pose`.
-fn shape_bounds(shape: &Shape, pose: &Pose) -> (DVec3, DVec3) {
-    match shape {
-        Shape::Sphere { radius } => {
-            let r = DVec3::splat(*radius);
-            (pose.position - r, pose.position + r)
-        }
-        Shape::Box { half } => {
-            let m = creeer_math::glam::DMat3::from_quat(pose.rotation).abs();
-            let e = m * *half;
-            (pose.position - e, pose.position + e)
-        }
-        Shape::Hull(hull) => hull.vertices().iter().fold(
-            (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-            |(lo, hi), v| {
-                let p = pose.position + pose.rotation * *v;
-                (lo.min(p), hi.max(p))
-            },
-        ),
-    }
-}
-
-/// A fixed shape's world AABB (plane: none, it is never culled), for the
-/// statics midphase cull in `detect`.
-fn static_bounds(fixed: &StaticShape) -> Option<(DVec3, DVec3)> {
-    match fixed {
-        StaticShape::Plane { .. } => None,
-        StaticShape::Box {
-            center,
-            rotation,
-            half,
-        } => {
-            let e = creeer_math::glam::DMat3::from_quat(*rotation).abs() * *half;
-            Some((*center - e, *center + e))
-        }
-        StaticShape::Cylinder {
-            center,
-            rotation,
-            radius,
-            length,
-        } => {
-            // Axis extents: half length along the axis plus the disc's reach
-            // perpendicular to it, per world axis.
-            let axis = *rotation * DVec3::Z;
-            let e = axis.abs() * (0.5 * length)
-                + DVec3::new(
-                    (1.0 - axis.x * axis.x).max(0.0).sqrt(),
-                    (1.0 - axis.y * axis.y).max(0.0).sqrt(),
-                    (1.0 - axis.z * axis.z).max(0.0).sqrt(),
-                ) * radius;
-            Some((*center - e, *center + e))
-        }
-    }
-}
-
-/// Whether two AABBs overlap when grown by `margin` (m).
-fn overlaps(a: (DVec3, DVec3), b: (DVec3, DVec3), margin: f64) -> bool {
-    (a.0.x - margin <= b.1.x && b.0.x - margin <= a.1.x)
-        && (a.0.y - margin <= b.1.y && b.0.y - margin <= a.1.y)
-        && (a.0.z - margin <= b.1.z && b.0.z - margin <= a.1.z)
+    pub(super) reach: f64,
+    pub(super) margin: f64,
+    /// A ball about the shape's middle in its node's frame (`local_centre`, `local_radius`).
+    pub(super) middle: (DVec3, f64),
+    /// The shape's world AABB (lo, hi; m).
+    pub(super) bounds: (DVec3, DVec3),
 }
 
 /// How far apart (m) two shapes of one body lie in its rest shape at least, to meet each other
 /// (`World::meet_within`): a member's prisms on fastened nodes lie a few millimetres apart.
 const REST_APART: f64 = 0.01;
-
-/// A ball about a shape's middle, in its node's frame: centre and radius.
-fn ball(shape: &Shape) -> (DVec3, f64) {
-    match shape {
-        Shape::Hull(h) => {
-            let (lo, hi) = (h.vertices().iter()).fold(
-                (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
-                |(lo, hi), &v| (lo.min(v), hi.max(v)),
-            );
-            let centre = 0.5 * (lo + hi);
-            let radius = (h.vertices().iter())
-                .map(|&v| (v - centre).length())
-                .fold(0.0, f64::max);
-            (centre, radius)
-        }
-        _ => (DVec3::ZERO, shape.bounding_radius()),
-    }
-}
 
 impl World {
     /// Only a free rigid pair can use constant centre velocities and
@@ -163,24 +84,33 @@ impl World {
     }
 
     fn items(&self) -> Vec<Item> {
+        let keep = active_bodies(&self.bodies, |b| self.in_step(b), self.dt, SKIN);
         let mut items = Vec::new();
         for (b, body) in self.bodies.iter().enumerate() {
             // (A step restricted to some bodies meets no others: its groups were found
-            // closed against them at the step's start, `turn.rs`.)
-            if !self.in_step(b) {
+            // closed against them at the step's start, `turn.rs`; sleeping bodies with
+            // no awake body within reach cannot produce any contacts.)
+            if !keep[b] {
                 continue;
             }
             let s = &body.structure;
             // Shapes of a body on several nodes may meet each other (`meet_within`).
             let many = s.node_count() > 1;
+            let exact_ball = many || body.shapes.len() > 8;
             for (node, shape) in &body.shapes {
                 let node = *node;
                 let radius = shape.bounding_radius();
+                let pose = Pose {
+                    position: s.position[node],
+                    rotation: s.orientation[node],
+                };
+                // Single pass over vertices for both world AABB and local bounding ball.
+                let (bounds, middle) = shape_bounds_and_ball(shape, &pose, exact_ball);
                 // Exact rigid-body speed bound for shapes offset from their node
                 // on a large single-node compound body (>8 hulls, e.g. a crown):
                 // linear + ω × r_centre + |ω|·r_local avoids inflated margins.
                 let speed = if !many && body.shapes.len() > 8 {
-                    let (local_c, local_r) = ball(shape);
+                    let (local_c, local_r) = middle;
                     let world_c = s.orientation[node] * local_c;
                     (s.velocity[node] + s.angular_velocity[node].cross(world_c)).length()
                         + s.angular_velocity[node].length() * local_r
@@ -189,74 +119,119 @@ impl World {
                 };
                 // Far enough to meet anything this body could reach in this step, twice over.
                 let margin = SKIN + 2.0 * speed * self.dt;
-                let pose = Pose {
-                    position: s.position[node],
-                    rotation: s.orientation[node],
-                };
                 items.push(Item {
                     body: b,
                     node,
                     shape: shape.clone(),
-                    bounds: shape_bounds(shape, &pose),
+                    bounds,
                     pose,
                     reach: radius + margin,
                     margin,
-                    middle: if many {
-                        ball(shape)
-                    } else {
-                        (DVec3::ZERO, radius)
-                    },
+                    middle,
                 });
             }
         }
         items
     }
 
+    fn body_summaries(&self, items: &[Item], stats: &mut CullStats) -> Vec<BodySummary> {
+        let mut summaries: Vec<BodySummary> = (0..self.bodies.len())
+            .map(|_| BodySummary {
+                raw_union: (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)),
+                max_margin: 0.0,
+                shape_count: 0,
+                ground_near: true,
+            })
+            .collect();
+        for it in items {
+            let s = &mut summaries[it.body];
+            s.raw_union.0 = s.raw_union.0.min(it.bounds.0);
+            s.raw_union.1 = s.raw_union.1.max(it.bounds.1);
+            s.max_margin = s.max_margin.max(it.margin);
+            s.shape_count += 1;
+        }
+        if let Some(ground) = &self.ground {
+            for (b, s) in summaries.iter_mut().enumerate() {
+                if s.shape_count >= MULTI_THRESHOLD && !self.bodies[b].sleep.asleep {
+                    let bb = BoxBounds {
+                        lo: s.raw_union.0,
+                        hi: s.raw_union.1,
+                    };
+                    let near = super::ground::estimate(&**ground, bb.center())
+                        .is_some_and(|e| e * 0.5 <= bb.half_diag() + s.max_margin);
+                    s.ground_near = near;
+                    if !near {
+                        stats.ground_body_culled += s.shape_count;
+                    }
+                }
+            }
+        }
+        summaries
+    }
+
     /// Contacts at the start of the step, as (body A, node A, body and node B or fixed,
     /// geometry).
     pub(super) fn detect(&self) -> Vec<Found> {
+        self.detect_with_stats().0
+    }
+
+    /// Same as [`Self::detect`], also returning narrowphase/midphase cull counts.
+    pub(super) fn detect_with_stats(&self) -> (Vec<Found>, CullStats) {
+        let mut stats = CullStats::default();
         let mut items = self.items();
-        // Sort and sweep along x: only shapes whose x ranges overlap are compared.
+        // Sort and sweep order preserved for exact contact determinism.
         items.sort_by(|a, b| {
             (a.pose.position.x - a.reach)
                 .total_cmp(&(b.pose.position.x - b.reach))
                 .then(a.body.cmp(&b.body))
                 .then(a.node.cmp(&b.node))
         });
-        let mut found = Vec::new();
-        // Sleeping bodies need no contacts among themselves or with fixed geometry.
+        let summaries = self.body_summaries(&items, &mut stats);
         let asleep = |body: usize| self.bodies[body].sleep.asleep;
-        // Bodies joined do not collide with each other, unless their joint says so; nor do
-        // bodies let pass.
         let unjoined = self.unjoined_pairs();
         let free = self.free_motion();
-        // Fixed shapes' AABBs once for the whole step (the statics midphase cull).
         let static_boxes: Vec<Option<(DVec3, DVec3)>> =
             self.statics.iter().map(static_bounds).collect();
         let bumps = super::anchor::bumps(&self.anchors);
-        let surfs = super::hull_sat::surf_caches(&items);
-        let joined = |a: usize, b: usize| unjoined.binary_search(&(a.min(b), a.max(b))).is_ok();
+        let partners = candidate_pairs(
+            &items,
+            &self.bodies,
+            &unjoined,
+            &|a, b| self.meet_within(a, b),
+            &mut stats,
+        );
+        // Only build `SurfCache` (`Placed`) for hull items that enter at least one
+        // hull-hull candidate pair (0 built on terrain-only compounds).
+        let mut need_surf = vec![false; items.len()];
+        for (i, list) in partners.iter().enumerate() {
+            if matches!(items[i].shape, Shape::Hull(_)) {
+                for &j in list {
+                    if matches!(items[j].shape, Shape::Hull(_)) {
+                        need_surf[i] = true;
+                        need_surf[j] = true;
+                    }
+                }
+            }
+        }
+        for (it, &want) in items.iter().zip(&need_surf) {
+            if matches!(it.shape, Shape::Hull(_)) {
+                if want {
+                    stats.surf_caches_built += 1;
+                } else {
+                    stats.surf_caches_skipped += 1;
+                }
+            }
+        }
+        let surfs = super::hull_sat::surf_caches_masked(&items, &need_surf);
         let one = |(i, a): (usize, &Item)| {
             let mut local = Vec::new();
-            for (kb, b) in items[i + 1..].iter().enumerate() {
-                let j = i + 1 + kb;
-                if b.pose.position.x - b.reach > a.pose.position.x + a.reach {
-                    break;
-                }
-                if (asleep(a.body) && asleep(b.body))
-                    || (a.pose.position - b.pose.position).length() > a.reach + b.reach
-                    || (!unjoined.is_empty() && joined(a.body, b.body))
-                    || (a.body == b.body && !self.meet_within(a, b))
-                {
-                    continue;
-                }
+            let mut st_tested = 0usize;
+            let mut st_culled = 0usize;
+            let mut gr_tested = 0usize;
+            let mut gr_culled = 0usize;
+            for &j in &partners[i] {
+                let b = &items[j];
                 let margin = a.margin + b.margin;
-                if !overlaps(a.bounds, b.bounds, margin) {
-                    continue;
-                }
-                // Pay for the tighter sweep where multiple shapes can
-                // multiply the same speculative contact across a body.
-                // An isolated shape pair already takes just one SAT query.
                 let contacts = if free[a.body]
                     && free[b.body]
                     && (self.bodies[a.body].shapes.len() > 1
@@ -312,29 +287,36 @@ impl World {
                 }
             }
             if asleep(a.body) {
-                return local;
+                return (local, st_tested, st_culled, gr_tested, gr_culled);
             }
+            let sum = &summaries[a.body];
             for (fixed, fbox) in self.statics.iter().zip(&static_boxes) {
-                // Midphase cull: the shape's own AABB against the fixed
-                // shape's (a long hull's node ball reaches metres past its
-                // thin box; the box is what can actually touch).
-                if fbox.is_some_and(|b| !overlaps(a.bounds, b, a.margin)) {
+                if sum.shape_count >= MULTI_THRESHOLD
+                    && fbox.is_some_and(|b| !overlaps(sum.raw_union, b, sum.max_margin))
+                {
+                    st_culled += 1;
                     continue;
                 }
+                if fbox.is_some_and(|b| !overlaps(a.bounds, b, a.margin)) {
+                    st_culled += 1;
+                    continue;
+                }
+                st_tested += 1;
                 for raw in narrow::with_static((a.pose, &a.shape), fixed, a.margin) {
                     local.push((a.body, a.node, None, raw));
                 }
             }
             if let Some(ground) = &self.ground {
-                // Midphase cull by the shape's own AABB: its centre's estimated
-                // distance to the ground (under-reading by at most half, as in
-                // `contacts_kept`'s own rejection) against its half-diagonal —
-                // airborne hulls of a sprawled body skip the ground sampling.
-                let centre = 0.5 * (a.bounds.0 + a.bounds.1);
-                let halfdiag = 0.5 * (a.bounds.1 - a.bounds.0).length();
-                let near = super::ground::estimate(&**ground, centre)
-                    .is_some_and(|e| e * 0.5 <= halfdiag + a.margin);
+                if !sum.ground_near {
+                    return (local, st_tested, st_culled, gr_tested, gr_culled);
+                }
+                // Reuse the shape's local bounding ball (computed once in `items`)
+                // so `contacts_kept_near` skips the duplicate vertex scan and `estimate`.
+                let world_c = a.pose.position + a.pose.rotation * a.middle.0;
+                let near = super::ground::estimate(&**ground, world_c)
+                    .is_some_and(|e| e * 0.5 <= a.middle.1 + a.margin);
                 if near {
+                    gr_tested += 1;
                     let had = bumps.get(&(a.body, a.node)).map_or(&[][..], Vec::as_slice);
                     let kept = |p: DVec3| {
                         let local_p = a.pose.rotation.conjugate() * (p - a.pose.position);
@@ -342,23 +324,28 @@ impl World {
                             .find(|(at, _)| (*at - local_p).length() < SAME_BUMP)
                             .map(|&(_, inset)| inset)
                     };
-                    let shape = &a.shape;
-                    for raw in contacts_kept(&**ground, a.pose, shape, a.margin, &kept) {
+                    for raw in contacts_kept_near(&**ground, a.pose, &a.shape, a.margin, &kept) {
                         local.push((a.body, a.node, None, raw));
                     }
+                } else {
+                    gr_culled += 1;
                 }
             }
-            local
+            (local, st_tested, st_culled, gr_tested, gr_culled)
         };
-        let chunks: Vec<Vec<Found>> = if items.len() >= 8 {
+        let chunks: Vec<_> = if items.len() >= 8 {
             items.par_iter().enumerate().map(one).collect()
         } else {
             items.iter().enumerate().map(one).collect()
         };
-        for local in chunks {
+        let mut found = Vec::new();
+        for (local, st_t, st_c, gr_t, gr_c) in chunks {
             found.extend(local);
+            stats.static_shapes_tested += st_t;
+            stats.static_shapes_culled += st_c;
+            stats.ground_shapes_tested += gr_t;
+            stats.ground_shapes_culled += gr_c;
         }
-
-        found
+        (found, stats)
     }
 }

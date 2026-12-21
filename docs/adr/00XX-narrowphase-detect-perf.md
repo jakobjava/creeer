@@ -95,3 +95,72 @@ allocator calls on the hot path. File lengths stay under 400 lines.
 - Per-state contact geometry (`contact/measure.rs`, `contact/normal.rs`) still allocates its owned
   output Vecs; they are consumed by `Arc` per unique state (memoized per state in
   `contact/geometry.rs`), so reuse would clone what it saves. Audited, left as is.
+
+## Addendum: multi-shape compound broadphase, BVH cull & ground sample dedup
+
+Code: `crates/creeer_physics/src/world/shape_cull.rs`, `shape_bvh.rs`, `detect.rs`,
+`hull_sat/sweep.rs`, `ground.rs`, `ground/projection.rs`, `ground_sample.rs`, `ground_hull.rs`.
+Tests: `crates/creeer_physics/src/world/detect_cull_tests.rs`.
+
+### Changes (all strictly conservative, zero missed contacts, exact ordering preserved)
+
+1. **Sleeping-body emit cull (`shape_cull::active_bodies`)**: sleeping bodies whose conservative
+   cached-`bounding_radius` AABB (expanded by `SKIN`) overlaps no awake body's conservative AABB
+   are skipped before shape bounds, sorting, `SurfCache`, or pair iteration.
+2. **Same-body single-node skip & body/BVH pair broadphase (`shape_cull::candidate_pairs`,
+   `shape_bvh::ShapeBvh`)**:
+   - Single-node bodies never emit self-pairs (`a.node == b.node` unconditionally skips in
+     `meet_within`).
+   - Bodies with `>= 4` shapes (`MULTI_THRESHOLD`) get a conservative union AABB check against
+     other bodies, statics, and `ground::estimate` before per-shape checks.
+   - Bodies with `>= 16` shapes (`BVH_THRESHOLD`) get a deterministic flat binary AABB BVH
+     (leaf size 4, longest-axis midpoint split with index tie-break, planet-scale ULP pad
+     `4 * f64::EPSILON * (scale + margin)` so planet-radius coordinates at `6.371e6 m` miss zero
+     contacts). Partner indices are sorted ascending to preserve exact contact order.
+3. **Lazy `SurfCache` (`hull_sat::surf_caches_masked`)**: `Placed` surfaces are built only for hull
+   items entering at least one hull-hull candidate pair (0 built on terrain-only compounds).
+4. **Single-pass shape bounds/ball & no duplicate ground check (`shape_bounds_and_ball`,
+   `ground::contacts_kept_near`)**: computes world AABB and local bounding ball in one pass over
+   hull vertices and reuses that check instead of re-scanning and re-querying `ground::estimate`
+   inside `contacts_kept`.
+5. **Ground sample dedup & lazy corner gaps (`projection::project_from`, `Feet::seed`,
+   `ground_hull::hull_contacts`)**: reuses raw `(density, gradient)` samples from vertex `gaps`
+   and `measure_face` midpoint checks as step 0 of `onto()`, and defers rectangle `corner_gaps`
+   and `face_gap` until a sampled point can actually emit a bump (`kept(p).is_some() || gap < margin`).
+
+### Check-reduction counts (`detect_cull_tests`, exact match to exhaustive `O(N*M)`)
+
+- Two 100-piece compounds (400 hulls) + bumpy terrain + 3 statics (`4,120` contacts, exact match):
+  - `naive_pairs`: `79,800` → `body_pair_candidates`: `16` (**99.98 % eliminated**)
+  - `same_single_node_skipped`: `39,800`
+  - `surf_caches_built`: `17`, `surf_caches_skipped`: `383` (**95.75 % eliminated**)
+  - `static_shapes_tested`: `43`, `static_shapes_culled`: `1,157` (**96.42 % eliminated**)
+  - `ground_shapes_tested`: `288`, `ground_shapes_culled`: `112` (**28.0 % eliminated**)
+- Sleeping + airborne 100-piece compounds: `ground_body_culled = 200`, `ground_shapes_tested = 0`,
+  `surf_caches_built = 0`.
+- Planet-radius (`6,371,000 m`) compound pair and 20-node folded structure self-contact: exact
+  match with exhaustive detection (zero missed contacts).
+- `slab_and_fragments_poses_pin_to_base`: green (`drift = 1.047e-10 m` vs base `1.05e-10 m`).
+
+### `compound_bench` measurements (`--release --features creeer_physics/profile`, shared host)
+
+Shared-machine caveat: concurrent sibling builds/workers run on this host, so wall-clock jitter
+appears on individual ticks (e.g. `pass` spiked to `0.361 ms` on tick 52 in the final run vs
+`0.084 ms` on tick 90 in the intermediate run). Unprofiled baseline on base `15c92c8e`: 2-piece
+p50 0.04 ms / worst 0.84 ms; 100-piece p50 0.26 ms / worst 1.58 ms (build 8.5 ms).
+
+| Scene (`asleep`: 2-piece tick 84, 100-piece tick 112) | BEFORE (`15c92c8e`) | Phase 1 (cull + BVH + sleep + lazy surf) | Phase 2 (+ ground dedup) | Change |
+|---|---:|---:|---:|---:|
+| 2-piece p50 / p99 / worst | 0.08 / 0.59 / 0.96 ms | 0.04 / 0.46 / 0.74 ms | 0.04 / 0.44 / 0.61 ms | p50 −50 %, worst −36 % |
+| 2-piece mean `detect` | 0.025 ms/tick | 0.019 ms/tick | 0.016 ms/tick | −36 % |
+| 100-piece p50 / p99 / worst | 0.27 / 1.45 / 1.91 ms | 0.05 / 1.24 / 1.47 ms | 0.05 / 1.18 / 1.65 ms | p50 −81 %, p99 −19 % |
+| 100-piece mean `detect` | 0.280 ms/tick | 0.118 ms/tick | 0.086 ms/tick | **−69 % (3.26×)** |
+| 100-piece worst-tick `detect` | 0.810 ms (tick 54) | 0.840 ms (tick 90) | 0.541 ms (tick 52) | **−33 %** |
+
+### Remaining limit
+
+While awake on flat ground, the 100-piece compound's 198 horizontal side hulls sit ~13 cm above
+the ground with ~0.30 m half-lengths, so `ground_hull::hull_contacts` still runs on them because
+their sphere bound (`local_radius`) exceeds their height clearance. Further reduction on arbitrary
+`Ground` fields needs a tighter conservative ground-distance bound without missing thin bumps or
+dug rims.
