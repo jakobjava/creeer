@@ -66,6 +66,7 @@ pub struct ServerWorld {
     casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
     drag_sessions: drag::DragSessions,
+    sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
 impl ServerWorld {
     fn reindex(&mut self) {
@@ -106,6 +107,7 @@ impl ServerWorld {
         // Any movement key leaves the bench stance (then processed normally below).
         if input.walk.length_squared() > 0.0 || input.jump {
             self.clear_stance(id);
+            self.sleeping.remove(&id);
         }
         // A fallen character is its ragdoll: there is nothing to steer.
         if self.people.get(&id).is_some_and(people::Person::fallen) {
@@ -286,6 +288,10 @@ mod regions;
 mod rim_tests;
 mod server_world;
 pub mod site;
+mod sleep_skip;
+mod sleep_skip_step;
+#[cfg(test)]
+mod sleep_skip_tests;
 mod solid_tick;
 #[cfg(test)]
 mod solid_wire_tests;

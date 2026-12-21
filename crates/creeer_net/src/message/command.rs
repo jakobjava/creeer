@@ -92,6 +92,8 @@ pub enum Command {
     /// (research §4 step 5): the pad's own hand action, as staking is; the
     /// server makes the sheet a solid with the contour marked on it.
     PrintPattern(super::PatternPrint),
+    /// Request sleep fast-forward of real thermal physics by `seconds` (ADR-0123).
+    Sleep { seconds: f64 },
 }
 
 /// A work surface as the server measured it for a player's stance (the bench
@@ -306,6 +308,10 @@ impl Encode for Command {
                 w.u8(34);
                 w.put(print);
             }
+            Self::Sleep { seconds } => {
+                w.u8(36);
+                w.f64(*seconds);
+            }
         }
     }
 }
@@ -378,6 +384,7 @@ impl Decode for Command {
                 target: r.get()?,
                 held: r.u8()? != 0,
             },
+            36 => Self::Sleep { seconds: r.f64()? },
             _ => return Err(r.error("unknown command")),
         })
     }

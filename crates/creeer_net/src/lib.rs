@@ -81,4 +81,5 @@ pub use renet;
 /// `Command::DragAim` (tag 35) + `ItemLook::drag_engages`.
 /// 64 (save v39): `SolidSpec` trails `grain_origin` (DVec3) and `paint_seed` (u32)
 /// so procedural wood grain and severance paint stay stable across recenters and splits.
-pub const PROTOCOL_VERSION: u32 = 64;
+/// 65 (save v39 unchanged): `Command::Sleep { seconds }` (tag 36) requests sleep fast-forward.
+pub const PROTOCOL_VERSION: u32 = 65;
