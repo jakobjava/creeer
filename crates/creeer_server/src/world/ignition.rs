@@ -195,3 +195,6 @@ fn dominant_of(bulk: &Bulk) -> Option<&str> {
 #[cfg(test)]
 #[path = "ignition_tests.rs"]
 mod ignition_tests;
+#[cfg(test)]
+#[path = "ignition_tests2.rs"]
+mod ignition_tests2;
