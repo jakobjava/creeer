@@ -6,8 +6,10 @@ use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::Command;
 use creeer_render::{Atmosphere, Camera, Renderer, SeaSurface, Sky, TerrainMeshData};
-use creeer_terrain::Terrain;
-use creeer_terrain::stream::{StreamSettings, Streamer};
+use creeer_terrain::{
+    Terrain,
+    stream::{StreamSettings, Streamer},
+};
 use std::sync::Arc;
 
 /// Lowest height of the camera above the ground (m).
@@ -82,23 +84,17 @@ pub struct PlanetView {
     pub eyes: crate::planet_camera::Eyes,
     pub bench: crate::bench_camera::BenchCam, // the bench view's camera state while a stance holds (ADR 00XX)
     streamer: Streamer<TerrainMeshData>,
-    /// Edit count and generation the streamed chunks reflect.
     seen_edits: (u64, usize),
-    /// Terrain chunks to draw this frame, with their cap faces.
     pub draw: Vec<(u64, u8)>,
-    /// Active tool.
     pub tool: Tool,
-    /// Rock used by the fill tool.
     pub fill_rock: u16,
-    /// Time of day as a fraction of the sidereal day (0 = sun over +X).
+    /// Time of day (0 = sun over +X), sun speed, and last applied sleep note (ADR-0123).
     pub day_fraction: f64,
-    /// How much faster than real time the sun moves.
     pub day_speed: f64,
-    /// The fastener chosen to fasten parts with (G2.3).
+    pub sleep: crate::sleep_ui::SleepClock,
+    /// Fastener choice (G2.3), sound (ADR-0037), and creative stress overlay (ADR-0039).
     pub fastening: crate::fastening::Fastening,
-    /// What is heard (G2.11, ADR-0037), and its volumes (`Sounds::set_volumes`).
     pub sound: crate::sounds::Sounds,
-    /// The stress overlay, a creative server's (G2.11, ADR-0039: O).
     pub stress: crate::stress_view::StressView,
 }
 
@@ -169,6 +165,7 @@ impl PlanetView {
             fill_rock,
             day_fraction: 0.05,
             day_speed: 1.0,
+            sleep: crate::sleep_ui::SleepClock::default(),
             fastening: crate::fastening::Fastening::from_data(),
             sound: crate::sounds::Sounds::default(),
             stress: crate::stress_view::StressView::default(),

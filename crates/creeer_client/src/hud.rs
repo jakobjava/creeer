@@ -103,7 +103,7 @@ pub(crate) fn draw(
         let held = crate::hud_seen::held_name(planet);
         let inventory = &planet.session.connection.inventory;
         let hands = (inventory, held.as_deref());
-        let keys = (&game.bindings, screen.creative);
+        let keys = (&game.bindings, screen.creative, planet.walking);
         // No separate catalogue-tool row (W3-4): a held tool is the held item
         // named above, like any made thing.
         crate::hud_hands::draw(ctx, hands, None, keys);
