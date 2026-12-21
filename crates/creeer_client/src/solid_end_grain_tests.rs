@@ -80,13 +80,14 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
     let turn = grain_to_up(DVec3::Z);
     let mut originals = Vec::new();
     for frag in &mut frags {
-        // Recenter shifts cells and pith by -centroid; undo it to return to the stem frame.
-        let total = -frag.recenter();
+        // Recentring moves cells and pith to the piece's own centre; the frame and the mesh
+        // are drawn from the uncut stem's origin (`grain_origin`), so both pieces keep the
+        // stem's coordinates and the grain stays where it was.
+        frag.recenter();
         let frame = EndGrainFrame::new(frag, turn).expect("a stem frame");
         // Canonical along = body z (grain +Z → canonical +Y, heights preserved).
-        let (centre, outer_r) = frame.at(sever_z + total.z);
-        let body_point = turn.conjugate() * centre;
-        let original = body_point - total;
+        let (centre, outer_r) = frame.at(sever_z);
+        let original = turn.conjugate() * centre;
         assert!(
             (original.z - sever_z).abs() < 1e-6,
             "at the sever: {original}"
@@ -101,7 +102,7 @@ fn both_sides_of_a_cut_ring_about_the_same_pith() {
             .vertices
             .iter()
             .filter(|v| {
-                ((v.position[1] as f64) - (sever_z + total.z)).abs() < 0.01
+                ((v.position[1] as f64) - sever_z).abs() < 0.01
                     && ((v.detail >> 8) & 0xff) == creeer_render::Grain::EndGrain as u32
             })
             .count();

@@ -1,5 +1,6 @@
 //! Project automation, run through the `cargo xtask` alias (see `.cargo/config.toml`).
 //!
+//! - `cargo xtask fast`: the daily gate, its tests in release, every failure told ([`gate`]).
 //! - `cargo xtask ci`: formatting check, clippy with warnings as errors, all tests.
 //! - `cargo xtask perf [--save-baseline]`: runs the performance spikes, the sandbox's scenes
 //!   and the stress scenarios in release mode, checks their budgets, ceilings and hashes, and
@@ -16,6 +17,7 @@
 mod art;
 mod banned;
 mod deps;
+mod gate;
 mod loc;
 mod style_board;
 
@@ -105,33 +107,6 @@ fn fast() -> ExitCode {
                 "warnings",
             ],
         ),
-        // The tick_budget tests assert wall-clock time against the worst-tick
-        // budget; run them serially so parallel test threads do not preempt
-        // each other and flake the assert. Every test still runs exactly once.
-        (
-            "tests (release, all but tick_budget)",
-            &[
-                "test",
-                "--workspace",
-                "--release",
-                "--lib",
-                "--",
-                "--skip",
-                "tick_budget",
-            ],
-        ),
-        (
-            "tests (release, tick_budget serial)",
-            &[
-                "test",
-                "--workspace",
-                "--release",
-                "--lib",
-                "tick_budget",
-                "--",
-                "--test-threads=1",
-            ],
-        ),
     ];
     for (name, args) in steps {
         println!("==> {name}: cargo {}", args.join(" "));
@@ -139,6 +114,10 @@ fn fast() -> ExitCode {
             eprintln!("xtask fast: step `{name}` failed");
             return ExitCode::FAILURE;
         }
+    }
+    if !gate::tests() {
+        eprintln!("xtask fast: step `tests` failed");
+        return ExitCode::FAILURE;
     }
     println!("xtask fast: all steps passed");
     ExitCode::SUCCESS
@@ -167,7 +146,7 @@ fn ci() -> ExitCode {
                 "warnings",
             ],
         ),
-        ("tests", &["test", "--workspace"]),
+        ("tests", &["test", "--workspace", "--no-fail-fast"]),
     ];
     for (name, args) in steps {
         println!("==> {name}: cargo {}", args.join(" "));

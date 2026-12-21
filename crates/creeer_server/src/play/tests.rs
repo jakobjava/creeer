@@ -3,8 +3,8 @@
 //! machine; their times are `creeer_tools play --gate`'s).
 
 use super::record::{Act, Recording};
-use super::scenes::{SCENES, run, scene, terrain};
-use super::{replay, scenes};
+use super::replay;
+use super::scenes::{SCENES, run, run_turned, scene, terrain};
 use creeer_math::glam::DVec3;
 use creeer_net::channel::BYTES_PER_SECOND;
 use creeer_net::message::Command;
@@ -194,7 +194,7 @@ fn measure_the_work_ceilings() {
     for s in &SCENES {
         for k in 0..HEADINGS {
             let heading = f64::from(k) * std::f64::consts::TAU / f64::from(HEADINGS);
-            let report = super::scenes::run_turned(s, s.ticks.1, heading, |_, _| {});
+            let report = run_turned(s, s.ticks.1, heading, |_, _| {});
             let (tick, most) = report.most_work();
             println!(
                 "{} turned {heading:.2}: {most} at tick {tick}; worst {:.2} ms",
@@ -218,59 +218,90 @@ fn measure_the_work_ceilings() {
     }
 }
 
-#[test]
-fn every_scene_keeps_within_its_work_and_its_bandwidth() {
-    for s in &SCENES {
-        // (The steel towers and bridge take minutes a tick in a debug build: their hashes and
-        // work are measured in a release build (`creeer_tools play --short --check`, its hashes
-        // checked in CI; `cargo test --release` runs this test with them).
-        // *bridge_demo*'s nailed footbridge of 125 elements alike: ADR-0039.)
-        if cfg!(debug_assertions) && ["tower", "collapse", "drop", "bridge_demo"].contains(&s.name)
-        {
-            continue;
-        }
-        let (_, median, ceiling) = *WORK.iter().find(|w| w.0 == s.name).expect("a gate");
-        let mut works = Vec::new();
-        let headings = if s.turned { HEADINGS } else { 1 };
-        for k in 0..headings {
-            let heading = f64::from(k) * std::f64::consts::TAU / f64::from(HEADINGS);
-            let report = super::scenes::run_turned(s, s.ticks.1, heading, |_, _| {});
-            let (tick, most) = report.most_work();
-            assert!(
-                most <= ceiling,
-                "{} turned {heading:.2}: tick {tick} took {most} Newton iterations",
-                s.name
-            );
-            works.push(most);
-        }
-        works.sort_unstable();
-        let n = works.len();
-        let middle = (works[(n - 1) / 2] + works[n / 2]) / 2;
-        assert!(
-            middle <= median,
-            "{}: its median member {middle} ({works:?})",
-            s.name
-        );
-        let report = run(s, s.ticks.1);
-        let (_, client_ceiling) = *CLIENT_WORK.iter().find(|w| w.0 == s.name).expect("a gate");
-        let (tick, client) = report.most_client_work();
-        assert!(
-            client <= client_ceiling,
-            "{}: a client's prediction took {client} Newton iterations at tick {tick}",
-            s.name
-        );
-        // plan.md §5: 256 kbit/s to a client, on the wire.
-        let (down, up) = report.kbits();
-        assert!(
-            down <= BYTES_PER_SECOND * 8e-3 * 1.01,
-            "{}: {down:.0} kbit/s to a client",
-            s.name
-        );
-        assert!(up <= 64.0, "{}: {up:.0} kbit/s from a client", s.name);
+/// One scene's gates: its work turned to every heading, its clients' work, its bandwidth.
+fn keeps_within_its_work_and_its_bandwidth(name: &str) {
+    let s = scene(name).expect("the scene");
+    // (The steel towers and bridge take minutes a tick in a debug build: their hashes and
+    // work are measured in a release build (`creeer_tools play --short --check`, its hashes
+    // checked in CI; `cargo test --release` runs these tests with them).
+    // *bridge_demo*'s nailed footbridge of 125 elements alike: ADR-0039.)
+    if cfg!(debug_assertions) && ["tower", "collapse", "drop", "bridge_demo"].contains(&s.name) {
+        return;
     }
-    assert_eq!(
-        scenes::SCENES.len(),
-        WORK.len(),
-        "a scene without a ceiling"
+    let (_, median, ceiling) = *WORK.iter().find(|w| w.0 == s.name).expect("a gate");
+    let mut works = Vec::new();
+    // The scene as built (heading 0): what a client's work and the wire are read from.
+    let mut as_built = None;
+    let headings = if s.turned { HEADINGS } else { 1 };
+    for k in 0..headings {
+        let heading = f64::from(k) * std::f64::consts::TAU / f64::from(HEADINGS);
+        let report = run_turned(s, s.ticks.1, heading, |_, _| {});
+        let (tick, most) = report.most_work();
+        assert!(
+            most <= ceiling,
+            "{} turned {heading:.2}: tick {tick} took {most} Newton iterations",
+            s.name
+        );
+        works.push(most);
+        as_built.get_or_insert(report);
+    }
+    works.sort_unstable();
+    let n = works.len();
+    let middle = (works[(n - 1) / 2] + works[n / 2]) / 2;
+    assert!(
+        middle <= median,
+        "{}: its median member {middle} ({works:?})",
+        s.name
     );
+    let report = as_built.expect("played as built");
+    let (_, client_ceiling) = *CLIENT_WORK.iter().find(|w| w.0 == s.name).expect("a gate");
+    let (tick, client) = report.most_client_work();
+    assert!(
+        client <= client_ceiling,
+        "{}: a client's prediction took {client} Newton iterations at tick {tick}",
+        s.name
+    );
+    // plan.md §5: 256 kbit/s to a client, on the wire.
+    let (down, up) = report.kbits();
+    assert!(
+        down <= BYTES_PER_SECOND * 8e-3 * 1.01,
+        "{}: {down:.0} kbit/s to a client",
+        s.name
+    );
+    assert!(up <= 64.0, "{}: {up:.0} kbit/s from a client", s.name);
 }
+
+/// A test for each scene, so that they run side by side (as one test they took minutes, one
+/// after another), and one that no scene is without its test and its ceilings.
+macro_rules! each_scene {
+    ($($test:ident: $scene:literal),* $(,)?) => {
+        mod every_scene_keeps_within_its_work_and_its_bandwidth {
+            $(#[test]
+            fn $test() {
+                super::keeps_within_its_work_and_its_bandwidth($scene);
+            })*
+
+            #[test]
+            fn no_scene_is_left_out() {
+                let tested = [$($scene),*];
+                let scenes = super::SCENES.each_ref().map(|s| s.name);
+                assert_eq!(tested, scenes, "a scene without its test");
+                assert_eq!(scenes.len(), super::WORK.len(), "a scene without a ceiling");
+            }
+        }
+    };
+}
+
+each_scene!(
+    crowd: "crowd",
+    work: "work",
+    trees: "lumberjack",
+    rocks: "quarry",
+    toolmaking: "toolmaking",
+    tower: "tower",
+    collapse: "collapse",
+    drop: "drop",
+    builders: "builders",
+    log_bridge: "log_bridge",
+    bridge_demo: "bridge_demo",
+);

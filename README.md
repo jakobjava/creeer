@@ -7,7 +7,7 @@ Creëer (Dutch for "create") is a realistic-physics building and engineering san
 Requirements: the Rust toolchain (pinned by `rust-toolchain.toml`, installed automatically by rustup). On Windows you also need the Visual Studio C++ build tools.
 
 ```sh
-cargo xtask fast          # daily gate: file length, fmt, clippy (-D warnings), release unit tests
+cargo xtask fast          # daily gate: file length, fmt, clippy (-D warnings), every unit test in release (all failures listed)
 cargo xtask ci            # full check (debug tests + visual goldens) before milestone merges
 cargo xtask perf          # spike budgets + regression check against perf/baseline.txt
 cargo build --release -p creeer_client
