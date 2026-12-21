@@ -2196,3 +2196,60 @@ the fragments 1.05e-10 m over 120 ticks both ways (LAWS 9). All 269
   merges. The staged scene replicates hull count and contact shape, not
   the server's saw/player bodies.
 - No save/protocol change (pure stepping perf, identical outcomes).
+
+## Addendum: wind drag areas wired (GS-10 wind, 2026-12-21)
+
+The wind clause of D3 is wired: bonded compound roots re-price under real wind
+loads, with no blow and no tree-only decision code.
+
+**Drag areas.** `NodeBond.drag_area` (m²) is the effective drag area a branch
+bond carries at its attachment. `attach_branches` derives it from the same
+crown drag model `Tree::wind_on_crown` prices (`trees.rs`): the species crown's
+still-air outline area `outline·length·widest` (outline factor 1, 4/3, π/2 by
+shape; length = height − crown_base; widest = radius.0 + radius.1·dbh) times the
+species' crown drag, shared among the bonded branches by foliage kg (the pipe
+model's share, `grow.rs`). Because the sim prices `F = ½·AIR·C_d·drag_area·|v|²`
+with its own fixed `C_d = 0.35` (`creeer_sim::solid::bonds_load`
+`WIND_DRAG_COEFF`, private there), the bond area carries
+`drag_species·outline_area/C_d_sim`, so the sim's algebra reproduces
+`wind_on_crown`'s `F = ½·AIR·drag·outline_area·|v|·v` species for species — no
+new wind constant (LAWS 2). A bond with no foliage or drag geometry carries
+`0.0` (every hand-built bond defaults to it).
+
+**Pricing.** `tick_compound_root` hands `compound_load` one `DragPoint` per
+bond above station `s` (its anchor gates the station): area = the bond's
+`drag_area`, centre = the branch piece's centre in the root frame (ADR-0071 D3:
+per branch bond at the branch centre), and `wind_local = turn.conjugate() *
+wind_world`, the sky wind turned into the root frame as `contact_standing`
+turns it for the standing path. `structural_severances_stations` therefore
+receives the combined gravity + wind `(weight_n, load_at)`; wind-shifted
+overturning moments sever an overloaded or precut rooted compound in the tick
+with no strike.
+
+**Dirty gating.** `StructuralTickState.last_wind` (world frame) prices the
+gate: when `(wind − last_wind).length_squared() > 0.01` (a 0.1 m/s change),
+every rooted compound root and every drag-carrying compound root is marked
+dirty and woken once; steady wind re-marks nothing (zero cost during steady
+wind), and sleeping untouched compounds still sleep. `WIND_CHANGE_EPS_SQ` is
+the tolerance, cited to ADR-0071 D3 wind Δε.
+
+**Save.** Bond drag areas ride an additive optional `BDRA` save section
+(`(stem entity, branch entity, m²)` per bond, written when any kept bond
+carries a finite area), following the `HTID` pattern: older saves carry none
+and reload cold-gated (zero drag until re-born); readers skip an unknown
+section. No existing fixture changes; `creeer_sim` save tests 61 passed /
+20 ignored untouched.
+
+**Tests** (`world/solid_tick_wind_tests.rs`, wired in `world.rs`), release
+`cargo test -p creeer_server --release solid_tick_wind`: 4 passed.
+A pre-notched rooted spruce (0.95-depth wedge notch downwind at 0.7 m) holds
+in calm air over 120 ticks, severs in the structural tick under 20 m/s wind
+against the crown with no blow within 600 ticks, and its falling stem lies
+downwind of the stump. The same staging under a 5 m/s breeze holds intact
+through 600 ticks, settles asleep, and 300 steady-wind ticks re-mark nothing
+and sever nothing. A bare compound whose bonds carry `drag_area == 0.0` is
+unaffected by a 20 m/s wind change (no sever, bonds intact). Save round-trip:
+a compound with nonzero drag areas reloads with them preserved, and 200 wind
+ticks in the original and reloaded worlds stay within the solver's tolerance
+(≤1e-3 m; the house save tests compare bits only immediately after load —
+`building_hinge_save_tests` documents the solver rebuild tolerance).

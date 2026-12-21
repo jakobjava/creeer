@@ -70,6 +70,19 @@ impl ServerWorld {
                 parked.push(returning);
             }
         }
+        // Each node bond's wind drag area (`BDRA`, additive): kept bonds only, so a
+        // reloaded crown re-prices wind with the drag areas it was born with.
+        let bond_drags: Vec<(u32, u32, f64)> = self
+            .solids
+            .bonds
+            .iter()
+            .filter(|b| {
+                !skip_roots.contains(&b.stem)
+                    && !skip_pieces.contains(&b.branch)
+                    && b.drag_area.is_finite()
+            })
+            .map(|b| (b.stem.0, b.branch.0, b.drag_area))
+            .collect();
         // The sliding-pair gate's partners (`HTID`, additive under save 38): solids the
         // save actually keeps, whose partners it keeps too.
         let slid_partners: Vec<(u32, Vec<u32>)> = self
@@ -184,6 +197,7 @@ impl ServerWorld {
                 all
             },
             slid_partners,
+            bond_drags,
         }
     }
 

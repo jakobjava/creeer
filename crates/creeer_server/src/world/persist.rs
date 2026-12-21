@@ -91,6 +91,18 @@ impl ServerWorld {
         // Legacy felled parts (pre-v24) migrate below; records kept aside here.
         let (legacy_parts, legacy_hinged) = (save.trees.parts.clone(), save.trees.hinged.clone());
         this.restore_trees(save.trees);
+        // Bond drag areas ride their own optional section (`BDRA`): older saves carry
+        // none and reload cold-gated, their bonds pricing wind at zero drag.
+        for (stem, branch, area) in &save.bond_drags {
+            if let Some(b) = this
+                .solids
+                .bonds
+                .iter_mut()
+                .find(|b| b.stem.0 == *stem && b.branch.0 == *branch)
+            {
+                b.drag_area = *area;
+            }
+        }
         // Each solid's current shape (18+): its `WRLD` body comes back cuttable.
         this.solids.bodies = save
             .solids

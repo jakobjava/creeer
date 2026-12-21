@@ -1,7 +1,6 @@
 //! GS-6 staged-compound proofs (ADR-0071 addendum): ordinary stick solids
 //! bonded in the server registry — no tree anywhere — move/collide/sleep
-//! as one body with exact summed mass/inertia and rebuild in place when a
-//! piece is worked. Staging mirrors the fall's registry writes
+//! as one body with exact summed mass/inertia and rebuild in place when a piece is worked. Staging mirrors the fall's registry writes
 //! (`felling.rs`): bodies, `piece_pose`, one bond per non-root piece, one
 //! physics body from `body_for_compound`. Split/aim proofs live in
 //! `compound_commit_tests`.
@@ -113,6 +112,7 @@ pub(super) fn stage_compound(
             break_stress: f64::INFINITY,
             over_ticks: 0,
             base_radius: extra.base_radius,
+            drag_area: 0.0,
         });
         ids.push(pid);
     }

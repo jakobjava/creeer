@@ -10,8 +10,11 @@
 //! The load is the net of gravity and the compound's own acceleration
 //! `g − a`: a body at rest prices its weight, a free-falling body prices
 //! nothing (its fibres carry no load), a hung body prices the hang. Wind
-//! rides bond drag areas; none exist server-side yet, so no area is invented
-//! (LAWS 2) and wind shifts nothing until they do. The pure sim tick
+//! rides bond drag areas (born with the bonds in
+//! `attach_branches`, saved as the optional `BDRA` chunk): every drag-carrying
+//! or rooted compound root re-prices when `surroundings.sky.wind` moves by
+//! more than the dirty tolerance, and steady wind costs nothing (the
+//! `last_wind` gate). The pure sim tick
 //! (`structural_severances_stations`) decides which cell bonds let go; this
 //! module only converts world loads into its body-local contract and commits
 //! its severances once.
@@ -21,16 +24,47 @@ use creeer_sim::solid::{Severance, WeightedPoint};
 
 /// Sustained overload ticks before fibres tear (30 ticks at 60 Hz).
 pub(super) const SEVER_OVER_TICKS: u32 = 30;
+/// Wind-change dirty tolerance (m²/s²): a change past 0.1 m/s re-prices the
+/// drag-carrying and rooted compound roots once (ADR-0071 D3 wind Δε); steady
+/// wind below it never dirties anything.
+const WIND_CHANGE_EPS_SQ: f64 = 0.01;
 
 impl ServerWorld {
     /// One structural tick: every dirty awake bonded compound root priced
     /// under load. Sleeping compounds are not priced (the wake gate,
     /// ADR-0059 rule d); single solids keep their own paths. Untouched
     /// compounds never tick: a root ticks only when a blow landed on it, a
-    /// bond severed, a fastening changed, its revision moved, or it carries
-    /// an applied load (ADR-0071 D3 dirty gating; the wind clause waits for
-    /// bond drag areas, which none carry today).
+    /// bond severed, a fastening changed, its revision moved, it carries an
+    /// applied load, or the wind changed by more than the dirty tolerance
+    /// (ADR-0071 D3 dirty gating; the wind gate re-marks drag-carrying and
+    /// rooted roots, asleep ones still sleep).
     pub(super) fn structural_tick(&mut self) {
+        // Wind dirty gate: a wind change re-prices every drag-carrying or rooted
+        // compound root once, steady wind costs nothing (ADR-0071 D3 wind Δε).
+        let wind = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map_or(DVec3::ZERO, |s| s.wind);
+        if (wind - self.structural.last_wind).length_squared() > WIND_CHANGE_EPS_SQ {
+            for &root in self.trees.rooted_anchors.keys() {
+                self.structural.dirty_set.insert(root);
+            }
+            for b in &self.solids.bonds {
+                if b.drag_area > 0.0 {
+                    self.structural.dirty_set.insert(b.stem);
+                }
+            }
+            // A wind change prices sleeping rooted and drag-carrying roots too:
+            // wake them once (they sleep again as they settle; steady wind wakes
+            // nothing).
+            for &root in self.structural.dirty_set.iter() {
+                if let Some(i) = self.index(root) {
+                    self.world.bodies[i].wake();
+                }
+            }
+        }
+        self.structural.last_wind = wind;
         let mut dirty: Vec<EntityId> = self
             .solids
             .bonds
@@ -142,6 +176,7 @@ impl ServerWorld {
         // piece's cells above the station are read per station below.
         let pieces = super::solids::compound_pieces(&self.solids, root);
         let mut branch_loads: Vec<(EntityId, f64, DVec3, f64, DVec3)> = Vec::new();
+        let mut bond_drags: Vec<(f64, DVec3, DVec3)> = Vec::new();
         for bond in self.solids.bonds.iter().filter(|b| b.stem == root) {
             let Some((_, pos, rel)) = pieces.iter().find(|(pid, _, _)| *pid == bond.branch) else {
                 continue;
@@ -150,13 +185,12 @@ impl ServerWorld {
                 Some(p) => p.mass_properties(),
                 None => continue,
             };
-            branch_loads.push((
-                bond.branch,
-                m,
-                *pos + *rel * cen,
-                bond.foliage_kg,
-                bond.stem_local,
-            ));
+            let centre = *pos + *rel * cen;
+            branch_loads.push((bond.branch, m, centre, bond.foliage_kg, bond.stem_local));
+            // Wind takes hold of what rides the bond at the branch piece's
+            // centre (ADR-0071 D3: per branch bond F = ½·ρ·drag_area·|v|·v at
+            // the branch centre); the bond's anchor gates which stations see it.
+            bond_drags.push((bond.drag_area, centre, bond.stem_local));
         }
         let scale = g_root.length() / creeer_sim::solid::GRAVITY_M_S2;
         let g_unit = g_root.normalize();
@@ -166,6 +200,15 @@ impl ServerWorld {
         }
         let cells = solid.cells().to_vec();
         let density = solid.density;
+        // Wind in the root piece's frame (the frame the stations price in): the
+        // world's sky wind turned by the root pose, as contact_standing turns it
+        // for the standing path's own load_at call.
+        let wind_world = self
+            .surroundings
+            .sky
+            .as_ref()
+            .map_or(DVec3::ZERO, |s| s.wind);
+        let wind_local = turn.conjugate() * wind_world;
         let severances: Vec<Severance> =
             solid.structural_severances_stations(&law, axis, &|s: f64| {
                 let mut masses: Vec<WeightedPoint> = Vec::new();
@@ -195,14 +238,17 @@ impl ServerWorld {
                     }
                 }
                 let station = axis * s;
-                let drags: Vec<creeer_sim::solid::DragPoint> = Vec::new();
+                let drags: Vec<creeer_sim::solid::DragPoint> = bond_drags
+                    .iter()
+                    .filter(|(_, _, anchor)| anchor.dot(axis) > s)
+                    .filter(|(area, _, _)| *area > 0.0)
+                    .map(|(area, centre, _)| creeer_sim::solid::DragPoint {
+                        area_m2: *area,
+                        centre: *centre,
+                    })
+                    .collect();
                 let (weight_n, load_at) = creeer_sim::solid::compound_load(
-                    &masses,
-                    &carried,
-                    &drags,
-                    station,
-                    axis,
-                    DVec3::ZERO,
+                    &masses, &carried, &drags, station, axis, wind_local,
                 );
                 (weight_n * axial, load_at)
             });
@@ -231,4 +277,7 @@ impl ServerWorld {
 pub(super) struct StructuralTickState {
     /// Compound roots dirty since their last pricing.
     pub(super) dirty_set: std::collections::BTreeSet<EntityId>,
+    /// The world wind the last structural tick priced with (m/s, world frame):
+    /// steady wind re-marks nothing (the wind dirty gate, ADR-0071 D3).
+    pub(super) last_wind: DVec3,
 }

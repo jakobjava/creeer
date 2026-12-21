@@ -37,6 +37,10 @@ pub(super) struct NodeBond {
     pub(super) over_ticks: u32,
     /// The branch base radius the section (A, W) is sized on (m).
     pub(super) base_radius: f64,
+    /// Effective drag area (m²): foliage share of the crown's drag·outline
+    /// area scaled onto the sim's fixed drag coefficient so `compound_load`
+    /// equals the species' `wind_on_crown`; zero without foliage geometry.
+    pub(super) drag_area: f64,
 }
 
 /// A compound's cached measures for the severance tick (root frame):

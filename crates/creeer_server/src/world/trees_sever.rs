@@ -43,6 +43,7 @@ pub(super) fn bonds_from_saved(
                     break_stress,
                     over_ticks: 0,
                     base_radius,
+                    drag_area: 0.0,
                 }
             },
         )
