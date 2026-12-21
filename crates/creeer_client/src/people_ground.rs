@@ -15,6 +15,7 @@ use creeer_net::entity::{EntityId, Kind, Shape as NetShape};
 use creeer_physics::world::ray::{capsule_ray, ground_ray};
 use creeer_physics::world::shape::Shape;
 use creeer_server::client::Connection;
+use creeer_sim::solid::SolidBody;
 use creeer_terrain::Terrain;
 use std::collections::BTreeSet;
 
@@ -29,6 +30,9 @@ const BOOT_SPAN: f64 = 0.10;
 /// Minimum upward normal dot product for a walkable surface (rejects walls and undersides).
 const MIN_FLOOR_UP: f64 = 0.25;
 
+/// Hulls within this of a character are there to be stood on (m).
+const STOOD_ON: f64 = 3.0;
+
 /// Zero-allocation physics ground adapter over a borrowed [`Terrain`].
 #[derive(Debug)]
 struct TerrainRef<'a>(&'a Terrain);
@@ -40,8 +44,8 @@ impl creeer_physics::world::ground::Ground for TerrainRef<'_> {
 }
 
 /// One walkable solid surface collected from the client's world snapshot for this frame.
-#[derive(Clone, Copy, Debug)]
-enum Walkable {
+#[derive(Clone, Debug)]
+enum Walkable<'a> {
     Box {
         centre: DVec3,
         rot: DQuat,
@@ -59,14 +63,31 @@ enum Walkable {
         mid: DVec3,
         bound: f64,
     },
+    /// A stone, a branch, a slab: its hull.
+    Hull {
+        shape: Shape,
+        centre: DVec3,
+        rot: DQuat,
+    },
+    /// Worked wood or stone: its cells as they are now.
+    Solid {
+        body: &'a SolidBody,
+        centre: DVec3,
+        rot: DQuat,
+        radius: f64,
+    },
 }
 
-impl Walkable {
+impl Walkable<'_> {
     /// Ray from `origin` along unit `dir` against this surface within `[min_t, max_t]`: `(t, normal)`.
     fn ray(&self, origin: DVec3, dir: DVec3, min_t: f64, max_t: f64) -> Option<(f64, DVec3)> {
         let (centre, bound) = match *self {
             Self::Box { centre, radius, .. } | Self::Sphere { centre, radius } => (centre, radius),
             Self::Capsule { mid, bound, .. } => (mid, bound),
+            Self::Hull {
+                ref shape, centre, ..
+            } => (centre, shape.bounding_radius()),
+            Self::Solid { centre, radius, .. } => (centre, radius),
         };
         let to = centre - origin;
         let along = to.dot(dir);
@@ -84,6 +105,18 @@ impl Walkable {
                 Shape::Sphere { radius }.ray(centre, DQuat::IDENTITY, origin, dir)
             }
             Self::Capsule { a, b, radius, .. } => capsule_ray(origin, dir, (a, b), radius),
+            Self::Hull {
+                ref shape,
+                centre,
+                rot,
+            } => shape.ray(centre, rot, origin, dir),
+            Self::Solid {
+                body, centre, rot, ..
+            } => {
+                let back = rot.conjugate();
+                body.raycast(back * (origin - centre), back * dir, max_t)
+                    .map(|h| (h.distance, rot * h.normal))
+            }
         }?;
         (hit.0 >= min_t && hit.0 <= max_t).then_some(hit)
     }
@@ -92,7 +125,7 @@ impl Walkable {
 /// A planet's ground and walkable structures/bodies for the character animation.
 pub struct PlanetGround<'a> {
     pub terrain: &'a Terrain,
-    surfaces: Vec<Walkable>,
+    surfaces: Vec<Walkable<'a>>,
 }
 
 impl<'a> PlanetGround<'a> {
@@ -106,7 +139,7 @@ impl<'a> PlanetGround<'a> {
 
     /// Terrain plus every walkable structure member and rigid body drawn by `connection` this
     /// frame (skipping characters, ragdoll segments, broken members and loads currently carried).
-    pub fn new(terrain: &'a Terrain, connection: &Connection) -> Self {
+    pub fn new(terrain: &'a Terrain, connection: &'a Connection) -> Self {
         let mut carried: BTreeSet<EntityId> = BTreeSet::new();
         for kind in connection.kinds.values() {
             if let Kind::Character {
@@ -188,10 +221,37 @@ impl<'a> PlanetGround<'a> {
                         radius: *radius,
                     });
                 }
-                Kind::Body(NetShape::Hull(_), _)
-                | Kind::Character { .. }
-                | Kind::Segment { .. }
-                | Kind::Solid(_) => {}
+                Kind::Body(NetShape::Hull(_), _) => {
+                    if let Some(shape) = connection.hull_near(id, pose.position, STOOD_ON) {
+                        surfaces.push(Walkable::Hull {
+                            shape,
+                            centre: pose.position,
+                            rot: pose.orientation,
+                        });
+                    }
+                }
+                Kind::Solid(sol) => {
+                    let pieces = sol.pieces.iter().map(|p| {
+                        let at = pose.position + pose.orientation * p.local_pos;
+                        (EntityId(p.id), at, pose.orientation * p.local_turn)
+                    });
+                    let root = (id, pose.position, pose.orientation);
+                    for (id, centre, rot) in std::iter::once(root).chain(pieces) {
+                        let Some(body) = connection.solids.get(&id) else {
+                            continue;
+                        };
+                        let Some((lo, hi)) = body.bounds() else {
+                            continue;
+                        };
+                        surfaces.push(Walkable::Solid {
+                            body,
+                            centre,
+                            rot,
+                            radius: lo.abs().max(hi.abs()).length(),
+                        });
+                    }
+                }
+                Kind::Character { .. } | Kind::Segment { .. } => {}
             }
         }
         Self { terrain, surfaces }

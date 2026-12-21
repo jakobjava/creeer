@@ -273,7 +273,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             sky: &sky,
             meshes: &meshes,
             drawn: &drawn,
-            ground: &ground,
+            terrain: &terrain,
         };
         let gpu = (&mut renderer, &mut people);
         crate::planet_shot_things::time_frames(n, &mut view, gpu, &timed);

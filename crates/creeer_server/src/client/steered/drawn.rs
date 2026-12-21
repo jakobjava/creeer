@@ -55,6 +55,29 @@ impl Connection {
         }
     }
 
+    /// What the hands last let go, in `poses`, still moved on by what the player had steered it
+    /// that the server has not yet shown: the server's pose of it is a little in the past, and
+    /// drawn there at once it sprang back to where it was carried a moment before (2026-12-21:
+    /// a lump set down leapt 23 cm up and fell again). As the past shown reaches the letting
+    /// go, the lead is nothing, and it is where the server has it.
+    pub(crate) fn let_go_drawn(&self, poses: &mut BTreeMap<EntityId, Pose>) {
+        let Some(s) = self.steered.let_go.as_deref() else {
+            return;
+        };
+        let Some(load) = s.load.filter(|l| Some(*l) != self.steered.load) else {
+            return;
+        };
+        if s.follows.is_empty() {
+            return;
+        }
+        if let Some(pose) = poses.get_mut(&load) {
+            let (newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
+            pose.position += newest.offset - shown.offset;
+            pose.orientation =
+                (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+        }
+    }
+
     /// How far the player's own load is drawn from where the server has it (m, the world's
     /// frame; rad), as it is drawn now (for tests and diagnostics): the drawn pose less the
     /// server's pose at the same moment.

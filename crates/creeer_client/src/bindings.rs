@@ -171,7 +171,7 @@ pub const TABLE: &[Entry] = &[
     hold(row(A::Look, "look", "Look about while the cursor is free", MOVING, Planet, &[Mouse(MouseButton::Right)])),
     fixed(row(A::FlySpeed, "fly_speed", "Flying speed", MOVING, Planet, &[Wheel])),
     row(A::Use, "use", "Strike or dig with what is in hand", HANDS, Planet, &[Mouse(MouseButton::Left)]),
-    row(A::Take, "take", "Take in both hands, or put down", HANDS, Planet, &[Key(K::KeyG)]),
+    row(A::Take, "take", "Take in both hands, or put down where you aim", HANDS, Planet, &[Key(K::KeyG)]),
     row(A::Pocket, "pocket", "Put into a pocket", HANDS, Planet, &[Key(K::KeyE)]),
     row(A::PutIn, "put_in", "Put into a container, or look into it", HANDS, Planet, &[Key(K::KeyF)]),
     row(A::Pour, "pour", "Pour molten matter into the vessel at the crosshair", HANDS, Planet, &[Key(K::KeyY)]),

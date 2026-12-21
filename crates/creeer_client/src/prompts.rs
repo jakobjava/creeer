@@ -138,7 +138,7 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Brace, "Unbrace (move again)");
             add(Action::Take, "Put down");
         } else {
-            add(Action::Take, "Put down");
+            add(Action::Take, "Put down where you aim (hold: keep aiming)");
         }
         if seen.holding && !seen.braced {
             add(Action::Slide, "Closer / farther");

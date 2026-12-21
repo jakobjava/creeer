@@ -303,7 +303,7 @@ pub(crate) struct Timed<'a> {
     pub sky: &'a creeer_render::Sky,
     pub meshes: &'a crate::DemoMeshes,
     pub drawn: &'a [crate::people::DrawnPerson],
-    pub ground: &'a crate::people_ground::PlanetGround<'a>,
+    pub terrain: &'a creeer_terrain::Terrain,
 }
 
 /// Draws `view` `n` times more, each from the snapshot on (its ground cover kept, as the game
@@ -336,7 +336,8 @@ pub(crate) fn time_frames(
         let off = crate::demo::Overlay::Off;
         crate::physics_view::draw(&mut scene, at.meshes, DVec3::ZERO, pair, off);
         built = built.min(lap.elapsed().as_secs_f64() * 1e3);
-        people.draw(at.drawn, 0.0, at.ground, &mut scene);
+        let ground = crate::people_ground::PlanetGround::new(at.terrain, &view.session.connection);
+        people.draw(at.drawn, 0.0, &ground, &mut scene);
         renderer.render_offscreen(creeer_render::Frame {
             camera: at.camera,
             scene: &scene,

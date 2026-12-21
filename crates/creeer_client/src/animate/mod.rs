@@ -61,6 +61,8 @@ struct State {
     /// The pelvis's yaw rate about the body's up (rad/s, signed), and the trunk's and head's
     /// twists from square (rad, each with its rate): how facing turns (`facing.rs`).
     pelvis_rate: f64,
+    /// The pelvis is coming round to the way looked (`facing.rs`).
+    squaring: bool,
     twist: [f64; 4],
     /// How much faster than its gait in-place steps hurry (1 to 2, smoothed): turning round
     /// steps small and quick, as people pivot, without the stride's rate jumping (`stand.rs`).
@@ -261,6 +263,7 @@ impl State {
             flight: 0.0,
             heading: orientation * DVec3::Z,
             pelvis_rate: 0.0,
+            squaring: false,
             twist: [0.0; 4],
             haste: 1.0,
             ahead: 0.0,

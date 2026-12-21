@@ -365,10 +365,12 @@ pub use receive::{BlowReport, SparkEvent, Status, Welcome};
 mod apply;
 pub mod bridge_bench;
 mod draw;
+mod grabbed;
 mod held;
 mod hold;
 mod place;
 mod receive;
+mod spot;
 mod steered;
 #[cfg(test)]
 mod told_tests;

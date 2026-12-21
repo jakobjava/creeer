@@ -126,6 +126,9 @@ pub struct Material {
     /// bark is laid; `None` where the law states no bark (sawn timber,
     /// non-woods). Identity lives on the row, the bark numbers in the law.
     pub bark_material: Option<String>,
+    /// The palette token it is drawn in (`data/art/palette.ron`), where its kind's own (timber
+    /// for wood, steel for metal) is not what it looks like: charcoal is no pale timber.
+    pub look: Option<String>,
 }
 
 mod structural;
@@ -183,6 +186,9 @@ pub(crate) struct MaterialDef {
     /// A bark-bearing wood's bast material id (see `Material::bark_material`).
     #[serde(default)]
     bark_material: Option<String>,
+    /// Its palette token (see `Material::look`).
+    #[serde(default)]
+    look: Option<String>,
     sources: String,
     /// The row's damage/cutting/contact law (required: every material has one).
     law: LawDef,
@@ -281,6 +287,7 @@ impl MaterialDef {
             sources: self.sources,
             law,
             bark_material: self.bark_material,
+            look: self.look,
         };
         check(&m)?;
         Ok(m)

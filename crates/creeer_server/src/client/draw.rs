@@ -165,6 +165,9 @@ impl Connection {
         for (id, pose) in &mut poses {
             pose.position += p.released(*id);
         }
+        if steered {
+            self.let_go_drawn(&mut poses);
+        }
         for (id, pose) in p.nearby() {
             if poses.contains_key(&id) {
                 poses.insert(id, pose);

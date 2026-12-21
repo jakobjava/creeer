@@ -206,10 +206,13 @@ impl State {
         let feet = self
             .feet
             .get_or_insert_with(|| rest.map(|(g, n)| Foot::planted(g, n, forward)));
-        let (settled, strayed) = (
-            stop::settled(feet, &rest),
-            stop::strayed(feet, &rest, speed, forward, up),
-        );
+        // (Off by its way over the ground: a foot beside a log is not off by the log's height.)
+        let near: [_; 2] = std::array::from_fn(|k| {
+            let (g, n) = rest[k];
+            (g + up * (level(feet[k].plant).0 - g).dot(up), n)
+        });
+        let settled = stop::settled(feet, &near);
+        let strayed = stop::strayed(feet, &near, speed, forward, up);
         let moving = speed > STILL;
         if moving {
             self.stopping = false;
@@ -331,7 +334,7 @@ impl State {
                 targets[side] = (feet[side].plant, feet[side].normal);
             }
         }
-        if self.stopping && stop::over(feet, &rest, self.stop_up) {
+        if self.stopping && stop::over(feet, &near, self.stop_up) {
             self.stopping = false;
             self.stepping = false;
         }

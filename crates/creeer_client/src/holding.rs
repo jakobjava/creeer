@@ -9,16 +9,15 @@
 //!   with the mouse to rotate (yaw/pitch) or with the wheel to roll continuously; `R` toggles
 //!   standing upright ↔ lying level; `Z` rolls 90° about its length (flat ↔ on edge).
 //! - **Brace & fasten:** `H` holds the part dead still in world space so you can move your
-//!   crosshair freely to inspect or aim nails (`J`), and `G` puts it down cleanly.
+//!   crosshair freely to inspect or aim nails (`J`), and `G` puts it down
+//!   where the crosshair is (`placing.rs`).
 
-use crate::bindings::Action;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_render::Camera;
 use creeer_server::Connection;
 use creeer_server::client::MIN_HOLD_DIST;
 use creeer_sim::reach;
-use std::f64::consts::FRAC_PI_2;
 use std::time::Instant;
 
 /// Distance change per scroll notch (m).
@@ -81,6 +80,8 @@ pub struct Holding {
     pending_pitch: f64,
     pending_roll: f64,
     pending_stand_or_lay: bool,
+    /// Being put down where it is aimed (`placing.rs`).
+    placing: Option<placing::Placing>,
 }
 
 impl Default for Holding {
@@ -102,6 +103,7 @@ impl Default for Holding {
             pending_pitch: 0.0,
             pending_roll: 0.0,
             pending_stand_or_lay: false,
+            placing: None,
         }
     }
 }
@@ -142,82 +144,6 @@ impl Holding {
         }
     }
 
-    /// Handles a holding-context key (`bindings.rs`). Returns whether it applied.
-    pub fn key(&mut self, action: Action, pressed: bool) -> bool {
-        let braced = self.manual_brace || self.nailed.is_some();
-        match action {
-            Action::StandOrLay if pressed && self.holding() && !braced => {
-                self.pending_stand_or_lay = true;
-            }
-            Action::StandOrLay => return self.holding(),
-            Action::Roll if pressed && self.holding() && !braced => {
-                self.pending_roll += FRAC_PI_2;
-            }
-            Action::Roll => return self.holding(),
-            Action::Brace if pressed && self.holding() => {
-                if braced {
-                    self.manual_brace = false;
-                    self.nailed = None;
-                    self.resync = true;
-                } else {
-                    self.manual_brace = true;
-                }
-            }
-            Action::Brace => return self.holding(),
-            // Track Turn and Fine even when nothing is held so releasing a key after dropping
-            // never leaves it stuck on for the next pickup.
-            Action::Turn => self.turning = pressed,
-            Action::Fine => self.fine = pressed,
-            _ => return false,
-        }
-        self.holding()
-    }
-
-    /// Every turn key let go (a menu or overlay opened, focus lost): Q and Ctrl
-    /// up, and rotation they queued thrown away instead of applied later.
-    pub fn release_turn_keys(&mut self) {
-        self.turning = false;
-        self.fine = false;
-        self.clear_pending();
-    }
-
-    /// Scroll wheel: moves the held part closer or farther (or rolls it smoothly while `Q` is
-    /// held). Returns whether it consumed the scroll.
-    pub fn wheel(&mut self, notches: f64) -> bool {
-        if !self.holding() {
-            return false;
-        }
-        if self.braced() {
-            return true;
-        }
-        let gain = if self.fine { FINE } else { 1.0 };
-        if self.turning {
-            self.pending_roll += notches * ROLL_NOTCH * gain;
-        } else {
-            self.distance = (self.distance + notches * DIST_NOTCH * gain)
-                .clamp(MIN_HOLD_DIST, self.max_distance);
-        }
-        true
-    }
-
-    /// Mouse movement: with `Q` held rotates the held part (yaw/pitch) instead of the view.
-    /// Returns `(consumed_mouse, camera_sensitivity_gain)`.
-    pub fn mouse(&mut self, (dx, dy): (f64, f64)) -> (bool, f64) {
-        let braced = self.braced();
-        let fine = if self.holding() && self.fine && !braced {
-            FINE
-        } else {
-            1.0
-        };
-        if !(self.holding() && self.turning && !braced) {
-            return (false, fine);
-        }
-        let gain = PER_PIXEL * fine;
-        self.pending_yaw += dx * gain;
-        self.pending_pitch += dy * gain;
-        (true, fine)
-    }
-
     /// Each frame: syncs newly picked-up parts, applies body heading and pending rotations, and
     /// sends the direct spatial hold to `connection`.
     pub fn update(&mut self, camera: &Camera, connection: &mut Connection) {
@@ -256,6 +182,7 @@ impl Holding {
                 draft.clear_engaged();
             }
             self.initialized = false;
+            self.placing = None;
             self.max_distance = reach::PLACING;
             self.manual_brace = false;
             self.nailed = None;
@@ -378,6 +305,10 @@ impl Holding {
                 (h.offset, h.turn, draft.highlighted) = (sc - avatar.position, st, Some(id));
             }
         }
+        // Being put down, it goes where it is aimed instead.
+        if let Some(to) = self.place(camera, connection) {
+            hold = Some(to);
+        }
         connection.set_hold(hold);
     }
 
@@ -395,6 +326,14 @@ impl Holding {
     }
 }
 
+#[path = "holding_input.rs"]
+mod input;
+#[path = "placing.rs"]
+pub(crate) mod placing;
+
+#[cfg(test)]
+#[path = "placing_tests.rs"]
+mod placing_tests;
 #[cfg(test)]
 #[path = "holding_tests.rs"]
 mod tests;

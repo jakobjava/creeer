@@ -6,7 +6,7 @@ every control. The box at the bottom of the screen names what you aim at and its
 | Key | Does |
 |---|---|
 | W A S D, mouse | Walk, look |
-| G | Take in both hands, or put down |
+| G | Take, or put down where the crosshair is. Hold G to keep aiming, let go to set it down |
 | Left click | Strike with, or work with, what is in hand (hold and drag to saw) |
 | Q + mouse, R, Z | While holding: turn, stand up or lay down, roll |
 | Wheel, Ctrl, H | While holding: nearer or farther, finer, hold still |
@@ -23,8 +23,11 @@ Tell us: does the blank stay put? Does the cut go where you aimed?
 
 ## 2. Forge: `target\release\creeer_client.exe --forge-preview`
 
-1. Take the flint (grey stone, front row) and put it on the dark cloth tinder beside the charcoal,
-   **right against the hearth's back wall**. In the open the first blow knocks it away.
+The charcoal is the black heap in the middle, with black lumps before it; the tinder is the small
+black square beside it. The flint is the grey stone, the striker the small dark bar.
+
+1. Take the flint (G), aim at the hearth's floor **between the tinder and the back wall**, and press
+   G: it goes there. It should touch the wall. In the open the first blow knocks it away.
 2. Take the steel striker (small bar beside it) and strike the flint. Two good blows light the
    tinder in the test; it then lights the charcoal.
 3. Then freely: ore into the crucible (F), bellows from planks, leather, cord and nozzle (J, K).

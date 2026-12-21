@@ -124,6 +124,11 @@ impl Running {
             }
         }
         if !pressed {
+            if action == Action::Take
+                && let Some(holding) = self.holding()
+            {
+                holding.release_placing();
+            }
             return false;
         }
         match action {

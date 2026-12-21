@@ -276,7 +276,7 @@ pub(crate) fn entity_paint(
     } else {
         id.0
     };
-    let wood = solid.grain.is_some();
+    let wood = solid.grain.is_some() && !crate::solid_paint::own_look(&solid.material);
     let species = wood
         .then(|| species_for_material(&solid.material))
         .flatten();

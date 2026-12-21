@@ -1262,6 +1262,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
         id: "charcoal",
         name: "Charcoal (lump)",
         kind: Rock,
+        look: Some("rubber"), // The palette's matt black (#2b2a29): charred, no pale timber.
         density: "350 kg/m^3",
         youngs_modulus: "0.5 GPa",
         shear_modulus: "0.2 GPa",
@@ -1400,6 +1401,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
         id: "charcoal_wood",
         name: "Wood charcoal (softwood, 500 degC earth burn)",
         kind: Wood,
+        look: Some("rubber"), // The palette's matt black (#2b2a29): charred, no pale timber.
         density: "160 kg/m^3",
         youngs_modulus: "1.0 GPa",
         shear_modulus: "0.35 GPa",
@@ -1461,6 +1463,7 @@ sources: "Wood Handbook FPL-GTR-282 (2021) Table 5-3a (white oak, green) for Q. 
         id: "char_cloth",
         name: "Charred plant-fibre tinder (char cloth)",
         kind: Wood,
+        look: Some("rubber"), // The palette's matt black (#2b2a29): charred, no pale timber.
         density: "160 kg/m^3",
         youngs_modulus: "0.2 GPa",
         shear_modulus: "0.08 GPa",

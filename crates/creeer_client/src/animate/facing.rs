@@ -46,6 +46,8 @@ const BACK_SPRING: f64 = 8.0;
 const HEAD_SPRING: f64 = 12.0;
 /// Below this speed a person stands (m/s): the way travelled no longer takes the attention.
 pub(super) const STILL: f64 = 0.15;
+/// The pelvis has come square to the way looked within this (rad: 3°).
+const SQUARE: f64 = 0.05;
 /// Standing holding something, the pelvis follows the way held only beyond this (rad, 30°):
 /// within it the arms reach aside to the load, as before (was `holding.rs`'s FACING).
 pub(super) const LOAD_DEADBAND: f64 = 0.52;
@@ -137,6 +139,11 @@ impl State {
             // What the pelvis itself must turn: past a comfortable share of the twists when
             // standing (gone by a shuffle's pace), all of it walking.
             let comfort = 0.5 * (back_most + neck_most) * (1.0 - (speed / WALKING).clamp(0.0, 1.0));
+            // Once it turns, it comes all the way round, as people square up to what they turn
+            // to: left at the comfortable share, every further glance that way took another
+            // step (2026-12-21, the user: "the feet and the legs also keep moving").
+            self.squaring = err.abs() > if self.squaring { SQUARE } else { comfort };
+            let comfort = if self.squaring { 0.0 } else { comfort };
             let excess = err - err.clamp(-comfort, comfort);
             let most = TURN_STAND + (TURN_WALK - TURN_STAND) * (speed / 1.4).clamp(0.0, 1.0);
             let asked = (excess * RATE_GAIN).clamp(-most, most);

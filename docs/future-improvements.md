@@ -604,3 +604,11 @@ diameter range. Until then hazel stays out of the pack.
 | **Starter cog size undecided**: the pen's default is a 12-tooth Ø240 mm gear; an 8-tooth Ø160 mm first cog halves every path length and hits the plan's 1–2 minute hand-work target honestly at the calibrated specific energies (research §1.8/§6 Q4) | A starter-content choice for the bench branch (step 3), with the user | G | Small | `docs/research/g3-drafting-jig.md` §1.8, §6 Q4 |
 | **Welds and bolts** as fasteners: data entries and one joint law each in G2.1's fastener system | They need steel, heat or electricity and threads (G3–G4); G2 proves the system with lashings, pegs and nails | G, R | Small | plan.md G2.1 |
 | **The bridge site, closer** (G2.11 stream C): the overlay and failure marks for a dedicated creative server's players (a message of the protocol: they get the note in words now); a failed joint named by its fastener (a structure keeps no record of which fastener made a joint: "the joint" now); a joint taken apart on purpose (U) or a member sawn through not told as a failure (the watch sees an element broken, not why); a player's J closing a loop (a second nail between parts already of one structure: a deck board to a second stringer); a nail driven from the side the player works from (J drives it through the part aimed at: aimed at a stringer under a board it reaches 25 mm into the board and holds nothing against pulling); play scenes that carry and place parts by hand (a scene's acts carry no hold: *bridge_demo*'s bridge is laid and nailed by its world); more sites (a wider gap needing a pier, a stream) and goals set at them | Smallest real version first; the protocol, the saves and building by hand are stream B's | G | Small | ADR-0039, Limits |
+
+### Handling, left open 2026-12-22 (ADR-0036)
+
+- **Turning on the spot** takes about 3 s and 6 steps for a right angle (people: 3 to 5 steps, under
+  2 s): a foot lands facing where the pelvis is, not where it is going.
+- **Letting go while walking**, the thing's drawing shifts by the walk of one round trip.
+- **Charcoal** is drawn in the palette's `rubber` black; a token of its own needs the user's word
+  (`docs/art-style.md`).

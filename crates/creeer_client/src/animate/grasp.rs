@@ -1,7 +1,8 @@
 //! Where the hands hold a load (G2.10, ADR-0036), from what the server tells of it (the point
 //! held, one hand or two: `creeer_net::entity::Carried`) and its shape as drawn:
 //!
-//! - **One hand**: the right, at the point held.
+//! - **One hand**: the right, at the point held; a stone or a lump in the palm, the thumb up,
+//!   whichever way it is turned (`grasp_palm.rs`).
 //! - **Two on a pole** (a load whose least moment is under a tenth of its largest, `carry::SLENDER`):
 //!   along its long axis, `carry::hands_span` apart about the point held (the span the server's
 //!   torque law assumes), each closed round it as G1.4b closes a hand on a handle. A squared
@@ -28,6 +29,10 @@ pub const WRAP_MOST: f64 = 0.025;
 /// Half a gloved hand's breadth across the knuckles (m: men's hand breadth about 85–90 mm):
 /// a hand stays that far within a load's ends.
 const HAND_HALF: f64 = 0.045;
+/// A hand keeps to its side of a box until another faces its way this many times as squarely:
+/// until the box has turned about 60° under it, not 45° (at 45° the hands whipped from side to
+/// side as the player looked about, 2026-12-21).
+const KEPT: f64 = 1.7;
 /// How far below the point held the hands go under a box's bottom (m): about a forearm's
 /// reach down its sides from where the hands hold it; deeper, they hold its sides flat.
 const UNDER: f64 = 0.3;
@@ -171,11 +176,24 @@ impl Load {
     /// Where each hand holds it (right, left; the left none in one hand), `body` reaching, each
     /// hand shaped `hands`; `clear` says whether a point is clear of the ground beneath it (the
     /// fingers get under a box only when it is off the ground).
+    #[cfg(test)]
     pub fn reaches(
         &self,
         body: &Reaching,
         hands: &[HandShape; 2],
         clear: &dyn Fn(DVec3) -> bool,
+    ) -> [Option<Reach>; 2] {
+        self.reaches_from(body, hands, clear, [None; 2])
+    }
+
+    /// The same, from the holds the hands have (`was`, in its frame): on a box each keeps to
+    /// its side until another is well the better ([`KEPT`]).
+    pub fn reaches_from(
+        &self,
+        body: &Reaching,
+        hands: &[HandShape; 2],
+        clear: &dyn Fn(DVec3) -> bool,
+        was: [Option<Frame64>; 2],
     ) -> [Option<Reach>; 2] {
         match self.slender() {
             // Squared sections (box is its shape) take the face grip: in two hands always,
@@ -194,8 +212,11 @@ impl Load {
                 self.on_beam(pole, body, hands, clear)
             }
             Some(pole) => self.on_pole(pole, body, hands),
+            None if self.one_hand && self.fits_a_palm() => {
+                [Some(self.in_palm(body, &hands[0])), None]
+            }
             None => {
-                let side = |s: usize| Some(self.on_side(s, body, &hands[s], clear));
+                let side = |s: usize| Some(self.on_side(s, body, &hands[s], clear, was[s]));
                 [side(0), if self.one_hand { None } else { side(1) }]
             }
         }
@@ -273,6 +294,7 @@ impl Load {
         body: &Reaching,
         hand: &HandShape,
         clear: &dyn Fn(DVec3) -> bool,
+        was: Option<Frame64>,
     ) -> Reach {
         let q = self.frame.rotation;
         let left = body.up.cross(body.forward).normalize_or(DVec3::X);
@@ -288,7 +310,16 @@ impl Load {
             let sign = (q * DVec3::AXES[k]).dot(dir).signum();
             (k, if sign == 0.0 { 1.0 } else { sign })
         };
-        let (i, si) = face(way, None);
+        let (mut i, mut si) = face(way, None);
+        // The side it holds now (the palm faces into it), kept while it is nearly as good.
+        if let Some(out) = was.map(|f| f.rotation * DVec3::X * -hand.palm_sign()) {
+            let k = (0..3).fold(0, |m, k| if out[k].abs() > out[m].abs() { k } else { m });
+            let faces = |k: usize, s: f64| (q * DVec3::AXES[k] * s).dot(way);
+            let sign = out[k].signum();
+            if out[k].abs() > 0.9 && faces(k, sign) * KEPT > faces(i, si) {
+                (i, si) = (k, sign);
+            }
+        }
         let (j, sj) = face(-body.up, Some(i));
         let k = 3 - i - j;
         let (c, h) = (self.centre.to_array(), self.half.to_array());
@@ -354,6 +385,8 @@ fn frame(at: DVec3, x: DVec3, y: DVec3, z: DVec3) -> Frame64 {
 
 #[path = "grasp_beam.rs"]
 mod beam;
+#[path = "grasp_palm.rs"]
+mod palm;
 
 #[cfg(test)]
 #[path = "grasp_tests.rs"]

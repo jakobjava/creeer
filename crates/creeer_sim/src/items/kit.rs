@@ -155,7 +155,11 @@ impl Densities {
         if let Some(rock) = self.rocks.rock(material) {
             return Some(self.rocks.rocks[usize::from(rock)].color);
         }
-        let token = match self.materials.get(material)?.kind {
+        let material = self.materials.get(material)?;
+        if let Some(look) = &material.look {
+            return self.token_colour(look);
+        }
+        let token = match material.kind {
             Kind::Metal => "steel",
             Kind::Wood => "timber",
             Kind::Concrete | Kind::Rock => "concrete",

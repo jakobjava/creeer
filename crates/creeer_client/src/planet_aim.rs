@@ -275,6 +275,12 @@ impl PlanetView {
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
         if self.carrying() {
+            // (Seated in a staked outline, it is let go there.)
+            if self.draft.engaged.is_none()
+                && (self.holding).begin_placing(camera, &self.session.connection)
+            {
+                return;
+            }
             self.holding.predict_drop();
             self.send(Command::Drop);
             return;

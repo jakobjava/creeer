@@ -22,10 +22,10 @@ use creeer_sim::reach;
 const REACHING: f64 = 0.35;
 /// How far above the ground a box's bottom must be for the fingers to get under it (m).
 const CLEAR: f64 = 0.03;
-/// How fast the hands slide to a new hold on what they hold (m/s, rad/s): responsive enough that
-/// the hand stays glued to the stick during quick turns while still smoothing grip changes.
-const SLIDE: f64 = 4.0;
-const SLIDE_TURN: f64 = 24.0;
+/// How fast the hands slide to a new hold on what they hold (m/s, rad/s), in its own
+/// frame (it moves with the load at once): a person's reaching speed, as [`REACHING`].
+const SLIDE: f64 = 1.7;
+const SLIDE_TURN: f64 = 12.0;
 /// How fast the body stoops and straightens (1/s): critically damped, in about a third of a
 /// second.
 const STOOPING: f64 = 12.0;
@@ -175,7 +175,8 @@ impl State {
                 .under(p + up * 0.5, up)
                 .is_none_or(|(g, _)| (p - g).dot(up) > CLEAR)
         };
-        let reaches = load.reaches(&body, &self.hands, &clear);
+        let was = self.grasps.map(|g| g.map(|g| g.frame));
+        let reaches = load.reaches_from(&body, &self.hands, &clear, was);
         let w = self.reaching * self.reaching * (3.0 - 2.0 * self.reaching);
         let back = load.frame.inverse();
         for (side, reach) in reaches.into_iter().enumerate() {
