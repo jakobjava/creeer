@@ -22,7 +22,7 @@ pub(super) struct Scratch {
     /// The incident hull's faces ordered by opposition (`hull_sat::pressing`).
     pub order: Vec<usize>,
     /// The faces that reach the reference face (`hull_sat::pressing`).
-    pub found: Vec<crate::world::hull_sat::Pressing>,
+    pub found: Vec<crate::world::hull_sat_contacts::Pressing>,
     /// Both hulls' edges' quantities (`hull_sat::edge_query`).
     pub edges: [Vec<EdgeBits>; 2],
 }

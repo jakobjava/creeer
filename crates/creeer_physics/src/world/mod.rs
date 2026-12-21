@@ -15,6 +15,8 @@ mod crush_tests;
 mod detect;
 pub mod frame;
 mod scratch;
+mod segment;
+mod hull_sat_contacts;
 mod friction;
 #[cfg(test)]
 mod friction_heat_tests;
@@ -50,6 +52,7 @@ mod left;
 mod load_tests;
 mod membership;
 pub mod narrow;
+mod narrow_cyl;
 #[cfg(test)]
 mod overlap_tests;
 mod pass;
