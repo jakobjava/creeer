@@ -1,7 +1,7 @@
 //! Staging helpers for `sawmill_preview.rs`: flat-pad lookup, solid boxes, tool recipes, and
-//! the anchored spruce C24 timber frame carrying the sawmill bearings and split table deck.
+//! the anchored spruce C24 timber frame carrying the sawmill bearings and the split sloping bed.
 
-use super::sawmill_preview::TABLE_TOP_Y;
+use super::sawmill_preview::{BED_OFF, BED_SLOPE_DEG, SHAFT_Y};
 use super::solids::body_for_solid;
 use super::*;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
@@ -15,6 +15,12 @@ const PAD_NORTH_M: f64 = 2.00;
 
 pub(crate) fn frame_quat(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(east, up, north)).normalize()
+}
+
+/// The way up the saw's bed (rising east) and the way out of its surface.
+pub(crate) fn bed_axes(east: DVec3, up: DVec3) -> (DVec3, DVec3) {
+    let (s, c) = creeer_math::det::sin_cos(BED_SLOPE_DEG.to_radians());
+    (east * c + up * s, up * c - east * s)
 }
 
 pub(super) fn density_of(w: &ServerWorld, mat: &str) -> f64 {
@@ -168,13 +174,32 @@ pub(super) fn build_frame(
     let brace_sz = DVec3::new(0.06, 0.07, 0.68);
     add(w, brace_sz, -0.56, 0.14, 0.20);
     add(w, brace_sz, 0.70, 0.14, 0.20);
-    // Short corner risers and split saw-table deck flanking the open blade throat (`z = 0.08`).
-    let riser_sz = DVec3::new(0.09, 0.115, 0.09);
-    for (rx, rz) in [(0.34, -0.19), (0.70, -0.19), (0.34, 0.33), (0.70, 0.33)] {
-        add(w, riser_sz, rx, 0.8025, rz);
+    // The bed: two boards either side of the blade on two cross beams, the upper on risers from
+    // the rails, the lower between the posts; a stop on each board holds the sawn pieces.
+    let (up_bed, out) = bed_axes(east, up);
+    let blade = at(0.52, SHAFT_Y, 0.08);
+    let tilted = frame_quat(up_bed, out, north);
+    let mut lay = |w: &mut ServerWorld, sz: DVec3, up_slope: f64, above: f64, along: f64| {
+        let centre = blade + up_bed * up_slope + out * (BED_OFF + above) + north * along;
+        parts.push(solid_box(w, sz, "spruce_c24", cut, centre, tilted, true));
+    };
+    for side in [-0.145, 0.145] {
+        lay(w, DVec3::new(0.75, 0.02, 0.18), 0.075, -0.01, side);
+        lay(w, DVec3::new(0.05, 0.05, 0.12), -0.15, 0.025, side);
     }
-    let deck_sz = DVec3::new(0.46, 0.04, 0.16);
-    add(w, deck_sz, 0.52, TABLE_TOP_Y - 0.02, -0.19);
-    add(w, deck_sz, 0.52, TABLE_TOP_Y - 0.02, 0.33);
+    lay(w, DVec3::new(0.05, 0.05, 0.90), 0.38, -0.045, 0.10);
+    lay(w, DVec3::new(0.05, 0.05, 0.70), -0.27, -0.045, 0.10);
+    for z in [-0.22, 0.58] {
+        let riser = DVec3::new(0.06, 0.36, 0.06);
+        parts.push(solid_box(
+            w,
+            riser,
+            "spruce_c24",
+            cut,
+            at(0.70, 0.925, z),
+            q,
+            true,
+        ));
+    }
     (parts, front_rail)
 }

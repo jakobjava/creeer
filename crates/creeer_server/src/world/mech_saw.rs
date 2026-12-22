@@ -35,77 +35,65 @@ impl ServerWorld {
         }
     }
 
-    /// Powered circular sawblade (`MechKind::Saw`) working any workable
-    /// solid (wood, crowned compounds, built members, stone, metal, bone):
-    /// each hit becomes a toothed contact of `power_w·DT` joules (the shaft
-    /// power the sim already loads on the axle, so shaft work removed is
-    /// cutting energy delivered) along the feed — the blade centre's
-    /// velocity less the material's point velocity there, in the disc
-    /// plane. Material presented slower than the clip resolves (0.1
-    /// mm/tick) is not presented at all: a blade spinning against
-    /// stationary matter removes nothing, however long it spins, and
-    /// withdrawn matter keeps its groove. The edge lies across the feed in
-    /// the disc plane (`axis × into`, so `into × edge = axis` is the disc
-    /// plane the sizing cuts). Dust is the removed volume at the solid's
-    /// density, in the one heap at the blade. Every matter the handler
-    /// resolves is worked the same, crowned compounds included (GS-13): no
-    /// branch shape or timber gate refuses or promotes a body here.
+    /// A powered blade (`MechKind::Saw`) on any workable solid (ADR-0126): the work its drag
+    /// took from the shaft is saved up on the contact until it pays for a bite of kerf
+    /// (`mech_blade.rs`), which goes through the one handler as a toothed contact of that
+    /// work. Matter that does not press on the blade takes no work from it and loses nothing,
+    /// however long it spins. Dust is the removed volume at the solid's density, in the one
+    /// heap at the blade. Every matter the handler resolves is worked the same (GS-13).
     pub(super) fn apply_saw_hits(&mut self, hits: &[SawHit]) {
         for hit in hits {
             let id = EntityId(hit.entity);
-            let Some(part) = self.mech.world.part(hit.saw_id).cloned() else {
+            let (Some(part), Some(blade)) = (
+                self.mech.world.part(hit.saw_id).cloned(),
+                self.blade(hit.saw_id),
+            ) else {
                 continue;
-            };
-            let (blade_r, kerf, pitch, head_material) = match &part.kind {
-                MechKind::Saw {
-                    radius,
-                    kerf,
-                    pitch,
-                    head_material,
-                } => (*radius, *kerf, *pitch, head_material.clone()),
-                _ => continue,
             };
             // The head law is the spec's own pack row (GS-13): no row, no
             // contact -- a blade of unknown matter cannot be presented.
-            let Some(head_law) = self.workpiece_law(&head_material) else {
+            let Some(head_law) = self.workpiece_law(&blade.head) else {
                 continue;
             };
-            let axis_w = part.world_axis.normalize_or(DVec3::X);
-            let centre_w = part.world_pos;
             let Some(idx) = self.index(id) else {
                 continue;
             };
+            if !self.solids.bodies.contains_key(&id) {
+                let _ = self.ensure_solid(id);
+            }
+            let (centre_w, blade_r) = (blade.disc.centre, blade.disc.radius);
             let mat_vel = {
                 let s = &self.world.bodies[idx].structure;
                 s.velocity[0] + s.angular_velocity[0].cross(centre_w - s.position[0])
             };
-            let rel = self.part_centre_velocity(&part) - mat_vel;
-            let feed_w = rel - axis_w * rel.dot(axis_w);
-            let feed_len = feed_w.length();
-            if feed_len * DT < 1e-4 || !feed_len.is_finite() {
+            let feed = self.part_centre_velocity(&part) - mat_vel;
+            let share = self.rim_share(blade.id, id);
+            let press = self.mech.blades.press.entry((blade.id, id)).or_default();
+            press.saved += hit.power_w * DT * share;
+            let saved = press.saved;
+            let Some(bite) = self.plan_bite(&blade, id, saved, feed) else {
                 continue;
-            }
-            let into_w = feed_w / feed_len;
-            let edge_w = axis_w.cross(into_w);
+            };
+            let edge_w = blade.disc.axis.cross(bite.kerf.into);
             // Impulse of the contact (N·s): the resisting torque the power
-            // implies (`P/|ω|`) acting a tick at the rim, `τ·DT/R`. The
+            // implies over the bite, at the rim: `E/(|ω|·R)`. The
             // sizing reads energy today; the impulse rides along as the
             // stroke's carried momentum.
             let impulse = if part.speed.abs() > 1e-9 && blade_r > 0.0 {
-                hit.power_w * DT / (part.speed.abs() * blade_r)
+                bite.work / (part.speed.abs() * blade_r)
             } else {
                 0.0
             };
             let locked = LockedHead {
                 entity: None,
                 profile: ContactProfile::Toothed {
-                    kerf,
-                    pitch,
+                    kerf: blade.kerf,
+                    pitch: blade.pitch,
                     length: 2.0 * blade_r,
                     tip_radius: 0.0,
                 },
                 hardness_pa: head_law.hardness,
-                material: head_material,
+                material: blade.head.clone(),
                 edge_axis_piece: DVec3::ZERO,
                 mark_style: None,
             };
@@ -113,17 +101,30 @@ impl ServerWorld {
                 None,
                 id,
                 centre_w,
-                into_w,
-                hit.power_w * DT,
+                bite.aim,
+                bite.work,
                 impulse,
                 &locked,
                 WorkRay::Disc {
                     centre: centre_w,
                     radius: blade_r,
+                    bite: bite.kerf,
                 },
                 Some(edge_w),
                 WorkLay::HeapAt(centre_w),
             );
+            // The bite used up its work: what the matter gave less of (a corner) is kept for the
+            // next, and what it refused went to heat.
+            let removed = done.map_or(0.0, |d| d.removed_m3);
+            let whole = bite.kerf.depth * bite.volume_per_depth;
+            if let Some(press) = self.mech.blades.press.get_mut(&(blade.id, id)) {
+                let used = if removed > 0.0 {
+                    bite.work * (removed / whole)
+                } else {
+                    bite.work
+                };
+                press.saved = (press.saved - used).max(0.0);
+            }
             if let Some(done) = done.filter(|d| d.pieces >= 2) {
                 for av in self.avatars() {
                     if let Some(i) = self.index(av)

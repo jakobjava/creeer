@@ -157,11 +157,7 @@ impl MechWorld {
             let here: Vec<usize> = (0..chambers.len())
                 .filter(|&ai| asm_site[ai].is_some_and(|(i, _)| i == ii))
                 .collect();
-            let snapshot = if here.is_empty() {
-                None
-            } else {
-                Some(island.drivetrain.clone())
-            };
+            let snapshot = (!here.is_empty()).then(|| island.drivetrain.clone());
             let rounds = if here.is_empty() { 1 } else { 8 };
             for round in 0..rounds {
                 if round > 0 {
@@ -271,6 +267,7 @@ impl MechWorld {
         }
         self.shaft_chambers = chambers;
         self.write_back_speeds(ctx.dt, &axle_torque, &axle_load, &active_islands);
+        out.saw_hits = super::work::saw_hits(&self.parts, ctx, &frozen);
         out
     }
 

@@ -71,34 +71,27 @@ fn mixed_island_gathers_no_work_when_a_host_is_parked() {
     assert!(mw.hook_winch(winch, Some((99, 0, load0))), "winch hooked");
     let mut c = ctx(1.0 / 60.0);
     c.cranks = vec![(crank, 1.0); 60];
+    c.saw_drag.push(SawDrag {
+        saw_id: saw,
+        entity: 55,
+        torque: 1.0,
+    });
     let poses_up = |e: u32, _n: u32| (e == 77).then(|| pose_at(DVec3::ZERO));
     // Bodies are re-placed each tick from the parts' current poses: the
-    // hooked load hangs taut (0.05 m stretch) below the drum, the timber
-    // sits in the saw's reach. Run until every effect is witnessed live.
+    // hooked load hangs taut (0.05 m stretch) below the drum; matter
+    // presses on the blade throughout. Run until every effect is witnessed live.
     let bodies = |mw: &MechWorld| {
         let drum = mw.part(winch).unwrap().world_pos;
         let rope = mw.part(winch).unwrap().rope_out;
-        let saw_pos = mw.part(saw).unwrap().world_pos;
-        vec![
-            BodyProbe {
-                entity: 99,
-                node: 0,
-                position: drum + DVec3::new(0.0, -(rope + 0.05), 0.0),
-                velocity: DVec3::ZERO,
-                mass: 50.0,
-                radius: 0.2,
-                workable: false,
-            },
-            BodyProbe {
-                entity: 55,
-                node: 0,
-                position: saw_pos + DVec3::new(0.25, 0.0, 0.0),
-                velocity: DVec3::ZERO,
-                mass: 10.0,
-                radius: 0.12,
-                workable: true,
-            },
-        ]
+        vec![BodyProbe {
+            entity: 99,
+            node: 0,
+            position: drum + DVec3::new(0.0, -(rope + 0.05), 0.0),
+            velocity: DVec3::ZERO,
+            mass: 50.0,
+            radius: 0.2,
+            workable: false,
+        }]
     };
     let (mut n_react, mut n_saw, mut n_strike) = (0usize, 0usize, 0usize);
     for _ in 0..600 {

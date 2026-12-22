@@ -32,6 +32,10 @@ Tell us: does the blank stay put? Does the cut go where you aimed?
 
 ## 3. Sawmill: `target\release\creeer_client.exe --sawmill-preview`
 
-Hold left click on the crank, empty-handed (Shift: backwards). Gears and belt turn the saw six
-times as fast. **Known: one person cannot saw with it yet**: the blade stops as you bring timber
-near, and does not yet push back on wood.
+One person can saw with it (ADR-0126):
+
+1. Take a cant (the two square timbers on the right) and hold it over the high end of the sloping
+   bed, across the blade. Let it go: it slides down and comes to rest against the teeth.
+2. Empty-handed, hold left click on the crank (Shift: backwards). Gears and belt turn the saw six
+   times as fast; the cant sinks into it by its own weight as fast as your arms cut.
+3. Press on it, or lay the second cant above the first, and it cuts harder, until the blade stops.

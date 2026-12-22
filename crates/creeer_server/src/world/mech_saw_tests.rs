@@ -2,7 +2,6 @@
 //! save/load; the saw works any workable solid only by feeding, and lays its dust in one
 //! heap. (Split from `mech_tests` at the 400-line limit.)
 
-use super::DT;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_net::message::{MechCommand, MechSpec};
@@ -146,6 +145,30 @@ pub(super) fn set_velocity(w: &mut super::ServerWorld, id: EntityId, v: DVec3) {
     w.world.bodies[i].structure.velocity[0] = v;
 }
 
+/// Holds the body on the line through `line` along `up` and at `turn`, as a bench's guides
+/// do, free to move along it, the bench bearing all of its weight but `press` (N; more than
+/// its weight: pressed down). A blade is solid (ADR-0126): work carried into it at a fixed
+/// speed, as these tests once did, asks some 3 kW of a hand's 60 W and only stops it.
+pub(super) fn let_down(
+    w: &mut super::ServerWorld,
+    id: EntityId,
+    (line, up): (DVec3, DVec3),
+    turn: DQuat,
+    press: f64,
+) {
+    let i = w.index(id).unwrap();
+    let at = w.world.bodies[i].structure.position[0];
+    let gravity = (w.world.planet.as_ref()).map_or(DVec3::ZERO, |p| p.acceleration(at));
+    let body = &mut w.world.bodies[i];
+    body.wake();
+    let s = &mut body.structure;
+    s.position[0] = line + up * (at - line).dot(up);
+    s.orientation[0] = turn;
+    s.velocity[0] = up * s.velocity[0].dot(up);
+    s.angular_velocity[0] = DVec3::ZERO;
+    s.load[0] = -gravity * s.total_mass() - up * press;
+}
+
 /// Total mass (kg) of every committed solid.
 pub(super) fn solids_mass(w: &super::ServerWorld) -> f64 {
     w.solids
@@ -276,11 +299,11 @@ fn powered_saw_cuts_only_by_feeding_and_keeps_its_dust_in_one_heap() {
         let i = w.index(id).unwrap();
         w.world.bodies[i].structure.position[0] = at;
     };
-    // Rod held high against the blade, stationary: the disc (r = 0.18 m)
-    // overlaps its lower part, but nothing is fed, so spinning takes
-    // nothing — no accumulated depth to jump a threshold later. The rod is
-    // held on its line (as in a bench's rollers) and carried at rest.
-    let base = centre + up * 0.20;
+    // Rod held over the blade, stationary, 1 cm off its rim (0.18 + 0.12 m
+    // between the centres; matter cannot stand in the disc before it is
+    // cut): nothing is fed, so spinning takes nothing — no accumulated
+    // depth to jump a threshold later.
+    let base = centre + up * 0.31;
     set_centre(&mut w, base);
     for _ in 0..90 {
         set_centre(&mut w, base);
@@ -318,15 +341,12 @@ fn powered_saw_cuts_only_by_feeding_and_keeps_its_dust_in_one_heap() {
         (after - still).abs() < 1e-9,
         "stationary rod mass kept: {still} -> {after} kg"
     );
-    // Feed the rod down through the blade (0.05 m/s, carried into each
-    // tick, held on the feed line by the bench): the groove completes and
-    // the rod severs.
+    // Let the rod down on the blade, on the bench's guides, by 200 N of
+    // its weight: the groove completes and the rod severs.
     let mut severed = false;
-    let mut fed = 0.0;
-    for _ in 0..600 {
-        fed += 0.05 * DT;
-        set_centre(&mut w, base - up * fed);
-        set_velocity(&mut w, id, -up * 0.05);
+    let turn = w.world.bodies[w.index(id).unwrap()].structure.orientation[0];
+    for _ in 0..12_000 {
+        let_down(&mut w, id, (base, up), turn, 200.0);
         w.step();
         if w.solids.bodies.len() >= 2 {
             severed = true;

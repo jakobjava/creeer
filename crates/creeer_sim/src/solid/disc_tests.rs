@@ -1,0 +1,107 @@
+//! The thin disc against convex cells (ADR-0126).
+
+use super::*;
+use crate::solid::PlaneExtent;
+use crate::solid::{FaceSurface, SolidCut, shapes};
+
+/// A disc of 0.2 m radius and 3 mm thickness about the z axis at `centre`.
+fn disc(centre: DVec3) -> Disc {
+    Disc {
+        centre,
+        axis: DVec3::Z,
+        radius: 0.2,
+        thickness: 0.003,
+    }
+}
+
+/// A 0.10 × 0.08 × 0.72 m block about the origin.
+fn block() -> SolidBody {
+    let half = DVec3::new(0.05, 0.04, 0.36);
+    let cell = shapes::cell_box(DVec3::ZERO, half, FaceSurface::CutWood).unwrap();
+    SolidBody::from_cells(vec![cell], "spruce_c24", 420.0, Some(DVec3::Z))
+}
+
+/// `block` with a slot `width` wide cut up into it from below to `depth`.
+fn slotted(width: f64, depth: f64) -> SolidBody {
+    let mut b = block();
+    let cut = SolidCut::Plane {
+        point: DVec3::ZERO,
+        normal: DVec3::Z,
+        kerf: width,
+        extent: Some(PlaneExtent {
+            center: DVec3::new(0.0, -0.05 + 0.5 * (depth + 0.01), 0.0),
+            along: DVec3::Y,
+            half_along: 0.5 * (depth + 0.01),
+            across: DVec3::X,
+            half_across: 0.2,
+        }),
+        surface: FaceSurface::CutWood,
+    };
+    assert!(b.apply(cut).changed);
+    b
+}
+
+#[test]
+fn the_rim_meets_the_nearest_matter_and_nothing_beyond_its_margin() {
+    let d = disc(DVec3::new(0.0, -0.25, 0.1));
+    let near = d.touch(&block(), 0.02);
+    let rim = near.rim.expect("1 cm off, within the margin");
+    assert!((rim.distance - 0.21).abs() < 1e-12);
+    assert!((rim.into - DVec3::Y).length() < 1e-12);
+    assert!((rim.point - DVec3::new(0.0, -0.04, 0.1)).length() < 1e-9);
+    assert!(near.faces.is_empty());
+    assert_eq!(d.touch(&block(), 0.005), DiscTouch::default());
+    // Beside the matter's end: nothing in its plane, nothing beside its faces.
+    let past = disc(DVec3::new(0.0, -0.2, 0.5));
+    assert_eq!(past.touch(&block(), 0.02), DiscTouch::default());
+}
+
+#[test]
+fn a_disc_stands_free_in_the_slot_it_cut_and_is_held_by_its_walls() {
+    // 5 cm deep in a 4 mm slot: the rim meets the slot's floor, the plate has half a
+    // millimetre to each wall.
+    let b = slotted(0.004, 0.05);
+    let d = disc(DVec3::new(0.0, 0.01 - 0.2, 0.0));
+    let touch = d.touch(&b, 0.01);
+    let rim = touch.rim.expect("the floor of the slot");
+    assert!((rim.distance - 0.2).abs() < 1e-9, "at {}", rim.distance);
+    for side in [DVec3::Z, DVec3::NEG_Z] {
+        let gaps: Vec<f64> = (touch.faces.iter())
+            .filter(|f| f.away == side)
+            .map(|f| f.gap)
+            .collect();
+        assert!(!gaps.is_empty(), "the wall towards {side}");
+        assert!(gaps.iter().all(|g| (g - 0.0005).abs() < 1e-9), "{gaps:?}");
+    }
+    // Moved 1 mm along its axis it presses 0.5 mm into one wall, not its rim into both.
+    let moved = disc(d.centre + DVec3::Z * 0.001);
+    let pressed = moved.touch(&b, 0.01);
+    let least = |side: DVec3| {
+        (pressed.faces.iter())
+            .filter(|f| f.away == side)
+            .map(|f| f.gap)
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!((least(DVec3::Z) + 0.0005).abs() < 1e-9);
+    assert!((least(DVec3::NEG_Z) - 0.0015).abs() < 1e-9);
+    assert!((pressed.rim.expect("the floor").distance - 0.2).abs() < 1e-9);
+}
+
+#[test]
+fn a_centre_within_matter_has_no_way_out_to_name() {
+    let rim = disc(DVec3::ZERO).touch(&block(), 0.01).rim.unwrap();
+    assert_eq!((rim.into, rim.distance), (DVec3::ZERO, 0.0));
+}
+
+#[test]
+fn the_teeth_lie_in_the_width_of_matter_met() {
+    let d = disc(DVec3::new(0.0, -0.24, 0.0));
+    let (floor, length) = d.engaged(&block(), DVec3::Y, 0.001).unwrap();
+    assert!((floor - 0.2).abs() < 1e-9 && (length - 0.10).abs() < 1e-9);
+    // Across the block's diagonal corner the first millimetre meets 2 mm of it.
+    let corner = DVec3::new(-0.05, -0.04, 0.0);
+    let into = DVec3::new(1.0, 1.0, 0.0).normalize();
+    let d = disc(corner - into * 0.2);
+    let (floor, length) = d.engaged(&block(), into, 0.001).unwrap();
+    assert!((floor - 0.2).abs() < 1e-9 && (length - 0.002).abs() < 1e-9);
+}

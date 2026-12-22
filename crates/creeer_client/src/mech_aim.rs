@@ -196,12 +196,9 @@ pub(crate) fn describe(hit: MechHit) -> String {
                     format!("Trip Hammer ({hammer_mass:.0} kg) · {rpm:+.0} rpm")
                 }
                 MechSpec::Saw { .. } => {
-                    let state = if part.speed.abs() >= creeer_sim::mech_world::SAW_MIN_OMEGA {
-                        "cutting"
-                    } else {
-                        "too slow"
-                    };
-                    format!("Circular Saw · {rpm:+.0} rpm ({state})")
+                    format!(
+                        "Circular Saw · {rpm:+.0} rpm · Lay timber against its teeth, then turn it"
+                    )
                 }
                 MechSpec::CrankPin { offset } => {
                     format!("Crank Pin ({:.2} m throw)", 2.0 * offset)

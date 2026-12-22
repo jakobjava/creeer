@@ -250,6 +250,7 @@ impl ServerWorld {
             .values()
             .map(|&(id, dir)| (id, f64::from(dir)))
             .collect();
+        let saw_drag = self.blade_drags();
         let ctx = StepContext {
             dt: DT,
             gravity,
@@ -257,6 +258,7 @@ impl ServerWorld {
             rotor_flow,
             cranks,
             bodies,
+            saw_drag,
         };
         let index = &self.index;
         let world_bodies = &self.world.bodies;
@@ -317,6 +319,7 @@ impl ServerWorld {
         }
         self.apply_cam_strikes(&out.strikes);
         self.apply_saw_hits(&out.saw_hits);
+        self.hold_against_blades();
         // Mounted measured gears' solids ride their shafts at the angle the
         // drivetrain just solved.
         self.pose_measured_gears();
@@ -324,6 +327,7 @@ impl ServerWorld {
 
     /// Releases one-tick mechanical loads after `world.step()`.
     pub(super) fn mech_after(&mut self) {
+        self.measure_blades();
         // Re-pose after the physics step so the snapshot pose is the shaft's,
         // whatever the step did to the (sleeping, shapeless) gear bodies.
         self.pose_measured_gears();

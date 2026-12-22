@@ -204,6 +204,7 @@ mod measured_gear_tests;
 #[cfg(test)]
 mod measured_gear_tests2;
 mod mech;
+mod mech_blade;
 #[cfg(test)]
 mod mech_cam_tests;
 #[cfg(test)]

@@ -3,7 +3,9 @@
 use creeer_math::glam::{DQuat, DVec3};
 
 mod chamber_flow;
+mod saw;
 pub use chamber_flow::ChamberFlow;
+pub use saw::{SawDrag, SawHit};
 
 /// Stable identifier of a mounted mechanical part.
 pub type MechId = u32;
@@ -352,8 +354,10 @@ pub struct StepContext {
     pub rotor_flow: Vec<RotorFlow>,
     /// Active player hand-cranking requests: `(crank_part_id, direction ∈ {-1.0, +1.0})`.
     pub cranks: Vec<(MechId, f64)>,
-    /// Nearby loose rigid bodies (for winch ropes, cam strikes, and saw cutting).
+    /// Nearby loose rigid bodies (for winch ropes and cam strikes).
     pub bodies: Vec<BodyProbe>,
+    /// What presses on each blade (measured by the provider).
+    pub saw_drag: Vec<SawDrag>,
 }
 
 /// Force/torque reaction to apply onto a physics entity during this tick.
@@ -373,21 +377,6 @@ pub struct CamStrike {
     pub at: DVec3,
     pub impulse: DVec3,
     pub energy: f64,
-}
-
-/// A spinning blade in contact with a workable body this tick, carrying the blade power (W)
-/// the contact loads on the shaft this tick (`|ω|·τ_resist`, the same torque the drivetrain
-/// solves against): the server turns it into a toothed contact of `power_w·dt` joules, so the
-/// shaft work removed is the cutting energy delivered. How much material the blade has taken
-/// is read from the body's own cut geometry, never accumulated here: a blade merely touching
-/// matter it is not fed into removes nothing further, however long it spins. The blade's pose
-/// is the part's own, so no position rides along.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SawHit {
-    pub saw_id: MechId,
-    pub entity: u32,
-    /// Blade power absorbed by this contact this tick (W).
-    pub power_w: f64,
 }
 
 /// Everything produced by one mechanical step to feed back into physics & server logic.
