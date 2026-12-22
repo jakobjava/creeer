@@ -270,6 +270,11 @@ impl FuelLump {
         self.retarget();
     }
 
+    /// Heat to warm it one kelvin from its temperature now (J/K).
+    pub fn heat_capacity_j_k(&self) -> f64 {
+        self.mass_kg() * (self.enthalpy.at(self.temp_k + 1.0) - self.enthalpy.at(self.temp_k))
+    }
+
     /// Removes `carbon_kg` of char carbon gasified by CO₂ (Boudouard,
     /// `C + CO₂ -> 2CO`, research 5.2.3) and books it like an oxidation
     /// departure: the carbon leaves at the lump's row-curve sensible

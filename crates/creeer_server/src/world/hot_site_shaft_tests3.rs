@@ -204,7 +204,7 @@ fn placed_shaft_stack_forms_a_site_and_grows_bloom() {
     assert_eq!(w.hot.shaft_entries[0].solid, solid_id);
     assert_eq!(w.hot.shaft_entries[0].bed, bed_id);
     assert!(
-        w.hot.entries.iter().all(|e| e.crucible != piece_id),
+        w.hot.entries.iter().all(|e| e.crucible != Some(piece_id)),
         "the shaft piece forms no crucible site"
     );
     swap_rig_site(&mut w, piece_id, solid_id, bed_id, staged_bed_volume, 800.0);

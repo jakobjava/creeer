@@ -131,11 +131,6 @@ pub(super) fn apply_pending(
     let matches = lump_mass == bed_mass && mean_temp == bed_temp;
     if matches {
         let hearth = Hearth::from_snapshot(saved.state.clone(), row);
-        site.restore_hearth(
-            hearth,
-            saved.airflow_m3_s,
-            saved.exchange_area_m2,
-            saved.crucible_emissivity,
-        );
+        site.restore_hearth(hearth, saved.airflow_m3_s);
     }
 }

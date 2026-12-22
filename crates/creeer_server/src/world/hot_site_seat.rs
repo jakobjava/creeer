@@ -131,13 +131,18 @@ pub(super) fn solid_geom(
     })
 }
 
+/// Slope of a loose heap's side.
+pub(super) fn repose_tan() -> f64 {
+    creeer_math::det::tan(REPOSE_RAD)
+}
+
 /// A heap bulk's bounding half extents (its body is the repose cone of
 /// `item_bodies::heap`): cone radius from the volume at the repose angle.
 /// Note: a cone's centroid sits `h/4` above its base (`0.5 * heap_half.y`),
 /// not `h/2`; use [`projected_body_lo`] for seating checks against real hulls.
 pub(super) fn heap_half(bulk: &Bulk) -> DVec3 {
     let v = bulk.volume().max(0.0);
-    let tan = creeer_math::det::tan(REPOSE_RAD);
+    let tan = repose_tan();
     let r = creeer_math::det::cbrt(3.0 * v / (std::f64::consts::PI * tan));
     DVec3::new(r, 0.5 * r * tan, r)
 }

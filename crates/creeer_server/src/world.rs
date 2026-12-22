@@ -18,6 +18,7 @@ pub const REACH: f64 = 500.0; // how far from a player's avatar a command may ac
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH; // longest tunnel an edit may bore (m)
 pub use boot::load_terrain;
+pub use pour_cmd::POUR_PULSE_S;
 #[derive(Debug)]
 pub struct ServerWorld {
     /// The data packs (clients must have the same) and the terrain.
@@ -153,6 +154,7 @@ mod hot_perf_tests;
 mod hot_site;
 mod hot_site_build;
 mod hot_site_cast;
+mod hot_site_charge;
 mod hot_site_data;
 mod hot_site_data_def;
 mod hot_site_discover;
@@ -167,6 +169,8 @@ mod hot_site_shaft_discover;
 mod hot_site_shaft_form;
 mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
+mod hot_site_state;
+mod hot_site_sync;
 #[cfg(test)]
 mod hot_work_tests;
 mod ids;

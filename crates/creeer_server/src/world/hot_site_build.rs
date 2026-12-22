@@ -10,9 +10,9 @@
 
 use super::hot_site::HotSite;
 use super::hot_site_data::ReductionTable;
-use super::hot_site_discover::Discovered;
+use super::hot_site_discover::{Discovered, Vessel};
 use creeer_sim::fuel::{FuelLump, equiv_radius};
-use creeer_sim::hearth::{Hearth, HearthConfig, HearthLump};
+use creeer_sim::hearth::{Heap, Hearth, HearthConfig, HearthLump};
 use creeer_sim::heat_state::SolidHeat;
 use creeer_sim::items::Form;
 use creeer_sim::items::kit::Densities;
@@ -93,35 +93,17 @@ pub(super) fn build_hot_site(
 ) -> Option<HotSite> {
     let bed_row = densities.material(&d.bed_row)?;
     let reaction = bed_row.reaction.clone()?;
-    let crucible_row = densities.material(&d.piece.material)?;
-    if !(crucible_row.emissivity > 0.0 && d.bed_bulk.temperature.is_finite()) {
+    if !d.bed_bulk.temperature.is_finite() {
         return None;
     }
-    let Form::Block { size } = d.piece.form else {
-        return None;
+    let vessel = match &d.vessel {
+        Some(v) => Some(vessel_link(v, densities, table, reduction)?),
+        None => None,
     };
-    let footprint = size.x * size.y;
-    let exposed = d.top_area_m2 - footprint;
+    let reducible = vessel.as_ref().is_some_and(|v| v.reducible);
+    let exposed = d.top_area_m2 - vessel.as_ref().map_or(0.0, |v| v.footprint_m2);
     if exposed <= 0.0 || exposed.is_nan() {
         return None;
-    }
-    let exchange_area = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x) - footprint;
-    if exchange_area <= 0.0 || exchange_area.is_nan() {
-        return None;
-    }
-    let charge = LiquidPool::from_bulk(d.charge.clone());
-    // S3: a charge carrying a reduction row's species is a species-named
-    // ore charge — it forms a site on the sensible-enthalpy path (no
-    // alloy curve exists for species constituents; S2 refused these).
-    // Any other charge keeps the S2 rule (a buildable pool curve).
-    let reducible = reduction.is_some_and(|t| {
-        d.charge
-            .composition
-            .iter()
-            .any(|(name, _)| t.row(name).is_some())
-    });
-    if !reducible {
-        charge.alloy_enthalpy(table)?;
     }
     let built = bed_lumps(&d.bed_bulk, bed_row, exposed)?;
     let lumps = built.lumps;
@@ -155,10 +137,79 @@ pub(super) fn build_hot_site(
     } else {
         hearth
     };
-    let site = HotSite::new(hearth, charge, exchange_area, crucible_row.emissivity, 0.0);
+    let site = match vessel {
+        Some(v) => HotSite::new(hearth, v.charge, v.exchange_m2, v.emissivity, 0.0),
+        None => HotSite::bed_alone(hearth),
+    }
+    .with_heap(loose_heap(d, bed_row, solid_row, exposed));
     Some(if reducible {
         site.with_reduction(reduction.expect("reducible implies a table").clone())
     } else {
         site
+    })
+}
+
+/// The numbers a vessel in the fire gives its site.
+struct VesselLink {
+    charge: LiquidPool,
+    footprint_m2: f64,
+    exchange_m2: f64,
+    emissivity: f64,
+    /// Its charge names a reduction row's species (S3).
+    reducible: bool,
+}
+
+fn vessel_link(
+    v: &Vessel,
+    densities: &Densities,
+    table: &creeer_materials::MaterialTable,
+    reduction: Option<&ReductionTable>,
+) -> Option<VesselLink> {
+    let emissivity = densities.material(&v.piece.material)?.emissivity;
+    let Form::Block { size } = v.piece.form else {
+        return None;
+    };
+    let footprint_m2 = size.x * size.y;
+    let exchange_m2 = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x) - footprint_m2;
+    if !(emissivity > 0.0 && exchange_m2 > 0.0) {
+        return None;
+    }
+    let charge = LiquidPool::from_bulk(v.charge.clone());
+    // S3: a charge carrying a reduction row's species is a species-named
+    // ore charge — it forms a site on the sensible-enthalpy path (no
+    // alloy curve exists for species constituents; S2 refused these).
+    // Any other charge keeps the S2 rule (a buildable pool curve).
+    let reducible = reduction
+        .is_some_and(|t| (v.charge.composition.iter()).any(|(name, _)| t.row(name).is_some()));
+    if !reducible {
+        charge.alloy_enthalpy(table)?;
+    }
+    Some(VesselLink {
+        charge,
+        footprint_m2,
+        exchange_m2,
+        emissivity,
+        reducible,
+    })
+}
+
+/// The bed as a loose heap (ADR-0127): only matter that has grains and gaps
+/// between them lets air through. A bulk as dense as its solid has neither.
+fn loose_heap(
+    d: &Discovered,
+    bed_row: &creeer_materials::Material,
+    solid_row: &creeer_materials::Material,
+    exposed_m2: f64,
+) -> Option<Heap> {
+    let voids = 1.0 - d.bed_bulk.bulk_density / bed_row.density;
+    (d.bed_bulk.grain > 0.001 && voids > 0.01 && voids < 1.0).then(|| Heap {
+        voids,
+        bulk_density: d.bed_bulk.bulk_density,
+        lump_m: d.bed_bulk.grain,
+        repose_tan: super::hot_site_seat::repose_tan(),
+        most_skin_m2: exposed_m2,
+        floor_m2: d.top_area_m2,
+        // At the air's temperature, so a reloaded fire has the same floor.
+        floor_w_m2_k: solid_row.conductivity.at(AMBIENT_K) / d.thickness_m,
     })
 }

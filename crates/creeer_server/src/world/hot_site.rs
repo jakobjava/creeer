@@ -36,8 +36,7 @@ use super::hot_site_data::ReductionTable;
 use super::hot_site_reduce::{ReduceOutcome, ReductionBook};
 use creeer_materials::MaterialTable;
 use creeer_math::det;
-use creeer_sim::hearth::{Hearth, HearthOutput};
-use creeer_sim::items::Bulk;
+use creeer_sim::hearth::{Heap, Hearth, HearthOutput};
 use creeer_sim::items::pool::LiquidPool;
 use creeer_thermal::STEFAN_BOLTZMANN;
 use std::sync::Arc;
@@ -49,7 +48,8 @@ pub const HOT_DT_S: f64 = 0.1;
 
 /// Sleep threshold (K), 200 degC: below it at both the bed and the charge a
 /// site steps nothing — no kinetics runs (char oxidation is negligible
-/// there) and the radiation exchange is under a watt at these areas. Sleep
+/// there) and the radiation exchange is under a watt at these areas. A loose
+/// bed is as hot as its hottest lump: one lit at its edge burns. Sleep
 /// is only a scheduler optimisation: the state is bit-identical while
 /// asleep, and either lump reaching the threshold wakes the site.
 pub const SLEEP_K: f64 = 200.0 + 273.15;
@@ -161,9 +161,11 @@ pub struct HotSite {
     pub(super) reduction: Option<Arc<ReductionTable>>,
     /// Cumulative conversion books (S3, `hot_site_reduce.rs`).
     pub(super) book: ReductionBook,
-    airflow_m3_s: f64,
-    exchange_area_m2: f64,
-    crucible_emissivity: f64,
+    pub(super) airflow_m3_s: f64,
+    pub(super) exchange_area_m2: f64,
+    pub(super) crucible_emissivity: f64,
+    /// The bed's shape when it lies loose (ADR-0127).
+    pub(super) heap: Option<Heap>,
 }
 
 impl HotSite {
@@ -177,7 +179,7 @@ impl HotSite {
         airflow_m3_s: f64,
     ) -> Self {
         assert!(
-            exchange_area_m2 > 0.0
+            exchange_area_m2 >= 0.0
                 && (0.0..=1.0).contains(&crucible_emissivity)
                 && airflow_m3_s >= 0.0
                 && airflow_m3_s.is_finite(),
@@ -191,6 +193,7 @@ impl HotSite {
             airflow_m3_s,
             exchange_area_m2,
             crucible_emissivity,
+            heap: None,
         }
     }
 
@@ -212,48 +215,6 @@ impl HotSite {
         self.airflow_m3_s = airflow_m3_s;
     }
 
-    /// Mean bed temperature now (K).
-    pub fn bed_temperature_k(&self) -> f64 {
-        self.hearth.bed_temperature_k()
-    }
-
-    /// Bed mass now (kg): the lumps' total, ash and unburnt char included.
-    pub fn bed_mass_kg(&self) -> f64 {
-        // Lumps plus the hearth ash sink (retired ash stays in the bed pile).
-        self.hearth
-            .lumps
-            .iter()
-            .map(|h| h.lump.mass_kg())
-            .sum::<f64>()
-            + self.hearth.ash_kg
-    }
-
-    /// The gas parcel temperature now (K).
-    pub(super) fn hearth_gas_temperature_k(&self) -> f64 {
-        self.hearth.gas.temperature_k
-    }
-
-    /// Charge temperature now (K). Test-facing since stale compares
-    /// whole bulks (fix round 1 B2); the allowance is deliberate.
-    #[allow(dead_code)]
-    pub fn charge_temperature_k(&self) -> f64 {
-        self.charge.temperature_k()
-    }
-
-    /// The charge as the bulk it wraps (its temperature, phase and heat
-    /// capacity are the pool's current book).
-    pub fn charge_bulk(&self) -> &Bulk {
-        self.charge.bulk()
-    }
-
-    /// CO mole fraction of the gas parcel now (0 for an empty parcel).
-    pub(super) fn gas_co_fraction(&self) -> f64 {
-        match self.hearth.sys.index("CO") {
-            Some(j) => self.hearth.gas.mole_fraction(&self.hearth.sys, j),
-            None => 0.0,
-        }
-    }
-
     /// Steps the site `dt` seconds. `table` resolves the charge pool's alloy
     /// curve; a charge with no buildable curve exchanges nothing (its heat
     /// has nowhere booked to go) while the bed still steps.
@@ -262,19 +223,27 @@ impl HotSite {
             dt > 0.0 && dt.is_finite(),
             "a hot-site step needs a duration"
         );
-        let bed0 = self.hearth.bed_temperature_k();
         let charge0 = self.charge.temperature_k();
-        if bed0 < SLEEP_K && charge0 < SLEEP_K {
+        if self.sleeping() {
             return SiteOutput::asleep(
-                bed0,
+                self.hearth.bed_temperature_k(),
                 self.hearth.gas.temperature_k,
                 charge0,
                 self.gas_co_fraction(),
             );
         }
-        let out = self.hearth.step(dt, self.airflow_m3_s());
+        let inflow = self.inflow_m3_s();
+        if let Some(heap) = self.heap {
+            heap.shape(&mut self.hearth);
+            heap.spread(&mut self.hearth, dt);
+        }
+        let out = self.hearth.step(dt, inflow);
+        // A species-named ore charge (S3) has no alloy curve: the same
+        // radiation lands on the bulk's sensible enthalpy (mass x its stored
+        // specific heat, which the reduction step re-prices each step).
+        let alloy = self.charge.mass() > 0.0 && self.charge.alloy_enthalpy(table).is_some();
         let mut exchange_j = 0.0;
-        if self.charge.alloy_enthalpy(table).is_some() {
+        if alloy || self.reduction.is_some() {
             let q_w = self.crucible_emissivity
                 * STEFAN_BOLTZMANN
                 * self.exchange_area_m2
@@ -289,30 +258,14 @@ impl HotSite {
                 q_formula_j
             };
             if exchange_j < 0.0 {
-                self.refund_bed(-exchange_j);
+                self.warm_bed(-exchange_j);
             }
+        }
+        if alloy {
             // The curve was just built, so the landing cannot refuse.
             let landed = self.charge.add_enthalpy_j(table, exchange_j);
             debug_assert!(landed.is_some(), "pool curve built above");
         } else if self.reduction.is_some() {
-            // Species-named ore charge (S3): no alloy curve exists, so
-            // the same radiation exchange lands on the bulk's sensible
-            // enthalpy (mass x its stored specific heat, which the
-            // reduction step re-prices from the species curves each
-            // step). Same cap and refund book as the alloy path.
-            let q_w = self.crucible_emissivity
-                * STEFAN_BOLTZMANN
-                * self.exchange_area_m2
-                * (det::pow(out.bed_temperature_k, 4.0) - det::pow(charge0, 4.0));
-            let q_formula_j = q_w * dt;
-            exchange_j = if q_formula_j > 0.0 {
-                q_formula_j.min(out.radiation_j.max(0.0))
-            } else {
-                q_formula_j
-            };
-            if exchange_j < 0.0 {
-                self.refund_bed(-exchange_j);
-            }
             let (mass, cp) = {
                 let b = self.charge.bulk();
                 (b.mass, b.specific_heat)
@@ -337,49 +290,18 @@ impl HotSite {
         )
     }
 
-    /// The hearth parcel's exact continuation state (fire step 9:
-    /// fuel books, gas layers, warm starts — see
-    /// `creeer_sim::hearth::HearthState`).
-    pub(super) fn hearth_snapshot(&self) -> creeer_sim::hearth::HearthState {
-        self.hearth.snapshot()
-    }
-
-    /// The site fields a save keeps beside the hearth state
-    /// (airflow m3/s, exchange area m2, crucible emissivity).
-    pub(super) fn site_fields(&self) -> (f64, f64, f64) {
-        (
-            self.airflow_m3_s,
-            self.exchange_area_m2,
-            self.crucible_emissivity,
-        )
-    }
-
-    /// Restores a saved hearth and its site fields (fire step 9):
-    /// the parcel history a rebuild from bulks cannot re-derive.
-    pub(super) fn restore_hearth(
-        &mut self,
-        hearth: creeer_sim::hearth::Hearth,
-        airflow_m3_s: f64,
-        exchange_area_m2: f64,
-        crucible_emissivity: f64,
-    ) {
-        self.hearth = hearth;
-        self.airflow_m3_s = airflow_m3_s;
-        self.exchange_area_m2 = exchange_area_m2;
-        self.crucible_emissivity = crucible_emissivity;
-    }
-
-    /// Settles `joules` into the bed lumps by mass share (the back-radiation
-    /// refund above): each lump's sensible enthalpy rises by its share, so
-    /// the bed gains exactly `joules` and no lump's book double-counts.
-    fn refund_bed(&mut self, joules: f64) {
+    /// Settles `joules` into the bed lumps by mass share: each lump's
+    /// sensible enthalpy rises by its share, so the bed gains exactly
+    /// `joules`. `false` if no lump is left to hold them.
+    pub(super) fn warm_bed(&mut self, joules: f64) -> bool {
         let total: f64 = self.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum();
-        if total <= 0.0 {
-            return;
+        if !(total.is_finite() && total > 0.0) {
+            return false;
         }
         for hl in &mut self.hearth.lumps {
             hl.lump.add_sensible_j(joules * hl.lump.mass_kg() / total);
         }
+        true
     }
 }
 

@@ -10,80 +10,14 @@ use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::{FaceSurface, SolidBody, shapes};
 use creeer_terrain::geology::deposits::tangent_frame;
 
+#[path = "forge_preview_site.rs"]
+mod site;
+pub use site::ForgeSite;
+
 const AMBIENT_K: f64 = 293.15;
 const PAD_SIZE: DVec3 = DVec3::new(2.04, 0.06, 1.50);
 const STAND_SOUTH_M: f64 = 1.10;
 const PAD_NORTH_M: f64 = 1.80;
-
-/// Entity ids and local tangent frame of the staged forge clearing.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ForgeSite {
-    pub pad: EntityId,
-    pub hearth_floor: EntityId,
-    pub wall_back: EntityId,
-    pub wall_east: EntityId,
-    pub wall_west_back: EntityId,
-    pub wall_west_front: EntityId,
-    pub charcoal_bed: EntityId,
-    pub charcoal_lumps: [EntityId; 3],
-    pub crucible: EntityId,
-    pub bar_mould: EntityId,
-    pub head_mould: EntityId,
-    pub copper_ore: EntityId,
-    pub iron_ore: EntityId,
-    pub plank_a: EntityId,
-    pub plank_b: EntityId,
-    pub bast_cord: EntityId,
-    pub leather: EntityId,
-    pub nozzle: EntityId,
-    pub striker: EntityId,
-    pub flint_cobble: EntityId,
-    pub tinder: EntityId,
-    pub ground: DVec3,
-    pub east: DVec3,
-    pub north: DVec3,
-    pub stand: DVec3,
-}
-
-impl ForgeSite {
-    /// Converts a pad-local offset `(east, up, north)` (m) into world space.
-    pub fn at(&self, x: f64, y: f64, z: f64) -> DVec3 {
-        self.ground + self.east * x + self.up() * y + self.north * z
-    }
-
-    /// Radial up at the pad centre.
-    pub fn up(&self) -> DVec3 {
-        self.ground.normalize()
-    }
-
-    /// Every raw physical piece staged at the site (excluding the basalt pad).
-    pub fn staged_items(&self) -> Vec<(&'static str, EntityId)> {
-        vec![
-            ("hearth_floor", self.hearth_floor),
-            ("wall_back", self.wall_back),
-            ("wall_east", self.wall_east),
-            ("wall_west_back", self.wall_west_back),
-            ("wall_west_front", self.wall_west_front),
-            ("charcoal_bed", self.charcoal_bed),
-            ("charcoal_lump_0", self.charcoal_lumps[0]),
-            ("charcoal_lump_1", self.charcoal_lumps[1]),
-            ("charcoal_lump_2", self.charcoal_lumps[2]),
-            ("crucible", self.crucible),
-            ("bar_mould", self.bar_mould),
-            ("head_mould", self.head_mould),
-            ("copper_ore", self.copper_ore),
-            ("iron_ore", self.iron_ore),
-            ("plank_a", self.plank_a),
-            ("plank_b", self.plank_b),
-            ("bast_cord", self.bast_cord),
-            ("leather", self.leather),
-            ("nozzle", self.nozzle),
-            ("striker", self.striker),
-            ("flint_cobble", self.flint_cobble),
-            ("tinder", self.tinder),
-        ]
-    }
-}
 
 fn frame_quat(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(east, up, north)).normalize()
@@ -231,7 +165,8 @@ impl ServerWorld {
             .expect("charcoal_wood row")
             .clone();
         let mut bed_bulk = Bulk::of(&char_row, 0.50, AMBIENT_K);
-        bed_bulk.grain = 0.0;
+        // 3 cm lumps lying loose, two fifths of the heap gaps.
+        (bed_bulk.grain, bed_bulk.bulk_density) = (0.03, 0.6 * char_row.density);
         let bed_half = heap_half(&bed_bulk);
         let bed_h = bed_half.y * 0.5;
         let bed_item = Item::Bulk(bed_bulk);
@@ -302,6 +237,14 @@ impl ServerWorld {
             q,
         );
 
+        // Tin melts at 232 C, within a draught-fed charcoal fire's reach; the
+        // three ingots nearly fill the bar mould (1.4 of 1.57 kg).
+        let ts = DVec3::new(0.07, 0.03, 0.03);
+        let tin_ingots = [0.0, 0.07, 0.14].map(|dz| {
+            let (form, c) = (Form::Block { size: ts }, at(0.72, ts.y * 0.5, dz));
+            raw_piece(self, "tin_white", form, 0.0, c, q)
+        });
+
         // 3. Bellows raw parts: planks, bast cord, leather hide, clay nozzle.
         let ps = DVec3::new(0.22, 0.025, 0.48);
         let plank_a = solid_box(self, ps, "spruce_c24", cut, at(-0.56, ps.y * 0.5, 0.12), q);
@@ -354,7 +297,6 @@ impl ServerWorld {
             q,
         );
         let td = DVec3::new(0.10, 0.015, 0.10);
-        // Local `forge_site` keeps line count compact.
         let (x_t, y_t) = (bed_half.x + td.x * 0.5 - 0.001, fl.y + td.y * 0.5 + 0.002);
         let tinder = solid_box(self, td, "char_cloth", nat, at(x_t, y_t, 0.05), q);
 
@@ -377,6 +319,7 @@ impl ServerWorld {
             head_mould,
             copper_ore,
             iron_ore,
+            tin_ingots,
             plank_a,
             plank_b,
             bast_cord,

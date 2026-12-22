@@ -39,8 +39,8 @@ fn unbuildable_candidate_never_rescans_per_tick() {
     };
     let (mut w, staged) = stage(crucible(vec![Item::Bulk(ore)]), bed_bulk());
     assert!(
-        w.hot.entries.is_empty(),
-        "unbuildable matter forms no site entry"
+        w.hot.entries.iter().all(|e| e.crucible.is_none()),
+        "unbuildable matter forms no site: the bed is alone"
     );
     let before = w.hot.discoveries.get();
     for _ in 0..12 {
@@ -134,13 +134,17 @@ fn bed_solver_mass_follows_the_burn() {
         other => panic!("crucible piece expected, got {other:?}"),
     };
     let top = std::f64::consts::PI * 0.075 * 0.075;
+    let charge0 = Bulk::of(bronze, 0.05, 293.15);
     let disc = super::Discovered {
-        crucible: staged.crucible_id,
+        vessel: Some(super::super::hot_site_discover::Vessel {
+            crucible: staged.crucible_id,
+            piece,
+            charge: charge0.clone(),
+            pieces: false,
+        }),
         solid: staged.solid_id,
         bed: staged.bed_id,
-        charge: Bulk::of(bronze, 0.05, 293.15),
         bed_bulk: bed1,
-        piece,
         bed_row: "charcoal_wood".to_string(),
         solid_row: "fired_clay".to_string(),
         top_area_m2: top,
@@ -170,9 +174,9 @@ fn bed_solver_mass_follows_the_burn() {
     if let Item::Piece(_, inside) = &mut w.items.bodies.get_mut(&staged.crucible_id).unwrap()
         && let Item::Bulk(b) = &mut inside[0]
     {
-        b.temperature = disc.charge.temperature;
-        b.specific_heat = disc.charge.specific_heat;
-        b.phase_fraction_solid = disc.charge.phase_fraction_solid;
+        b.temperature = charge0.temperature;
+        b.specific_heat = charge0.specific_heat;
+        b.phase_fraction_solid = charge0.phase_fraction_solid;
     }
     if let Some(i) = w.index(staged.bed_id) {
         let body = &mut w.world.bodies[i];

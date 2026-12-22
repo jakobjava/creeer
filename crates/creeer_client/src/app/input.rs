@@ -123,6 +123,12 @@ impl Running {
                 });
             }
         }
+        if action == Action::Pour
+            && !pressed
+            && let Some(planet) = &mut self.planet
+        {
+            planet.pouring = None;
+        }
         if !pressed {
             return false;
         }

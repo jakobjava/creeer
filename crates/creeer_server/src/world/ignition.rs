@@ -170,11 +170,7 @@ impl ServerWorld {
     /// would drop, so receivers whose awake bed holds no mass are refused
     /// before the budget splits (LAWS 3).
     fn spark_awake_bed_lumps(&self, id: EntityId) -> Option<f64> {
-        let awake = self.hot.entries.iter().any(|e| {
-            e.bed == id
-                && (e.site.bed_temperature_k() >= super::hot_site::SLEEP_K
-                    || e.site.charge_temperature_k() >= super::hot_site::SLEEP_K)
-        });
+        let awake = (self.hot.entries.iter()).any(|e| e.bed == id && !e.site.sleeping());
         if !awake {
             return None;
         }
@@ -217,48 +213,8 @@ impl ServerWorld {
         if row.reaction.is_none() {
             return;
         }
-        let mass = bulk.mass;
-        let cp = row.specific_heat.at(bulk.temperature);
-        if !(mass.is_finite() && mass > 0.0 && cp.is_finite() && cp > 0.0) {
-            return;
-        }
-        let temperature = bulk.temperature + q / (mass * cp);
-        if !temperature.is_finite() {
-            return;
-        }
-        // A live site whose bed this heap is owns the bulk's temperature
-        // through its write-back while it steps: feed its bed lumps by mass
-        // share (hot_site.rs refund_bed's settle) instead of the bulk alone,
-        // so the spark heat reaches the parcel exactly once.
-        let site_awake = self.hot.entries.iter().any(|e| {
-            e.bed == id
-                && (e.site.bed_temperature_k() >= super::hot_site::SLEEP_K
-                    || e.site.charge_temperature_k() >= super::hot_site::SLEEP_K)
-        });
-        if site_awake {
-            if let Some(entry) = self.hot.entries.iter_mut().find(|e| e.bed == id) {
-                let total: f64 = entry
-                    .site
-                    .hearth
-                    .lumps
-                    .iter()
-                    .map(|h| h.lump.mass_kg())
-                    .sum();
-                if total > 0.0 {
-                    for h in &mut entry.site.hearth.lumps {
-                        h.lump.add_sensible_j(q * h.lump.mass_kg() / total);
-                    }
-                }
-            }
-            return;
-        }
-        let Some(Item::Bulk(bulk)) = self.items.bodies.get_mut(&id) else {
-            return;
-        };
-        bulk.temperature = temperature;
-        bulk.specific_heat = row.specific_heat.at(temperature);
+        self.heat_bed(id, q, densities);
     }
-
     /// Ember-to-bulk conduction at 10 Hz (brief requirement 3): a solid whose
     /// surface is at or above its material's ignition surface (a glowing ember)
     /// conducts into every cooler combustible bulk heap it touches,

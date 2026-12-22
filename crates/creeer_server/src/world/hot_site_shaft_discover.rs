@@ -176,6 +176,7 @@ impl ServerWorld {
         };
         let reduction = self.hot.reduction.as_ref().and_then(|o| o.as_ref());
         let discs = self.discover_shaft_sites(reduction);
+        self.hot.shaft_beds = discs.iter().map(|d| d.bed).collect();
         for d in &discs {
             self.hot.members.insert(d.piece_id);
             self.hot.members.insert(d.bed);

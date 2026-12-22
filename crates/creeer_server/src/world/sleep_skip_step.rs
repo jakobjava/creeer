@@ -25,13 +25,6 @@ const STABILITY_COURANT: f64 = 0.5;
 /// Tighter safety factor for T^4 radiative cooling/exchange steps.
 const RADIATION_COURANT: f64 = 0.1;
 
-fn first_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
-    items.iter_mut().find_map(|i| match i {
-        Item::Bulk(b) if b.mass > 0.0 => Some(b),
-        _ => None,
-    })
-}
-
 /// Explicit stability bound (s) for one `Hearth` under inflow `q_m3_s`.
 /// Bounds gas volume turnover (`tau_flush`), gas wall loss (`tau_wall`), and
 /// fuel-lump Stefan-Boltzmann cooling (`tau_rad_bed`).
@@ -187,14 +180,14 @@ impl ServerWorld {
         let mut any_hot = false;
         let mut lim = SLEEP_HOT_MAX_DT_S;
         for (idx, e) in self.hot.entries.iter().enumerate() {
-            if e.site.bed_temperature_k() < SLEEP_K && e.site.charge_temperature_k() < SLEEP_K {
+            if e.site.sleeping() {
                 continue;
             }
             any_hot = true;
             let q = if joined_hot.get(idx).copied().unwrap_or(false) {
-                0.0
+                e.site.inflow_m3_s() - e.site.airflow_m3_s()
             } else {
-                e.site.airflow_m3_s()
+                e.site.inflow_m3_s()
             };
             lim = lim.min(hearth_safe_dt(&e.site.hearth, q));
             let (_, area, eps) = e.site.site_fields();
@@ -277,31 +270,9 @@ impl ServerWorld {
         let Some(densities) = self.items.densities.clone() else {
             return;
         };
-        for e in &self.hot.entries {
-            let charge = e.site.charge_bulk().clone();
-            if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&e.crucible)
-                && let Some(b) = first_bulk_mut(inside)
-            {
-                *b = charge;
-            }
-            if let Some(i) = self.index(e.crucible) {
-                let mass = self.items.bodies[&e.crucible].mass();
-                let body = &mut self.world.bodies[i];
-                body.solver.set_mass(&mut body.structure, 0, mass);
-            }
-            let (bed_mass, bed_temp) = (e.site.bed_mass_kg(), e.site.bed_temperature_k());
-            if let Some(Item::Bulk(b)) = self.items.bodies.get_mut(&e.bed)
-                && let Some(row) = densities.material(&e.bed_row)
-            {
-                b.mass = bed_mass;
-                b.temperature = bed_temp;
-                b.specific_heat = row.specific_heat.at(bed_temp);
-            }
-            if let Some(i) = self.index(e.bed) {
-                let mass = self.items.bodies[&e.bed].mass();
-                let body = &mut self.world.bodies[i];
-                body.solver.set_mass(&mut body.structure, 0, mass);
-            }
+        let done: Vec<_> = self.hot.entries.iter_mut().map(|e| e.written()).collect();
+        for w in done {
+            self.write_site_back(w, &densities);
         }
         let shafts_done: Vec<(EntityId, EntityId, String, Vec<Bulk>, f64, f64)> = self
             .hot
