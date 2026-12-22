@@ -51,7 +51,12 @@ impl Player {
     }
 
     /// Saves the frame `camera` sees, named `step` (`own`: the player's own body drawn).
-    fn shot_from(&mut self, step: &str, camera: Camera, own: bool) -> Result<(), String> {
+    pub(crate) fn shot_from(
+        &mut self,
+        step: &str,
+        camera: Camera,
+        own: bool,
+    ) -> Result<(), String> {
         let start = Instant::now();
         loop {
             self.view

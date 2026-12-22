@@ -1,0 +1,65 @@
+# ADR-0128: The body holds: hand first, then the thing
+
+- **Status:** Proposed 2026-12-22. Waiting on the user's word on decision 1 (what is held stays with the body while looking about).
+- **Context:** the user's forge playtest, 2026-12-22: "a very fundamental problem: the movement and handling of items is just awful in every way: visually bugged (arm contortion, passing through the body), the player does not hold items naturally (holding things behind the back, not gripping it properly with the hands but it just being INSIDE the hand), the items block the view when you look down, when the player walks and stops it does some additional steps"; "if [I] hit the stone it jumps and goes away"; "this needs quite a fundamental redesign".
+- **Would replace, in ADR-0036:** the hold along the view's ray while carrying (2026-11-29), and the grips of `grasp.rs`. **Kept:** the physical grip and its strength (decision 1), putting down where aimed (2026-12-22), one carry for everything, R, Q, Z, H, J.
+
+## What is wrong
+
+Measured with `creeer_client --build-play hands <dir>` (real client and server, body animated every frame; `build_play_hands.rs`, `people_measure.rs`), seven things, looking level, 30° up, 35°, 60° and 85° down, then flicked 150° round, before any change:
+
+| What the player sees | Measured | A person |
+|---|---|---|
+| Fingers inside the thing | clay lump 37 mm, cobble 17, granite block 20 to 68, board 25, pole 58 | on its surface |
+| Wrists bent | small things 34 to 65°, stick 66 to 96°, pole 56 to 81°, granite block 91 to 128° | most tasks within 40°; at most about 74° bent in, 67° back, 39° and 29° sideways |
+| Forearms turned | board 101 to 107°, granite block up to 121° | about 80° either way |
+| Behind the back, turning round | the thing 69 to 103° off the way the trunk faces; the arm up to 39 mm in the trunk | carried round with the trunk |
+| The view hidden, looking down | board 28 to 36 % of the screen, granite block 12 to 17 %, pole up to 22 %; the crosshair covered by the granite block from 35° down and by five of the seven things at 85° | looks past it |
+| The hand bobs as one looks about | a small thing 0.50, 0.41, 0.33, 0.45 and 0.50 m below the eyes, looking level, 30° up, 35°, 60° and 85° down | hangs still |
+| Steps after stopping | from 3 m/s the body stands after 0.8 to 1.1 s; 4 or 5 steps after the key, the last 0.5 to 1.0 s after the body stands still | the last step ends the stop |
+
+**One cause for the first six: the order is backwards.** The view's ray says where the *thing* is and how it is turned (`Connection::direct_hold`); the server brings it there; then the drawn arm is bent to touch it wherever it is (`arms.rs`). So:
+
+1. The thing follows the *camera*, the body follows the camera's way later (a right angle takes 3 s on the spot, `TURN_STAND` 1.2 rad/s): until then the thing is beside or behind the body.
+2. The arm has no say. `arms::arm` bends elbow and shoulder to reach any hand frame; nothing limits the wrist, the forearm's turn or the shoulder, and nothing keeps the arm out of the trunk. The ragdoll has those limits; the drawn arm ignores them (against LAWS 4: what is seen is what is simulated).
+3. The hand has one way of holding each kind of box, whatever that asks of the wrist.
+4. The fingers close on a cylinder of at most 25 mm radius (`WRAP_MOST`) wherever the surface truly is, so on anything thicker they are drawn inside it.
+5. Along the view's ray, what is held is *by construction* between the eyes and what is looked at.
+
+**Stopping** is a second cause: `stop.rs` first ends the stride, then brings the feet side by side in further steps, and the stride's clock does not know where or when the body will stand. (The last two steps come after the body stands.)
+
+**The struck stone** is a third: a 0.5 kg flint struck by a 0.6 kg bar while nothing holds it *does* fly (0.4 m, `forge_e2e_tests3.rs`). Nobody strikes one so: the other hand holds it. The player has no way to.
+
+Five redesigns (2026-10-28 to 12-22) each changed where the ray puts the thing. None changed the order.
+
+## Prior work
+
+- **Turning on the spot**: 180° in 1.5 s (fast), 2 s, 3 s (slow); gaze first, then head, trunk, pelvis, the feet last (Khobkhun and Thanakamchokchai, Sci. Rep. 2023, 50 adults). Ours takes about 3 s for a right angle.
+- **Wrists**: most tasks lie within 40° of bend either way and 40° of side to side in all (Ryu et al., 1991). The strongest grip has the wrist 15 to 30° back.
+- **The arm's free turn**: with hand and shoulder fixed the elbow is still free on a circle; joint limits leave a range on it, from which one is chosen by a cost (Tolani, Goswami and Badler 2000; used for natural reaching postures by Chen and Li, Robotica 2022; Rosen et al., ICRA 2012). To be **taken**: ours fixes the elbow by a rule and lets the wrist pay.
+- **Hands on things in games**: *Lone Echo* fits the hand to the surface it holds; Unity and Unreal grab kits either author a hold for each thing or close each finger until it meets the surface. To be **taken**: the closing (GraspIt's rule, already in `hands.rs`, on the true shape). Not taken: a hold authored for each thing.
+- **Stopping**: the last steps are planned as part of the braking (gait termination studies, penultimate and last step).
+- **Knapping**: struck freehand, the other hand steadies the core; else it lies on the thigh, between the feet or on an anvil (Crabtree's notes; archaeology reviews).
+
+(From search summaries and abstracts, not the full papers.)
+
+## Proposed decision
+
+1. **What is held belongs to the body.** Taken, a thing is held in a fixed hold in the hand and carried in an easy pose of the *trunk*: a small one in one hand beside the waist, the forearm a little down; a large one in both, low against the belly; a long one across both hands. Looking up, down or round does not move it. It goes out along the aim only when the player asks: G held or tapped (put down), H, J, Q and the wheel, and long parts being placed.
+2. **The hold is chosen, not fixed by kind.** From the thing's true surface: places a palm can lie and ways round it, each costed by how far the carry pose bends wrist, forearm and elbow from ease. The cheapest is kept while held. No list of things, no special cases.
+3. **The arm has a person's limits**, the ragdoll's and the wrist's as one table: the elbow's place on its circle chosen by the least cost, the forearm sharing the hand's turn, the arm kept out of the trunk. A hold that cannot be reached so is changed or the body turns or leans: never a bent wrist beyond its range.
+4. **Fingers and thumb close on the true surface**, once a hold.
+5. **The body turns as fast as people do**: 180° in about 1.5 to 2 s, head and trunk first.
+6. **Looking down, one looks past what one carries**: it is held to the side or lower, never over the crosshair.
+7. **A stop is planned**: when the key is let go the last steps are laid out to end as the body does; feet one before the other are a way to stand.
+8. **The free hand steadies what is struck**, if it is small and in reach: a real grip of one hand's strength, for any tool on anything.
+
+## Gates (the same script, as a test)
+
+Fingers at most 3 mm in and the palm at most 5 mm off; wrist within 40° carrying and never past its range; forearm within 80°; arm and thing never in the trunk; the thing within 45° of the trunk's front at any time in a 150° flick; the crosshair never covered while carrying, at most 10 % of the screen hidden; no step after the body stands still, at most 3 after the key; a flint on a flat floor struck with the free hand on it moves under 2 cm; worst tick still at most 5 ms. **And looked at:** pictures of every case, from the eyes and from the side.
+
+## Measured and rejected
+
+| Tried | Measured | Why not |
+|---|---|---|
+| Correcting symptoms on the old order (2026-12-22: small things in the palm, clear of the chest, hands slowed) | Fingers still 7 to 37 mm in, wrists to 86° | The thing still leads and the arm still follows |

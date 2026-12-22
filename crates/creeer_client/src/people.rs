@@ -84,7 +84,12 @@ pub struct People {
     pub looking: Option<DVec3>,
     /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_camera::Eyes`).
     eye: Option<DVec3>,
+    /// The own body's bones and how its hands hold, as last drawn (`people_measure.rs`).
+    own_drawn: Option<(Vec<Frame64>, [Hold; 2])>,
 }
+
+#[path = "people_measure.rs"]
+pub(crate) mod measure;
 
 impl std::fmt::Debug for People {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -145,6 +150,7 @@ impl People {
             first_person: None,
             looking: None,
             eye: None,
+            own_drawn: None,
         };
         for worn in [&STARTING_OUTFIT[..], &["base_layer"]] {
             people.add_outfit(renderer, worn);
@@ -239,6 +245,9 @@ impl People {
             if let (Some((parts, grip, radius)), Some(hands)) = (made, &self.hands) {
                 let frame = bones[5] * hands.grip(0, radius);
                 in_hands.extend(in_hand(parts, grip, frame));
+            }
+            if face_aim {
+                self.own_drawn = Some((bones.clone(), [right, left]));
             }
             scene
                 .characters
