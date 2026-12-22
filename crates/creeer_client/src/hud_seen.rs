@@ -193,7 +193,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
             aimed.mass = Some(sol.matter.mass);
             // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
             // and then the hands' panel names what is held.
-            name = "worked timber".to_owned();
+            name = crate::planet_aim::solid_word(c, id).to_owned();
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;

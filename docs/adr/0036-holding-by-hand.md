@@ -581,8 +581,10 @@ keep moving". Measured through the real client and server (`placing_tests.rs`):
 1. **G brings what is held to what the crosshair is on, and lets it go there** (`placing.rs`,
    `Connection::resting_spot`). Tapped, to where was aimed; held, it follows the crosshair, still
    turned with Q and R, until G is let go. Aimed at a wall it goes to the wall's foot, against it.
-   It comes down from over its place, is let go 8 mm above, and nothing is snapped, turned or
-   joined. With nothing in reach it is let go at once. Carrying itself is unchanged: nothing
+   It comes down from over its place and is let go 8 mm above. A thing within 15 cm of its middle
+   is turned in the hands onto its nearest firm flat side (within 60 degrees), as a person sets a
+   stone down; a longer one is only squared up within 10 degrees, so a post leant stays leaning.
+   Nothing snaps to a grid or to another part. With nothing in reach it is let go at once. Carrying itself is unchanged: nothing
    switches between carrying and placing but the key.
 2. **Looking down, a thing carried at arm's length stays 0.32 m clear before the body's axis.**
 3. **A small thing (14 cm at most) lies in the palm**, from the hand's own side however it is
@@ -592,9 +594,9 @@ keep moving". Measured through the real client and server (`placing_tests.rs`):
    Feet are drawn on stones, branches and worked wood, not through them.
 5. **What is let go is drawn on by its steering** until the server's own letting go is what is shown.
 
-**Measured after.** Three spots 0.6 to 1.2 m away: released within 4 mm of the aim, 1.3 cm at most
-above where it comes to rest (an uneven lump may then tip onto a flatter side, 4 cm), in 0.3 to
-0.7 s. Glancing with a flint or a stick the hand moves with it, at about 1 m/s. Glancing after a
+**Measured after.** Three spots 0.6 to 1.2 m away, seven runs, six of them at once: each came to
+rest within 1 mm of the aim, let go 1 cm above, 0.45 to 0.7 s after G. (Let go before the server's
+own copy had come there too, one on a busy machine leapt 10 cm; the hands wait for it.) Glancing with a flint or a stick the hand moves with it, at about 1 m/s. Glancing after a
 right-angle turn: no steps.
 
 **Prior work** (the games from general knowledge, not looked up anew). Half-Life 2 and Garry's Mod hold a thing before the eyes and drop it; *The Long
@@ -607,6 +609,7 @@ was the user's choice and is what this restores, on the key and not while carryi
 | Tried | Measured | Why not |
 |---|---|---|
 | Placing on by itself while carrying (2026-10-30 to 11-29) | Jumped between carrying and surfaces | "things are floating, moving weirdly": only the key places |
+| Let go as it was held | A lump let go on a corner tipped 4 cm, once 12 cm, from its place | Set on a flat side |
 | Going straight to its place | Could touch the ground on the way | Comes down from over it, 0.5 rise over run |
 | The hand on a box side with no memory | 4 to 6.7 m/s at an elbow | Keeps its side |
 

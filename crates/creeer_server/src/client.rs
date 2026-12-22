@@ -371,6 +371,7 @@ mod hold;
 mod place;
 mod receive;
 mod spot;
+pub use spot::Rests;
 mod steered;
 #[cfg(test)]
 mod told_tests;

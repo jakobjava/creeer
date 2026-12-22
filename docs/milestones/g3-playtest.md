@@ -23,8 +23,8 @@ Tell us: does the blank stay put? Does the cut go where you aimed?
 
 ## 2. Forge: `target\release\creeer_client.exe --forge-preview`
 
-The charcoal is the black heap in the middle, with black lumps before it; the tinder is the small
-black square beside it. The flint is the grey stone, the striker the small dark bar.
+The charcoal is the round black heap in the middle, with three black lumps before it; the tinder is the
+thin black square on its left. The flint is the grey stone, the striker the small dark bar.
 
 1. Take the flint (G), aim at the hearth's floor **between the tinder and the back wall**, and press
    G: it goes there. It should touch the wall. In the open the first blow knocks it away.

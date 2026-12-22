@@ -199,6 +199,21 @@ pub fn struck_member(view: &PlanetView, point: DVec3) -> Option<creeer_net::mess
     }
 }
 
+/// A word for worked matter by what shows on it: timber by its grain, else a block.
+pub(crate) fn solid_word(
+    connection: &creeer_server::Connection,
+    id: creeer_net::entity::EntityId,
+) -> &'static str {
+    let grained = |s: &creeer_sim::solid::SolidBody| {
+        s.grain.is_some() && !crate::solid_paint::own_look(&s.material)
+    };
+    if connection.solids.get(&id).is_some_and(|s| !grained(s)) {
+        "block"
+    } else {
+        "worked timber"
+    }
+}
+
 /// A word for what was aimed at: an item by what the server says it is (G1.6), else by its kind.
 fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
     let Some(id) = aimed.body else {
@@ -214,7 +229,7 @@ fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
         Some(Kind::Body(Shape::Sphere(_), _)) => "ball".into(),
         Some(Kind::Body(Shape::Hull(_), _)) => "rock".into(),
         Some(Kind::Structure(_)) => "frame".into(),
-        Some(Kind::Solid(_)) => "worked timber".into(),
+        Some(Kind::Solid(_)) => solid_word(connection, id).into(),
         None => "something".into(),
     }
 }

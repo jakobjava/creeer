@@ -139,7 +139,7 @@ fn g_puts_a_thing_down_where_the_crosshair_is() {
             "off {off:.3} m, let go after {let_go:?} frames, fell {fell:.3} m, rose {rose:.3} m"
         ));
         assert!(let_go.is_some(), "let go: {tried:?}");
-        assert!(off < 0.05, "where it was aimed: {tried:?}");
+        assert!(off < 0.03, "where it was aimed: {tried:?}");
         assert!(
             fell < 0.02 && rose < 0.01,
             "set down, not dropped: {tried:?}"
