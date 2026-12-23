@@ -84,7 +84,7 @@ fn the_player_lashes_the_bellows_boards_and_lays_the_pipe_to_the_coals() {
         DVec3::new(-0.335, 0.3, 0.001),
         DVec3::new(-0.335, 0.075, 0.001),
         DVec3::new(-0.342, 0.056, 0.001),
-        DVec3::new(-0.346, 0.056, 0.001),
+        DVec3::new(-0.346, 0.056, 0.004),
     ];
     s.steer(&way, slope, 1.2);
     s.put_down();

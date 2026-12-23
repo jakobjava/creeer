@@ -37,7 +37,7 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // clay_fired, fireclay)) + the four G3 hand-work rows (the three
     // species bast, tallow)) + the G3.2 step-5 leather row + the paper row
     // + the char_cloth row (G3.2 ignition).
-    assert_eq!(count("materials"), Some(33));
+    assert_eq!(count("materials"), Some(34));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -78,7 +78,7 @@ fn the_example_mod_replaces_adds_and_validates() {
     // tallow after spruce_bast, pushing oak_green from 14 to 18), the
     // step-5 leather row after tallow (oak_green to 19) and the paper row
     // after spruce_bast (oak_green to 20) sit before the example's addition).
-    assert_eq!(materials.all().len(), 34);
+    assert_eq!(materials.all().len(), 35);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
