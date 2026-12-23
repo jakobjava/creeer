@@ -85,6 +85,8 @@ of one entity per changed tick (~60/s while feeding).
 
 ## Limits
 
+- (Superseded by ADR-0126, 2026-12-21: the blade is solid, its drag is that of what presses on
+  it, and that drag's work pays for the kerf. The next point no longer holds.)
 - The saw still cuts through `SolidCut::Plane` directly, not through `plan_cut`: its
   cutting force stays the drivetrain's constant resisting torque per engaged body, not a
   specific-energy-per-kerf-area law. Recorded in `docs/future-improvements.md`.

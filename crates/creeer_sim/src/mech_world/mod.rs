@@ -57,12 +57,11 @@ pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
 pub use types::{
     BeltLink, BodyProbe, CamStrike, ChamberFlow, ElemKey, ElemState, HostPose, MechId, MechKind,
-    MechPart, MechReaction, MountHost, RotorFlow, RotorGeom, SawHit, StepContext, StepOutput,
-    belt_loop_length,
+    MechPart, MechReaction, MountHost, RotorFlow, RotorGeom, SawDrag, SawHit, StepContext,
+    StepOutput, belt_loop_length,
 };
 pub use work::{
-    CRANK_PEAK_POWER, CRANK_STALL_TORQUE, SAW_MIN_OMEGA, blade_aerodynamics, crank_torque,
-    winch_rope_force,
+    CRANK_PEAK_POWER, CRANK_STALL_TORQUE, blade_aerodynamics, crank_torque, winch_rope_force,
 };
 pub use work_cam::cam_phase;
 pub use work_chamber::CrankBoardGeom;

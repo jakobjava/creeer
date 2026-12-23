@@ -39,6 +39,12 @@ thin black square on its left. The flint is the grey stone, the striker the smal
 
 ## 3. Sawmill: `target\release\creeer_client.exe --sawmill-preview`
 
-Hold left click on the crank, empty-handed (Shift: backwards). Gears and belt turn the saw six
-times as fast. **Known: one person cannot saw with it yet**: the blade stops as you bring timber
-near, and does not yet push back on wood.
+One person can saw with it (ADR-0126):
+
+1. Take a cant (the two square timbers on the right). Stand before the sloping bed, look at its
+   high end where the blade comes through, hold G, and let go with the cant across the blade: it
+   slides down and comes to rest against the teeth.
+2. Empty-handed, hold left click on the crank (Shift: backwards). Gears and belt turn the saw six
+   times as fast; the cant sinks into it by its own weight as fast as your arms cut.
+3. A cant takes about 80 s of cranking. Untried here: pressing on it, or laying the second cant on the
+   first. Either should cut harder, until the press is too much and the blade stops.

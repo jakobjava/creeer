@@ -1,9 +1,8 @@
 //! Full-step powered saw presentation on non-wood and anchored solids (GS-13;
 //! split from `mech_saw_tests2` for the 400-line rule).
 
-use super::DT;
 use super::mech_cam_tests::stone_world;
-use super::mech_saw_tests::{dust_mass, mount_blade_head, set_velocity, solids_mass};
+use super::mech_saw_tests::{dust_mass, let_down, mount_blade_head, set_velocity, solids_mass};
 use creeer_math::glam::DVec3;
 use creeer_net::message::MechCommand;
 
@@ -29,7 +28,7 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
     let ada = w.avatar_of("ada");
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
-    let base = centre + up * 0.25;
+    let base = centre + up * 0.52;
     let set_centre = |w: &mut super::ServerWorld, at: DVec3| {
         let i = w.index(id).unwrap();
         w.world.bodies[i].structure.position[0] = at;
@@ -47,12 +46,9 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
         .unwrap()
         .speed;
     assert!(speed.abs() > 8.0, "blade at cutting speed: {speed} rad/s");
-    let mut fed = 0.0;
-    for _ in 0..120 {
-        fed += 0.05 * DT;
-        set_centre(&mut w, base - up * fed);
-        set_velocity(&mut w, id, -up * 0.05);
-        w.step();
+    // Let down on it by 60 N of its weight.
+    for _ in 0..1800 {
+        let_down(&mut w, id, up, 60.0);
         if dust_mass(&w, "granite").0 > 0.0 {
             break;
         }
@@ -108,7 +104,7 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
         Some(ada2),
     )
     .unwrap();
-    let base2 = centre2 + up2 * 0.25;
+    let base2 = centre2 + up2 * 0.52;
     let set_centre2 = |w: &mut super::ServerWorld, at: DVec3| {
         let i = w.index(id2).unwrap();
         w.world.bodies[i].structure.position[0] = at;
@@ -118,13 +114,15 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
         set_velocity(&mut w2, id2, DVec3::ZERO);
         w2.step();
     }
-    let mut fed2 = 0.0;
-    for _ in 0..40 {
-        fed2 += 0.05 * DT;
-        set_centre2(&mut w2, base2 - up2 * fed2);
-        set_velocity(&mut w2, id2, -up2 * 0.05);
-        w2.step();
+    for _ in 0..1800 {
+        let_down(&mut w2, id2, up2, 60.0);
     }
+    let gone = base2 - w2.world.bodies[w2.index(id2).unwrap()].structure.position[0];
+    assert!(
+        gone.dot(up2) > 0.02 && gone.dot(up2) < 0.5,
+        "premise: it lay on the soft blade, which held it: down {} m",
+        gone.dot(up2)
+    );
     assert_eq!(
         dust_mass(&w2, "granite").0,
         0.0,

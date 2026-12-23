@@ -237,33 +237,23 @@ fn sawmill_preview_cranking_spins_the_saw_and_cuts_stock_conserving_mass() {
         "step-up drivetrain spins saw: crank {crank_w:.2}, mid {mid_w:.2}, saw {saw_w:.2} rad/s"
     );
 
-    // Feed the staged raw spruce cant blank down across the protruding blade teeth (aligned
-    // with the disc's centre line, matching `WorkRay::Disc` presentation in `mech_saw_tests`).
-    let up = site.up();
-    let saw_c = site.saw_centre();
-    let base = saw_c + up * (SAW_RADIUS + 0.06);
-    let set_pos = |w: &mut ServerWorld, at: DVec3| {
+    // Lay the staged spruce cant on the bed above the blade; its weight feeds it.
+    let (at, turn) = site.on_bed(0.29, 0.042, 0.0);
+    {
         let i = w.index(site.cant_a).expect("cant_a exists");
-        w.world.bodies[i].structure.position[0] = at;
-        w.world.bodies[i].wake();
-    };
-    set_pos(&mut w, base);
+        let b = &mut w.world.bodies[i];
+        b.structure.position[0] = at;
+        b.structure.orientation[0] = turn;
+        b.solver.reset_history(&b.structure);
+        b.wake();
+    }
     set_velocity(&mut w, site.cant_a, DVec3::ZERO);
 
-    let mut fed = 0.0;
     let mut dust_seen = false;
     for _ in 0..420 {
-        fed += 0.05 * DT;
-        set_pos(&mut w, base - up * fed);
-        set_velocity(&mut w, site.cant_a, -up * 0.05);
         w.steer(ada, &AvatarInput::default());
         w.step();
-        if dust_mass(&w, "spruce_c24").0 > 0.0 {
-            dust_seen = true;
-            if w.solids.bodies.len() > site.frame_parts.len() + 3 {
-                break;
-            }
-        }
+        dust_seen |= dust_mass(&w, "spruce_c24").0 > 0.0;
     }
     let (dust, heaps) = dust_mass(&w, "spruce_c24");
     assert!(

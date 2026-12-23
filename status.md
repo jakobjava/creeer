@@ -7,8 +7,9 @@ and every drawn joint is tested against a person's range of motion (`animate/ana
 **The user has not played it yet.** Missed gates (board and pole hide 16 to 20 % looking steeply
 down; a clay lump shifts 27 mm when struck) are in ADR-0128 and `docs/future-improvements.md`.
 
-- **Next:** review and merge `agent/saw-blade` (44ee1fb9, ADR-0126: one player saws a cant alone,
-  80 s of cranking) and `creeer-agents/forge-play` (ADR-0127, still being worked on).
+- **Saw blade merged (ADR-0126):** one player lays a cant on the bed and saws it through alone (80 s
+  of cranking), proven with a player's commands only; not yet tried in the window with the new G.
+- **Next:** `creeer-agents/forge-play` (ADR-0127), still being worked on.
 
 Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`. Full orchestrator handover: `HANDOFF.md`.
 
@@ -18,7 +19,7 @@ Loop: measure a site, draft on white paper, stake guides in 3D, power it with co
 
 - **Save version:** `39` (plus additive `HTID` and `BDRA`; all 20 golden save fixtures intact).
 - **Network protocol:** `68`.
-- **Next free ADR number:** `0129` (`0126` saw blade and `0127` forge on their agents' branches; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
+- **Next free ADR number:** `0129` (`0127` forge on its agent's branch; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
 - **Static gates:** 1,554 `.rs`/`.wgsl` files, 0 over 400 lines, 0 `unsafe`, 0 `TODO/FIXME`, `cargo fmt --check`, `xtask banned-words` (53 wave-3 allowlisted), `xtask deps`, and `cargo clippy --workspace --all-targets -- -D warnings` all green.
 
 | Area | State |
