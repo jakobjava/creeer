@@ -106,6 +106,7 @@ pub fn step_group_with(
         v.last_iterations = 0;
         v.timings = Timings::default();
     }
+    let mut solved = true;
     for _ in 0..substeps {
         // The scheme the substep is taken by in the end (a fallback's, if the guard redid it).
         let mut used = scheme;
@@ -261,10 +262,11 @@ pub fn step_group_with(
             // from here on is owed (`Coupling::owe_all`). It left a pile of crates, a fallen man
             // and a bridge's pieces pressed into each other, and the next substeps found up to
             // 233 GJ in their contacts and threw them apart at kilometres a second (G2.11).
-            if !converged {
-                coupling.owe_all();
-            }
-        } else if !substep(members, coupling, scheme) {
+            solved = converged;
+        } else {
+            solved = substep(members, coupling, scheme);
+        }
+        if !solved {
             coupling.owe_all();
         }
         // What the next substep's prediction carries: these loads.
@@ -275,9 +277,18 @@ pub fn step_group_with(
         }
     }
     let timer = crate::profile::start();
-    // Plastic flow and fracture, on the converged state.
+    // Plastic flow and fracture, on the converged state only: where the iterations ran out, or the
+    // search ended far from the minimum, the members' strains are the solve's error, not their
+    // loads'. (A bench's planks broke at their nailed ends as a 0.8 kg board was laid on them: a
+    // stub 12 mm long, nothing on it, was left turned by 3 mrad; 2026-12-23.) The next step goes on
+    // from there, and what is truly overloaded breaks then.
+    let arrived = !members[0].1.stalled;
     for (s, v) in members.iter_mut() {
-        let (yielding, wanted) = s.yield_members(&v.work);
+        if !solved {
+            v.last_yielding = super::Yielding::default();
+            continue;
+        }
+        let (yielding, wanted) = s.yield_members(&v.work, arrived);
         v.wanted.extend(wanted);
         if yielding.yielded > 0 {
             // The elastic energy remembered for the energy guard is no longer valid.
@@ -359,6 +370,7 @@ fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Sche
         tau: members[0].1.work.tau,
     });
     members[0].1.timings.predict += t.elapsed();
+    members[0].1.stalled = false;
     let converged = minimise(members, coupling);
     for (s, v) in members.iter_mut() {
         v.unconverged |= !converged;

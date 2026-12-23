@@ -267,8 +267,13 @@ impl Element {
 impl Structure {
     /// Makes the plastic flow of the last step permanent (the capacities, damping and
     /// velocity reference the step used are in `work`) and breaks members strained past the
-    /// material's elongation at break.
-    pub(super) fn yield_members(&mut self, work: &super::solver::Work) -> (Yielding, Vec<usize>) {
+    /// material's elongation at break. If the solve has not `arrived`, brittle members, which can
+    /// only break, are left as they are: what strains them may be its error (`group.rs`).
+    pub(super) fn yield_members(
+        &mut self,
+        work: &super::solver::Work,
+        arrived: bool,
+    ) -> (Yielding, Vec<usize>) {
         let rotations: Vec<_> = self
             .orientation
             .iter()
@@ -284,7 +289,7 @@ impl Structure {
             .enumerate()
             .with_min_len(128)
             .map(|(index, (e, s_hat))| {
-                if e.broken {
+                if e.broken || (!arrived && e.brittle()) {
                     return (Yielding::default(), false);
                 }
                 let s = e.measures(position[e.a], rotations[e.a], position[e.b], rotations[e.b]);
@@ -365,21 +370,6 @@ impl Structure {
                     n * n + (my * my + mz * mz).sqrt()
                 });
                 ends.fold((sigma[1] / caps[1]).abs(), f64::max)
-            })
-            .collect()
-    }
-
-    /// Each member's end nodes, a radius to draw it with, and whether it is broken.
-    pub fn members(&self) -> Vec<(usize, usize, f64, bool)> {
-        self.elements
-            .iter()
-            .map(|e| {
-                (
-                    e.a,
-                    e.b,
-                    e.section.extent[0].max(e.section.extent[1]),
-                    e.broken,
-                )
             })
             .collect()
     }

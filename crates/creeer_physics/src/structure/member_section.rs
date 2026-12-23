@@ -7,6 +7,21 @@ use super::element::Stiffness;
 use super::{Section, Structure};
 
 impl Structure {
+    /// Each member's end nodes, a radius to draw it with, and whether it is broken.
+    pub fn members(&self) -> Vec<(usize, usize, f64, bool)> {
+        self.elements
+            .iter()
+            .map(|e| {
+                (
+                    e.a,
+                    e.b,
+                    e.section.extent[0].max(e.section.extent[1]),
+                    e.broken,
+                )
+            })
+            .collect()
+    }
+
     /// Element `e`'s cross-section, if it is a member (not a joint).
     pub fn section_of(&self, e: usize) -> Option<Section> {
         let el = self.elements.get(e)?;

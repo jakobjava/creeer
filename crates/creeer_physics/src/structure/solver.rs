@@ -65,6 +65,9 @@ pub enum Refactoring {
     EveryIteration,
 }
 
+/// A search for the minimum that ends with more than this many tolerances to go has not arrived.
+pub(super) const STALLED: f64 = 100.0;
+
 /// Steps one [`Structure`] in time. Keeps the factorisation and the integration history.
 #[derive(Clone, Debug)]
 pub struct ImplicitSolver {
@@ -89,6 +92,8 @@ pub struct ImplicitSolver {
     /// Whether a substep since this was last cleared ended its solve at `max_iterations`,
     /// unconverged (`group.rs`; the world clears it, not saved).
     pub unconverged: bool,
+    /// Whether the last solve's search ended [`STALLED`] short of the minimum (a group's first).
+    pub(super) stalled: bool,
     /// Whether this body's group ended its step still holding unresolved owed overlap energy
     /// (`group.rs`, `turn.rs`; not saved).
     pub still_owed: bool,
@@ -244,6 +249,7 @@ impl ImplicitSolver {
             last_yielding: super::Yielding::default(),
             plastic_work: 0.0,
             unconverged: false,
+            stalled: false,
             still_owed: false,
             refactoring: Refactoring::WhenSlow,
             factorisations: 0,

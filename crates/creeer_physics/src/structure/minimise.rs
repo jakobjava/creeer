@@ -4,7 +4,7 @@ use super::coupled::Coupled;
 use super::group::{Coupling, Member, states, trial_states};
 use super::lbfgs::Lbfgs;
 use super::rigid_system::RigidSystem;
-use super::solver::Refactoring;
+use super::solver::{Refactoring, STALLED};
 use creeer_math::glam::DVec3;
 use std::time::Instant;
 
@@ -301,7 +301,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
         let Some((value, members_value, elastic, first_trial)) = accepted else {
             // At minimum to machine precision: refresh lagged friction before stopping.
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
-                converged = true;
+                (converged, members[0].1.stalled) = (true, longest > STALLED * tolerance);
                 break;
             }
             lag_updates += 1;
