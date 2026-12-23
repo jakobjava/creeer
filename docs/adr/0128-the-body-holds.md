@@ -93,6 +93,24 @@ Fingers at most 3 mm in and the palm at most 5 mm off; wrist within 40° carryin
 | A struck stone within reach moves under 2 cm | flew 0.4 to 1.2 m | flint 0 to 3 mm; a 7 cm clay lump up to 27 mm (**missed**) |
 | Joints past a person's range, all actions | 48 | 0 |
 
+## Putting down, and the jacket (2026-12-23)
+
+The user, of a picture of him laying a timber on the saw: "the upper body looks completely deformed again", and of his side under the raised arm: "gets compressed/indented". The joint test had passed: it never put anything down, and never read the upper arm's turn about itself. Both are in it now (four things, nine places, three turns each), and it found 105 faults. Causes and cures:
+
+| What was seen | Cause | Now |
+|---|---|---|
+| He knelt in the air to a waist-high bed | The hips came down for anything below the shoulders | What is more than 0.7 m above the feet is leant to |
+| The arm turned about itself up to 178° | Nothing counted it | Uneasy past 56°, never past 90° (`winding.rs::Shoulder`) |
+| A hump over the shoulder, the back drawn like a wing | One bone an upper arm: all its turn was at the shoulder | Two: the turn builds up from shoulder to elbow (`people_skin.rs`) |
+| A dent in the ribs under a raised arm | Bone heat gave the arm a third of the ribs' skin: they went 89 mm with it, and lowering the arms had pressed a 2 cm groove into the model | The arm's skin ends 8 to 14 cm off its bone (`art/engineer/body.py::leave_the_trunk`): 26 mm |
+| Wrists 1° to 4° past their range | The forearm moved after the wrist was held in range | The hand is turned off the forearm where it came to be |
+| A hand flipping over in one frame (188 rad/s) | No joint had a speed | Wrist 10 rad/s a joint, any arm bone 20 rad/s |
+| The elbow behind the back, hands on a pole across the belly | No limit on where a shoulder goes in the arm's solution | The hand stops short of the hold, and a better hold is chosen |
+
+Two tests keep it so: `whatever_it_does_no_joint_goes_past_a_persons` (no fault left) and `the_ribs_stay_as_the_arm_moves` (the drawn cloth itself, on the exported model; the model before fails it).
+
+Limits: at the arm's furthest the fit check finds 8 more points seen past an edge in the full outfit than before, and the skin 9 mm through the base layer worn alone at 18 points. The cloth folds in front of a raised shoulder (133 cm² to less than half its width, 83 before): there is no collar bone to carry the shoulder forward.
+
 ## Measured and rejected
 
 | Tried | Measured | Why not |
@@ -106,3 +124,7 @@ Fingers at most 3 mm in and the palm at most 5 mm off; wrist within 40° carryin
 | Knees bent for waist-high blows | He knelt in the air | Above 0.7 m the hips come down 6 cm at most: he leans |
 | A pole carried 5 to 12 cm lower | 11 to 17 % hidden, as before; stooped, one palm on top | At the height of level forearms |
 | A thumb with two joints and no roll | "the thumb looks broken" | A saddle joint: 53° across, 57° of spread, 17° of roll (Cooney and others 1981) |
+| The ribs' share cut in the game, by height | A ledge under the armpit instead of the dent, and the groove stayed | Cut where the model is made, by distance from the arm |
+| The arm's share evened out over the cloth (5 to 200 passes) | More creased, 86 to 153 cm² | |
+| The arm's skin ending 6 to 12 cm off its bone | Ribs 5 mm, creases 68 cm², but 80 more points seen inside the clothes under a raised arm | 8 to 14 cm |
+| A wider seam over the shoulder than under it | The collar opened, or no less creased | One reach |

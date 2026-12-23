@@ -96,6 +96,19 @@ impl Player {
         let c = &self.view.session.connection;
         stress.draw(&mut scene, &self.meshes, c, &seen);
         crate::crossings::draw_crossings(&mut lines, &camera, c);
+        crate::mech_view::draw(
+            &mut scene,
+            &mut lines,
+            &self.meshes,
+            &mut self.view.mech.meshes,
+            &mut self.renderer.meshes,
+            c,
+        );
+        crate::solid_view::SolidView::draw_planet(
+            &mut self.view,
+            &mut self.renderer.meshes,
+            &mut scene,
+        );
         // Everyone, the player too: in first person seen from within (`People::first_person`).
         let drawn = snapshot.people.clone();
         let own_key = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
@@ -225,6 +238,17 @@ impl Player {
     pub(crate) fn note(&mut self, text: &str) {
         println!("  {text}");
         let _ = writeln!(self.log, "  {text}");
+    }
+
+    /// Drops the kit's `name` at `at`.
+    pub(crate) fn kit(&mut self, name: &str, at: DVec3) -> Result<(), String> {
+        let data = creeer_data::Data::base();
+        let kit = creeer_sim::items::kit::kit(&data)?;
+        let k = (kit.iter().position(|k| k.name == name)).ok_or(format!("no {name}"))?;
+        let item = u8::try_from(k).map_err(|e| e.to_string())?;
+        self.view
+            .send(creeer_net::message::Command::Kit { item, at });
+        Ok(())
     }
 
     /// The kit's part `name` put down with the palette's button (C open): where it was asked for.

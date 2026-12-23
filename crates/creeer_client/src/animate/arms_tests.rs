@@ -134,7 +134,7 @@ fn seen(load: &Load, animator: &Animator, bones: &[Frame64], side: usize) -> See
     let [_, e, w] = arm.joints();
     let ([_, plain], _) = arm.limb(
         fore.transform_point(w),
-        state.swivels[side].expect("placed"),
+        state.swivels[side].expect("placed").swivel,
     );
     let wrist = arm.wrist(&plain, hand.rotation);
     let _ = upper;

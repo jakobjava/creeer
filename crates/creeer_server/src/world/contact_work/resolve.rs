@@ -10,6 +10,7 @@
 //! with born-solid completion; the handler simply stops asking it).
 
 use super::super::building_cut::{Link, part_chain};
+use super::cast::{cast_hit, cast_past};
 use super::*;
 use creeer_math::glam::DMat3;
 
@@ -190,7 +191,7 @@ impl ServerWorld {
         outward: bool,
     ) -> Option<Resolved> {
         let anchor = match ray {
-            WorkRay::Past => at,
+            WorkRay::Past | WorkRay::Driven => at,
             WorkRay::Disc { centre, .. } => *centre,
         };
         let mut best: Option<(f64, Struck)> = None;
@@ -289,12 +290,12 @@ impl ServerWorld {
         let pos = on_axis - axis_cur * (origin_z + s_hit);
         let frame = WorkFrame::from_axes(pos, y_frame, z_frame, axis_cur);
         let (hit, aim_local) = match ray {
-            WorkRay::Past => {
+            WorkRay::Past | WorkRay::Driven => {
                 let aim_local = frame.local_dir(way).normalize_or_zero();
                 if aim_local == DVec3::ZERO {
                     return Some(Resolved::ZeroAim);
                 }
-                let hit = cast_past(&solid, at_local, aim_local)?;
+                let hit = cast_past(&solid, at_local, aim_local, *ray == WorkRay::Driven)?;
                 (hit, aim_local)
             }
             WorkRay::Disc { .. } => cast_hit(&solid, &frame, at, way, ray, true)?,
@@ -324,74 +325,6 @@ impl ServerWorld {
                 (s.velocity[0] + spin.cross(pos - s.position[0]), spin)
             }
             None => (DVec3::ZERO, DVec3::ZERO),
-        }
-    }
-}
-
-/// The past cast with the outward fallback, in the solid's local
-/// frame (m): in from behind the aimed point along the drive
-/// (0.45 m behind, 1.5 m reach), falling back to squarely in from
-/// outside at that station — radially from the grain axis (+Z local)
-/// through the aimed point's own flank (0.45 m out, 1.5 m reach) —
-/// then from further behind (0.8 m, 2.5 m reach). A drive running
-/// obliquely along the work can graze past the remaining surface
-/// (the aimed point stands where matter has since been cut away);
-/// the outward cast meets it squarely. The built handler and a
-/// drag's streamed aim (`resolve_aim`, ADR-00XX) use this full
-/// sequence; the plain handler's past cast is its two aim casts
-/// (see [`ServerWorld::resolve_aim`]).
-fn cast_past(solid: &SolidBody, at_local: DVec3, aim_local: DVec3) -> Option<SolidHit> {
-    let outward = DVec3::new(at_local.x, at_local.y, 0.0).normalize_or(DVec3::Y);
-    solid
-        .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-        .or_else(|| solid.raycast(at_local + outward * 0.45, -outward, 1.5))
-        .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))
-}
-
-/// The cast of `ray` onto `solid` in `frame`, with the drive in local
-/// components: the past cast — [`cast_past`] with its outward
-/// fallback when `outward` (a drag aim), else its two aim casts (the
-/// handler) — or along the feed through the disc centre, gated to
-/// hits inside the disc radius (m) of the centre.
-fn cast_hit(
-    solid: &SolidBody,
-    frame: &WorkFrame,
-    at: DVec3,
-    way: DVec3,
-    ray: &WorkRay,
-    outward: bool,
-) -> Option<(SolidHit, DVec3)> {
-    match ray {
-        WorkRay::Past => {
-            let aim_local = frame.local_dir(way).normalize_or(DVec3::NEG_Z);
-            let at_local = frame.local_point(at);
-            let hit = if outward {
-                cast_past(solid, at_local, aim_local)?
-            } else {
-                solid
-                    .raycast(at_local - aim_local * 0.45, aim_local, 1.5)
-                    .or_else(|| solid.raycast(at_local - aim_local * 0.8, aim_local, 2.5))?
-            };
-            Some((hit, aim_local))
-        }
-        WorkRay::Disc { centre, radius, .. } => {
-            let centre_l = frame.local_point(*centre);
-            let into_l = frame.local_dir(way).normalize_or_zero();
-            if into_l == DVec3::ZERO {
-                return None;
-            }
-            let diag = solid
-                .bounds()
-                .map_or(*radius, |(lo, hi)| (hi - lo).length());
-            let reach = radius + diag;
-            // The feed line meets the workpiece outside the disc, before
-            // and past its centre: the rim never reaches it this pass.
-            let reached = |hit: &SolidHit| (hit.point - centre_l).length() <= radius + 1e-9;
-            let hit = (solid.raycast(centre_l - into_l * reach, into_l, 2.0 * reach))
-                .filter(reached)
-                .or_else(|| solid.raycast(centre_l, into_l, 2.0 * reach))
-                .filter(reached)?;
-            Some((hit, into_l))
         }
     }
 }

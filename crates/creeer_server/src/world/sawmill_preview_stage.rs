@@ -17,10 +17,17 @@ pub(crate) fn frame_quat(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(east, up, north)).normalize()
 }
 
-/// The way up the saw's bed (rising east) and the way out of its surface.
+/// The way up the saw's bed (rising west, away from whoever stands east of it and faces it:
+/// what is carried across the body lies across the blade) and the way out of its surface.
 pub(crate) fn bed_axes(east: DVec3, up: DVec3) -> (DVec3, DVec3) {
     let (s, c) = creeer_math::det::sin_cos(BED_SLOPE_DEG.to_radians());
-    (east * c + up * s, up * c - east * s)
+    (up * s - east * c, up * c + east * s)
+}
+
+/// The turn of a box lying square on the bed: its x down it, its y out of it, its z the shaft's.
+pub(super) fn bed_turn(east: DVec3, up: DVec3, north: DVec3) -> DQuat {
+    let (up_bed, out) = bed_axes(east, up);
+    frame_quat(-up_bed, out, north)
 }
 
 pub(super) fn density_of(w: &ServerWorld, mat: &str) -> f64 {
@@ -178,7 +185,7 @@ pub(super) fn build_frame(
     // low ends on blocks, from the rails; a stop at each low end holds the sawn pieces.
     let (up_bed, out) = bed_axes(east, up);
     let blade = at(0.52, SHAFT_Y, 0.08);
-    let tilted = frame_quat(up_bed, out, north);
+    let tilted = bed_turn(east, up, north);
     let mut lay = |w: &mut ServerWorld, sz: DVec3, up_slope: f64, above: f64, along: f64| {
         let centre = blade + up_bed * up_slope + out * (BED_OFF + above) + north * along;
         parts.push(solid_box(w, sz, "spruce_c24", cut, centre, tilted, true));
@@ -189,10 +196,10 @@ pub(super) fn build_frame(
     }
     lay(w, DVec3::new(0.05, 0.05, 0.90), 0.30, -0.045, 0.10);
     for (size, x, y, z) in [
-        (DVec3::new(0.06, 0.24, 0.06), 0.72, 0.865, -0.22),
-        (DVec3::new(0.06, 0.24, 0.06), 0.72, 0.865, 0.58),
-        (DVec3::new(0.05, 0.085, 0.29), 0.635, 0.7875, -0.125),
-        (DVec3::new(0.05, 0.085, 0.49), 0.635, 0.7875, 0.385),
+        (DVec3::new(0.06, 0.24, 0.06), 0.32, 0.865, -0.22),
+        (DVec3::new(0.06, 0.24, 0.06), 0.32, 0.865, 0.58),
+        (DVec3::new(0.05, 0.085, 0.29), 0.405, 0.7875, -0.125),
+        (DVec3::new(0.05, 0.085, 0.49), 0.405, 0.7875, 0.385),
     ] {
         parts.push(solid_box(w, size, "spruce_c24", cut, at(x, y, z), q, true));
     }

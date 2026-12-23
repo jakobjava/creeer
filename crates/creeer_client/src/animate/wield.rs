@@ -8,10 +8,11 @@
 //! straight at the blow, as knappers strike (Williams and others 2010; Macchi and others 2021).
 
 use super::State;
-use super::arms::{Reached, arm_reach, within_range};
+use super::arms::{Reached, arm_reach};
 use super::grasp::{Load, Shape};
 use super::holding::blend_arm;
 use super::skeleton::{SHOULDER, trunk_turn};
+use super::wrist::within_range;
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -228,7 +229,7 @@ impl State {
         // (Turned round from the one to the other: halfway between two opposite ways it flipped.)
         let round = DQuat::from_rotation_arc(palm.normalize_or(palm_to), palm_to);
         let faces = DQuat::IDENTITY.slerp(round, share) * palm.normalize_or(palm_to);
-        let carried = self.swivels[STRIKES].unwrap_or(ELBOW_OUT);
+        let carried = self.swivels[STRIKES].map_or(ELBOW_OUT, |b| b.swivel);
         let arm = arm(at, faces, cock, ELBOW_OUT * share + (1.0 - share) * carried);
         blend_arm(&mut bones, STRIKES, &arm.bones, smooth(2.0 * share));
         within_range(&mut bones, STRIKES, rest);

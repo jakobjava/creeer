@@ -13,7 +13,8 @@ def hides():
     within an entry's lists)."""
     text = "\n".join(line.split("//")[0] for line in FILE.read_text(encoding="utf-8").splitlines())
     out = {}
-    for chunk in text.split("(name: ")[1:]:
+    # (A wearable's own entry, not its pockets', which have names too.)
+    for chunk in re.split(r"(?m)^    \(name: ", text)[1:]:
         name = re.match(r'"(\w+)"', chunk).group(1)
         out[name] = {p: re.findall(r'"([\w.]+)"', rs) for p, rs in re.findall(r'\("(\w+)", \[(.*?)\]\)', chunk, re.S)}
     if not out or not any(out.values()):

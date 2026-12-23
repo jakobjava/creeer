@@ -102,7 +102,12 @@ impl Holding {
         connection: &Connection,
         sides: &Rests,
     ) -> Option<(DVec3, DQuat)> {
-        connection.resting_spot(camera.position, camera.forward(), self.orientation, sides)
+        connection.resting_spot(
+            camera.position,
+            camera.forward(),
+            (self.orientation, self.turned),
+            sides,
+        )
     }
 
     /// The hold that brings it to its place, once a frame; lets it go when it is there.

@@ -184,6 +184,7 @@ Limits that later work already lifted are not listed. Examples: members that cou
 
 ### Heat, electricity, drivetrains
 
+- **The sawmill needs a carriage (found 2026-12-23; next piece of work).** On its sloping bed the timber balances on the teeth; laid 6 cm off the middle it swings round and binds (sweep in ADR-0126, Limits). A tilting cradle bearing it on both sides of the blade would hold it square.
 - **The powered blade is solid (ADR-0126, 2026-12-21); what is left:** it holds back every workable body, but not a person (a hand or a leg on it is neither held nor hurt) nor a body with no solid behind it (hollow vessels, welded frames); its rim drags with the pair's sliding friction, a dull tooth's share, so a sharp blade's bite under the same weight (up to three times the drag, by theory) and its wear are not told apart; and a band of kerf is cut straight across the matter met, not along the rim's curve (at most 4 mm deep in a 10 cm cant; the work paid is for the matter truly removed).
 - **The friction of a sliding body just past its hold is a little low (found 2026-12-21).** A crate pushed 0.05 m/s² past its friction slides 13.4 cm in 2 s instead of 10 (42 instead of 40 cm at 0.2 m/s²).
 
@@ -622,5 +623,8 @@ diameter range. Until then hazel stays out of the pack.
 | **A board or a pole hides 16 to 20 % of the view** looking 75 to 85° down (gate: 10 %) | Held before the body in two hands it is under the eyes; the crosshair stays clear. |
 | **The shoulders do not come up or forward with the arm** | A person's shoulder blade adds 5 to 10 cm of reach; drawn without it, a blow two metres up and 0.6 m off ends 20 cm short. |
 | **The eyes stay at standing height** while the body kneels to its work | A view that comes down with it could feel sick or close; to be tried with the user. |
-| **Small dark cracks in the jacket** at the armpit and collar, the arm far forward | The cloth folds into itself there; the skin's weights, not the pose. |
+| **Dark jagged marks on the jacket** before a raised shoulder and at the collar | The edges of its shadow on itself, where cloth and sun are nearly in line; the folds under them are real (ADR-0128). A softer edge to a skinned body's own shadow. |
+| **The shoulder has no collar bone** | An arm raised forward folds the cloth before it (133 cm² to under half its width): a person's whole shoulder comes forward and up with it, about a third of the way. |
+| **The fit check finds points through and past edges** at the arm's and hip's furthest (`check_fit.py`: 193 and 384 in all outfits) | 53 and 197 before the ribs were left to the trunk; at every joint's end only. |
+| **The art build is not the same twice, and `bow_saw` does not build** | The engineer's file comes out the same size with other bytes (Blender's bone heat, likely), so `cargo xtask art --check` cannot pass. |
 | **The body's ranges are one adult's** (`animate/anatomy.rs`) and held for drawn poses only | The ragdoll's own limits (`ragdoll::LINKS`) are narrower at the shoulder (92°) and stand apart. |

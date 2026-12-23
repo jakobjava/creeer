@@ -4,12 +4,19 @@
 
 What is held goes with the body, hands grip the true surface, the free hand holds what is struck,
 and every drawn joint is tested against a person's range of motion (`animate/anatomy_tests.rs`).
+Putting things down is tested too, and
+the drawn jacket itself (ribs dented under a raised arm, a hump at the shoulder: the user's
+pictures of 2026-12-23; the engineer's model was rebuilt).
 **The user has not played it yet.** Missed gates (board and pole hide 16 to 20 % looking steeply
 down; a clay lump shifts 27 mm when struck) are in ADR-0128 and `docs/future-improvements.md`.
 
-- **Saw blade merged (ADR-0126):** one player lays a cant on the bed and saws it through alone (80 s
-  of cranking), proven with a player's commands only; not yet tried in the window with the new G.
-- **Next:** `creeer-agents/forge-play` (ADR-0127), still being worked on.
+- **Saw blade merged (ADR-0126):** one player saws a cant through alone in the tests, laid
+  exactly; played in the client (`--build-play saw <dir>`) it swung round after 30 s and jammed.
+- **Put down flat on what is aimed at:** a long thing not leant on purpose (Q, R) is laid along the
+  surface, slopes to 72° too (`client/spot.rs`); before, a 60° bed was a "wall" and it went to the
+  ground. The mill's bed faces whoever feeds it now.
+- **Next:** a carriage for the sawmill; `agent/forge-play` (e7259572, ADR-0127) is handed back, to be
+  reviewed and merged: a tin bar by a player's commands; 11 ms ticks while hands work on the pad.
 
 Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`. Full orchestrator handover: `HANDOFF.md`.
 

@@ -93,6 +93,15 @@ Release build, this machine, one simulated player using only `Grab`, the steered
 
 ## Limits
 
+- **The sawmill forgives no crooked laying (found 2026-12-23, playing it in the client).** On the
+  sloping bed the timber rests on one point, the teeth, with its weight above it: a balance. Swept
+  over how far off the middle a cant is laid flat: 0 cm sawn in 82 s; 1 cm sawn in 90 s, swung 8.6°;
+  3 cm in 93 s, 11°; 6 cm swings 37° and binds, not through in 150 s. Let go crooked it binds even
+  from the middle (that test passed before by luck of where it started; ignored until fixed).
+  Needed: a carriage that bears the timber on both sides of the blade, as a tilting-table farm
+  saw's does, back and open when empty, brought to the teeth by the timber's weight.
+- The bed was turned the same day to face whoever feeds it: a long thing is carried across the
+  body, so facing the bed it lies across the blade. Stood beside the blade it lay up the bed.
 - Friction as the cutting drag is a dull tooth's. Zero-rake theory gives a sharp one a main force
   about 3.3 times its normal force; with it a crosscut under the same weight would load the train
   that much more. No pack row states an edge's sharpness for a blade yet.

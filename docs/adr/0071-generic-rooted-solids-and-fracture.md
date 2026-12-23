@@ -2359,3 +2359,21 @@ fastening..."). Deletes audit rows 15 and 49's special paths; the Eurocode-5 joi
   (`re_point_fastener_ties` in `solids/commit_root.rs`).
 - `materialise_trees_about` filters by trunk proximity (grown stem surface at the point's
   height), not base distance; the crate test no longer pre-roots the tree.
+
+## Addendum: a split struck again is driven on (2026-12-23)
+
+A blow is a line. The first along the grain opens a split 1.2 mm wide that holds that very line, so
+the next blow at the same place went down it and struck nothing, without a word
+(`severed_pieces_round_trip_and_stay_workable`: 38 blows for nothing after the first two). It had
+been hidden: a struck piece jumped, and the next line was another. Since the free hand holds it
+(ADR-0128) it is struck in the same place.
+
+- A head driven in (`WorkRay::Driven`: a hand's blow) meets the walls of a slit narrower than
+  itself 1 cm behind its edge (4 mm, an axe's 25°), and wedges there
+  (`contact_work/cast.rs::cast_slit`). Only where the line itself meets nothing.
+- The crack it then makes begins at the end of the split it lies in, read off the solid's own
+  cells along the grain (`work/patch.rs::run_on`); the energy buys the same new crack area as
+  before. In whole matter nothing changed.
+
+**Measured and rejected.** The same for an edge slid along its groove (`WorkRay::Past`): an adze
+pushed 6 cm along the grain parted the slab it should groove. Slid lengthwise it does not wedge.

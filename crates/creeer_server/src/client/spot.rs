@@ -15,27 +15,32 @@ use creeer_sim::reach;
 const ABOVE: f64 = 0.008;
 /// How far off a wall it is set (m).
 const OFF_WALL: f64 = 0.004;
-/// A surface whose normal leans up less than this is a wall.
-const FLOOR_UP: f64 = 0.5;
+/// A surface whose normal leans up less than this is a wall (steeper than 72°: nothing laid
+/// against it presses on it to speak of). At 0.5 a sawmill's 60° bed was one, and the timber laid
+/// on it went to the ground at its foot (2026-12-23).
+const FLOOR_UP: f64 = 0.3;
 /// How far apart the three rays that find a surface's normal are, sideways per metre.
 const SPREAD: f64 = 0.004;
 /// How far down from a wall's point its floor is looked for (m).
 const DOWN: f64 = 2.5;
 
 /// A thing reaching no farther than this (m) is turned in the hands onto its flat side from
-/// however it is held, within [`TURNED`] (rad: 60°); a longer one, leant or stood by the player,
-/// only squared up within [`SQUARED`] (10°).
+/// however it is held, within [`TURNED`] (rad: 60°). A longer one as it came to hand is laid
+/// along, never stood on its end; leant or stood by the player, only squared up within
+/// [`SQUARED`] (10°).
 const COMPACT: f64 = 0.15;
 const TURNED: f64 = 1.05;
 const SQUARED: f64 = 0.17;
 /// A side it rests on firmly: its middle this share of its reach inside the side's edges.
 const FIRM: f64 = 0.15;
+/// An end of a long thing: a side farther off its middle than this share of its reach.
+const END: f64 = 0.75;
 
-/// The flat sides a part can rest on: each side's outward normal (its frame) and whether it
-/// rests firmly there; and how far it reaches (m).
+/// The flat sides a part can rest on: each side's outward normal (its frame), whether it rests
+/// firmly there and whether it is an end; and how far it reaches (m).
 #[derive(Clone, Debug, Default)]
 pub struct Rests {
-    sides: Vec<(DVec3, bool)>,
+    sides: Vec<(DVec3, bool, bool)>,
     reach: f64,
 }
 
@@ -57,29 +62,31 @@ impl Rests {
                         Some((-a).dot(face.normal.cross(edge)))
                     })
                     .fold(f64::MAX, f64::min);
-                (inside > 0.0).then_some((face.normal, inside > FIRM * reach))
+                let end = ring[0].dot(face.normal) > END * reach;
+                (inside > 0.0).then_some((face.normal, inside > FIRM * reach, end))
             })
             .collect();
         Self { sides, reach }
     }
 
     /// `turn` turned on the least that sets the part flat on a floor of normal `floor`: onto a
-    /// side it rests on firmly if one is near enough, else any; as it is if none is.
-    pub(crate) fn flat(&self, turn: DQuat, floor: DVec3) -> DQuat {
-        let most = if self.reach <= COMPACT {
-            TURNED
-        } else {
-            SQUARED
-        };
-        let nearest = |firm: bool| {
+    /// side it rests on firmly if one is near enough, else any; as it is if none is. `meant`:
+    /// the player turned it so.
+    pub(crate) fn flat(&self, turn: DQuat, floor: DVec3, meant: bool) -> DQuat {
+        let compact = self.reach <= COMPACT;
+        let laid = !compact && !meant;
+        let most = if compact || laid { TURNED } else { SQUARED };
+        let nearest = |firm: bool, most: f64| {
             (self.sides.iter())
-                .filter(|(_, f)| *f || !firm)
-                .map(|(n, _)| turn * *n)
+                .filter(|(_, f, end)| (*f || !firm) && !(laid && *end))
+                .map(|(n, ..)| turn * *n)
                 .map(|n| (n, n.angle_between(-floor)))
                 .filter(|(_, off)| *off <= most)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         };
-        match nearest(true).or_else(|| nearest(false)) {
+        // (Pointed straight at a steep bed, a timber is a quarter turn from lying on it.)
+        let any = if laid { std::f64::consts::PI } else { most };
+        match nearest(true, most).or_else(|| nearest(false, any)) {
             Some((n, _)) => (DQuat::from_rotation_arc(n, -floor) * turn).normalize(),
             None => turn,
         }
@@ -93,14 +100,15 @@ impl Connection {
             .map_or_else(Rests::default, |c| Rests::of(&c))
     }
 
-    /// The centre at which what the hands hold, held at `turn`, rests on its `sides`, and how it
+    /// The centre at which what the hands hold, held at `turn` (`meant`: turned so by the
+    /// player), rests on its `sides`, and how it
     /// is turned there, where the ray from `eye`
     /// along `way` meets the world within the hands' reach; none if it meets nothing there.
     pub fn resting_spot(
         &self,
         eye: DVec3,
         way: DVec3,
-        turn: DQuat,
+        (turn, meant): (DQuat, bool),
         sides: &Rests,
     ) -> Option<(DVec3, DQuat)> {
         let load = self.own_load()?;
@@ -115,11 +123,11 @@ impl Connection {
         }
         let normal = self.normal_there(eye, way, at.point, load).unwrap_or(up);
         if normal.dot(up) >= FLOOR_UP {
-            let turn = sides.flat(turn, normal);
+            let turn = sides.flat(turn, normal, meant);
             let below = support(&corners, turn, -normal) + ABOVE;
             return Some((at.point + normal * below, turn));
         }
-        let turn = sides.flat(turn, up);
+        let turn = sides.flat(turn, up, meant);
         let below = support(&corners, turn, -up) + ABOVE;
         // Against the wall: off it by the part's own depth, on the floor at its foot.
         let out = normal.reject_from(up).normalize_or(-way);
@@ -171,15 +179,26 @@ mod tests {
         };
         let over = |deg: f64| DQuat::from_rotation_z(deg.to_radians());
         let brick = block(DVec3::new(0.1, 0.03, 0.05));
-        let set = brick.flat(over(40.0), DVec3::Y);
+        let set = brick.flat(over(40.0), DVec3::Y, true);
         assert!((set * DVec3::Y).dot(DVec3::Y) > 1.0 - 1e-9, "flat: {set}");
         let post = block(DVec3::new(0.05, 0.8, 0.05));
         let leant = over(25.0);
-        assert_eq!(post.flat(leant, DVec3::Y), leant);
-        let stood = post.flat(over(5.0), DVec3::Y);
+        assert_eq!(post.flat(leant, DVec3::Y, true), leant);
+        let stood = post.flat(over(5.0), DVec3::Y, true);
         assert!(
             (stood * DVec3::Y).dot(DVec3::Y) > 1.0 - 1e-9,
             "square: {stood}"
         );
+        // As it came to hand it is laid along whatever is aimed at: level, or a bed of 60°.
+        let slope = DVec3::new(-creeer_math::det::sin(60f64.to_radians()), 0.5, 0.0);
+        for (held, floor) in [
+            (over(60.0), DVec3::Y),
+            (over(75.0), slope),
+            (over(90.0), slope),
+            (over(90.0), -slope.reflect(DVec3::Y)),
+        ] {
+            let along = (post.flat(held, floor, false) * DVec3::Y).dot(floor);
+            assert!(along.abs() < 1e-9, "flat along {floor}: {along}");
+        }
     }
 }

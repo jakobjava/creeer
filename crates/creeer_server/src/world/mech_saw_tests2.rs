@@ -170,15 +170,36 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
         )
     };
     let centre = nodes0.iter().sum::<DVec3>() / nodes0.len() as f64;
-    // The board rests on the ground beside the blade (its centre 0.30 m
-    // to the side, clear of the disc); the bench carries it sideways
-    // into the disc by translating its nodes whole (ground-supported,
-    // so the translation is strain-free), at the feed speed.
+    // The board stands beside the blade (its centre 0.30 m to the side, clear of the disc) in a
+    // bench's guide: it goes sideways whole, and no other way (on its narrow edge it would topple
+    // into the blade by itself). It is pushed into the disc with a hand's force, not carried
+    // through at a set speed: 5 cm/s took kilowatts of a crank that gives 60 W (ADR-0126).
     let side = up.cross(axis).normalize();
     let (saw_id, crank) = mount_blade(&mut w, centre + side * 0.30, axis, BLADE_R, KERF);
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
+    // The guide: how far the board has come and how fast it goes, pushed with `force` (N).
+    let guide = |w: &mut ServerWorld, force: f64| {
+        let i = w.index(id).unwrap();
+        let body = &mut w.world.bodies[i];
+        let s = &mut body.structure;
+        let n = nodes0.len() as f64;
+        let come = (s.position.iter().zip(&nodes0))
+            .map(|(p, p0)| (*p - *p0).dot(side))
+            .sum::<f64>()
+            / n;
+        let speed = s.velocity.iter().map(|v| v.dot(side)).sum::<f64>() / n;
+        let speed = speed + force / s.total_mass() * DT;
+        for (p, p0) in s.position.iter_mut().zip(&nodes0) {
+            *p = *p0 + side * come;
+        }
+        s.velocity.fill(side * speed);
+        s.angular_velocity.fill(DVec3::ZERO);
+        body.solver.reset_history(&body.structure);
+        come
+    };
     for _ in 0..90 {
+        guide(&mut w, 0.0);
         w.step();
     }
     let speed = w
@@ -195,21 +216,10 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
     );
     let mut severed = false;
     let mut ticks = 0u32;
-    let mut fed = 0.0;
-    for _ in 0..600 {
+    let mut come = 0.0;
+    for _ in 0..12_000 {
         ticks += 1;
-        fed += 0.05 * DT;
-        {
-            let i = w.index(id).unwrap();
-            let body = &mut w.world.bodies[i];
-            for (p, p0) in body.structure.position.iter_mut().zip(&nodes0) {
-                *p = *p0 + side * fed;
-            }
-            for v in &mut body.structure.velocity {
-                *v = side * 0.05;
-            }
-            body.solver.reset_history(&body.structure);
-        }
+        come = guide(&mut w, 60.0);
         w.step();
         // Severed when the saw has laid dust and the board has parted:
         // its record split, or a piece has come apart under a new id
@@ -232,7 +242,7 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
     }
     assert!(
         severed,
-        "the powered blade severed the built board in {ticks} feed ticks"
+        "the powered blade severed the built board in {ticks} feed ticks ({come} m on)"
     );
     wait(&mut w, ada, 90);
     let pieces: Vec<_> = w

@@ -16,7 +16,7 @@ use creeer_render::{Scene, Sky};
 use creeer_sim::character::{self, bones};
 
 /// The board's floor.
-struct Floor;
+pub(crate) struct Floor;
 
 impl Ground for Floor {
     fn under(&self, at: DVec3, _: DVec3) -> Option<(DVec3, DVec3)> {
@@ -27,10 +27,10 @@ impl Ground for Floor {
     }
 }
 
-const DT: f64 = 1.0 / 60.0;
+pub(crate) const DT: f64 = 1.0 / 60.0;
 /// Each picture's side (pixels), and where he stands on the board.
-const SIDE: u32 = 420;
-const AT: f64 = 4.5;
+pub(crate) const SIDE: u32 = 420;
+pub(crate) const AT: f64 = 4.5;
 /// What is struck (from the feet: up, ahead), and how far through the swing (none: waiting).
 const POSES: [(f64, f64, Option<f64>); 7] = [
     (0.03, 0.47, None),
@@ -67,12 +67,15 @@ pub fn asked(
     for (name, what) in [
         ("--grips", "the right hand close up on what it holds"),
         ("--strikes", "striking with a stone in the hand"),
+        ("--putting", "putting a timber down"),
     ] {
         let Some(file) = (args.iter().position(|a| a == name)).and_then(|i| args.get(i + 1)) else {
             continue;
         };
         let sheet = if name == "--grips" {
             crate::style_grips::grips_sheet(renderer, people, meshes, on, board)
+        } else if name == "--putting" {
+            crate::style_putting::putting_sheet(renderer, people, meshes, on, board)
         } else {
             strikes_sheet(renderer, people, meshes, on, board)
         };
@@ -137,32 +140,48 @@ fn strikes_sheet(
             );
         }
         let middle = DVec3::new(AT, if high < 0.1 { 0.55 } else { 1.05 }, 0.4 * ahead);
-        let views = [
-            DVec3::new(0.9, 0.25, 0.8),
-            DVec3::new(-0.9, 0.25, 0.8),
-            DVec3::new(-0.5, 0.35, -1.0),
-        ];
-        for (row, from) in views.into_iter().enumerate() {
-            let eye = middle + from.normalize() * if high < 0.1 { 2.3 } else { 3.2 };
-            let d = (middle - eye).normalize();
-            let mut camera = Camera::new(eye);
-            camera.yaw = creeer_math::det::atan2(-d.x, -d.z);
-            camera.pitch = creeer_math::det::asin(d.y);
-            camera.fov_y = 38f32.to_radians();
-            let image = renderer.capture(Frame {
-                camera: &camera,
-                scene: &scene,
-                terrain: &[],
-                terrain_frames: &[],
-                lighting,
-                lines: &DebugLines::default(),
-                sky: Some(sky),
-                heatmap: None,
-                overlay: None,
-                clear_color: creeer_render::wgpu::Color::BLACK,
-            });
-            crate::style_grips::into(&mut sheet, &image, (column, row), SIDE);
-        }
+        let far = if high < 0.1 { 2.3 } else { 3.2 };
+        let on = (sky, lighting);
+        three_views(&mut sheet, column, renderer, &scene, on, middle, far);
     }
     Some(sheet)
+}
+
+/// The `scene` about `middle` in a sheet's `column`: from before its left, before its right and
+/// behind, `far` off (m).
+pub(crate) fn three_views(
+    sheet: &mut Image,
+    column: usize,
+    renderer: &mut Renderer,
+    scene: &Scene,
+    (sky, lighting): (&Sky, &Lighting),
+    middle: DVec3,
+    far: f64,
+) {
+    let views = [
+        DVec3::new(0.9, 0.25, 0.8),
+        DVec3::new(-0.9, 0.25, 0.8),
+        DVec3::new(-0.5, 0.35, -1.0),
+    ];
+    for (row, from) in views.into_iter().enumerate() {
+        let eye = middle + from.normalize() * far;
+        let d = (middle - eye).normalize();
+        let mut camera = Camera::new(eye);
+        camera.yaw = creeer_math::det::atan2(-d.x, -d.z);
+        camera.pitch = creeer_math::det::asin(d.y);
+        camera.fov_y = 38f32.to_radians();
+        let image = renderer.capture(Frame {
+            camera: &camera,
+            scene,
+            terrain: &[],
+            terrain_frames: &[],
+            lighting,
+            lines: &DebugLines::default(),
+            sky: Some(sky),
+            heatmap: None,
+            overlay: None,
+            clear_color: creeer_render::wgpu::Color::BLACK,
+        });
+        crate::style_grips::into(sheet, &image, (column, row), SIDE);
+    }
 }

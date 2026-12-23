@@ -7,7 +7,7 @@ use super::arms::{Reached, arm_reach};
 use super::facing;
 use super::grasp::{Load, Reach, Reaching, Shape, slide};
 use super::hands::Hold;
-use super::holding::{BACK_SHARE, CROUCHED, EASY, REACHING, ahead, blend_arm, deepest};
+use super::holding::{BACK_SHARE, CROUCHED, EASED, EASY, REACHING, ahead, blend_arm, deepest};
 use super::skeleton::{ANKLE, ANKLE_UP, BACK, HIP, KNEE, SHOULDER, shortest_leg};
 use super::wield::STRIKES_AT;
 use creeer_math::Frame64;
@@ -36,8 +36,6 @@ const KNELT: f64 = 0.06;
 const OVERHEAD: f64 = 0.9;
 /// The most the body leans to what it strikes above its shoulders (rad).
 const LEANT_UP: f64 = 0.35;
-/// The most the hips come down to strike what stands (m).
-const EASED: f64 = 0.06;
 /// How many leans, depths and places of the hips are tried.
 const LEANS: u32 = 10;
 const DROPS: u32 = 8;
@@ -65,7 +63,7 @@ pub(super) struct Steady {
     hold: Option<Reach>,
     /// Where the hand is now in the thing's frame, on its way to that hold.
     at: Option<Frame64>,
-    swivel: Option<f64>,
+    swivel: Option<super::arms::Bent>,
 }
 
 impl super::Animator {
@@ -380,7 +378,7 @@ impl State {
         if under > 0.0 {
             arm = reached(Frame64::new(held.position + up * under, held.rotation));
         }
-        self.steady.swivel = Some(arm.swivel);
+        self.steady.swivel = Some(arm.at);
         blend_arm(&mut bones, FREE, &arm.bones, w);
         bones
     }

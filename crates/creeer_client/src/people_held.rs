@@ -6,7 +6,7 @@ use crate::demo::DemoMeshes;
 use crate::part_view::Thing;
 use crate::people::{DrawnPerson, People};
 use creeer_math::Frame64;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_render::{Material, Scene};
 
 /// Takes what each of `people` holds in one hand out of the `things` lying about, to be drawn
@@ -70,4 +70,38 @@ impl People {
             crate::physics_view::draw_things(scene, meshes, DVec3::ZERO, &things);
         }
     }
+}
+
+/// A made tool's grip handle radius (m): the thinnest half extent of the part whose
+/// oriented bounding box is closest to `grip` (clamped to what a hand closes on,
+/// 10–30 mm), 16 mm if it has no parts.
+pub(crate) fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
+    let dist_to = |p: &creeer_net::message::Part| {
+        let local = p.turn.conjugate() * (grip - p.at);
+        (local - local.clamp(-p.half, p.half)).length()
+    };
+    (parts.iter())
+        .min_by(|a, b| dist_to(a).total_cmp(&dist_to(b)))
+        .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
+}
+
+/// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's
+/// grip `frame` (`Hands::grip`: +y along the handle, +z towards the working end): its haft (its
+/// x) along the handle, its head (its +y) the working end.
+pub(crate) fn in_hand(
+    parts: &[creeer_net::message::Part],
+    grip: DVec3,
+    frame: Frame64,
+) -> Vec<(DVec3, DQuat, DVec3, [u8; 3])> {
+    let r = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
+        DVec3::Y,
+        DVec3::Z,
+        DVec3::X,
+    ));
+    (parts.iter())
+        .map(|p| {
+            let at = frame.transform_point(r * (p.at - grip));
+            (at, frame.rotation * r * p.turn, p.half, p.colour)
+        })
+        .collect()
 }

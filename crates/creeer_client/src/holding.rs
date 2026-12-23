@@ -85,6 +85,8 @@ pub struct Holding {
     pending_pitch: f64,
     pending_roll: f64,
     pending_stand_or_lay: bool,
+    /// The player leant, rolled or stood it so (Q, wheel, R): it is not laid flat for them.
+    turned: bool,
     /// Being put down where it is aimed (`placing.rs`).
     placing: Option<placing::Placing>,
 }
@@ -109,6 +111,7 @@ impl Default for Holding {
             pending_pitch: 0.0,
             pending_roll: 0.0,
             pending_stand_or_lay: false,
+            turned: false,
             placing: None,
         }
     }
@@ -194,8 +197,7 @@ impl Holding {
                 draft.clear_engaged();
             }
             self.initialized = false;
-            self.out = false;
-            self.placing = None;
+            (self.out, self.turned, self.placing) = (false, false, None);
             self.max_distance = reach::PLACING;
             self.manual_brace = false;
             self.nailed = None;
@@ -268,6 +270,8 @@ impl Holding {
                 self.orientation =
                     (DQuat::from_axis_angle(up, -self.pending_yaw) * self.orientation).normalize();
             }
+            self.turned |=
+                self.pending_stand_or_lay || self.pending_pitch != 0.0 || self.pending_roll != 0.0;
             if self.pending_pitch != 0.0 {
                 let right = (view * DVec3::X)
                     .reject_from(up)

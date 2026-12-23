@@ -7,13 +7,14 @@
 //! flexion 130°, extension 17°, knee 138°, ankle 13° up and 55° down, shoulder flexion 169°,
 //! elbow 145°, forearm 77° palm down and 85° palm up. What they did not measure, by Luttgens and
 //! Hamilton 1997: shoulder extension 50° and adduction 50°, wrist 60° each way, 20° and 30°
-//! sideways, hip abduction 40° and adduction 20°, the neck 60°, 75°, 45° and 80°, the trunk 50°,
+//! sideways, the upper arm turned about itself 90° each way, hip abduction 40° and adduction 20°, the neck 60°, 75°, 45° and 80°, the trunk 50°,
 //! 25°, 25° and 30°. (Hip adduction 28°, 5° either way: Roaas and Andersson 1982.) Joints under the
 //! body's weight go further than a therapist turns them: a knee knelt on, folded calf to thigh,
 //! 155°; an ankle lunged over, past 45° up, less than 36° counted stiff (Bennell and others 1998's
 //! lunge).
 
 use super::skeleton::{ANKLE, BACK, ELBOW, HIP, KNEE, NECK, SHOULDER, bend_and_turn};
+use super::winding::Shoulder;
 use creeer_math::Frame64;
 use creeer_math::det::{acos, asin, atan2};
 use creeer_math::glam::{DQuat, DVec3};
@@ -104,26 +105,11 @@ pub fn readings(bones: &[Frame64]) -> Vec<Reading> {
         let way = rel * hangs;
         let raised = acos((-way.y).clamp(-1.0, 1.0));
         read("arm raised", side, raised, deg(0.0, 172.0));
-        // (50° behind hanging, 40° out level, hardly at all overhead.)
-        let behind =
-            50.0 - 10.0 * (raised / 1.57).min(1.0) - 30.0 * ((raised - 1.57) / 1.4).max(0.0);
-        read(
-            "arm behind",
-            side,
-            asin((-way.z).clamp(-1.0, 1.0)),
-            deg(-90.0, behind),
-        );
-        let across = if way.z < 0.0 && way.y < 0.0 {
-            25.0
-        } else {
-            50.0
-        };
-        read(
-            "arm across",
-            side,
-            asin((-way.dot(out_of)).clamp(-1.0, 1.0)),
-            deg(-90.0, across),
-        );
+        let arm = Shoulder::of(s, bones[1].rotation, bones[upper].rotation);
+        read("arm behind", side, arm.behind.0, (-1.58, arm.behind.1));
+        read("arm across", side, arm.across.0, (-1.58, arm.across.1));
+        // (Its turn about itself, off the least way from hanging to where it is.)
+        read("arm turned", side, arm.turned, deg(-90.0, 90.0));
         // The elbow, a hinge about the upper arm's x, forward.
         let e = bones[upper].transform_point(elbow);
         let (a, b) = (

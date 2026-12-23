@@ -6,6 +6,7 @@
 use crate::animate::feet::Ground;
 use crate::animate::hands::{Hands, Hold};
 use crate::animate::{Animator, Body};
+use crate::people_held::{haft, in_hand};
 use creeer_art::Palette;
 use creeer_art::model::{Entry, Model};
 use creeer_art::wearable::{Wearable, visible};
@@ -58,11 +59,12 @@ pub struct DrawnPerson {
 }
 
 /// Where a bone of the model is drawn from: a segment of the ragdoll, or a finger bone
-/// (`bones::finger_bones`' order).
+/// (`bones::finger_bones`' order), or a shoulder (`people_skin.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Segment(usize),
     Finger(usize),
+    Shoulder(usize),
 }
 
 /// The engineer, registered with a renderer, and his outfits.
@@ -92,6 +94,9 @@ pub struct People {
     own_drawn: Option<(Vec<Frame64>, [Hold; 2])>,
 }
 
+#[path = "people_skin.rs"]
+mod skin;
+
 #[path = "people_measure.rs"]
 pub(crate) mod measure;
 
@@ -116,9 +121,9 @@ impl People {
             .find(|e| e.name == "engineer")
             .ok_or("the packs have no engineer")?;
         let bytes = data.binary(&entry.file).map_err(|e| e.to_string())?;
-        let model = Model::read(bytes, &palette)?;
+        let mut model = Model::read(bytes, &palette)?;
         let fingers = finger_bones();
-        let bone_of = (model.bones.iter())
+        let mut bone_of = (model.bones.iter())
             .map(|b| {
                 (SEGMENT_NAMES
                     .iter()
@@ -135,6 +140,8 @@ impl People {
             .filter(|v| v.iter().filter(|s| matches!(s, Source::Segment(_))).count() == 15)
             .ok_or("the engineer's bones are not the ragdoll's segments and the fingers")?;
         let hands = Hands::new(&model.bones);
+        skin::wind_along_the_arms(&mut model)?;
+        bone_of.extend([Source::Shoulder(0), Source::Shoulder(1)]);
         let mut animator = Animator::default();
         if let Some(h) = &hands {
             animator.set_hands(h.clone());
@@ -292,10 +299,11 @@ impl People {
             outfit,
             bones: (self.bone_of.iter())
                 .map(|source| match *source {
-                    Source::Segment(s) => bones.get(s),
-                    Source::Finger(f) => fingers.get(f),
+                    Source::Segment(s) => bones.get(s).copied(),
+                    Source::Finger(f) => fingers.get(f).copied(),
+                    Source::Shoulder(s) => Some(crate::animate::Upper::of(s).unturned(bones)),
                 })
-                .map(|b| b.copied().unwrap_or(Frame64::IDENTITY))
+                .map(|b| b.unwrap_or(Frame64::IDENTITY))
                 .collect(),
             colours: self.colours(look),
             material: Material::dielectric([1.0; 3], 0.8),
@@ -321,40 +329,6 @@ impl People {
             narrow(pick(&self.palette.hair, look.hair)),
         ]
     }
-}
-
-/// A made tool's grip handle radius (m): the thinnest half extent of the part whose
-/// oriented bounding box is closest to `grip` (clamped to what a hand closes on,
-/// 10–30 mm), 16 mm if it has no parts.
-fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
-    let dist_to = |p: &creeer_net::message::Part| {
-        let local = p.turn.conjugate() * (grip - p.at);
-        (local - local.clamp(-p.half, p.half)).length()
-    };
-    (parts.iter())
-        .min_by(|a, b| dist_to(a).total_cmp(&dist_to(b)))
-        .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
-}
-
-/// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's
-/// grip `frame` (`Hands::grip`: +y along the handle, +z towards the working end): its haft (its
-/// x) along the handle, its head (its +y) the working end.
-fn in_hand(
-    parts: &[creeer_net::message::Part],
-    grip: DVec3,
-    frame: Frame64,
-) -> Vec<(DVec3, DQuat, DVec3, [u8; 3])> {
-    let r = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
-        DVec3::Y,
-        DVec3::Z,
-        DVec3::X,
-    ));
-    (parts.iter())
-        .map(|p| {
-            let at = frame.transform_point(r * (p.at - grip));
-            (at, frame.rotation * r * p.turn, p.half, p.colour)
-        })
-        .collect()
 }
 
 #[cfg(test)]

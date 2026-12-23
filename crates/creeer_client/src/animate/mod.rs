@@ -28,6 +28,10 @@ mod steady;
 mod stop;
 mod upper;
 mod wield;
+mod winding;
+mod wrist;
+
+pub use winding::Upper;
 
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
@@ -123,7 +127,7 @@ struct State {
     /// The holds chosen (`grasp_choose.rs`), which the hands slide to; the elbows' places; how
     /// long it has been held and the arms have been uneasy holding it so (s); on the ground.
     chosen: [Option<grasp::Reach>; 2],
-    swivels: [Option<f64>; 2],
+    swivels: [Option<arms::Bent>; 2],
     held_for: f64,
     /// How the load was turned before the trunk when its holds were chosen, and last frame.
     turned_so: [DQuat; 2],

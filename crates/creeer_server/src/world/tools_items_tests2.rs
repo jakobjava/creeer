@@ -151,7 +151,12 @@ fn a_blunt_stick_cannot_chip_chert() {
 
     wait(&mut w, ada, 60);
 
-    let before = w.items.bodies[&chert].mass();
+    // (Lying still it is laid on the ground, no body any more: its matter is counted there.)
+    let matter = |w: &ServerWorld| {
+        let laid = w.items.laid.values().map(|(item, ..)| item.mass());
+        laid.sum::<f64>() + w.items.bodies.get(&chert).map_or(0.0, Item::mass)
+    };
+    let before = matter(&w);
 
     let centre = w.world.bodies[w.index(chert).unwrap()].structure.position[0];
 
@@ -176,7 +181,7 @@ fn a_blunt_stick_cannot_chip_chert() {
 
     wait(&mut w, ada, 180);
 
-    let after = w.items.bodies.get(&chert).map_or(0.0, Item::mass);
+    let after = matter(&w);
 
     assert!(
         (after - before).abs() < 1e-12,
@@ -200,30 +205,31 @@ fn a_blunt_stick_cannot_chip_chert() {
 
     wait(&mut w, ada, 30);
 
-    let centre = w.world.bodies[w.index(chert).unwrap()].structure.position[0];
-
+    let lies = |w: &ServerWorld| {
+        let of = |item: &Item| item.head().is_some_and(|h| h.material == "chert");
+        (w.items.laid.iter())
+            .filter(|(_, (item, ..))| of(item))
+            .map(|(id, (item, ..))| (*id, item.mass()))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+    };
     #[allow(clippy::cast_precision_loss)]
     let seen = w.tick as f64;
-
-    w.apply(
-        &Command::Strike {
-            target: Target {
-                body: Some(chert),
-
-                at: centre + up * 0.06,
-
-                seen,
-            },
-
-            started: seen,
-        },
-        Some(ada),
-    )
-    .unwrap();
+    let (lying, _) = lies(&w).expect("it lies on the ground");
+    w.strike_loose(ada, lying, seen).unwrap();
 
     wait(&mut w, ada, 180);
 
-    let after_steel = w.items.bodies.get(&chert).map_or(0.0, Item::mass);
+    // The core: the largest piece of it, a body or lying again.
+    let solids = (w.solids.bodies.values())
+        .filter(|s| s.material == "chert")
+        .map(creeer_sim::solid::SolidBody::mass);
+    let items = (w.items.bodies.values())
+        .filter(|i| i.head().is_some_and(|h| h.material == "chert"))
+        .map(Item::mass);
+    let after_steel = (solids.chain(items))
+        .chain(lies(&w).map(|l| l.1))
+        .fold(0.0, f64::max);
+    assert!(after_steel > 0.0, "the core is there");
 
     assert!(
         after_steel < before,
