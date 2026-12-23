@@ -113,7 +113,7 @@ impl Player {
         // (Played at the site, the people are animated every frame: `Player::hear`.)
         let settle = if self.hud { 0.0 } else { dt.max(1.0) };
         self.people.draw(&drawn, settle, &ground, &mut scratch);
-        self.people.draw(&drawn, 0.0, &ground, &mut scene);
+        (self.people).draw_with(&drawn, 0.0, &ground, &mut scene, &self.meshes);
         // In first person the eyes where the drawn head's are, as the game puts them (G2.11 A4,
         // `planet_camera::Eyes`; a frame is long after the last: followed all the way).
         let mut camera = camera;

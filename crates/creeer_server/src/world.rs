@@ -52,6 +52,7 @@ pub struct ServerWorld {
     reports: Vec<strikes::Report>,
     sparks: Vec<strikes::SparkBurst>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
+    steadied: steadying::Steadying, // by free hands (ADR-0128)
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
     trees: trees::Trees, // its trees (G1.7); then editable solids (ADR-0046), dug (G1.5), built (G2.3)
@@ -260,13 +261,14 @@ mod solids_sever_load_tests;
 #[cfg(test)]
 mod solids_sever_tests;
 mod spawn;
+pub mod steadying;
 mod stem_sever;
 mod step;
 #[cfg(test)]
 mod strike_aim_tests;
 #[cfg(test)]
 mod strike_height_tests;
-pub mod strikes;
+mod strikes;
 mod survival;
 #[cfg(test)]
 mod survival_tests;

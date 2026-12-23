@@ -15,7 +15,9 @@ layer over the hand (the skin, the glove and its strap) bends its fingers alike.
   paper's table not to hand; the metacarpal checks with a CT survey's 47.5 mm in men).
 - **The weights.** Each vertex's hand weight is shared between the hand and the bones of the
   digit nearest it, by where it lies along that digit's centreline, blended across each joint
-  (a knuckle's skin goes with both bones beside it).
+  (a knuckle's skin goes with both bones beside it). The thumb's base moves the web and the ball
+  of the thumb with it (ADR-0128), so its share runs out over the palm and the back of the hand
+  (`blend_thumb`): parted from the palm along a line, the skin there tore and folded.
 """
 
 import collections
@@ -37,6 +39,10 @@ FINGER = {"index": 0.505, "middle": 0.555, "ring": 0.531, "little": 0.416}
 BLEND = {"thumb": (0.015, 0.008, 0.006), "finger": (0.010, 0.006, 0.005)}
 # Further from a digit's bones than this (m), the hand's own (the palm, the back of the hand).
 NEAR = 0.025
+# How far the thumb's share runs out over the hand's skin about its base (m: its standard
+# deviation), and how far past its knuckle a digit's skin is its own alone.
+THUMB_WEB = 0.016
+OWN = {"thumb": 0.012, "finger": 0.022}
 # Pieces smaller than this are not fingers (the mesh's specks at a threshold).
 SMALLEST = 50
 
@@ -199,22 +205,58 @@ def shares(digits, p):
     return digit, [1.0 - f[0], f[0] - f[1], f[1] - f[2], f[2]]
 
 
+def blend_thumb(digits, points, adjacent, shared):
+    """Each point's shares by bone (digit, bone from 1; the hand's `("hand", 0)`), from its
+    `shares`, the thumb's run out over the web, its ball and the palm along the skin (`adjacent`:
+    each point's neighbours): smoothed over it but where the skin is the thumb's alone, past its
+    knuckle, or a finger's, past that finger's."""
+    out = [{("hand", 0): s[0], **{(d, k): s[k] for k in (1, 2, 3)}} for d, s in shared]
+    keys = [("thumb", k) for k in (1, 2, 3)]
+
+    def own(p, digit, share):
+        """Whether the skin at `p` is its digit's alone."""
+        first, second = digits[digit][1:3] if digit == "thumb" else digits[digit][:2]
+        return share[0] < 1.0 and (p - first).dot((second - first).normalized()) > OWN["thumb" if digit == "thumb" else "finger"]
+
+    held = [own(p, d, s) for p, (d, s) in zip(points, shared)]
+    edges = [(points[a] - points[b]).length for a, bs in enumerate(adjacent) for b in bs]
+    # Half of each point kept and half its neighbours' a step: a quarter of an edge's square of
+    # variance each way.
+    steps = max(1, round(THUMB_WEB**2 / (0.25 * (sum(edges) / len(edges)) ** 2)))
+    field = [[s.get(key, 0.0) for key in keys] for s in out]
+    for _ in range(steps):
+        field = [
+            f if fixed or not near else [0.5 * x + 0.5 * sum(field[b][j] for b in near) / len(near) for j, x in enumerate(f)]
+            for f, fixed, near in zip(field, held, adjacent)
+        ]
+    for s, f in zip(out, field):
+        rest = sum(w for key, w in s.items() if key[0] != "thumb")
+        total = sum(f)
+        # (Where all was the thumb's, what it gives up is the hand's.)
+        for key in [key for key in s if key[0] != "thumb"]:
+            s[key] = s[key] / rest * (1.0 - total) if rest > 0.0 else 0.0
+        if rest <= 0.0:
+            s[("hand", 0)] = 1.0 - total
+        s.update(zip(keys, f))
+    return out
+
+
 # Bends for the fit check (degrees, from the hand out): relaxed as measured (Lee, Mo, Hwang,
 # Wang and Jung; `animate/hands.rs`), and a fist about the game's grip on a 35 mm handle.
 RELAXED = {
-    "thumb": (0.0, 46.1, 8.5),
+    "thumb": (0.0, 0.0, 46.1, 8.5),
     "index": (28.4, 25.5, 13.1),
     "middle": (32.8, 30.1, 12.7),
     "ring": (24.7, 34.5, 11.7),
     "little": (16.6, 32.1, 15.6),
 }
-FIST = {"thumb": (0.0, 57.0, 69.0), **{d: (40.0, 80.0, 55.0) for d in DIGITS[1:]}}
+FIST = {"thumb": (15.0, 14.0, 30.0, 40.0), **{d: (40.0, 80.0, 55.0) for d in DIGITS[1:]}}
 
 
 def pose(rig, bends):
     """Poses `rig`'s finger bones bent `bends` (digit -> degrees from the hand out) on its
-    hands as posed, each about its head towards the palm (the thumb towards the index), as the
-    game bends them (`animate/hands.rs`; there the fingers also close together)."""
+    hands as posed, each about its head towards the palm (the thumb across it, its base spread
+    out before it, brought across and rolled as `animate/hands_thumb.rs`), as the game bends them (`animate/hands.rs`; there the fingers also close together)."""
     from mathutils import Matrix
 
     bones = rig.data.bones
@@ -230,17 +272,22 @@ def pose(rig, bends):
         base = hand.matrix @ hand.bone.matrix_local.inverted()
         for digit in DIGITS:
             h = heads[digit]
-            if digit == "thumb":
-                to = heads["index"][0] - h[1]
-                d1 = (h[2] - h[1]).normalized()
-                towards = (to - d1 * to.dot(d1)).normalized()
-            else:
-                towards = palm
             m = base
             for k in range(3):
                 d = (h[min(k + 1, 2)] - h[min(k, 1)]).normalized()
-                axis = d.cross(towards).normalized()
-                turn = Matrix.Rotation(math.radians(bends[digit][k]), 4, axis)
+
+                def about(towards, degrees, d=d):
+                    return Matrix.Rotation(math.radians(degrees), 4, d.cross(towards).normalized())
+
+                if digit != "thumb":
+                    turn = about(palm, bends[digit][k])
+                elif k > 0:
+                    turn = about(-across, bends[digit][k + 1])
+                else:
+                    spread, over = bends[digit][:2]
+                    pad = (-across - d * -across.dot(d)).normalized()
+                    roll = math.copysign(17.0, d.cross(pad).dot(-palm)) * over / 53.0
+                    turn = about(-across, over) @ about(palm, spread) @ Matrix.Rotation(math.radians(roll), 4, d)
                 m = m @ Matrix.Translation(h[k]) @ turn @ Matrix.Translation(-h[k])
                 pb = rig.pose.bones[bone(digit, k + 1, tag)]
                 pb.matrix = m @ pb.bone.matrix_local

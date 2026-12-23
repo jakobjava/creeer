@@ -33,6 +33,11 @@ fn r_queues_stand_or_lay_and_z_rolls_a_quarter_turn() {
 fn wheel_moves_distance_closer_and_farther_or_rolls_with_q() {
     let mut h = held();
     let start = h.distance();
+    // In, it is by the body already; the first notch away holds it out (ADR-0128), the next
+    // ones move it.
+    assert!(h.wheel(-1.0) && !h.held_out());
+    assert!(h.wheel(1.0) && h.held_out());
+    assert!((h.distance() - start).abs() < 1e-12);
     assert!(h.wheel(1.0));
     assert!((h.distance() - (start + DIST_NOTCH)).abs() < 1e-12);
     h.key(Action::Fine, true);

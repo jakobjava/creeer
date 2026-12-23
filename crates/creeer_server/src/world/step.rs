@@ -14,6 +14,7 @@ impl ServerWorld {
         drop(scope);
         self.people_before();
         self.carry_before();
+        self.steady_before();
         self.chambers_before();
         self.mech_before();
         self.world.step();
@@ -30,6 +31,7 @@ impl ServerWorld {
         let pushes = self.world.strut_pushes();
         character::release(&mut self.world, &mut self.reactions);
         self.mech_after();
+        self.steady_after();
         self.carry_after();
         self.drag_strokes();
         self.chambers_after();

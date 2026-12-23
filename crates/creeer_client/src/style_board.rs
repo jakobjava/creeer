@@ -293,6 +293,14 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .save_png(Path::new(sheet))?;
         println!("saved {sheet}: holding a box, a pole, a stick, and a box on the ground (G2.10)");
     }
+    {
+        let sky = demo::sky(DVec3::ZERO);
+        let at = DVec3::new(0.0, 1.0, 0.0);
+        let lighting = sky.lighting(at, demo::sun_direction(sun), &Lighting::default());
+        let b = &mut board;
+        let on = (&sky, &lighting);
+        crate::style_strikes::asked(&mut b.renderer, &b.people, &b.meshes, on, &scene)?;
+    }
     println!("saved {path}: the crate at {AGES:?} years on {ground}, sun {sun}°");
     Ok(())
 }

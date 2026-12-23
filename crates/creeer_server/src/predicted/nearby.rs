@@ -228,9 +228,12 @@ pub(super) fn chosen<'a>(
 ) -> Vec<(EntityId, &'a BodyState, &'a NetShape, &'a Matter)> {
     // (A little inside the server's radius: what it lists as stale reaches a little further.)
     let within = 0.95 * NEARBY;
+    // Not what a free hand holds down: the prediction has no hand on it, and a blow sent it off
+    // here for a round trip while the server's stayed (0.2 m, 2026-12-23; ADR-0128).
+    let steadied = super::steadied(kinds);
     let mut near: Vec<_> = (snapshot.states.iter())
         .filter_map(|(id, state)| match kinds.get(id) {
-            Some(Kind::Body(shape, matter)) if matter.predicted => {
+            Some(Kind::Body(shape, matter)) if matter.predicted && !steadied.contains(id) => {
                 let d = (state.position() - reach.at).length();
                 (d < within).then_some((d, *id, state, shape, matter))
             }

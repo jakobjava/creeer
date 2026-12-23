@@ -228,7 +228,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let ground = crate::people_ground::PlanetGround::new(&terrain, &view.session.connection);
     // (The arms given the time they take to reach what the hands hold, as `build_play_shot`.)
     people.draw(&drawn, 1.0, &ground, &mut Scene::default());
-    people.draw(&drawn, 0.0, &ground, &mut scene);
+    people.draw_with(&drawn, 0.0, &ground, &mut scene, &meshes);
     // The staked outline (and tape), as the game draws it over the scene.
     let mut lines = DebugLines::default();
     view.draft.draw_world(&mut lines, &view.session.connection);

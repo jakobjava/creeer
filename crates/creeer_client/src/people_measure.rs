@@ -1,4 +1,4 @@
-//! The own body as drawn, measured (ADR-0127): how far the wrists bend and the forearms turn,
+//! The own body as drawn, measured (ADR-0128): how far the wrists bend and the forearms turn,
 //! how deep an arm is in the trunk, how deep the fingers are in what they hold and how far the
 //! palm is off it. What a person sees as "contorted" or "inside the hand", as numbers.
 
@@ -78,6 +78,21 @@ pub fn in_trunk(bones: &[Frame64], p: DVec3) -> f64 {
 }
 
 impl People {
+    /// Where what the player's own free hand steadies is, while it does.
+    pub fn steadied(&self) -> Option<DVec3> {
+        self.animator.steadied(self.own?)
+    }
+
+    /// The hands' fingers, if the model has any (the style board's grips).
+    pub fn hands(&self) -> Option<&crate::animate::hands::Hands> {
+        self.hands.as_ref()
+    }
+
+    /// What person `key` strikes with and where it is, swung in its hand, if it is.
+    pub fn wielded(&self, key: u32) -> Option<(u32, Frame64)> {
+        self.animator.wielded(key)
+    }
+
     /// The own body's arms (right, left) as last drawn, holding `load`.
     pub fn own_arms(&self, load: Option<&Load>) -> Option<[Arm; 2]> {
         let (bones, holds) = self.own_drawn.as_ref()?;
@@ -96,9 +111,14 @@ impl People {
                 - joints[crate::animate::skeleton::ELBOW[s]].2)
                 .normalize();
             let (wrist, turned) = split(fore.rotation.inverse() * hand.rotation, along);
-            let elbow = (upper.rotation.inverse() * fore.rotation)
-                .angle_between(DQuat::IDENTITY)
-                .to_degrees();
+            // Half the hand's turn is drawn as the forearm's own, past the elbow's hinge (a turn
+            // about x, which the forearm's own does not change the way of): both counted.
+            let bent = upper.rotation.inverse() * fore.rotation;
+            let flat = |v: DVec3| creeer_math::det::atan2(v.z, v.y);
+            let elbow = flat(bent * along) - flat(along);
+            let (_, own) = split(DQuat::from_rotation_x(-elbow) * bent, along);
+            let turned = turned + own;
+            let elbow = elbow.to_degrees().abs();
             let elbow_at = joints[crate::animate::skeleton::ELBOW[s]].2;
             let wrist_at = joints[crate::animate::skeleton::ELBOW[s] + 1].2;
             let in_trunk = (0..=10)

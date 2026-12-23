@@ -46,9 +46,13 @@ pub struct DrawnPerson {
     pub captured: Option<creeer_server::client::CapturedSwing>,
     /// Its swing's aim above level (rad), if known (the player's own locked aim).
     pub swing_pitch: Option<f64>,
-    /// What its hands hold (G1.4f), as drawn and where they hold it (G2.10), if anything but a
-    /// made tool (`made`).
+    /// Where its swing strikes (the world), if known.
+    pub swing_aim: Option<DVec3>,
+    /// What is in its one hand, as drawn where it is carried (`people_held.rs`).
+    pub in_hand: Vec<crate::part_view::Thing>,
+    /// What its hands hold (G1.4f) but a made tool (`made`), and what its free hand steadies.
     pub holding: Option<crate::animate::grasp::Load>,
+    pub steadying: Option<crate::animate::grasp::Load>,
     /// A made tool in its right hand (G1.10): its pieces about its centre, and the grip there.
     pub made: Option<(Vec<creeer_net::message::Part>, DVec3)>,
 }
@@ -74,7 +78,7 @@ pub struct People {
     /// Each outfit's full (third-person) and headless (first-person) meshes.
     outfits: HashMap<Vec<String>, (OutfitId, OutfitId)>,
     /// Their animation (G1.3g).
-    animator: Animator,
+    pub(crate) animator: Animator,
     /// The local player's own avatar key (faces `looking` while holding/wielding in third person).
     pub own: Option<u32>,
     /// The person seen from within (first person, G2.11): drawn without head, neck or headgear,
@@ -133,7 +137,7 @@ impl People {
         let hands = Hands::new(&model.bones);
         let mut animator = Animator::default();
         if let Some(h) = &hands {
-            animator.set_hands(h.shapes());
+            animator.set_hands(h.clone());
         }
         let levels = entry.levels.ok_or("the engineer's levels have no errors")?;
         let id = renderer.add_skinned(&SkinnedMeshData::new(&model, levels));
@@ -197,16 +201,17 @@ impl People {
         let keys: Vec<u32> = people.iter().map(|p| p.key).collect();
         self.animator.retain(&keys);
         for p in people {
-            // Timed by its captured swing (captured when it began, as the server's):
-            // no second derivation here (W3-4 review); a swing nothing captured
-            // draws no swing pose.
+            // Timed by its captured swing (captured when it began, as the server's); a swing
+            // nothing captured draws no swing pose.
             let swing = match (p.captured, p.swing) {
                 (Some(cap), Some(s)) => cap.swing.progress(s),
                 _ => None,
             };
             self.animator
                 .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
+            self.animator.aims(p.key, p.swing_aim);
             self.animator.holding(p.key, p.holding.as_ref());
+            self.animator.steadying(p.key, p.steadying.as_ref());
             let seen_from = self.first_person == Some(p.key);
             // One's own body faces where the eyes look (head/trunk lead, pelvis follows).
             let face_aim = seen_from || self.own == Some(p.key);

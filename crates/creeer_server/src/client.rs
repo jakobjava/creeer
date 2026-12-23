@@ -100,6 +100,9 @@ pub struct Connection {
     pub(crate) predicted: Option<Predicted>,
     /// Where the eyes are drawn, stooping (first person; G2.11 A4): placing aims from there.
     pub eyes: Option<DVec3>,
+    /// The way the own trunk faces as drawn, level: what is carried goes with it (ADR-0128).
+    /// None where no body is drawn: with the view then.
+    pub trunk: Option<DVec3>,
     /// Whether this tick is a send round (every [`INPUT_EVERY`]).
     due: bool,
     /// What it sent, act by act, while recording (`record`), and the commands since the last input.
@@ -163,6 +166,7 @@ impl Connection {
             terrain: None,
             predicted: None,
             eyes: None,
+            trunk: None,
             due: true,
             recording: None,
         }

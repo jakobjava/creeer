@@ -18,7 +18,7 @@ mod tests;
 
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::entity::EntityId;
+use creeer_net::entity::{EntityId, Kind, Steadied};
 use creeer_net::interp::Pose;
 use creeer_net::message::AvatarInput;
 use creeer_net::predict::{InputLog, Smoothing};
@@ -109,6 +109,19 @@ impl Corrections {
         self.avatar_off[bucket(avatar)] += 1;
         self.bodies_off[bucket(bodies)] += 1;
     }
+}
+
+/// The bodies free hands hold down (`Carried::steadies`).
+fn steadied(kinds: &BTreeMap<EntityId, Kind>) -> Vec<EntityId> {
+    (kinds.values())
+        .filter_map(|k| match k {
+            Kind::Character { carries, .. } => match (*carries)?.steadies? {
+                Steadied::Body(id) => Some(id),
+                Steadied::Lying(_) => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 impl Predicted {

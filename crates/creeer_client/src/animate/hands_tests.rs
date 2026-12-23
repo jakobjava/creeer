@@ -41,16 +41,26 @@ fn relaxed_the_joints_bend_as_measured_towards_the_palm_the_fingers_together() {
                 let bend = f[j - 1].rotation.angle_between(f[j].rotation).to_degrees();
                 assert!((bend - RELAXED[k][j]).abs() < 1e-6, "{k}.{j}: {bend}°");
             }
-            // The tip moved towards the palm (the thumb towards the index).
-            let straight = digit.points([0.0; 3], 0.02)[3];
-            let bent = digit.points(RELAXED[k].map(f64::to_radians), 0.02)[3];
-            let towards = if k == 0 {
-                hand.digits[1].heads[0] - digit.heads[1]
-            } else {
-                hand.palm
-            };
-            assert!((bent - straight).dot(towards) > 0.0, "digit {k} bends back");
+            // The tip moved towards the palm (the thumb across it).
+            if k > 0 {
+                let straight = digit.points([0.0; 3], 0.02)[3];
+                let bent = digit.points(RELAXED[k].map(f64::to_radians), 0.02)[3];
+                assert!(
+                    (bent - straight).dot(hand.palm) > 0.0,
+                    "digit {k} bends back"
+                );
+            }
         }
+        let [straight, bent] = [Bends::OPEN, Bends::relaxed()].map(|b| {
+            let [one, two, three] =
+                hand.digits[0].turned(Frame64::IDENTITY, hand.thumb.turns(b.base, b.thumb));
+            let _ = (one, two);
+            three.transform_point(hand.digits[0].heads[2] * 2.0 - hand.digits[0].heads[1])
+        });
+        assert!(
+            (bent - straight).dot(hand.across) < -0.01,
+            "the thumb bends away"
+        );
         // The fingers' first bones lie beside the middle finger's, in the palm's plane.
         let flat = |d: DVec3| (d - hand.palm * d.dot(hand.palm)).normalize();
         let dir = |k: usize| {
@@ -161,9 +171,9 @@ fn a_held_tool_lies_along_the_handle_the_fingers_close_on() {
 }
 
 /// Each hand's shape at rest gives the frames its arm is placed by (G2.10): gripping, the
-/// tool's (`Hands::grip`); under a box's edge, the fingers curled under its bottom, none in it.
+/// tool's (`Hands::grip`).
 #[test]
-fn under_an_edge_the_fingers_curl_under_it_and_stay_out_of_the_box() {
+fn a_hand_at_rest_gives_the_frame_a_tool_is_gripped_by() {
     let hands = Hands::new(&engineer()).expect("fingers");
     let shapes = hands.shapes();
     for (side, hand) in hands.hands.iter().enumerate() {
@@ -176,52 +186,85 @@ fn under_an_edge_the_fingers_curl_under_it_and_stay_out_of_the_box() {
         // The palm faces along the hold's x as `palm_sign` says.
         let x = rest.rotation * DVec3::X;
         assert!((x.dot(hand.palm) - shapes[side].palm_sign()).abs() < 1e-9);
-        let edge = shapes[side].rest(Hold::Edge).position;
-        let bends = hands.under_edge(side);
-        let mut deepest = f64::MIN;
-        for (k, (digit, bends)) in hand.digits.iter().zip(bends).enumerate().skip(1) {
-            let p = digit.points(bends, digit.tip());
-            for q in &p[1..] {
-                // Under the box (its side of the face the palm is on): how far up into it.
-                let q = *q - edge;
-                if q.dot(hand.palm) > 0.0 {
-                    deepest = deepest.max(-q.dot(hand.down));
-                }
-            }
-            assert!(
-                (p[3] - edge).dot(hand.palm) > 0.0,
-                "finger {k} not under it"
-            );
-        }
-        println!(
-            "under an edge: the fingers' bones {:.1} mm below the bottom at the nearest",
-            -deepest * 1e3
-        );
-        // Each bone's axis no nearer the bottom than about a finger's half thickness.
-        assert!(deepest < -FINGER + 2e-3, "{deepest} m into the box");
     }
 }
 
+/// How the thumb of `hand` lies closed on something (its bends, how far a point is from it):
+/// its joints and tip.
+fn thumb_laid(hand: &Hand, bends: &Bends) -> [DVec3; 4] {
+    let f = (hand.digits[0]).turned(Frame64::IDENTITY, hand.thumb.turns(bends.base, bends.thumb));
+    let h = hand.digits[0].heads;
+    let tip = h[2] + (h[2] - h[1]).normalize() * hand.digits[0].tip();
+    [
+        f[0].transform_point(h[0]),
+        f[1].transform_point(h[1]),
+        f[2].transform_point(h[2]),
+        f[2].transform_point(tip),
+    ]
+}
+
+/// On a handle, a stick, stones of three sizes and a broad side, both hands: the thumb within a
+/// thumb's joints, its bones in nothing, its pad on the thing or on the fingers closed on it, and
+/// on the far side of it from the palm (a fist, not a thumb laid along the stick: the user,
+/// 2026-12-22, "the thumb looks broken").
 #[test]
-fn gripping_the_thumb_wraps_smoothly_without_piercing_the_handle() {
+fn the_thumb_closes_over_what_is_held() {
     let hands = Hands::new(&engineer()).expect("fingers");
-    for radius in [0.012, 0.018, 0.024] {
-        for hand in &hands.hands {
-            let centre = hand.handle(radius);
-            let bends = hand.thumb_over(radius);
-            assert!(
-                bends[1] <= THUMB_MOST[1] + 1e-9 && bends[2] <= THUMB_MOST[2] + 1e-9,
-                "overbent thumb {bends:?}"
+    let shapes = hands.shapes();
+    for (side, hand) in hands.hands.iter().enumerate() {
+        let palm = shapes[side].rest(Hold::Open).position;
+        let bar = |r: f64| {
+            let (c, y) = (palm + hand.palm * r - hand.down * 0.01, hand.across);
+            move |p: DVec3| (p - c).reject_from(y).length() - r
+        };
+        let ball = |r: f64| {
+            let c = palm + hand.palm * r - hand.down * 0.01;
+            move |p: DVec3| (p - c).length() - r
+        };
+        let flat = |p: DVec3| -(p - palm).dot(hand.palm);
+        type Apart<'a> = Box<dyn Fn(DVec3) -> f64 + 'a>;
+        let things: [(&str, bool, Apart<'_>); 7] = [
+            ("stick 24 mm", true, Box::new(bar(0.012))),
+            ("stick 36 mm", true, Box::new(bar(0.018))),
+            ("stick 48 mm", true, Box::new(bar(0.024))),
+            ("stone 5 cm", false, Box::new(ball(0.025))),
+            ("stone 9 cm", false, Box::new(ball(0.045))),
+            ("stone 14 cm", false, Box::new(ball(0.07))),
+            ("a broad side", false, Box::new(flat)),
+        ];
+        for (name, over, apart) in &things {
+            let start = std::time::Instant::now();
+            let bends = hands.fit(side, apart);
+            let took = start.elapsed().as_secs_f64() * 1e3;
+            let p = thumb_laid(hand, &bends);
+            let fingers = hand.laid(&bends.fingers);
+            let deep = (1..3)
+                .flat_map(|i| [0.4, 0.7, 1.0].map(|t| FINGER - apart(p[i].lerp(p[i + 1], t))))
+                .fold(0.0, f64::max);
+            let on_fingers = (fingers.iter())
+                .flat_map(|f| [0, 1, 2].map(|j| segment_distance(p[2], p[3], f[j], f[j + 1])))
+                .fold(f64::MAX, f64::min)
+                - 2.0 * FINGER;
+            let pad = p[2].lerp(p[3], 0.7);
+            let off = (apart(pad) - FINGER).min(on_fingers);
+            println!(
+                "{side} {name}: base {:.0?}, joints {:.0?} deg, {:.1} mm in, pad {:.1} mm off, fingers {:.1}, {took:.2} ms",
+                bends.base.map(f64::to_degrees),
+                bends.thumb.map(f64::to_degrees),
+                deep * 1e3,
+                off * 1e3,
+                on_fingers * 1e3
             );
-            let p = hand.digits[0].points(bends, hand.digits[0].tip());
-            // The distal thumb bone must not pierce deep inside the stick cylinder.
-            let d_tip = distance_to_line(p[2], p[3], centre, hand.across);
-            let rest_p = hand.digits[0].points([0.0; 3], hand.digits[0].tip());
-            let d_rest = distance_to_line(rest_p[2], rest_p[3], centre, hand.across);
-            assert!(
-                d_tip >= (radius + FINGER - 2e-3).min(d_rest - 1e-4),
-                "radius {radius}: thumb tip pierced handle (d={d_tip}, rest={d_rest})"
-            );
+            assert!(deep < 3e-3, "{side} {name}: {deep} m in it");
+            assert!(on_fingers > -3e-3, "{side} {name}: through the fingers");
+            assert!(off < 8e-3, "{side} {name}: its pad {off} m off");
+            for (bend, most) in bends.thumb.into_iter().zip(thumb::MOST) {
+                assert!((0.0..=most + 1e-9).contains(&bend), "{name}: {bend}");
+            }
+            if *over {
+                let out = (pad - palm).dot(hand.palm);
+                assert!(out > 0.02, "{side} {name}: beside it, {out} m out");
+            }
         }
     }
 }

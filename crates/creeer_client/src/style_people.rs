@@ -178,7 +178,10 @@ pub fn tools_sheet(
             swing: None,
             captured: None,
             swing_pitch: None,
+            swing_aim: None,
+            in_hand: Vec::new(),
             holding: None,
+            steadying: None,
             made,
         };
         people.draw(&[person], 1.0 / 60.0, &Flat, &mut scene);

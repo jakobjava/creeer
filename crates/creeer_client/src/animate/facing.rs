@@ -26,10 +26,10 @@ use creeer_sim::character::bones;
 /// stride behind the way it travels. Between standing and walking it scales with the speed
 /// (`face`): the pelvis can only yaw as fast as the steps carry it round.
 const TURN_WALK: f64 = 3.0;
-/// The pelvis's most yaw rate turning on the spot (rad/s): each pivot step (about 30° of hip
-/// twist, `stop.rs`) takes of the order of half a second at a shuffle's cadence, so the pelvis
-/// can come round at about a radian a second and no faster, or it would outrun the feet.
-const TURN_STAND: f64 = 1.2;
+/// The pelvis's most yaw rate turning on the spot (rad/s): people turn half round in 1.5 s when
+/// quick and 2 s at ease (Khobkhun and Thanakamchokchai 2023), the feet set down turned into
+/// the turn (`stop.rs`), which hold it back where they must.
+const TURN_STAND: f64 = 2.8;
 /// The speed at which the pelvis turns at a walk's rate (m/s), and at which it no longer
 /// leaves a side glance to the head and trunk alone (below it, the comfortable twist). A
 /// shuffle's pace: under it the body is effectively turning on the spot.
@@ -52,6 +52,11 @@ const SQUARE: f64 = 0.05;
 /// within it the arms reach aside to the load, as before (was `holding.rs`'s FACING).
 pub(super) const LOAD_DEADBAND: f64 = 0.52;
 
+/// Bent to what the free hand steadies, the pelvis follows it only beyond this (rad: 20°); and
+/// nearer than this to its middle (m), what it stands over has no way to face.
+const WORK_DEADBAND: f64 = 0.35;
+const UNDERFOOT: f64 = 0.15;
+
 /// The signed angle about `up` from `from` to `to` (rad, −π to π, both across `up`): the
 /// shortest turn. Exactly opposite (`to` against `from`) the sign of `tie` (the way already
 /// turning) decides, so the turn goes on the way it began instead of nowhere.
@@ -68,7 +73,7 @@ pub(super) fn signed_angle(up: DVec3, from: DVec3, to: DVec3, tie: f64) -> f64 {
 }
 
 /// A joint's twist limit one way (rad): the ragdoll's, symmetric as given.
-fn twist_most(joint: usize) -> f64 {
+pub(super) fn twist_most(joint: usize) -> f64 {
     bones::joint_twist(joint).map_or(0.0, |(lo, hi)| lo.abs().max(hi))
 }
 
@@ -82,7 +87,7 @@ fn spring(state: &mut [f64; 4], slot: usize, want: f64, omega: f64, dt: f64) {
 }
 
 impl State {
-    /// What takes the attention: where the eyes look (one's own body, first or third person:
+    /// What takes the attention: what the free hand steadies, else where the eyes look (one's own body, first or third person:
     /// strafing and backpedalling keep facing the view), else the way travelled `along` at
     /// `speed`, else what is held (past [`LOAD_DEADBAND`]) from `centre`.
     pub(super) fn attention(
@@ -92,7 +97,12 @@ impl State {
         along: DVec3,
         centre: DVec3,
     ) -> (Option<DVec3>, f64) {
-        if self
+        if let Some(at) = self.steady.at_work() {
+            // Bent over what it works on it stays turned to it: its eyes are above it or past
+            // it then, and the way they look on the horizon goes round behind.
+            let way = (at - centre).reject_from(up);
+            (Some(way).filter(|w| w.length() > UNDERFOOT), WORK_DEADBAND)
+        } else if self
             .looking
             .is_some_and(|w| w.reject_from(up).length_squared() > 1e-12)
         {
@@ -129,11 +139,14 @@ impl State {
             .unwrap_or(self.heading);
         let (back_most, neck_most) = (twist_most(BACK), twist_most(NECK));
         let (mut back_want, mut neck_want) = (0.0, 0.0);
+        self.turning_to = 0.0;
+        let (before, mut left) = (self.heading, None);
         if let Some(want) = want.and_then(|w| w.reject_from(up).try_normalize()) {
             let err = signed_angle(up, self.heading, want, self.pelvis_rate);
             // Past the deadband, the head takes its share first, then the trunk, then the pelvis
             // turns what is left of the way.
             let err = (err.abs() - deadband).max(0.0).copysign(err);
+            left = Some(err);
             back_want = err.clamp(-back_most, back_most);
             neck_want = (err - back_want).clamp(-neck_most, neck_most);
             // What the pelvis itself must turn: past a comfortable share of the twists when
@@ -145,6 +158,7 @@ impl State {
             self.squaring = err.abs() > if self.squaring { SQUARE } else { comfort };
             let comfort = if self.squaring { 0.0 } else { comfort };
             let excess = err - err.clamp(-comfort, comfort);
+            self.turning_to = excess;
             let most = TURN_STAND + (TURN_WALK - TURN_STAND) * (speed / 1.4).clamp(0.0, 1.0);
             let asked = (excess * RATE_GAIN).clamp(-most, most);
             let lag = 1.0 - det::exp(-RATE_FOLLOW * dt);
@@ -167,6 +181,17 @@ impl State {
         // the stepping foot).
         if let Some(feet) = &self.feet {
             self.heading = stop::within_pivot(feet, self.heading, up);
+        }
+        // Coming round under a trunk already twisted that way, the pelvis untwists it: the trunk
+        // stays at the way faced, not carried on past it and back (what it carries with it).
+        let turned = signed_angle(up, before, self.heading, 0.0);
+        if let Some(left) = left {
+            let left = left - turned;
+            let past = (self.twist[0] - left) * turned.signum();
+            if self.twist[0] * turned > 0.0 && past > 0.0 {
+                self.twist[0] -= turned.signum() * past.min(turned.abs());
+                self.twist[1] = -turned / dt.max(1e-6);
+            }
         }
         spring(&mut self.twist, 0, back_want, BACK_SPRING, dt);
         spring(&mut self.twist, 2, neck_want, HEAD_SPRING, dt);

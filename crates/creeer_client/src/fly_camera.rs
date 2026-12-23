@@ -12,7 +12,7 @@ use std::f64::consts::FRAC_PI_2;
 /// Radians of rotation per pixel of mouse movement.
 const LOOK_SENSITIVITY: f64 = 0.0025;
 /// Keeps the camera from flipping over the vertical.
-const MAX_PITCH: f64 = FRAC_PI_2 - 0.01;
+pub(crate) const MAX_PITCH: f64 = FRAC_PI_2 - 0.01;
 
 /// Accumulates input between frames and applies it to a [`Camera`].
 #[derive(Debug)]

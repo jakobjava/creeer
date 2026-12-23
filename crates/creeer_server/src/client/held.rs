@@ -45,20 +45,21 @@ impl Connection {
     }
 
     /// The held messages of the rounds drawn now, applied in the order they came.
-    /// A despawn waits one snapshot further than the rest: its round's
+    /// A despawn (and what is taken from where it lay: a stone struck vanished for two
+    /// frames, 2026-12-23) waits one snapshot further than the rest: its round's
     /// replacement snapshot is only actually drawn by `Playback::sample`
     /// once `drawn_at` reaches the first received snapshot at or after the
     /// round — a newly spawned entity is absent until its first
     /// snapshot's tick, however far its span has begun — so removing the
     /// old entity at the span's beginning would leave neither drawn (the
-    /// severance flash). In-place changes (cuts, laid, taken, trees) are
+    /// severance flash). In-place changes (cuts, laid, trees) are
     /// drawn from the span's beginning and keep it.
     pub(super) fn apply_drawn(&mut self) {
         let drawn = self.drawn_round();
         while self.held.messages.front().is_some_and(|m| m.0 <= drawn) {
             let blocking = matches!(
                 self.held.messages.front().map(|m| &m.1),
-                Some(ServerMessage::Despawn(_))
+                Some(ServerMessage::Despawn(_) | ServerMessage::Taken(_))
             ) && self.held.messages.front().is_some_and(|m| {
                 let round = m.0;
                 // The round's replacement snapshot: the first received

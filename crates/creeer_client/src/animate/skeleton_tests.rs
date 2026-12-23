@@ -4,6 +4,9 @@ fn close(a: &Frame64, b: &Frame64) -> bool {
     (a.position - b.position).length() < 1e-9 && a.rotation.abs_diff_eq(b.rotation, 1e-9)
 }
 
+/// Level ground, the sole flat on it.
+const FLOOR: (DVec3, DVec3) = (DVec3::Y, DVec3::Y);
+
 #[test]
 fn unturned_joints_pose_the_model_at_rest() {
     let root = Frame64::new(DVec3::new(3.0, -2.0, 1.0), DQuat::from_rotation_y(0.7));
@@ -33,7 +36,7 @@ fn the_leg_at_rest_is_the_model_at_rest() {
     let joints = bones::joints();
     for side in 0..2 {
         let (hip, ankle) = (joints[HIP[side]].2, joints[ANKLE[side]].2);
-        let (leg, short) = leg(side, hip, ankle, DVec3::Z, DVec3::Y, DVec3::Y, DVec3::Z);
+        let (leg, short) = leg(side, hip, ankle, DVec3::Z, DVec3::Y, FLOOR, DVec3::Z);
         assert!(short < 1e-9, "{short}");
         for bone in leg {
             assert!(close(&bone, &Frame64::IDENTITY), "{bone:?}");
@@ -51,13 +54,18 @@ fn a_leg_reaches_what_it_can_and_bends_its_knee_forward() {
         ankle + DVec3::new(0.2, 0.1, -0.3),
         hip + DVec3::new(0.05, -0.5, 0.3),
     ] {
-        let (leg, short) = leg(0, hip, target, forward, DVec3::Y, DVec3::Y, forward);
+        let (leg, short) = leg(0, hip, target, forward, DVec3::Y, FLOOR, forward);
         assert!(short < 1e-6, "{short} m short of {target}");
         // The hip stays put, the shank meets the thigh at the knee, the foot the shank.
         assert!((leg[0].transform_point(hip) - hip).length() < 1e-9);
         let k = leg[0].transform_point(knee);
         assert!((leg[1].transform_point(knee) - k).length() < 1e-9);
-        assert!((leg[2].transform_point(ankle) - target).length() < 1e-6);
+        // The foot is there: flat, or up on its toes where those of it flat would be.
+        let toe = DVec3::new(ankle.x, 0.0, super::super::feet::TOE_EDGE);
+        let ahead = DQuat::from_rotation_arc(DVec3::Z, forward);
+        let at = target + ahead * (toe - ankle);
+        assert!((leg[2].transform_point(toe) - at).length() < 1e-6);
+        assert!(leg[2].transform_point(ankle).y > target.y - 1e-6);
         // Bent, the knee is ahead of the line from hip to ankle.
         let line = (target - hip).normalize();
         let off = (k - hip) - line * (k - hip).dot(line);
@@ -65,7 +73,7 @@ fn a_leg_reaches_what_it_can_and_bends_its_knee_forward() {
     }
     // Out of reach: as straight as it goes, pointing at it.
     let far = hip + DVec3::new(0.0, -2.0, 0.0);
-    let (_, short) = leg(0, hip, far, DVec3::Z, DVec3::Y, DVec3::Y, DVec3::Z);
+    let (_, short) = leg(0, hip, far, DVec3::Z, DVec3::Y, FLOOR, DVec3::Z);
     assert!(
         (short - (2.0 - longest_leg() / 0.9999)).abs() < 1e-3,
         "{short}"
@@ -101,7 +109,7 @@ fn the_exact_knee_is_the_searched_one() {
             let (mut lo, mut hi, growing) = if reach >= span(0.0) {
                 (0.0, straightest, true)
             } else {
-                (straightest, 2.4, false)
+                (straightest, KNEE_MOST, false)
             };
             for _ in 0..50 {
                 let mid = 0.5 * (lo + hi);

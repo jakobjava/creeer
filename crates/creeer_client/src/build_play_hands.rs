@@ -1,4 +1,4 @@
-//! `--build-play hands <dir>` (ADR-0127): small and large things taken up, looked about with,
+//! `--build-play hands <dir>` (ADR-0128): small and large things taken up, looked about with,
 //! turned about with and walked with, drawn at each as the player sees it and from the side, and
 //! measured: how much of the view the thing hides, the wrists, the arms against the trunk, the
 //! fingers against the thing; and the steps taken after the walking key is let go.
@@ -50,6 +50,10 @@ fn hides(p: &Player, camera: &Camera) -> (f64, bool) {
         }
     }
     (f64::from(n) / f64::from(all), met(0.0, 0.0))
+}
+
+fn way_of(camera: &Camera) -> DVec3 {
+    camera.forward()
 }
 
 fn load(p: &Player) -> Option<crate::animate::grasp::Load> {
@@ -177,13 +181,14 @@ pub(crate) fn hands(p: &mut Player, args: &[String]) -> Result<(), String> {
             p.note(&format!("MEASURE {tag}: NOT TAKEN"));
             continue;
         }
-        for deg in [0.0, 30.0, -35.0, -60.0, -85.0] {
+        for deg in [0.0, 30.0, -35.0, -60.0, -75.0, -85.0] {
             play(p, 1.2, look(deg), DVec3::ZERO);
             shot(p, &format!("{tag}{deg:+}"), ahead, pictures)?;
         }
         // Turned about: a flick of 150 degrees in a quarter of a second.
         play(p, 0.8, look(-10.0), DVec3::ZERO);
         let (mut deepest, mut behind) = (0.0f64, 0.0f64);
+        let mut trace = String::from("TRACE view/pelvis/trunk/thing@out,up:");
         for k in 0..150 {
             let a = 150.0 * (f64::from(k) / 25.0).min(1.0);
             let way = DQuat::from_axis_angle(up, a.to_radians()) * look(-10.0);
@@ -194,8 +199,27 @@ pub(crate) fn hands(p: &mut Player, args: &[String]) -> Result<(), String> {
             p.hud = false;
             let (d, b) = through(p);
             (deepest, behind) = (deepest.max(d), behind.max(b));
-            if k == 30 && pictures {
-                shot(p, &format!("{tag}-turning"), ahead, true)?;
+            if k % 6 == 0 {
+                let way = |v: DVec3| {
+                    let v = v.reject_from(up);
+                    det::atan2(ahead.cross(v).dot(up), ahead.dot(v)).to_degrees()
+                };
+                let (Some(l), Some(bones)) = (load(p), p.people.own_bones()) else {
+                    continue;
+                };
+                let faces = way(bones[1].rotation * DVec3::Z);
+                let (at, pelvis) = (l.held() - p.me(), way(bones[0].rotation * DVec3::Z));
+                trace += &format!(
+                    " {:.0}/{pelvis:.0}/{faces:.0}/{:.0}@{:.2},{:.2}",
+                    way(way_of(&p.camera)),
+                    way(at),
+                    at.reject_from(up).length(),
+                    at.dot(up)
+                );
+            }
+            // (`--stall`: the screen held up for half a second, as by a hitch.)
+            if k == 80 && args.iter().any(|a| a == "--stall") {
+                std::thread::sleep(Duration::from_millis(500));
             }
             std::thread::sleep(Duration::from_secs_f64(STEP));
         }
@@ -203,6 +227,21 @@ pub(crate) fn hands(p: &mut Player, args: &[String]) -> Result<(), String> {
             "MEASURE {tag} turned about: at most {:.0} mm in the trunk, bearing {behind:.0}",
             deepest * 1e3
         ));
+        p.note(&trace);
+        // (Pictured in a turn of its own: a picture holds the game up.)
+        if pictures {
+            play(p, 1.5, look(-10.0), DVec3::ZERO);
+            for k in 0..30 {
+                let a = (150.0 * (f64::from(k) / 25.0).min(1.0)).to_radians();
+                play(
+                    p,
+                    STEP,
+                    DQuat::from_axis_angle(up, a) * look(-10.0),
+                    DVec3::ZERO,
+                );
+            }
+            shot(p, &format!("{tag}-turning"), ahead, true)?;
+        }
         play(p, 1.5, look(-20.0), DVec3::ZERO);
         p.key(KeyCode::KeyG);
         play(p, 1.5, look(-20.0) + side * 0.6, DVec3::ZERO);

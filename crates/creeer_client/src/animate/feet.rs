@@ -51,7 +51,12 @@ pub struct Foot {
     /// there, where it was drawn going.
     pub aimed: (DVec3, DVec3),
     pub swung: f64,
+    /// How far through its stance it is rolled (0 on its heel, 0.5 flat, 1 on its toe).
+    pub rolled: f64,
 }
+
+/// How fast a foot that stays where it is comes flat (stances a second): as it rolls walking.
+const FLATTENS: f64 = 2.0;
 
 /// Where a foot is through its step: standing (0 landing to 1 lifting) or swinging (0 lifting
 /// to 1 landing).
@@ -78,7 +83,16 @@ impl Foot {
             lift: LIFT.0,
             aimed: (at, n),
             swung: 0.0,
+            rolled: 0.5,
         }
+    }
+
+    /// The foot staying where it stands for `dt`, rolling flat from its heel or its toe: its
+    /// place and normal, and where through its stance.
+    pub fn stays(&mut self, dt: f64) -> ((DVec3, DVec3), Through) {
+        let most = FLATTENS * dt;
+        self.rolled += (0.5 - self.rolled).clamp(-most, most);
+        ((self.plant, self.normal), Through::Stance(self.rolled))
     }
 
     /// The foot at its point of the stride `along` (0 where it lands) aiming to land at
@@ -94,6 +108,7 @@ impl Foot {
         up: DVec3,
     ) -> ((DVec3, DVec3), Through) {
         if self.down && along < self.duty {
+            self.rolled = along / self.duty;
             return (
                 (self.plant, self.normal),
                 Through::Stance(along / self.duty),
@@ -113,6 +128,7 @@ impl Foot {
             self.down = true;
             self.from_rest = false;
             self.duty = gait.duty;
+            self.rolled = (along / self.duty).min(1.0);
             return (
                 (self.plant, self.normal),
                 Through::Stance((along / self.duty).min(1.0)),

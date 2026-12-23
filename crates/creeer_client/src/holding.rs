@@ -1,7 +1,10 @@
 //! Direct spatial handling of what the hands hold (ADR-0036 redesign):
 //!
-//! - **Move:** held smoothly along the view ray from upper-chest height; the scroll wheel moves
-//!   it closer or farther within reach (`MIN_HOLD_DIST..=reach::PLACING`). Lowering it onto the
+//! - **Carry:** what is taken goes with the body (`creeer_sim::borne`; ADR-0128): beside the
+//!   waist, or low before the belly, wherever the eyes look.
+//! - **Hold out:** the scroll wheel away holds it out along the view ray, and moves it closer or
+//!   farther within reach (`MIN_HOLD_DIST..=reach::PLACING`); all the way in, it is carried again.
+//!   Turned with `Q` it is held out to be seen while turned. Lowering it onto the
 //!   ground or onto beams lets the server's contact-compliant hands transfer its weight cleanly
 //!   without floating, bouncing, or shoving the player.
 //! - **Orient:** picked up in its exact orientation, carried horizontally with your heading; hold
@@ -59,6 +62,8 @@ pub struct Holding {
     orientation: DQuat,
     /// Last horizontal view direction (for carrying yaw with the body unless locked by Ctrl).
     last_heading: Option<DVec3>,
+    /// Held out along the view (the wheel), not carried by the body.
+    out: bool,
     /// Hold distance along the view ray from the upper-chest hold origin (m).
     distance: f64,
     /// Maximum scroll distance for the current load (arm reach for sticks/stones, placing reach
@@ -92,6 +97,7 @@ impl Default for Holding {
             initialized: false,
             orientation: DQuat::IDENTITY,
             last_heading: None,
+            out: false,
             distance: 0.52,
             max_distance: reach::PLACING,
             manual_brace: false,
@@ -131,8 +137,14 @@ impl Holding {
         self.distance
     }
 
-    /// Sets the hold distance directly (m, clamped within reach; for scripted playthroughs).
+    /// Whether what is held is held out where the player aims, not carried by the body.
+    pub fn held_out(&self) -> bool {
+        self.out || self.turning || self.braced() || self.placing.is_some()
+    }
+
+    /// Holds it out this far (m, clamped within reach; for scripted playthroughs).
     pub fn set_distance(&mut self, distance: f64) {
+        self.out = true;
         self.distance = distance.clamp(MIN_HOLD_DIST, reach::PLACING);
     }
 
@@ -182,6 +194,7 @@ impl Holding {
                 draft.clear_engaged();
             }
             self.initialized = false;
+            self.out = false;
             self.placing = None;
             self.max_distance = reach::PLACING;
             self.manual_brace = false;
@@ -223,34 +236,33 @@ impl Holding {
                 && let Some(axis) = connection.hold_long_axis(orient)
             {
                 let right = level_forward.cross(up).normalize_or(DVec3::X);
-                let want = (level_forward * 0.72 - right * 0.28 + up * 0.63).normalize();
+                // (As a stick lies in a fist held out thumb up, the wrist at ease: ADR-0128.)
+                let want = (level_forward * 0.30 - right * 0.42 + up * 0.85).normalize();
                 let from = if axis.dot(want) < 0.0 { -axis } else { axis };
                 orient = (DQuat::from_rotation_arc(from, want) * orient).normalize();
+            }
+            // A large thing is turned square to whoever takes it up, not carried cornerwise.
+            if !self.initialized && connection.hold_two_handed() {
+                orient = connection
+                    .hold_squared(orient, level_forward)
+                    .unwrap_or(orient);
             }
             self.orientation = orient;
             self.max_distance = max_dist;
             self.distance = dist.clamp(MIN_HOLD_DIST, max_dist);
             self.initialized = true;
             self.resync = false;
+            // (Taken with the eyes on it: it turned to the view then.)
             self.last_heading = (level_forward != DVec3::ZERO).then_some(level_forward);
         }
         let braced = self.manual_brace || self.nailed.is_some();
+        // Carried, it turns with the trunk; held out, with the view.
+        let trunk = (connection.trunk)
+            .and_then(|t| t.reject_from(up).try_normalize())
+            .unwrap_or(level_forward);
+        let out = self.held_out();
         if !braced {
-            // Carry horizontal rotation with the body unless locked by Ctrl (fine placement).
-            if !self.fine
-                && level_forward != DVec3::ZERO
-                && let Some(prev) = self.last_heading
-            {
-                let angle =
-                    prev.angle_between(level_forward) * up.dot(prev.cross(level_forward)).signum();
-                if angle.abs() > 1e-9 {
-                    self.orientation =
-                        (DQuat::from_axis_angle(up, angle) * self.orientation).normalize();
-                }
-            }
-            if level_forward != DVec3::ZERO {
-                self.last_heading = Some(level_forward);
-            }
+            self.face(if out { level_forward } else { trunk }, up);
             // Apply Q + mouse yaw (about planet up) and pitch (about camera horizontal right).
             if self.pending_yaw != 0.0 {
                 self.orientation =
@@ -276,9 +288,18 @@ impl Holding {
             }
         }
         self.clear_pending();
-        let mut hold = connection.direct_hold(view, self.orientation, self.distance, braced);
+        let mut hold = if out {
+            connection.direct_hold(view, self.orientation, self.distance, braced)
+        } else {
+            connection.borne_hold(trunk, self.orientation, camera.forward())
+        };
+        // Being put down, it goes where it is aimed instead.
+        if let Some(to) = self.place(camera, connection) {
+            hold = Some(to);
+        }
         // Staked blueprint jig (LAWS 8): fine (`Ctrl`) and braced (`H`/`J`) always override.
-        if braced || self.fine {
+        // (Only what the player holds out or puts down: carried past a slot, it stays with them.)
+        if braced || self.fine || !out {
             if let Some(draft) = &mut draft {
                 draft.clear_engaged();
             }
@@ -303,13 +324,28 @@ impl Holding {
                 camera.forward(),
             ) {
                 (h.offset, h.turn, draft.highlighted) = (sc - avatar.position, st, Some(id));
+                self.placed_in(sc, st);
             }
         }
-        // Being put down, it goes where it is aimed instead.
-        if let Some(to) = self.place(camera, connection) {
-            hold = Some(to);
-        }
         connection.set_hold(hold);
+    }
+
+    /// Turns what is held about `up` with whoever holds it, from the way it last went with to
+    /// `way` (level; none: left as it is), unless locked by Ctrl (fine placement).
+    fn face(&mut self, way: DVec3, up: DVec3) {
+        if way == DVec3::ZERO {
+            return;
+        }
+        if !self.fine
+            && let Some(prev) = self.last_heading
+        {
+            let angle = prev.angle_between(way) * up.dot(prev.cross(way)).signum();
+            if angle.abs() > 1e-9 {
+                self.orientation =
+                    (DQuat::from_axis_angle(up, angle) * self.orientation).normalize();
+            }
+        }
+        self.last_heading = Some(way);
     }
 
     fn clear_pending(&mut self) {

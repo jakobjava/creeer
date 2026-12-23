@@ -191,6 +191,7 @@ impl PlanetView {
         }
         // The reach for a just-grabbed thing, before the server tells the hands.
         crate::held_load::predict_own(self, &mut out);
+        crate::held_load::steady_lying(self, &mut out);
         out
     }
 

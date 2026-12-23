@@ -91,7 +91,10 @@ pub fn holding_sheet(
             swing: None,
             captured: None,
             swing_pitch: None,
+            swing_aim: None,
+            in_hand: Vec::new(),
             holding: Some(start.clone()),
+            steadying: None,
             made: None,
         };
         let mut scene = board.clone();

@@ -1,4 +1,14 @@
-# Status (2026-12-21)
+# Status (2026-12-23)
+
+## Newest (2026-12-23): the holding redesign is built (ADR-0128)
+
+What is held goes with the body, hands grip the true surface, the free hand holds what is struck,
+and every drawn joint is tested against a person's range of motion (`animate/anatomy_tests.rs`).
+**The user has not played it yet.** Missed gates (board and pole hide 16 to 20 % looking steeply
+down; a clay lump shifts 27 mm when struck) are in ADR-0128 and `docs/future-improvements.md`.
+
+- **Next:** review and merge `agent/saw-blade` (44ee1fb9, ADR-0126: one player saws a cant alone,
+  80 s of cranking) and `creeer-agents/forge-play` (ADR-0127, still being worked on).
 
 Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/`. Decisions: `docs/adr/README.md`. Full orchestrator handover: `HANDOFF.md`.
 
@@ -7,8 +17,8 @@ Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/
 Loop: measure a site, draft on white paper, stake guides in 3D, power it with composable mechanical primitives, smelt and cast metal (`docs/milestones/g3-plan.md`).
 
 - **Save version:** `39` (plus additive `HTID` and `BDRA`; all 20 golden save fixtures intact).
-- **Network protocol:** `67`.
-- **Next free ADR number:** `0126` (`0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
+- **Network protocol:** `68`.
+- **Next free ADR number:** `0129` (`0126` saw blade and `0127` forge on their agents' branches; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
 - **Static gates:** 1,554 `.rs`/`.wgsl` files, 0 over 400 lines, 0 `unsafe`, 0 `TODO/FIXME`, `cargo fmt --check`, `xtask banned-words` (53 wave-3 allowlisted), `xtask deps`, and `cargo clippy --workspace --all-targets -- -D warnings` all green.
 
 | Area | State |

@@ -56,6 +56,11 @@ impl Holding {
         if !self.initialized || self.braced() {
             return false;
         }
+        // As it will be aimed: turned with the view, where it was carried with the trunk.
+        if let Some((_, up)) = connection.hold_origin() {
+            let way = camera.forward().reject_from(up).normalize_or_zero();
+            self.face(way, up);
+        }
         let sides = connection.resting_sides();
         let Some((spot, turn)) = self.spot(camera, connection, &sides) else {
             return false;
@@ -79,6 +84,15 @@ impl Holding {
             && p.aiming
         {
             (p.aiming, p.since) = (false, Instant::now());
+        }
+    }
+
+    /// The outline it is being put down in has drawn it to `spot`, turned `turn`: there.
+    pub(super) fn placed_in(&mut self, spot: DVec3, turn: DQuat) {
+        if let Some(p) = &mut self.placing
+            && !p.done
+        {
+            (p.spot, p.turn) = (spot, turn);
         }
     }
 

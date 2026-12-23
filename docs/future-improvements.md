@@ -612,3 +612,16 @@ diameter range. Until then hazel stays out of the pack.
 - **Letting go while walking**, the thing's drawing shifts by the walk of one round trip.
 - **Charcoal** is drawn in the palette's `rubber` black; a token of its own needs the user's word
   (`docs/art-style.md`).
+
+### The drawn body, left open 2026-12-23 (ADR-0128)
+
+| Limit | Why, and what would lift it |
+|---|---|
+| **A swung stone's body stays where it is carried** while it is drawn in the swinging hand, as a made tool's has since G1.10 | The blow is worked out from the swing (mass, speed, where it lands), not from the stone's own flight; the server carrying it along the arm's path would have to leave out its contacts with what it strikes, or strike twice. With it, what is drawn and what is simulated would be one (Law 4). |
+| **What lies beyond 1.1 m is not steadied** by the free hand, though a blow reaches 2.5 m | The server's stoop is the drawn one's; a step towards it before the blow would close the gap. |
+| **Round stones roll on, on nearly flat soil** | No rolling resistance for hulls the size of a stone (soft ground, grass). |
+| **A board or a pole hides 16 to 20 % of the view** looking 75 to 85° down (gate: 10 %) | Held before the body in two hands it is under the eyes; the crosshair stays clear. |
+| **The shoulders do not come up or forward with the arm** | A person's shoulder blade adds 5 to 10 cm of reach; drawn without it, a blow two metres up and 0.6 m off ends 20 cm short. |
+| **The eyes stay at standing height** while the body kneels to its work | A view that comes down with it could feel sick or close; to be tried with the user. |
+| **Small dark cracks in the jacket** at the armpit and collar, the arm far forward | The cloth folds into itself there; the skin's weights, not the pose. |
+| **The body's ranges are one adult's** (`animate/anatomy.rs`) and held for drawn poses only | The ragdoll's own limits (`ragdoll::LINKS`) are narrower at the shoulder (92°) and stand apart. |

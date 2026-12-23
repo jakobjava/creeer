@@ -1,18 +1,15 @@
 //! Where each hand touches what it holds, in the model at rest (G2.10, ADR-0036): the frame its
-//! arm is placed by (`arms.rs`), for each way of holding: a handle's axis amid the fingers
-//! (`Hold::Grip`, as `Hands::grip`), an edge under the palm's end (`Hold::Edge`: the fingers
-//! curled under a box's bottom, its side on the palm, as people grasp a box without handles: on
-//! its sides, the fingers under its bottom, in a UFSCar study of industrial load handling), or
-//! the palm's middle laid flat on a face (`Hold::Open`).
+//! arm is placed by (`arms.rs`): a handle's axis amid the fingers (`Hold::Grip`, as
+//! `Hands::grip`), or the palm's skin at the fingers' roots, which lies on the surface held
+//! (`Hold::Fitted`, `Hold::Open`; ADR-0128).
 
-use super::{Bends, FINGER, Hand, Hands, Hold};
+use super::{FINGER, Hands, Hold};
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_sim::character::bones;
 
-/// The key an edge hold's bends are kept by among the grips (no handle's radius has these
-/// bits: they are a NaN's).
-const EDGE: u64 = u64::MAX;
+/// How far the palm's skin in its glove lies out from the line of the knuckles and the wrist (m).
+const PALM_SKIN: f64 = 0.018;
 
 /// A hand's shape at rest (the model's frame): its wrist and knuckles, its palm's normal (out
 /// of it), the way across it past the index finger, and down it towards the fingertips.
@@ -45,9 +42,8 @@ impl HandShape {
     }
 
     /// The frame `hold` holds by, at rest: its origin where it touches (a handle's axis amid
-    /// the fingers; an edge just past the knuckles, a finger's thickness out of the palm; the
-    /// palm's middle on its skin), its +y across the palm past the index finger, its +z down the
-    /// hand (`Hands::grip`'s).
+    /// the fingers; the palm's skin at the fingers' roots), its +y across the palm past the index
+    /// finger, its +z down the hand (`Hands::grip`'s).
     pub fn rest(&self, hold: Hold) -> Frame64 {
         let y = self.across;
         let z = self.down.reject_from(y).normalize();
@@ -56,8 +52,7 @@ impl HandShape {
             Hold::Grip(radius) => {
                 self.knuckles - self.down * radius + self.palm * (radius + FINGER)
             }
-            Hold::Edge => self.knuckles + (self.palm - self.down) * FINGER,
-            Hold::Open | Hold::Relaxed => 0.5 * (self.wrist + self.knuckles) + self.palm * FINGER,
+            Hold::Fitted(_) | Hold::Open | Hold::Relaxed => self.knuckles + self.palm * PALM_SKIN,
         };
         Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, y, z)))
     }
@@ -80,27 +75,6 @@ impl Hands {
             palm: h.palm,
             across: h.across,
             down: h.down,
-        })
-    }
-
-    /// Hand `side`'s bends under an edge: the fingers curled under it, the thumb along the face
-    /// the palm is on.
-    pub(super) fn under_edge(&self, side: usize) -> Bends {
-        self.cached(side, EDGE, |hand| {
-            std::array::from_fn(|k| if k == 0 { [0.0; 3] } else { hand.under(k) })
-        })
-    }
-}
-
-impl Hand {
-    /// Digit `k` closed under an edge where `HandShape::rest` puts it (a finger's thickness out
-    /// of the palm and past the knuckles), the face beyond it across the palm's end: each bone
-    /// stops as it comes within a finger's half thickness of that face, beneath it.
-    fn under(&self, k: usize) -> [f64; 3] {
-        let edge = self.knuckles + (self.palm - self.down) * FINGER;
-        self.closed(k, |p, i| {
-            let q = p[i + 1] - edge;
-            q.dot(self.palm) > 0.0 && q.dot(self.down) < FINGER
         })
     }
 }

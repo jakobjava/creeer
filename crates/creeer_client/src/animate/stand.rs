@@ -4,14 +4,14 @@
 //! stop within about a step: Ridge et al. 2013); no steps in place after it unless a foot
 //! stands well off where it would, or the body has turned across it (`stop.rs`).
 
+use super::aloft::{REACH, TAKE_OFF};
 use super::facing::{self, STILL};
 use super::feet::{self, Foot, Ground, Through};
-use super::pose::free;
 use super::pose::{Ankles, Mode, Pose};
 use super::{State, gait, hips, skeleton, stop, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::character::{JUMP_SPEED, bones};
+use creeer_sim::character::bones;
 
 /// The speed stepping into place goes at (m/s).
 const SHUFFLE: f64 = 0.6;
@@ -23,27 +23,14 @@ const CROUCH: f64 = 0.12;
 const FOLLOW: f64 = 10.0;
 /// Unmoved this long, the body is still (s): nine ticks.
 const STALE: f64 = 0.15;
-/// The fastest the stopping steps go (m/s): a free walk.
-const STOP_PACE: f64 = 1.4;
+/// The fastest the stopping steps go (m/s): as it walked, so the last step keeps its time.
+const STOP_PACE: f64 = 3.0;
+/// How much quicker than walked steps are taken in place: pivoting, in about 0.3 s each.
+const PIVOTING: f64 = 2.6;
 /// Slowing faster than this, it is braking to a stop, not walking more slowly (m/s²).
 const BRAKING: f64 = 0.5;
 /// How long the arms take to change carriage walking to running (s): within a step.
 const CARRIAGE: f64 = 0.15;
-/// Further below the feet than this, the ground is not stood on (m): in the air, or on
-/// something unknown as ground (a crate): the feet stand at the body's height.
-const REACH: f64 = 0.3;
-/// Water this deep at the body's centre and it treads water (m).
-const SWIMS: f64 = 0.4;
-/// The ankles' height above the soles (m): the model's at rest.
-const ANKLE_HEIGHT: f64 = 0.111;
-/// Rising faster than this it has jumped (m/s): half a jump's speed.
-const TAKE_OFF: f64 = 0.5 * JUMP_SPEED;
-/// The feet's level this far above the ground has left it (m).
-const LIFT_OFF: f64 = 0.03;
-/// Gathering speed downward faster than this, it falls freely (m/s²): half of gravity.
-const FREE_FALL: f64 = 0.5 * 9.806_65;
-/// The ankles drawn up and forward at the top of a flight (m, in the body's frame).
-const TUCK: DVec3 = DVec3::new(0.0, 0.12, 0.08);
 
 impl State {
     /// The bones standing, walking, running, in the air or in the water.
@@ -55,6 +42,7 @@ impl State {
         ground: &dyn Ground,
     ) -> Vec<Frame64> {
         let up = orientation * DVec3::Y;
+        self.upright = Some(up);
         let before = self.velocity;
         let moved = centre - self.centre;
         // The body's motion measured over the time since it was last seen to move: drawn faster
@@ -77,6 +65,7 @@ impl State {
             let sinking = (self.climb - climb) / span;
             self.sinking += (sinking - self.sinking) * (FOLLOW * span).min(1.0);
             self.climb = climb;
+            self.slowing.seen(seen.reject_from(up), span);
         }
         self.centre = centre;
         let along = self.velocity - up * self.velocity.dot(up);
@@ -110,8 +99,10 @@ impl State {
             DVec3::ZERO
         };
         let drawn = self.smoother.draw(local, transition, dt, carry);
-        let bones = drawn.bones(&base, forward, up);
-        self.reach_out(bones, (up, forward), dt, ground)
+        let bones = drawn.bones(&base, forward, up, &self.soles);
+        let bones = self.reach_out(bones, (up, forward), dt, ground);
+        let bones = self.steady_out(bones, (up, forward), dt);
+        self.wield_out(bones, (up, forward), dt)
     }
 
     /// What the body does now, and its pose in the world: the pelvis, the joints' turns and the
@@ -144,58 +135,14 @@ impl State {
             })
         };
         let level = |p: DVec3| ground_at(p).unwrap_or((p, up));
-        if ground.depth(self.centre) > SWIMS {
-            self.feet = None;
-            upper::treading(&mut turns, self.time);
-            {
-                let tw = self.twist;
-                facing::turned(tw, &mut turns);
-            }
-            let ankles = free(
-                root,
-                |side, t| {
-                    let s = creeer_math::det::sin(
-                        std::f64::consts::TAU * 0.8 * t + std::f64::consts::PI * side,
-                    );
-                    DVec3::new(0.0, 0.3, 0.15 * s)
-                },
-                self.time,
-                up,
-                forward,
-            );
-            return (Mode::Swimming, root, turns, ankles);
-        }
-        // How far the feet's level is above the ground under the body.
-        let clear = ground
-            .under(base.position + up * 0.5, up)
-            .filter(|(_, n)| n.dot(up) > 0.0)
-            .map_or(f64::INFINITY, |(g, _)| (base.position - g).dot(up));
-        let beyond = clear > REACH && spots.iter().all(|&s| ground_at(s).is_none());
-        // In the air: moving with nothing within reach underfoot; or pushed off the ground
-        // rising as a jump leaves it; and from either, as long as it falls freely below.
-        let flying = (beyond && speed > STILL)
-            || self.leapt
-            || (self.climb > TAKE_OFF && clear > LIFT_OFF)
-            || (self.mode == Mode::Airborne && clear > LIFT_OFF && self.sinking > FREE_FALL);
-        if flying {
-            if self.mode != Mode::Airborne {
-                // Leaving the ground it falls freely from then on: the push that sent it up
-                // is not a fall slowing (measured, the leap would read so for 0.2 s).
-                self.sinking = 2.0 * FREE_FALL;
-                self.flight = self.climb;
-            }
-            self.flight -= 2.0 * FREE_FALL * dt;
-            self.feet = None;
-            upper::airborne(&mut turns);
-            {
-                let tw = self.twist;
-                facing::turned(tw, &mut turns);
-            }
-            // Legs drawn up at the top of a flight, down at leaving and meeting again.
-            let rise = (self.flight / JUMP_SPEED).clamp(-1.0, 1.0);
-            let tuck = (1.0 - rise * rise) * (1.0 - rise * rise);
-            let ankles = free(root, |_, _| TUCK * tuck, self.time, up, forward);
-            return (Mode::Airborne, root, turns, ankles);
+        if let Some(aloft) = self.aloft(
+            (root, turns),
+            &spots,
+            &ground_at,
+            (up, forward, speed, dt),
+            ground,
+        ) {
+            return aloft;
         }
         let rest = spots.map(level);
         let fresh = self.feet.is_none();
@@ -213,7 +160,20 @@ impl State {
         });
         let settled = stop::settled(feet, &near);
         let strayed = stop::strayed(feet, &near, speed, forward, up);
-        let moving = speed > STILL;
+        // Braking, the feet once down where the body will stop stay there while it comes to rest
+        // over them (`stop.rs`): the last step is part of the stop, none comes after it.
+        let rests = self.slowing.halt(BRAKING);
+        let halt = rests.map(|r| r.0);
+        self.halted = stop::halted(feet, &spots, halt, self.halted, (self.ahead, speed > STILL));
+        let halt = if speed > STILL {
+            halt
+        } else {
+            self.stopping.then_some(DVec3::ZERO)
+        };
+        let moving = speed > STILL && !self.halted;
+        if self.halted {
+            (self.stepping, self.stopping) = (false, false);
+        }
         if moving {
             self.stopping = false;
             // Braking, the stride keeps its time, steps shortened to where the body stops
@@ -234,7 +194,7 @@ impl State {
         } else if self.stopping {
             // The last steps walked, both feet down between them.
             (self.pace.clamp(SHUFFLE, STOP_PACE), DVec3::ZERO)
-        } else if !strayed && (settled || !self.stepping) {
+        } else if self.halted || (!strayed && (settled || !self.stepping)) {
             self.stepping = false;
             (0.0, DVec3::ZERO)
         } else {
@@ -243,7 +203,10 @@ impl State {
         let gait = gait::at(pace.max(SHUFFLE));
         self.carriage += (gait.running - self.carriage) * (dt / CARRIAGE).min(1.0);
         let lean = upper::lean(self.carriage, self.ahead);
-        if pace > 0.0 {
+        // (The way it is posed this frame: told as standing the frame its last foot lands, the
+        // change to standing the next went unsmoothed, a runner's arms dropped at 100 rad/s.)
+        let strides = pace > 0.0;
+        if strides {
             if !self.stepping {
                 // Setting off: a foot lifts at once (half a stride on, the other planted), or
                 // it stays behind as the body goes on: the right; into place, the furthest off.
@@ -283,8 +246,24 @@ impl State {
             // Stepping in place (settling, turning round: `stop.rs`), small quick steps,
             // eased in so the stride's rate never jumps (a hand's swing with it).
             let hasty = aim == DVec3::ZERO && !moving && !self.stopping;
-            self.haste += ((if hasty { 2.0 } else { 1.0 }) - self.haste) * (8.0 * dt).min(1.0);
-            let hurry = (hurry * self.haste).min(HURRY);
+            self.haste += ((if hasty { PIVOTING } else { 1.0 }) - self.haste) * (8.0 * dt).min(1.0);
+            // The last step is down as the body comes to rest.
+            let last = match rests {
+                Some((on, t)) if on.length() < stop::WAITS => {
+                    let left = |side: usize| {
+                        #[allow(clippy::cast_precision_loss)] // 0 or 1
+                        let into = (self.phase - 0.5 * side as f64).rem_euclid(1.0);
+                        if feet[side].down {
+                            0.0
+                        } else {
+                            (1.0 - into) * stride_time
+                        }
+                    };
+                    stop::in_time(left(0).max(left(1)), t)
+                }
+                _ => 1.0,
+            };
+            let hurry = (hurry * self.haste).min(HURRY).max(last);
             self.phase = (self.phase + dt * hurry * gait.cadence / 2.0).fract();
             upper::moving(&mut turns, &gait, speed, self.carriage, self.phase, lean);
         } else {
@@ -312,6 +291,10 @@ impl State {
                 aim * t
             }
         };
+        // Turning on the spot, a foot is set down turned on towards the way it turns to.
+        let on = stop::leading(self.turning_to, aim == DVec3::ZERO);
+        let turned_on = DQuat::from_axis_angle(up, on);
+        let ahead_on = turned_on * forward;
         for side in 0..2 {
             #[allow(clippy::cast_precision_loss)] // 0 or 1
             let along_stride = (self.phase - 0.5 * side as f64).rem_euclid(1.0);
@@ -325,13 +308,18 @@ impl State {
                 -along_stride * stride
             };
             let left = to_land + 0.5 * gait.duty * stride;
-            let landing = feet::shortened(&ground_at, spots[side], travel(left), up);
+            let spot = base.position + turned_on * (spots[side] - base.position);
+            // The last step lands where the foot will stand, not where the stride would have it.
+            let on = halt.filter(|on| (*on - travel(to_land.max(0.0))).length() < stop::WAITS);
+            let landing = feet::shortened(&ground_at, spot, on.unwrap_or_else(|| travel(left)), up);
             lands_in[side] = to_land.max(0.0);
-            if pace > 0.0 {
+            // A foot down where it will stand stays there; the other comes to it.
+            let stays = stop::stays(&feet[side], spots[side], halt);
+            if pace > 0.0 && !stays {
                 (targets[side], throughs[side]) =
-                    feet[side].step(along_stride, &gait, landing, forward, up);
+                    feet[side].step(along_stride, &gait, landing, ahead_on, up);
             } else {
-                targets[side] = (feet[side].plant, feet[side].normal);
+                (targets[side], throughs[side]) = feet[side].stays(dt);
             }
         }
         if self.stopping && stop::over(feet, &near, self.stop_up) {
@@ -341,28 +329,14 @@ impl State {
         // Each foot rolled over its stride: ankle, sole's normal, way it points (planted: as
         // landed; swinging: from as lifted to the way faced).
         let ankles: Ankles = std::array::from_fn(|side| {
-            if pace > 0.0 && self.stepping {
-                let (from, to) = if feet[side].down {
-                    (feet[side].facing, feet[side].facing)
-                } else {
-                    (feet[side].lifted_facing, forward)
-                };
-                feet::rolled(
-                    side,
-                    targets[side].0,
-                    targets[side].1,
-                    from,
-                    to,
-                    throughs[side],
-                    feet[side].from_rest,
-                )
+            let (from, to) = if feet[side].down {
+                (feet[side].facing, feet[side].facing)
             } else {
-                (
-                    targets[side].0 + targets[side].1 * ANKLE_HEIGHT,
-                    targets[side].1,
-                    feet[side].facing,
-                )
-            }
+                (feet[side].lifted_facing, ahead_on)
+            };
+            let ((at, n), through) = (targets[side], throughs[side]);
+            self.soles[side] = n;
+            feet::rolled(side, at, n, from, to, through, feet[side].from_rest)
         });
         let reached = std::array::from_fn(|side| hips::Reached {
             ankle: ankles[side].0,
@@ -380,15 +354,17 @@ impl State {
         let needed = hips::needed(&root, &going, &reached, stepping).max(0.0);
         self.lower_hips(needed, fresh, dt);
         // Stooping to what is held low (`holding.rs`).
-        let (stoop, squat) = self.stoop(&mut turns, up, forward, dt);
-        root.position -= up * (self.drop + squat);
+        let (stoop, squat, back) = self.stoop(&mut turns, up, forward, dt);
+        // (Both follow as springs: together never lower than folded legs hold the hips.)
+        let down = (self.drop + squat).min(self.drop.max(super::holding::deepest()));
+        root.position -= up * down + forward * back;
         // The trunk leans about the hips, so the legs keep their reach.
         let hips = 0.5 * (joints[skeleton::HIP[0]].2 + joints[skeleton::HIP[1]].2);
         let at = root.transform_point(hips);
         let tilt = DQuat::from_axis_angle(up.cross(forward).normalize_or(DVec3::X), lean + stoop);
         root.rotation = (tilt * root.rotation).normalize();
         root.position = at - root.rotation * hips;
-        let mode = if self.stepping {
+        let mode = if strides {
             Mode::Stepping
         } else {
             Mode::Standing

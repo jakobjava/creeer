@@ -1,6 +1,7 @@
 # ADR-0036: Holding by hand: a firm grip, steered by the player
 
 - **Status:** Amended 2026-10-30, 2026-11-14 (G2.11 B / B2), and **2026-11-29 (direct spatial hold + contact-compliant hands + per-axis principal inertia grip)**. Waiting on the user's play at `--bridge`.
+- **Amended 2026-12-22 (ADR-0128):** carried by the body, not along the view's ray; grips chosen on the true surface. Putting down where aimed stands.
 - **Context:** the user's play of G2 (2026-10-28): "this current carrying/hold/grabbing system is absolutely horrible: things float, are not properly grabbed by the hand, start spinning for some reason, go through the player"; building "completely unintuitive, weird, slow (… it is difficult to get the things where you want them)". G2 cannot close until it is fixed. The user's aim: "a realistic system which does not make it hard just because the controls are bad; humans are beings which can manipulate things in space very well if the object is not too heavy". Chosen (2026-10-28): held firmly in the hand; for building, the part held where the player wants it and fastened while held; the key map below.
 - **Replaces:** ADR-0027's G1.4f compliant hands (and its G2.9 amendment, raising by one end: now the grip's torque limit).
 - **Builds on:** ADR-0023 (struts: capped springs solved with their bodies), ADR-0022 (joints; moved points' work booked), ADR-0024 (the energy guard's books).

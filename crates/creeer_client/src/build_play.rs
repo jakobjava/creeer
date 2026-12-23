@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
 /// The scripts this module plays (`deck`: the site's deck built, `build_play_deck.rs`).
-pub(crate) const SCRIPTS: [&str; 7] = [
+pub(crate) const SCRIPTS: [&str; 8] = [
     "bridge",
     "frame",
     "site",
@@ -28,6 +28,7 @@ pub(crate) const SCRIPTS: [&str; 7] = [
     "site-load",
     "deck",
     "hands",
+    "strike",
 ];
 /// Walking speed (m/s), as the game walks.
 const WALK: f64 = 3.0;
@@ -99,6 +100,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "site-walk" => crate::build_play_site::on_the_built_bridge(&mut player, true),
         "site-load" => crate::build_play_site::on_the_built_bridge(&mut player, false),
         "hands" => crate::build_play_hands::hands(&mut player, args),
+        "strike" => crate::build_play_strike::strike(&mut player),
         "deck" => match player.site.clone() {
             Some(site) => crate::build_play_deck::deck(&mut player, &site),
             None => Err("no bridge site".to_owned()),
@@ -278,6 +280,7 @@ impl Player {
         let eyes = (self.people.first_person.is_some())
             .then(|| (self.view.eyes).follow(standing, self.people.eye(), dt));
         self.view.session.connection.eyes = eyes;
+        self.view.session.connection.trunk = own.and_then(|key| self.people.trunk(key));
         let mut sound = std::mem::take(&mut self.view.sound);
         sound.frame(&self.view, &self.camera, Some(&self.people), dt);
         self.view.sound = sound;

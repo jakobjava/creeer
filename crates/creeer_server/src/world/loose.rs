@@ -76,6 +76,7 @@ impl ServerWorld {
         let up = centre.normalize();
         let top = (turn.conjugate() * up).abs().dot(super::laid::half(&item));
         self.begin_swing(by, ready, super::strikes::Aim::Lying(id), centre + up * top);
+        self.going_to_steady(by, id, centre, super::laid::half(&item).length());
         Ok(())
     }
 

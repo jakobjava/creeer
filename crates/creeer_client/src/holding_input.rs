@@ -45,7 +45,8 @@ impl Holding {
         self.clear_pending();
     }
 
-    /// Scroll wheel: moves the held part closer or farther (or rolls it smoothly while `Q` is
+    /// Scroll wheel: holds the part out, moves it closer or farther, and all the way in has the
+    /// body carry it again (or rolls it smoothly while `Q` is
     /// held). Returns whether it consumed the scroll.
     pub fn wheel(&mut self, notches: f64) -> bool {
         if !self.holding() {
@@ -57,6 +58,12 @@ impl Holding {
         let gain = if self.fine { FINE } else { 1.0 };
         if self.turning {
             self.pending_roll += notches * ROLL_NOTCH * gain;
+        } else if !self.out {
+            // Away from the body: held out where the player aims. (In: it is already.)
+            self.out = notches > 0.0;
+        } else if notches < 0.0 && self.distance <= MIN_HOLD_DIST + 1e-9 {
+            // All the way in: carried by the body again.
+            self.out = false;
         } else {
             self.distance = (self.distance + notches * DIST_NOTCH * gain)
                 .clamp(MIN_HOLD_DIST, self.max_distance);

@@ -154,6 +154,10 @@ fn a_stringer_carried_to_a_staked_slot_is_guided_in_and_settles_flush() {
             &mut view.session.connection,
             Some(&mut view.draft),
         );
+        // Held out where they aim, by the wheel (carried, it stays by the body: ADR-0128).
+        if !view.holding.held_out() {
+            assert!(view.holding.wheel(1.0) && view.holding.held_out());
+        }
         view.session.update(0.01, (DVec3::ZERO, false, DVec3::ZERO));
         std::thread::sleep(Duration::from_millis(10));
         engaged_seen |= view.draft.engaged == Some((0, 0));

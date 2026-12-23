@@ -4,9 +4,50 @@
 use super::Connection;
 use super::place::{MIN_HOLD_DIST, long_axis};
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::carry;
+use creeer_net::message::Hold;
+use creeer_sim::{borne, carry};
 
 impl Connection {
+    /// The [`Hold`] that carries what the hands hold by the body, its trunk facing `trunk`
+    /// (`borne::place`), turned `orientation`: however the eyes look about (ADR-0128); only
+    /// looking along `view` steeply down does it make way for them (`borne::aside`).
+    pub fn borne_hold(&self, trunk: DVec3, orientation: DQuat, view: DVec3) -> Option<Hold> {
+        let load = self.own_load()?;
+        let avatar = self.avatar()?;
+        let up = avatar.position.normalize();
+        let facing = trunk.reject_from(up).try_normalize()?;
+        let corners = self.corners(load)?;
+        let turn = orientation.normalize();
+        let one_hand = !self.hold_two_handed();
+        let at = borne::place(avatar.position, up, facing, (&corners, turn), one_hand);
+        let aside = borne::aside(up, facing, (&corners, turn), one_hand, view);
+        Some(Hold {
+            offset: at - avatar.position + facing.cross(up) * aside,
+            turn,
+            steady: false,
+        })
+    }
+
+    /// `orientation` turned about the up, the least it can, so that a side of what is held (its
+    /// frame's) faces along `heading`; none for a stick or a pole, whose length is its way.
+    pub fn hold_squared(&self, orientation: DQuat, heading: DVec3) -> Option<DQuat> {
+        let load = self.own_load()?;
+        let up = self.avatar()?.position.normalize();
+        if borne::slender(&self.corners(load)?) {
+            return None;
+        }
+        // The axis that lies most nearly level, and how far it is off the nearest quarter turn.
+        let axis = (DVec3::AXES.into_iter())
+            .map(|a| orientation * a)
+            .min_by(|a, b| a.dot(up).abs().total_cmp(&b.dot(up).abs()))?
+            .reject_from(up)
+            .try_normalize()?;
+        let off = creeer_math::det::atan2(heading.cross(axis).dot(up), heading.dot(axis));
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let off = off - (off / quarter).round() * quarter;
+        Some((DQuat::from_axis_angle(up, -off) * orientation).normalize())
+    }
+
     /// Initial `(orientation, distance)` for a newly grabbed part: keeps its exact horizontal
     /// heading and roll while leveling any pitch tilt (or squaring upright if grabbed standing),
     /// and brings compact items comfortably into hand reach (instead of floating 1.4 m away at
