@@ -5,6 +5,7 @@
 
 use super::Smith;
 use super::*;
+use creeer_math::det;
 use creeer_net::message::Command;
 
 /// Where the lower board's mouth end lies on the pad (east, north).
@@ -14,7 +15,7 @@ impl Smith {
     /// The upper board's centre and turn before it is lashed: its lower mouth edge on the lower
     /// board, its far end raised by `tilt` (rad).
     fn upper(&self, tilt: f64) -> (DVec3, DQuat) {
-        let (sin, cos) = (tilt.sin(), tilt.cos());
+        let (sin, cos) = (det::sin(tilt), det::cos(tilt));
         let along = DVec3::new(cos, -sin, 0.0);
         let across = DVec3::new(sin, cos, 0.0);
         let edge = DVec3::new(MOUTH.0 - 0.002, 0.025, MOUTH.1);
