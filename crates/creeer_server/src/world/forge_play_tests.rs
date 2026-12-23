@@ -208,6 +208,7 @@ fn the_player_lights_the_tinder_and_the_tinder_lights_the_charcoal() {
     let blows = s.light_tinder();
     assert!(blows <= 4, "{blows} blows");
     s.lay_tinder_on_the_heap();
+    println!("worst tick while her hands work {:.2} ms", s.worst_ms);
     s.wait(60.0);
     let early = s.bulk(bed).temperature;
     assert!(
