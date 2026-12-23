@@ -1,0 +1,58 @@
+# One board: the plan (2026-12-23)
+
+**Status: designed, nothing built yet.** The user rejected the woodworking feel on 2026-12-23.
+Forge, sawmill and new features are frozen until they have marked, sawn and smoothed ONE board
+and enjoyed it. Passing tests do not count as done; playing it does.
+
+## Decided with the user
+
+- The mouse moves the tool (hold left; the view stands still). The view leans in by itself.
+- A line on the wood shows where the tool will cut, before it does; gone once cutting. (Chosen
+  from three tried in a sketch. Amends "no HUD knowledge" for the held tool only.)
+- Cuts only where the blade is; wood splits only when something is clearly driven in.
+- Things stay in the hands. Looks come later. Open, to be judged by trying: the saw's weight
+  (default: some), a crooked start (default: gives a crooked cut).
+
+## What the recording showed, and the cause
+
+| Seen | Cause |
+|---|---|
+| No tool or hand while cutting | `app/drag_stream.rs` only sends an aim; no working pose exists; the bench view hides the body |
+| Knife cracks the wood at random | each tick of a stroke is sized as a driven wedge (`work/sizing.rs`): a split of about 0.2 m (noted in `drag_tests2.rs`, not acted on) |
+| "Too fast: a moment" | the server's command limit (`session.rs::may_command`) refusing the client's own stream |
+| Yellow crosses | `crossings.rs::draw_crossings`, drawn while any non-tool is carried |
+| Bench breaks when a piece is laid down | not found yet (`site_watch.rs:209` only words it) |
+| No board on the bench | `play/woodworking.rs` stages the cog bench with a gear blank |
+
+## Design
+
+1. **Play it ourselves first.** A script mode for the real client (`app/script.rs`, new): hidden
+   window, scripted mouse and actions through `mouse_moved`/`input`, `Renderer::capture` to PNG.
+   Nothing is handed over before such a run has been looked at.
+2. **A board scene.** The cog bench without blank and holdfast; one board along it, its end past
+   the bench's edge; bow saw, knife, scribe. (There is no knife row in `data/tools.ron` yet.)
+3. **Work view (client).** First click with a working tool on a solid in reach: lean in, the tool
+   set on the wood. Then the mouse places it, the wheel turns it, held left works it, a walking
+   key steps back. A saw strokes along its line only; knife and scribe move freely on the face.
+4. **`Command::Stroke { target, into, along, travel }`** (new, protocol 69; next free tag 38):
+   blade direction and travel are told, not guessed from aim points. Travel is capped at a hand's
+   speed; at most one message a tick, so the limit is never met.
+5. **Saw cut:** reuse `KerfBite`/`apply_kerf` (ADR-0126): a band across the whole engaged width,
+   depth = stroke energy / (`sawing_energy` x kerf x width). Replaces the ragged per-tick patches.
+6. **Knife cut:** a shaving, a thin `SolidCut::Plane` slab under the blade's path, committed when
+   the pass ends. Force per width = R + sigma x t (Atkins): R from `g_split`/`g_cross` by the face
+   cut, sigma the compressive strength along the cut. Check end grain: `g_cross` 8 kJ/m2 x 30 mm
+   is 240 N before any depth. Beware `SLIVER_VOL` (2 cm3): a thin leftover layer goes as dust.
+7. **Tool in the hands:** the bow saw's frame has the grip at its origin, blade along +Y, up +X,
+   teeth 94 mm below the grip. Put that frame on the kerf floor and solve the right arm to it
+   (`arms::Reached`), as `wield.rs` does; the free hand holds the board (`steady.rs`). The working
+   edge's place should come from the item (`ItemLook`), not from the tool's name.
+8. **Weight:** the tool lags the mouse as the cut resists (control/display ratio, pseudo-haptics).
+
+## Prior work looked at
+
+Attach-Mend (hold to aim an overlay, click to cut); other woodworking games project a line where
+the saw will cut, or are sawn by dragging the mouse; Woodwork Simulator leaves first-person
+controls while a tool is used. Pseudo-haptics: slowing the cursor is felt as resistance (Kawabe
+2021; Weiss 2023). People saw at about 2 Hz (PLOS ONE 0173281). From search summaries, not yet
+read in full; an ADR (next free: 0129) needs them checked.

@@ -1,5 +1,7 @@
 # Status (2026-12-23)
 
+**RESUME HERE (2026-12-23): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. Designed, nothing built.
+
 ## Newest (2026-12-23): the holding redesign is built (ADR-0128)
 
 What is held goes with the body, hands grip the true surface, the free hand holds what is struck,
