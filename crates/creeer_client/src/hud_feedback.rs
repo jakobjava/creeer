@@ -67,10 +67,19 @@ pub(crate) fn plain(why: &str) -> String {
         ("not an item", "That cannot be put away"),
         ("nothing in hand", "Nothing in your hands"),
         ("not a container", "It has no hollow to put things in"),
-        ("what you hold is not molten", "Nothing runs out: it is not molten"),
+        (
+            "what you hold is not molten",
+            "Nothing runs out: it is not molten",
+        ),
         ("what you hold is empty", "Nothing left in it to pour"),
-        ("what you hold is not a hollow vessel", "What you hold cannot be poured from"),
-        ("target is not a hollow vessel", "It has no hollow to pour into"),
+        (
+            "what you hold is not a hollow vessel",
+            "What you hold cannot be poured from",
+        ),
+        (
+            "target is not a hollow vessel",
+            "It has no hollow to pour into",
+        ),
         ("target is not a vessel", "It has no hollow to pour into"),
         ("the vessel is full", "It is full to the brim"),
         ("poured molten matter", "Pouring"),

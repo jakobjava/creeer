@@ -191,44 +191,56 @@ impl Smith {
         );
         self.put_down();
         self.wait(1.0);
-        println!(
-            "tinder at {:?}, bed {:?}, touching {}",
-            self.local(self.site.tinder),
-            self.local(self.site.charcoal_bed),
-            self.w.bodies_contact(self.site.tinder, self.site.charcoal_bed)
+        let (tinder, bed) = (self.site.tinder, self.site.charcoal_bed);
+        assert!(
+            self.w.bodies_contact(tinder, bed),
+            "it lies on the charcoal"
         );
     }
 }
 
+/// Flint, steel, tinder, charcoal: ten minutes after the first blow the heap burns by itself.
 #[test]
-fn step_1_the_player_lights_the_tinder_and_it_lights_the_charcoal() {
+fn the_player_lights_the_tinder_and_the_tinder_lights_the_charcoal() {
     let mut s = Smith::arrive();
     let bed = s.site.charcoal_bed;
+    let kg = s.bulk(bed).mass;
     let blows = s.light_tinder();
-    println!("tinder caught in {blows} blows");
+    assert!(blows <= 4, "{blows} blows");
     s.lay_tinder_on_the_heap();
-    let kg0 = s.bulk(bed).mass;
-    for minute in 0..20 {
-        s.wait(30.0);
-        let t = s.w.solids.bodies.get(&s.site.tinder);
-        println!(
-            "{:4} s: tinder {:?}, bed {:.0} K {:.4} kg, sites {}",
-            30 * (minute + 1),
-            t.map(|t| (t.heat.surface_k, t.mass())),
-            s.bulk(bed).temperature,
-            s.bulk(bed).mass,
-            s.w.hot.entries.len()
-        );
-        println!("  worst tick {:.2} ms", std::mem::take(&mut s.worst_ms));
-        if let Some(e) = s.w.hot.entries.first() {
-            let t: Vec<i64> = (e.site.hearth.lumps.iter())
-                .map(|h| h.lump.temperature_k() as i64)
-                .collect();
-            println!("  air {:.0} L/min gas {:.0} K, lumps {t:?}", e.site.inflow_m3_s() * 6e4, e.site.hearth_gas_temperature_k());
-        }
-    }
-    assert!(s.bulk(bed).temperature > 750.0, "the charcoal burns");
-    assert!(s.bulk(bed).mass < kg0 - 0.02, "it burns away");
+    s.wait(60.0);
+    let early = s.bulk(bed).temperature;
+    assert!(
+        (310.0..700.0).contains(&early),
+        "lit at one side: {early} K"
+    );
+    s.wait(540.0);
+    let (hot, left) = (s.bulk(bed).temperature, s.bulk(bed).mass);
+    println!("{blows} blows; {early:.0} K after 1 min, {hot:.0} K and {left:.3} kg after 10");
+    assert!(hot > 950.0, "all of it glows: {hot} K");
+    assert!(left < kg - 0.08, "it burns away: {left} of {kg} kg");
+    assert!(
+        s.w.solids.bodies[&s.site.tinder].mass() < 0.005,
+        "the tinder is spent"
+    );
+}
+
+/// The fire's own cost: a minute of the burning hearth, nobody touching it.
+#[test]
+fn tick_budget_holds_while_the_hearth_burns() {
+    let mut s = Smith::arrive();
+    s.light_tinder();
+    s.lay_tinder_on_the_heap();
+    s.wait(60.0);
+    // The best of five windows: a busy machine spoils one, a dear tick all.
+    let best = (0..5).map(|_| {
+        s.worst_ms = 0.0;
+        s.wait(12.0);
+        s.worst_ms
+    });
+    let best = best.fold(f64::INFINITY, f64::min);
+    println!("worst tick with the fire burning {best:.2} ms");
+    assert!(best <= 5.0, "{best} ms");
 }
 
 /// What `id` holds.
@@ -239,14 +251,17 @@ fn inside(s: &Smith, id: EntityId) -> Vec<Item> {
     }
 }
 
-fn molten(items: &[Item]) -> f64 {
-    let share = |b: &Bulk| b.mass * (1.0 - b.phase_fraction_solid);
-    (items.iter())
-        .map(|i| if let Item::Bulk(b) = i { share(b) } else { 0.0 })
-        .sum()
+/// What of it is molten, and all of it (kg).
+fn melt(items: &[Item]) -> (f64, f64) {
+    let share = |i: &Item| match i {
+        Item::Bulk(b) => (b.mass * (1.0 - b.phase_fraction_solid), b.mass),
+        _ => (0.0, 0.0),
+    };
+    (items.iter().map(share)).fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
-/// Cold hearth to a cast bar, in one go, by hand and without bellows.
+/// Cold hearth to a cast bar in one go, by hand and without bellows: tin into the pot, the fire
+/// lit, the pot on the hearth against the coals, the melt poured, the bar lifted out.
 #[test]
 fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
     let mut s = Smith::arrive();
@@ -259,97 +274,68 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
     }
     s.light_tinder();
     s.lay_tinder_on_the_heap();
-    println!("steel at {:?}", s.local(s.site.striker));
     s.take(pot);
     let turn = s.square(0.0);
-    s.steer(
-        &[
-            DVec3::new(0.0, 0.45, -0.3),
-            DVec3::new(-0.23, 0.30, 0.05),
-            DVec3::new(-0.23, 0.09, 0.05),
-        ],
-        turn,
-        1.0,
-    );
+    let over = DVec3::new(-0.23, 0.30, 0.05);
+    let coals = DVec3::new(-0.23, 0.09, 0.05);
+    s.steer(&[DVec3::new(0.0, 0.45, -0.3), over, coals], turn, 1.0);
     s.put_down();
-    println!("pot at {:?}", s.local(pot));
-    let mut melted = None;
-    for k in 1..=60 {
-        s.wait(15.0);
-        let held = inside(&s, pot);
-        let bed = s.bulk(s.site.charcoal_bed);
-        println!(
-            "{:4} s: bed {:.0} K {:.3} kg, pot {:.2} kg molten {:?}",
-            15 * k,
-            bed.temperature,
-            bed.mass,
-            molten(&held),
-            held.iter()
-                .map(|i| if let Item::Bulk(b) = i {
-                    b.temperature
-                } else {
-                    0.0
-                })
-                .collect::<Vec<_>>()
-        );
-        if molten(&held) > 1.35 {
-            melted = Some(15 * k);
-            break;
-        }
-    }
-    let melted = melted.expect("the tin melts");
+    let melted = (1..=60)
+        .find(|_| {
+            s.wait(15.0);
+            melt(&inside(&s, pot)).0 > 1.35
+        })
+        .expect("the tin melts");
+    let away = [
+        DVec3::new(-0.23, 0.40, 0.0),
+        DVec3::new(0.0, 0.45, -0.3),
+        DVec3::new(0.45, 0.40, -0.2),
+        DVec3::new(0.56, 0.22, -0.04),
+    ];
     s.wait(20.0);
     s.take(pot);
-    s.steer(
-        &[
-            DVec3::new(-0.23, 0.40, 0.0),
-            DVec3::new(0.0, 0.45, -0.3),
-            DVec3::new(0.45, 0.40, -0.2),
-            DVec3::new(0.56, 0.22, -0.04),
-        ],
-        turn,
-        0.6,
+    s.steer(&away, turn, 0.6);
+    let (still, all) = melt(&inside(&s, pot));
+    assert!(
+        still > 0.9 * all,
+        "it stays molten on the way: {still} of {all} kg"
     );
-    let mut pours = 0;
-    while let Ok(()) = s.ask(&Command::Pour { target: mould }) {
+    // Y held down: a pulse each quarter second.
+    let mut pulses = 0;
+    while s.ask(&Command::Pour { target: mould }).is_ok() {
         s.wait(0.25);
-        pours += 1;
-        assert!(pours < 200, "the pot empties");
+        pulses += 1;
+        assert!(pulses < 200, "the pot empties");
     }
-    println!(
-        "melted in {melted} s, {pours} pours, left {:?}",
-        inside(&s, pot)
-    );
-    println!("mould {:?}", inside(&s, mould));
+    let (_, poured) = melt(&inside(&s, mould));
+    assert!(poured > 1.35, "{poured} kg in the mould");
     let before: Vec<EntityId> = s.w.solids.bodies.keys().copied().collect();
     let mut bar = None;
-    for k in 1..=300 {
+    let mut set_s = 0;
+    while bar.is_none() {
         s.wait(1.0);
+        set_s += 1;
+        assert!(set_s <= 400, "the bar sets");
         bar = (s.w.solids.bodies.keys())
             .find(|id| !before.contains(id))
             .copied();
-        if bar.is_some() {
-            println!("cast after {k} s");
-            break;
-        }
     }
-    let bar = bar.expect("the bar is cast");
-    println!("bar at {:?}, mould at {:?}", s.local(bar), s.local(mould));
+    let bar = bar.expect("cast");
+    println!(
+        "tin molten {} s after the pot went on, {pulses} pulses, set in {set_s} s",
+        15 * melted
+    );
+    assert!(set_s > 60, "no bar of this size sets in {set_s} s");
     s.put_down();
-    s.wait(2.0);
-    println!("bar at {:?}, mould at {:?}", s.local(bar), s.local(mould));
     s.take(bar);
     s.steer(
         &[DVec3::new(0.5, 0.5, -0.2), DVec3::new(0.0, 0.5, -0.4)],
         turn,
         1.0,
     );
-    println!("bar at {:?}, mould at {:?}", s.local(bar), s.local(mould));
-    assert!(
-        (s.local(bar) - s.local(mould)).length() > 0.3,
-        "the bar comes out alone"
-    );
+    let apart = (s.local(bar) - s.local(mould)).length();
+    assert!(apart > 0.3, "the bar comes out alone: {apart} m");
     let solid = &s.w.solids.bodies[&bar];
-    println!("bar {} {:.3} kg", solid.material, solid.mass());
-    assert!(solid.mass() > 1.2);
+    assert_eq!(solid.material, "tin_white");
+    assert!(solid.mass() > 1.35, "{} kg", solid.mass());
 }

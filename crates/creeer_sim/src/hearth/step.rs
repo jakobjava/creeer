@@ -283,9 +283,7 @@ impl Hearth {
                 }
                 let c_o2 = per_share
                     * match flow {
-                        Air::Beside(_) if front.through_mol > 0.0 => {
-                            passing / front.through_mol
-                        }
+                        Air::Beside(_) if front.through_mol > 0.0 => passing / front.through_mol,
                         _ => x_o2,
                     };
                 let tb = hl.lump.temperature_k();

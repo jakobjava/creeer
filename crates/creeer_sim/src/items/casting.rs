@@ -14,7 +14,11 @@ use super::pool::{LiquidPool, temperature_at_enthalpy};
 use crate::heat_state::SolidHeat;
 use crate::solid::{ConvexCell, ConvexFace, SolidBody};
 use creeer_materials::{AlloyTable, Material, MaterialTable, Melting};
-use creeer_thermal::Enthalpy;
+use creeer_math::glam::DVec3;
+use creeer_thermal::{Enthalpy, Medium, STEFAN_BOLTZMANN, Shape, coefficient};
+
+mod pour;
+pub use pour::{fill_refused, merge_pour};
 
 /// Effusivity `e = sqrt(k rho c)` (J/(m^2 K sqrt(s))) at `temperature_k`.
 pub fn effusivity_of(material: &Material, temperature_k: f64) -> f64 {
@@ -22,6 +26,33 @@ pub fn effusivity_of(material: &Material, temperature_k: f64) -> f64 {
         * material.density
         * material.specific_heat.at(temperature_k))
     .sqrt()
+}
+
+/// What a vessel of outer faces `size` (m) gives off when as hot as the melt in it, `melt_k`,
+/// to still air at `air_k` and to what stands around (W): lifted off the fire, its walls are
+/// no cold mould, and its melt cools only as fast as its outside does.
+pub fn hot_vessel_loss_w(
+    wall: &Material,
+    size: DVec3,
+    melt_k: f64,
+    air_k: f64,
+    pressure_pa: f64,
+    gravity: f64,
+) -> f64 {
+    let area = 2.0 * (size.x * size.y + size.y * size.z + size.x * size.z);
+    let across = Shape::Sphere(creeer_math::det::cbrt(size.x * size.y * size.z));
+    let film = coefficient(
+        &Medium::air(),
+        across,
+        melt_k,
+        air_k,
+        pressure_pa,
+        0.0,
+        gravity,
+    );
+    let fourth = |t: f64| t * t * t * t;
+    let shone = wall.emissivity * STEFAN_BOLTZMANN * (fourth(melt_k) - fourth(air_k));
+    area * (film * (melt_k - air_k) + shone)
 }
 
 /// The curve a mould pool freezes on: S1 sensible-cp weighting over the
@@ -37,62 +68,6 @@ pub fn alloy_curve(
         Some(melting) => Some(Enthalpy::new(&pool.sensible_curve(table)?, Some(melting))),
         None => pool.alloy_enthalpy(table),
     }
-}
-
-/// Pours `other` into `dst` on the alloy curves (both enthalpies read,
-/// merged, landed at the summed joules — the S6 book, never the S1
-/// weighted sharp merge). True iff merged; false (dst untouched) when a
-/// curve or any positive mass is missing: the merged curve is probed
-/// before the bulks move, so false never follows a merge. No production
-/// caller yet (item 10; the module doc records the deferral).
-pub fn merge_pour(
-    dst: &mut LiquidPool,
-    other: &LiquidPool,
-    table: &MaterialTable,
-    alloys: &AlloyTable,
-) -> bool {
-    let total_mass = dst.mass() + other.mass();
-    if total_mass <= 0.0 || total_mass.is_nan() {
-        return false;
-    }
-    let (Some(cd), Some(cs)) = (
-        alloy_curve(dst, table, alloys),
-        alloy_curve(other, table, alloys),
-    ) else {
-        return false;
-    };
-    // Probe the merged composition's curve before touching dst.
-    let mut probe = dst.bulk().clone();
-    probe.merge(other.bulk());
-    if alloy_curve(&LiquidPool::from_bulk(probe), table, alloys).is_none() {
-        return false;
-    }
-    let total_j =
-        dst.mass() * cd.at(dst.temperature_k()) + other.mass() * cs.at(other.temperature_k());
-    dst.bulk_mut().merge(other.bulk());
-    let Some(cm) = alloy_curve(dst, table, alloys) else {
-        return true; // probed above: merged, landed cp-weighted by Bulk::merge
-    };
-    let temperature = temperature_at_enthalpy(&cm, total_j / dst.mass(), dst.bulk().temperature);
-    LiquidPool::set_on(dst.bulk_mut(), &cm, temperature);
-    true
-}
-
-/// Whether a filling front can no longer advance (misrun, T4): the pool's
-/// temperature is below its alloy liquidus with solid fraction above the
-/// family's misrun share (pack data, flagged estimate). No family, no
-/// curve: no refusal is invented — the caller keeps filling.
-pub fn fill_refused(pool: &LiquidPool, table: &MaterialTable, alloys: &AlloyTable) -> bool {
-    let Some(curve) = alloy_curve(pool, table, alloys) else {
-        return false;
-    };
-    let Some((_, liquidus)) = curve.melting() else {
-        return false;
-    };
-    let Some(share) = alloys.misrun_fraction(&pool.bulk().composition) else {
-        return false;
-    };
-    pool.temperature_k() < liquidus && curve.fraction_solid(curve.at(pool.temperature_k())) > share
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -199,6 +174,23 @@ impl CastingNode {
     /// mould-face heat from the pool enthalpy on its alloy curve.
     pub fn step(&mut self, dt: f64, table: &MaterialTable, alloys: &AlloyTable) -> CastStep {
         assert!(dt > 0.0 && dt.is_finite(), "a freeze step needs a duration");
+        let contact_mid = self.contact_s + 0.5 * dt;
+        self.contact_s += dt;
+        let over = (self.pool.temperature_k() - self.mould_k).max(0.0);
+        let flux = self.effusivity * over / (std::f64::consts::PI * contact_mid).sqrt();
+        self.give_up(flux * self.area_m2, self.mould_k, dt, table, alloys)
+    }
+
+    /// Takes `watts` out of the pool for `dt` seconds, never cooling it below `floor_k`.
+    pub fn give_up(
+        &mut self,
+        watts: f64,
+        floor_k: f64,
+        dt: f64,
+        table: &MaterialTable,
+        alloys: &AlloyTable,
+    ) -> CastStep {
+        self.elapsed_s += dt;
         let Some(curve) = alloy_curve(&self.pool, table, alloys) else {
             return CastStep {
                 frozen: self.pool.fraction_solid() >= 1.0,
@@ -209,21 +201,13 @@ impl CastingNode {
         let (solidus, liquidus) = curve.melting().unwrap_or((0.0, 0.0));
         let mass = self.pool.mass();
         let t0 = self.pool.temperature_k();
-        let contact_mid = self.contact_s + 0.5 * dt;
-        self.contact_s += dt;
-        self.elapsed_s += dt;
-        let flux = if t0 > self.mould_k && contact_mid > 0.0 {
-            self.effusivity * (t0 - self.mould_k) / (std::f64::consts::PI * contact_mid).sqrt()
-        } else {
-            0.0
-        };
         // The pool cannot be pulled below the mould bulk temperature by
         // this face in one step: clamp the enthalpy at that floor — but
         // never above the step's starting enthalpy (a mould hotter than
         // the pool books no heat through the floor, round-1 item 8).
         let h0 = mass * curve.at(t0);
-        let h_floor = (mass * curve.at(self.mould_k)).min(h0);
-        let h1 = (h0 - flux * self.area_m2 * dt).max(h_floor);
+        let h_floor = (mass * curve.at(floor_k)).min(h0);
+        let h1 = (h0 - watts * dt).max(h_floor);
         let t1 = temperature_at_enthalpy(&curve, h1 / mass, t0);
         LiquidPool::set_on(self.pool.bulk_mut(), &curve, t1);
         if self.liquidus_crossed_s.is_none() && t0 > liquidus && t1 <= liquidus {
@@ -236,7 +220,7 @@ impl CastingNode {
                 }
                 // A sharp melt (or a pool primed inside its interval):
                 // the sensible cooling rate the face is imposing now.
-                _ => (flux * self.area_m2 / mass) / curve.sensible_specific_heat(t1),
+                _ => (watts / mass) / curve.sensible_specific_heat(t1),
             };
         }
         CastStep {

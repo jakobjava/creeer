@@ -20,14 +20,15 @@
 //! subtracted-cavity form as the refinement. No riser is discovered in
 //! v1 (the sim node feeds one where geometry states it).
 
+use super::heat_live::AMBIENT_PA;
 use super::*;
 use creeer_net::entity::EntityId;
 use creeer_sim::heat_state::AMBIENT_K;
-use creeer_sim::items::casting::{CastingNode, effusivity_of};
+use creeer_sim::items::casting::{CastingNode, effusivity_of, hot_vessel_loss_w};
 use creeer_sim::items::pool::LiquidPool;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::{FaceSurface, shapes};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The charge/mould pool bulk inside a piece: the first positive-mass
 /// bulk (the hot-site discovery's own pick, restated here so the two
@@ -47,9 +48,8 @@ fn pool_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
 }
 
 /// One mould pool's cached freeze node and the pool bulk it last synced
-/// (matter moving under the node — a pour finishing, a feeding — rebuilds
-/// it, the hot-site registry's own rule; the contact clock resets, the
-/// stated v1 loss).
+/// (matter poured in or out changes the pool, not how long its mould has
+/// been warming: a pour in many short pulses chills no more than one).
 #[derive(Debug)]
 struct CastEntry {
     node: CastingNode,
@@ -60,6 +60,8 @@ struct CastEntry {
 #[derive(Debug, Default)]
 pub(super) struct Castings {
     entries: BTreeMap<EntityId, CastEntry>,
+    /// Vessels lifted off a fire with their melt: as hot as it, no cold mould to it.
+    warm: BTreeSet<EntityId>,
 }
 
 impl ServerWorld {
@@ -89,9 +91,6 @@ impl ServerWorld {
         // the hot-site membership cache.
         let mut candidates: Vec<(EntityId, Piece, Bulk)> = Vec::new();
         for (id, item) in &self.items.bodies {
-            if self.hot_site_member(*id) {
-                continue;
-            }
             let Item::Piece(piece, inside) = item else {
                 continue;
             };
@@ -101,7 +100,15 @@ impl ServerWorld {
             let Some(charge) = pool_bulk(inside) else {
                 continue;
             };
-            if charge.phase_fraction_solid >= 1.0 || charge.mass <= 0.0 {
+            let molten = charge.phase_fraction_solid < 1.0;
+            if self.hot_site_member(*id) {
+                if molten {
+                    self.casts.warm.insert(*id);
+                }
+                continue;
+            }
+            // Poured together, the last of it may have set at once.
+            if !molten && !self.casts.entries.contains_key(id) && !self.casts.warm.contains(id) {
                 continue;
             }
             candidates.push((*id, piece.clone(), charge.clone()));
@@ -109,9 +116,13 @@ impl ServerWorld {
         self.casts
             .entries
             .retain(|id, _| candidates.iter().any(|(c, _, _)| c == id));
+        let members = &self.hot.members;
+        (self.casts.warm)
+            .retain(|id| members.contains(id) || candidates.iter().any(|(c, _, _)| c == id));
         for (id, piece, charge) in candidates {
             if self.casts_step_one(id, &piece, &charge, dt, &densities) {
                 self.casts.entries.remove(&id);
+                self.casts.warm.remove(&id);
             }
         }
     }
@@ -138,17 +149,19 @@ impl ServerWorld {
         }
         let area = 2.0 * (inner.x * inner.y + inner.y * inner.z + inner.x * inner.z);
         let volume = inner.x * inner.y * inner.z;
-        // (Re)build the node where the matter moved under it.
-        let fresh = !matches!(self.casts.entries.get(&id), Some(entry) if entry.charge == *charge);
-        if fresh {
-            let Some(row) = densities.material(&piece.material) else {
-                return false;
-            };
+        let Some(row) = densities.material(&piece.material) else {
+            return false;
+        };
+        if let Some(entry) = self.casts.entries.get_mut(&id) {
+            if entry.charge != *charge {
+                *entry.node.pool_mut() = LiquidPool::from_bulk(charge.clone());
+                entry.charge = charge.clone();
+            }
+        } else {
             let effusivity = effusivity_of(row, AMBIENT_K);
             let pool = LiquidPool::from_bulk(charge.clone());
             let Some(node) = CastingNode::new(pool, area, effusivity, AMBIENT_K, table, alloys)
             else {
-                self.casts.entries.remove(&id);
                 return false;
             };
             self.casts.entries.insert(
@@ -159,9 +172,18 @@ impl ServerWorld {
                 },
             );
         }
+        let at = self.pose(id).map(|(at, _)| at);
+        let gravity = (at.zip(self.world.planet.as_ref()))
+            .map_or(9.806_65, |(at, planet)| planet.acceleration(at).length());
         let step = {
             let entry = self.casts.entries.get_mut(&id).expect("the node was built");
-            let step = entry.node.step(dt, table, alloys);
+            let step = if self.casts.warm.contains(&id) {
+                let melt_k = charge.temperature;
+                let watts = hot_vessel_loss_w(row, size, melt_k, AMBIENT_K, AMBIENT_PA, gravity);
+                entry.node.give_up(watts, AMBIENT_K, dt, table, alloys)
+            } else {
+                entry.node.step(dt, table, alloys)
+            };
             entry.charge = entry.node.pool().bulk().clone();
             step
         };
