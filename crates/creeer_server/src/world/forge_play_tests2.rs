@@ -79,16 +79,19 @@ fn the_player_lashes_the_bellows_boards_and_lays_the_pipe_to_the_coals() {
     // The pipe: one end by the boards' mouth, the other in the coals.
     s.take(pipe);
     let slope = DQuat::from_axis_angle(s.site.north, 0.16) * s.square(0.0);
+    // Beside the lower board (half widths 0.11 and 0.0225 m), then pressed against it.
+    let beside = s.local(lower).z - 0.11 - 0.0225;
     let way = [
         DVec3::new(-0.3, 0.35, -0.2),
-        DVec3::new(-0.335, 0.3, 0.001),
-        DVec3::new(-0.335, 0.075, 0.001),
-        DVec3::new(-0.342, 0.056, 0.001),
-        DVec3::new(-0.346, 0.056, 0.004),
+        DVec3::new(-0.335, 0.3, beside - 0.003),
+        DVec3::new(-0.335, 0.075, beside - 0.003),
+        DVec3::new(-0.346, 0.056, beside - 0.003),
+        DVec3::new(-0.346, 0.054, beside + 0.004),
     ];
     s.steer(&way, slope, 1.2);
     s.put_down();
-    assert!(s.w.bodies_contact(pipe, lower), "against the lower board");
+    let (p, l) = (s.local(pipe), s.local(lower));
+    assert!(s.w.bodies_contact(pipe, lower), "at the board: {p} by {l}");
     assert!(
         s.w.bodies_contact(pipe, s.site.charcoal_bed),
         "and in the coals"
