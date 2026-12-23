@@ -109,7 +109,8 @@ impl HotSite {
     /// this build's.
     pub(super) fn restore_hearth(&mut self, hearth: Hearth, airflow_m3_s: f64) {
         let layers = self.hearth.layers.len();
-        self.hearth = if hearth.layers.len() == layers {
+        // (A heap keeps the slabs it was lit with as it burns down.)
+        self.hearth = if hearth.layers.len() == layers || self.heap.is_some() {
             hearth
         } else {
             hearth.with_layer_count(layers)

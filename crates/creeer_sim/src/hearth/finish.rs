@@ -3,7 +3,7 @@
 //! book. Split from `step.rs` for the 400-line limit.
 
 use super::step::{Front, Totals, temp_from_enthalpy};
-use super::{Hearth, HearthOutput, carbon_moles, oxygen_moles};
+use super::{Hearth, HearthOutput, Port, carbon_moles, oxygen_moles, series_port_flow_m3_s};
 use creeer_chem::System;
 use creeer_chem::{Fixed, equilibrate};
 
@@ -38,7 +38,7 @@ impl Hearth {
         // measured, it moves no 1-layer peak past the 2 K band
         // (ADR-0065 decision 4). At one layer the finish otherwise
         // runs the shipped parcel step.
-        let stratified = n_layers > 1;
+        let stratified = n_layers > 1 && totals.in_series;
         let mut wall_total = 0.0;
         for (li, front) in fronts.into_iter().enumerate() {
             let mut front = front;
@@ -266,5 +266,93 @@ impl Hearth {
                 .map(|l| l.mole_fraction(&self.sys, i_o2))
                 .collect(),
         }
+    }
+
+    /// The output of a step that did not run (a sleeping enclosure,
+    /// step 4): current temperatures, every flow zero. State is not
+    /// touched, so a sleeping hearth is bit-identical across steps.
+    pub(crate) fn idle_output(&self) -> HearthOutput {
+        let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
+        let mean = if bed.is_empty() {
+            self.gas.temperature_k
+        } else {
+            bed.iter().sum::<f64>() / bed.len() as f64
+        };
+        let (i_o2, _, i_co, _, _, _, _) = self.indices();
+        HearthOutput {
+            bed_temperatures_k: bed,
+            bed_temperature_k: mean,
+            gas_temperature_k: self.gas.temperature_k,
+            exhaust_total_mol: 0.0,
+            exhaust_co2_mol: 0.0,
+            exhaust_co_mol: 0.0,
+            exhaust_carbon_mol: 0.0,
+            exhaust_oxygen_mol: 0.0,
+            air_in_mol: 0.0,
+            oxidised_carbon_mol: 0.0,
+            gasified_carbon_mol: 0.0,
+            steam_mol: 0.0,
+            volatile_mol: 0.0,
+            volatile_elements_kg: 0.0,
+            ash_retired_kg: 0.0,
+            volatile_burn_mol_s: 0.0,
+            smoke_proxy_mol_s: 0.0,
+            radiation_j: 0.0,
+            wall_loss_j: 0.0,
+            air_enthalpy_j: 0.0,
+            exhaust_enthalpy_j: 0.0,
+            bath_transfer_j: 0.0,
+            transfer_correction_j: 0.0,
+            layer_gas_temperatures_k: self.layers.iter().map(|l| l.temperature_k).collect(),
+            layer_co_mole_fraction: self
+                .layers
+                .iter()
+                .map(|l| l.mole_fraction(&self.sys, i_co))
+                .collect(),
+            layer_o2_mole_fraction: self
+                .layers
+                .iter()
+                .map(|l| l.mole_fraction(&self.sys, i_o2))
+                .collect(),
+        }
+    }
+
+    /// Steps the hearth `dt` seconds driven by ports (research 5.5, the
+    /// step-4 unified path): the stated inlet/outlet ports and buoyancy
+    /// draft `draft_pa` (from the enclosure registry, recomputed on
+    /// rebuild only) set the inflow through the series orifice law,
+    /// then the one step path above runs. Densities are the upstream
+    /// values now: ambient air in (cfg composition), outlet-layer
+    /// gas out (the last layer; the parcel itself at one layer).
+    pub fn step_ports(
+        &mut self,
+        dt: f64,
+        inlet: &Port,
+        outlet: &Port,
+        draft_pa: f64,
+    ) -> HearthOutput {
+        assert!(
+            dt > 0.0 && dt.is_finite() && draft_pa >= 0.0,
+            "a port-driven step needs a duration and a nonnegative draft"
+        );
+        let sys = &self.sys;
+        let (i_o2, i_n2, _, _, _, _, _) = self.indices();
+        let m_air = self.cfg.oxygen_mole_fraction * sys.species[i_o2].molar_mass
+            + (1.0 - self.cfg.oxygen_mole_fraction) * sys.species[i_n2].molar_mass;
+        let rho_in = self.cfg.pressure_pa * m_air / (R * self.cfg.ambient_k);
+        let last = self.layers.last().expect("a hearth has a layer");
+        let gas_total: f64 = last.moles[..sys.gases].iter().sum();
+        let rho_out = if gas_total > 0.0 {
+            let mass: f64 = last.moles[..sys.gases]
+                .iter()
+                .zip(&sys.species[..sys.gases])
+                .map(|(n, s)| n * s.molar_mass)
+                .sum();
+            self.cfg.pressure_pa * (mass / gas_total) / (R * last.temperature_k)
+        } else {
+            rho_in
+        };
+        let q = series_port_flow_m3_s(inlet, outlet, draft_pa, rho_in, rho_out);
+        self.step(dt, q)
     }
 }

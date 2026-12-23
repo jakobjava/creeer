@@ -10,7 +10,7 @@ use crate::heat_state::SolidHeat;
 fn heap(count: usize, hot: usize, t: f64) -> (Heap, Hearth) {
     let data = creeer_data::Data::base();
     let kit = crate::items::kit::Densities::from_data(&data).expect("packs load");
-    let row = kit.material("charcoal_wood").expect("charcoal row");
+    let row = kit.material("charcoal_light").expect("charcoal row");
     let each = 0.5 / count as f64;
     let r = equiv_radius(each, row.density);
     let lumps = (0..count)
@@ -35,16 +35,17 @@ fn heap(count: usize, hot: usize, t: f64) -> (Heap, Hearth) {
         wall_conductance_w_per_k: 0.0,
     };
     let reaction = row.reaction.clone().expect("charcoal reacts");
-    let hearth = Hearth::new(cfg, lumps, reaction, row.emissivity);
     let heap = Heap {
-        voids: 0.4,
-        bulk_density: 0.6 * row.density,
+        voids: 0.5,
+        bulk_density: 0.5 * row.density,
         lump_m: 0.03,
         repose_tan: 0.7,
         most_skin_m2: 0.3,
         floor_m2: 0.3,
         floor_w_m2_k: 20.0,
     };
+    let hearth =
+        Hearth::new(cfg, lumps, reaction, row.emissivity).with_layer_count(heap.slab_count(0.5));
     (heap, hearth)
 }
 
@@ -91,8 +92,69 @@ fn the_skin_and_the_foot_follow_the_mass() {
     heap.shape(&mut h);
     let skin: f64 = h.lumps.iter().map(|l| l.radiation_area_m2).sum();
     let foot = h.cfg.bed_cross_section_m2;
-    assert!(skin > foot && foot > 0.05, "skin {skin}, foot {foot}");
+    // What shows of the inner heat is less than the slope's own area.
+    let slope = heap.cone(0.5).skin_m2();
+    assert!(
+        skin > 0.3 * slope && skin < 0.6 * slope,
+        "{skin} of {slope}"
+    );
+    assert!(foot > 0.05, "foot {foot}");
     h.lumps.truncate(100);
     heap.shape(&mut h);
-    assert!(h.cfg.bed_cross_section_m2 < foot);
+    let less: f64 = h.lumps.iter().map(|l| l.radiation_area_m2).sum();
+    assert!(h.cfg.bed_cross_section_m2 < foot && less < skin);
+}
+
+/// Lit at one side by a glowing tinder's 850 W for 400 s, charcoal catches,
+/// the fire crosses the heap by itself, burns the best part of an hour at a
+/// dull to bright red, and goes out when too little is left; every joule is
+/// booked on the way.
+#[test]
+fn charcoal_lit_at_one_side_burns_through_by_itself() {
+    let (heap, mut h) = heap(222, 0, 0.0);
+    let held = |h: &Hearth| h.solid_sensible_j() + h.gas_enthalpy_j();
+    let kg = |h: &Hearth| h.lumps.iter().map(|l| l.lump.mass_kg()).sum::<f64>();
+    let (before, mut booked, mut most_w) = (held(&h), 0.0, 0.0f64);
+    let mut crossed = None;
+    for k in 0..36_000 {
+        if k < 4000 {
+            heap.light(&mut h, 85.0);
+            booked += 85.0;
+        }
+        let o = heap.step(&mut h, 0.1, 0.0);
+        booked += o.air_enthalpy_j - o.exhaust_enthalpy_j - o.radiation_j - o.wall_loss_j
+            + o.transfer_correction_j;
+        most_w = most_w.max(o.oxidised_carbon_mol * 393_522.0 / 0.1);
+        let far = h.lumps.last().expect("lumps left").lump.temperature_k();
+        if crossed.is_none() && far > 900.0 {
+            crossed = Some(k / 10);
+        }
+        if k == 12_000 {
+            let t = h.bed_temperature_k();
+            assert!((950.0..1200.0).contains(&t), "{t} K after 20 min");
+        }
+    }
+    let crossed = crossed.expect("the fire crosses the heap");
+    assert!((300..1200).contains(&crossed), "crossed in {crossed} s");
+    assert!((3000.0..12_000.0).contains(&most_w), "{most_w} W");
+    assert!(kg(&h) < 0.15, "{} kg left", kg(&h));
+    assert!(h.bed_temperature_k() < 350.0, "it went out");
+    let rose = held(&h) - before;
+    assert!(
+        (rose - booked).abs() < 1.0,
+        "{rose} J held, {booked} J booked"
+    );
+}
+
+/// A spark's worth of heat does not light it: it goes out where it was lit.
+#[test]
+fn charcoal_warmed_too_little_goes_out() {
+    let (heap, mut h) = heap(222, 0, 0.0);
+    for k in 0..9000 {
+        if k < 300 {
+            heap.light(&mut h, 85.0);
+        }
+        heap.step(&mut h, 0.1, 0.0);
+    }
+    assert!(h.bed_temperature_k() < 320.0);
 }

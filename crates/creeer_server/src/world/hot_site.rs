@@ -232,12 +232,10 @@ impl HotSite {
                 self.gas_co_fraction(),
             );
         }
-        let inflow = self.inflow_m3_s();
-        if let Some(heap) = self.heap {
-            heap.shape(&mut self.hearth);
-            heap.spread(&mut self.hearth, dt);
-        }
-        let out = self.hearth.step(dt, inflow);
+        let out = match self.heap {
+            Some(heap) => heap.step(&mut self.hearth, dt, self.airflow_m3_s),
+            None => self.hearth.step(dt, self.airflow_m3_s),
+        };
         // A species-named ore charge (S3) has no alloy curve: the same
         // radiation lands on the bulk's sensible enthalpy (mass x its stored
         // specific heat, which the reduction step re-prices each step).

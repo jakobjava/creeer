@@ -7,17 +7,21 @@
 //!   air comes in at the foot of the slope and rises through the lumps. The
 //!   buoyancy `(rho_ambient - rho_hot) g h` over the slant path is spent on
 //!   the packed bed's resistance (Ergun 1952: viscous plus inertial).
-//! - **Spread:** the heap is a row of slabs one lump thick, in lump order,
-//!   from the side it was lit. Slabs radiate to their neighbours across the
-//!   voids, and lumps within a slab to one another (the radiation term of a
-//!   packed bed's effective conductivity, Schotte 1960: `4 F sigma T^3 d`).
-//!   Each slab draws its own air, so a heap lit at one side draws little.
+//! - **Slabs:** the heap is a row of slabs one lump thick, the hearth's gas
+//!   layers side by side, from the side it was lit. Each draws its own air
+//!   and burns in its own gas, so a heap lit at one side burns there.
+//! - **Spread:** slabs radiate to their neighbours across the voids, and
+//!   lumps within a slab to one another (the radiation term of a packed
+//!   bed's effective conductivity, Schotte 1960: `4 F sigma T^3 d`).
+//! - **Skin:** what leaves the heap comes from its middle through the lumps
+//!   above, lump to lump, so a glowing heap shows a darker skin and loses
+//!   less than its inner heat would radiate. To the floor below the same.
 //!
 //! Everything is a function of the hearth's state now, so nothing here needs
 //! saving. Units: m, kg, W, K, m3/s at ambient.
 
-use super::Hearth;
 use super::booking::air_transport;
+use super::{Hearth, HearthOutput};
 use creeer_materials::species::R;
 use creeer_math::det;
 use creeer_thermal::STEFAN_BOLTZMANN;
@@ -87,17 +91,29 @@ impl Heap {
         self.cone(hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum())
     }
 
-    /// The slabs of `count` lumps across `cone`, each a run of lump indices.
-    fn slabs(&self, count: usize, cone: &Cone) -> Vec<Range<usize>> {
+    /// How many slabs one lump thick lie across `mass_kg` of it.
+    pub fn slab_count(&self, mass_kg: f64) -> usize {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let n = ((2.0 * cone.radius_m / self.lump_m).floor() as usize).clamp(1, count.max(1));
-        (0..n).map(|s| s * count / n..(s + 1) * count / n).collect()
+        let n = (2.0 * self.cone(mass_kg).radius_m / self.lump_m).floor() as usize;
+        n.max(1)
     }
 
-    /// The lumps at the side the heap is lit from (its first slab).
-    pub fn lit_side(&self, hearth: &Hearth) -> Range<usize> {
-        let cone = self.cone_of(hearth);
-        self.slabs(hearth.lumps.len(), &cone).swap_remove(0)
+    /// The slabs that still hold lumps: the gas layer of each and its lumps.
+    fn slabs(hearth: &Hearth) -> Vec<(usize, Range<usize>)> {
+        let mut out: Vec<(usize, Range<usize>)> = Vec::new();
+        for k in 0..hearth.lumps.len() {
+            let layer = hearth.lump_layer(k);
+            match out.last_mut() {
+                Some((l, run)) if *l == layer => run.end = k + 1,
+                _ => out.push((layer, k..k + 1)),
+            }
+        }
+        out
+    }
+
+    /// The lumps at the side the heap is lit from (its first slab left).
+    pub fn lit_side(hearth: &Hearth) -> Range<usize> {
+        Self::slabs(hearth).swap_remove(0).1
     }
 
     /// States the heap's shape now on `hearth`: the skin shared out over the
@@ -112,44 +128,108 @@ impl Heap {
             return;
         }
         #[allow(clippy::cast_precision_loss)]
-        let skin = cone.skin_m2().min(self.most_skin_m2) / hearth.lumps.len() as f64;
-        for h in &mut hearth.lumps {
-            h.radiation_area_m2 = skin;
+        let (count, layers) = (hearth.lumps.len() as f64, hearth.layers.len() as f64);
+        let skin = cone.skin_m2().min(self.most_skin_m2);
+        let seen = self.outward(hearth.emissivity, cone.volume_m3 / cone.skin_m2());
+        let skin = skin * seen / hearth.emissivity / count;
+        for (_, slab) in Self::slabs(hearth) {
+            // A slab stands on its lumps' share of the foot; the hearth
+            // shares its section over the layers equally.
+            #[allow(clippy::cast_precision_loss)]
+            let share = slab.len() as f64 / count;
+            for h in &mut hearth.lumps[slab] {
+                h.radiation_area_m2 = skin;
+                h.velocity_scale = 1.0 / (layers * share);
+            }
         }
         hearth.cfg.bed_cross_section_m2 = foot;
-        hearth.cfg.wall_conductance_w_per_k = self.floor_w_m2_k * foot;
+        // The floor takes its heat from the lumps on it (`rest`).
+        hearth.cfg.wall_conductance_w_per_k = 0.0;
     }
 
-    /// Air the heap's own heat draws through it now (m3/s at ambient).
-    pub fn draught_m3_s(&self, hearth: &Hearth) -> f64 {
-        if hearth.lumps.is_empty() {
-            return 0.0;
-        }
+    /// Air each gas layer's own heat draws through it now (m3/s at ambient).
+    pub fn draughts_m3_s(&self, hearth: &Hearth) -> Vec<f64> {
+        let mut out = vec![0.0; hearth.layers.len()];
         let cone = self.cone_of(hearth);
-        let slabs = self.slabs(hearth.lumps.len(), &cone);
         // Air enters over the lower half of the slope.
         #[allow(clippy::cast_precision_loss)]
-        let inlet = 0.5 * cone.skin_m2() / slabs.len() as f64;
+        let inlet = 0.5 * cone.skin_m2() / hearth.lumps.len() as f64;
         let (amb, p) = (hearth.cfg.ambient_k, hearth.cfg.pressure_pa);
         let rho = |t: f64| p * AIR_KG_MOL / (R * t);
         let open = self.voids * self.voids * self.voids;
         let packed = 1.0 - self.voids;
         let d = self.lump_m;
-        slabs
-            .iter()
-            .map(|s| {
-                let t = mean_k(hearth, s);
-                if t <= amb {
-                    return 0.0;
-                }
-                let drive = (rho(amb) - rho(t)) * GRAVITY_M_S2 * cone.height_m / cone.slant_m();
-                let viscosity = air_transport(t).0 * rho(t);
-                let a = ERGUN_VISCOUS * viscosity * packed * packed / (open * d * d);
-                let b = ERGUN_INERTIAL * rho(t) * packed / (open * d);
-                let v = ((a * a + 4.0 * b * drive).sqrt() - a) / (2.0 * b);
-                v * inlet * amb / t
-            })
-            .sum()
+        for (layer, slab) in Self::slabs(hearth) {
+            let t = mean_k(hearth, &slab);
+            if t <= amb {
+                continue;
+            }
+            let drive = (rho(amb) - rho(t)) * GRAVITY_M_S2 * cone.height_m / cone.slant_m();
+            let viscosity = air_transport(t).0 * rho(t);
+            let a = ERGUN_VISCOUS * viscosity * packed * packed / (open * d * d);
+            let b = ERGUN_INERTIAL * rho(t) * packed / (open * d);
+            let v = ((a * a + 4.0 * b * drive).sqrt() - a) / (2.0 * b);
+            #[allow(clippy::cast_precision_loss)]
+            let area = inlet * slab.len() as f64;
+            out[layer] += v * area * amb / t;
+        }
+        out
+    }
+
+    /// Air the whole heap draws now (m3/s at ambient).
+    pub fn draught_m3_s(&self, hearth: &Hearth) -> f64 {
+        self.draughts_m3_s(hearth).iter().sum()
+    }
+
+    /// Steps the burning heap `dt` s, `blown_m3_s` of air blown into it
+    /// beside its own draught (shared over what stands of it).
+    pub fn step(&self, hearth: &mut Hearth, dt: f64, blown_m3_s: f64) -> HearthOutput {
+        let mut air = self.draughts_m3_s(hearth);
+        #[allow(clippy::cast_precision_loss)]
+        let each = blown_m3_s / hearth.lumps.len().max(1) as f64;
+        for (layer, slab) in Self::slabs(hearth) {
+            #[allow(clippy::cast_precision_loss)]
+            let lumps = slab.len() as f64;
+            air[layer] += each * lumps;
+        }
+        self.shape(hearth);
+        self.spread(hearth, dt);
+        let floor_j = self.rest(hearth, dt);
+        let mut out = hearth.step_beside(dt, &air);
+        out.wall_loss_j += floor_j;
+        out
+    }
+
+    /// Emissivity the heap's inner temperature shows through `depth_m` of
+    /// lumps: each lump's thickness on the way is one more exchange in
+    /// series with the last surface's.
+    fn outward(&self, emissivity: f64, depth_m: f64) -> f64 {
+        let between = emissivity / (2.0 - emissivity);
+        1.0 / (1.0 / emissivity + depth_m / (self.lump_m * between))
+    }
+
+    /// Heat the lowest lumps lose to the floor over `dt` s (J): radiation
+    /// onto it, then conduction through it.
+    fn rest(&self, hearth: &mut Hearth, dt: f64) -> f64 {
+        let foot = hearth.cfg.bed_cross_section_m2;
+        let count = hearth.lumps.len();
+        let amb = hearth.cfg.ambient_k;
+        let depth_m = self.cone_of(hearth).volume_m3 / foot;
+        let seen = self.outward(hearth.emissivity, depth_m);
+        let mut lost = 0.0;
+        for (_, slab) in Self::slabs(hearth) {
+            let t = mean_k(hearth, &slab);
+            #[allow(clippy::cast_precision_loss)]
+            let area = foot * slab.len() as f64 / count as f64;
+            let onto = 4.0 * seen * STEFAN_BOLTZMANN * t * t * t;
+            let g = area * onto * self.floor_w_m2_k / (onto + self.floor_w_m2_k);
+            // Implicit in the slab's temperature, so any step is stable.
+            let c = capacity(hearth, &slab);
+            let q = c * (t - amb) * g * dt / (c + g * dt);
+            give(hearth, &slab, -q);
+            lost += q;
+        }
+        lost
     }
 
     /// Radiation between the heap's lumps over `dt` s: slab to slab
@@ -160,7 +240,7 @@ impl Heap {
             return;
         }
         let cone = self.cone_of(hearth);
-        let slabs = self.slabs(hearth.lumps.len(), &cone);
+        let slabs: Vec<Range<usize>> = (Self::slabs(hearth).into_iter()).map(|s| s.1).collect();
         let exchange = hearth.emissivity / (2.0 - hearth.emissivity) * STEFAN_BOLTZMANN;
         let section = cone.volume_m3 / (2.0 * cone.radius_m);
         let heat: Vec<f64> = slabs.iter().map(|s| capacity(hearth, s)).collect();
@@ -196,7 +276,7 @@ impl Heap {
     /// Gives `joules` to the lit side.
     pub fn light(&self, hearth: &mut Hearth, joules: f64) {
         if !hearth.lumps.is_empty() {
-            let side = self.lit_side(hearth);
+            let side = Self::lit_side(hearth);
             give(hearth, &side, joules);
         }
     }
@@ -204,7 +284,7 @@ impl Heap {
     /// The lit side's temperature (K) and heat capacity (J/K).
     pub fn lit_side_heat(&self, hearth: &Hearth) -> Option<(f64, f64)> {
         (!hearth.lumps.is_empty()).then(|| {
-            let side = self.lit_side(hearth);
+            let side = Self::lit_side(hearth);
             (mean_k(hearth, &side), capacity(hearth, &side))
         })
     }

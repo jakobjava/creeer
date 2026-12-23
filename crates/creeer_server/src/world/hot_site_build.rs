@@ -132,7 +132,11 @@ pub(super) fn build_hot_site(
     // diminishing increments; peak temperatures do not) — a stated
     // modelling constant until site layering is configurable
     // (future-improvements, Heat).
-    let hearth = if reducible {
+    let heap = loose_heap(d, bed_row, solid_row, exposed);
+    let hearth = if let Some(heap) = &heap {
+        // Its slabs, side by side (ADR-0127).
+        hearth.with_layer_count(heap.slab_count(d.bed_bulk.mass))
+    } else if reducible {
         hearth.with_layer_count(4)
     } else {
         hearth
@@ -141,7 +145,7 @@ pub(super) fn build_hot_site(
         Some(v) => HotSite::new(hearth, v.charge, v.exchange_m2, v.emissivity, 0.0),
         None => HotSite::bed_alone(hearth),
     }
-    .with_heap(loose_heap(d, bed_row, solid_row, exposed));
+    .with_heap(heap);
     Some(if reducible {
         site.with_reduction(reduction.expect("reducible implies a table").clone())
     } else {

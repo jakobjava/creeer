@@ -250,6 +250,11 @@ mod tests {
             "Too heavy to move (200 kg)"
         );
         assert_eq!(
+            plain("what you hold is not molten"),
+            "Nothing runs out: it is not molten"
+        );
+        assert_eq!(plain("the vessel is full"), "It is full to the brim");
+        assert_eq!(
             plain("fastened with bast_lashing"),
             "Fastened with bast lashing"
         );

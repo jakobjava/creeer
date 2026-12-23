@@ -161,12 +161,12 @@ impl ServerWorld {
             .items
             .densities
             .as_ref()
-            .and_then(|d| d.material("charcoal_wood"))
-            .expect("charcoal_wood row")
+            .and_then(|d| d.material("charcoal_light"))
+            .expect("charcoal_light row")
             .clone();
         let mut bed_bulk = Bulk::of(&char_row, 0.50, AMBIENT_K);
-        // 3 cm lumps lying loose, two fifths of the heap gaps.
-        (bed_bulk.grain, bed_bulk.bulk_density) = (0.03, 0.6 * char_row.density);
+        // 3 cm lumps lying loose, half the heap gaps (as charcoal is sold and stacked).
+        (bed_bulk.grain, bed_bulk.bulk_density) = (0.03, 0.5 * char_row.density);
         let bed_half = heap_half(&bed_bulk);
         let bed_h = bed_half.y * 0.5;
         let bed_item = Item::Bulk(bed_bulk);
@@ -184,7 +184,7 @@ impl ServerWorld {
             solid_box(
                 self,
                 ls,
-                "charcoal_wood",
+                "charcoal_light",
                 nat,
                 at(dx, fl.y + ls.y * 0.5 + 0.002, -0.20),
                 q,

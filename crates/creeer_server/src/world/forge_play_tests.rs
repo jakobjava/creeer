@@ -16,6 +16,8 @@ pub(super) struct Smith {
     pub(super) w: ServerWorld,
     pub(super) site: ForgeSite,
     pub(super) me: EntityId,
+    /// The slowest tick since it was last cleared (ms).
+    pub(super) worst_ms: f64,
 }
 
 impl Smith {
@@ -23,9 +25,20 @@ impl Smith {
         let mut w = world();
         let site = w.prepare_forge_preview();
         let me = w.avatar_of("smith");
-        let mut s = Self { w, site, me };
+        let mut s = Self {
+            w,
+            site,
+            me,
+            worst_ms: 0.0,
+        };
         s.wait(1.0);
         s
+    }
+
+    pub(super) fn tick(&mut self) {
+        let t = std::time::Instant::now();
+        self.w.step();
+        self.worst_ms = self.worst_ms.max(t.elapsed().as_secs_f64() * 1e3);
     }
 
     /// Stands by, holding what is in hand as the hands carry it, `seconds`.
@@ -33,7 +46,7 @@ impl Smith {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         for _ in 0..(seconds / DT).round() as u32 {
             self.w.steer(self.me, &AvatarInput::default());
-            self.w.step();
+            self.tick();
         }
     }
 
@@ -87,7 +100,7 @@ impl Smith {
                         ..AvatarInput::default()
                     },
                 );
-                self.w.step();
+                self.tick();
             }
         }
     }
@@ -206,6 +219,7 @@ fn step_1_the_player_lights_the_tinder_and_it_lights_the_charcoal() {
             s.bulk(bed).mass,
             s.w.hot.entries.len()
         );
+        println!("  worst tick {:.2} ms", std::mem::take(&mut s.worst_ms));
         if let Some(e) = s.w.hot.entries.first() {
             let t: Vec<i64> = (e.site.hearth.lumps.iter())
                 .map(|h| h.lump.temperature_k() as i64)
