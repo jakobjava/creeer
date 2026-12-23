@@ -79,27 +79,19 @@ fn saw_through(w: &mut ServerWorld, site: &SawmillSite, ada: EntityId) -> (f64, 
             crank(w, site, ada, 0);
             return (f64::from(t) * DT, speed / f64::from(t), worst);
         }
-        if t % 600 == 0 {
-            let d = w.pose(site.cant_a).expect("cant").0 - site.saw_centre();
-            eprintln!(
-                "t {:.0} s: saw {:.1} rad/s, cant {:.3} {:.3} {:.3}, dust {:.4} kg",
-                f64::from(t) * DT,
-                saw_speed(w, site),
-                d.dot(site.east),
-                d.dot(site.up()),
-                d.dot(site.north),
-                dust_mass(w, "spruce_c24").0
-            );
-        }
     }
     panic!("not sawn through in 150 s");
 }
 
-fn alone_at_the_saw(lie: bool) {
+/// The whole of it, one player alone; the worst tick of the sawing.
+fn alone_at_the_saw(lie: bool) -> Duration {
     let mut w = world();
     let site = w.prepare_sawmill_preview();
     let ada = w.avatar_of("sawyer");
     let mass = solids_mass(&w);
+    for _ in 0..30 {
+        tick(&mut w, ada, None);
+    }
     lay_on_bed(&mut w, &site, ada, site.cant_a, lie);
     for _ in 0..180 {
         tick(&mut w, ada, None);
@@ -120,6 +112,24 @@ fn alone_at_the_saw(lie: bool) {
     let (seconds, speed, worst) = saw_through(&mut w, &site, ada);
     let (dust, heaps) = dust_mass(&w, "spruce_c24");
     println!("sawn in {seconds:.1} s at {speed:.1} rad/s, dust {dust:.4} kg, worst {worst:?}");
+    // Both halves stay on the bed, by the stops, where the player can take them.
+    for _ in 0..180 {
+        tick(&mut w, ada, None);
+    }
+    let mut halves = 0;
+    for (&id, s) in &w.solids.bodies {
+        let mine = s.material == "spruce_c24" && !site.frame_parts.contains(&id);
+        let (at, _) = w.pose(id).expect("a body");
+        let from_blade = (at - site.saw_centre()).length();
+        if mine && id != site.cant_b && from_blade < 0.5 {
+            println!(
+                "a half of {:.2} kg, {from_blade:.2} m from the shaft",
+                s.mass_properties().0
+            );
+            halves += 1;
+        }
+    }
+    assert_eq!(halves, 2, "the two halves lie on the bed");
     assert!(speed > 8.0, "the blade kept turning: {speed:.1} rad/s");
     assert_eq!(heaps, 1);
     // Every joule is the hands': 180 W at the very most (`CRANK_PEAK_POWER`), and the kerf
@@ -139,6 +149,14 @@ fn alone_at_the_saw(lie: bool) {
         (after - mass).abs() < 2e-3 * mass,
         "mass: {mass:.4} kg, now {after:.4} kg"
     );
+    worst
+}
+
+/// (Its name has the gate run it alone, as every wall-clock test: `xtask/src/gate.rs`.)
+#[test]
+fn tick_budget_worst_tick_of_a_cant_sawn_by_one_player() {
+    let worst = alone_at_the_saw(true);
+    assert!(worst < Duration::from_millis(5), "worst tick {worst:?}");
 }
 
 #[test]

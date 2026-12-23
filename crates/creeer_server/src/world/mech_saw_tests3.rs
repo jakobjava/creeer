@@ -47,10 +47,8 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
         .speed;
     assert!(speed.abs() > 8.0, "blade at cutting speed: {speed} rad/s");
     // Let down on it by 60 N of its weight.
-    let turn = w.world.bodies[w.index(id).unwrap()].structure.orientation[0];
     for _ in 0..1800 {
-        let_down(&mut w, id, (base, up), turn, 60.0);
-        w.step();
+        let_down(&mut w, id, up, 60.0);
         if dust_mass(&w, "granite").0 > 0.0 {
             break;
         }
@@ -116,12 +114,8 @@ fn the_powered_saw_presents_and_works_non_wood_solids() {
         set_velocity(&mut w2, id2, DVec3::ZERO);
         w2.step();
     }
-    let turn2 = w2.world.bodies[w2.index(id2).unwrap()]
-        .structure
-        .orientation[0];
     for _ in 0..1800 {
-        let_down(&mut w2, id2, (base2, up2), turn2, 60.0);
-        w2.step();
+        let_down(&mut w2, id2, up2, 60.0);
     }
     let gone = base2 - w2.world.bodies[w2.index(id2).unwrap()].structure.position[0];
     assert!(

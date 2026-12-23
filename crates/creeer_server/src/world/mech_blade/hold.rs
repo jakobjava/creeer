@@ -14,7 +14,7 @@ const HOLDS: f64 = 1e9;
 
 impl ServerWorld {
     /// Sets this step's struts between every blade and the matter it touches.
-    pub(super) fn hold_against_blades(&mut self) {
+    pub(in crate::world) fn hold_against_blades(&mut self) {
         self.mech.blades.struts.clear();
         let blades: Vec<Blade> = (self.mech.world.parts())
             .filter(|p| matches!(p.kind, MechKind::Saw { .. }))
@@ -201,7 +201,7 @@ impl ServerWorld {
     }
 
     /// After the step: what the blades were pressed with in it.
-    pub(super) fn measure_blades(&mut self) {
+    pub(in crate::world) fn measure_blades(&mut self) {
         let struts = std::mem::take(&mut self.mech.blades.struts);
         let mut fresh = std::collections::BTreeMap::<(u32, EntityId), (f64, f64, f64)>::new();
         for (key, arm, strut) in &struts {

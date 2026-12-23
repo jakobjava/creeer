@@ -111,7 +111,6 @@ fn disc_removes_only_what_its_power_pays_for() {
         w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
             .unwrap();
         let base = centre + up * (BLADE_R + ROD_R + 0.01);
-        let turn = w.world.bodies[w.index(id).unwrap()].structure.orientation[0];
         let hand = |w: &ServerWorld| {
             let speed = blade_speed(w, crank).abs();
             creeer_sim::mech_world::crank_torque(0.30, speed, 1.0) * speed * DT
@@ -129,11 +128,10 @@ fn disc_removes_only_what_its_power_pays_for() {
         assert!(omega > 25.0, "geared blade spins past 25 rad/s: {omega}");
         let mut severed = false;
         for _ in 0..ticks {
-            let_down(&mut w, id, (base, up), turn, press);
             // (The hand's torque falls with speed: the greater of its work at the speeds
             // before and after bounds the tick's within the speed's change.)
             let before = hand(&w);
-            w.step();
+            let_down(&mut w, id, up, press);
             energy += before.max(hand(&w));
             if w.solids.bodies.len() >= 2 {
                 severed = true;
@@ -294,11 +292,6 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
     let clear = pos + up * 0.60;
-    let turn = {
-        let i = w.index(id).unwrap();
-        w.world.bodies[i].structure.position[0] = clear;
-        w.world.bodies[i].structure.orientation[0]
-    };
     for _ in 0..60 {
         let i = w.index(id).unwrap();
         w.world.bodies[i].structure.position[0] = clear;
@@ -308,8 +301,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     let before = apart(&w) + laid(&w);
     let lying = laid(&w);
     for _ in 0..3600 {
-        let_down(&mut w, id, (clear, up), turn, 60.0);
-        w.step();
+        let_down(&mut w, id, up, 60.0);
         if w.index(id).is_none() || laid(&w) > lying + 0.01 {
             break;
         }

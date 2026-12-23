@@ -27,9 +27,10 @@ pub const SAW_KERF: f64 = 0.004;
 pub const SAW_PITCH: f64 = 0.008;
 /// The sloping bed (ADR-0126): timber laid on it above the blade slides down into the teeth
 /// by its own weight. Steeper than sawn spruce rests on sawn spruce (friction 0.5: 27°), and
-/// its surface this far off the shaft's axis (m), so the blade stands 0.15 m out of it.
+/// its surface passes this far off the shaft's axis (m, out of the bed): the teeth meet a cant
+/// half way up its face, so its weight neither tips it over the blade nor lifts it.
 pub const BED_SLOPE_DEG: f64 = 60.0;
-pub const BED_OFF: f64 = 0.07;
+pub const BED_OFF: f64 = -0.04;
 
 /// Entity ids, mechanical part ids, and local tangent frame of the staged sawmill clearing.
 #[derive(Clone, Debug, PartialEq)]

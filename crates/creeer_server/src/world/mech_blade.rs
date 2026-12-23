@@ -25,6 +25,8 @@ const MARGIN: f64 = 0.02;
 /// The depth of one bite (m): the work is saved up until it pays for it, and the matter sinks
 /// by what is saved meanwhile.
 pub(super) const BITE: f64 = 1e-3;
+/// How straight a wall must stand to the disc to guide it (cosine: within 3°).
+const STRAIGHT: f64 = 0.9986;
 /// How near the rim matter counts as touching it (m).
 const SLACK: f64 = 2e-3;
 
@@ -41,7 +43,7 @@ pub(super) struct Blade {
 }
 
 /// What a blade and a body on it have between them, from tick to tick.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Press {
     /// Force of the rim (N), and the moment arm sum of the faces' (N·m, before friction).
     rim: f64,
@@ -50,11 +52,27 @@ pub(super) struct Press {
     friction: f64,
     /// The part of the drag's work done on matter at the rim.
     share: f64,
-    /// Work done on the matter at the rim and not yet used up in a bite (J).
+    /// Work done on the matter at the rim and not yet used up in a bite (J; owed, where the
+    /// last bite took more than was measured for it).
     pub(super) saved: f64,
     /// How deep the matter has sunk on that work (m), and how deep in it was met.
     sunk: f64,
     met: f64,
+}
+
+impl Default for Press {
+    /// Not measured yet: whatever drag there is, is the rim's.
+    fn default() -> Self {
+        Self {
+            rim: 0.0,
+            faces: 0.0,
+            friction: 0.0,
+            share: 1.0,
+            saved: 0.0,
+            sunk: 0.0,
+            met: 0.0,
+        }
+    }
 }
 
 /// Every blade's contacts (runtime only: they are measured anew after a load).
@@ -124,8 +142,8 @@ impl ServerWorld {
     }
 
     /// The next bite of `blade` into `id`: along the way to the nearest matter in its plane
-    /// (or, its centre being in matter, the way `feed` it moves in), as deep as the `saved`
-    /// work pays for. `None` until it pays for a whole one.
+    /// (or, its centre being in matter, the way `feed` it moves in), once the
+    /// `saved` work pays for it.
     pub(super) fn plan_bite(
         &self,
         blade: &Blade,
@@ -134,7 +152,8 @@ impl ServerWorld {
         feed: DVec3,
     ) -> Option<Bite> {
         let (solid, frame, disc) = self.nearest_matter(blade, id)?;
-        let rim = disc.touch(solid, SLACK).rim?;
+        let touch = disc.touch(solid, blade.kerf);
+        let rim = touch.rim?;
         let (into, aim) = if rim.into == DVec3::ZERO {
             let feed = frame.local_dir(feed);
             let way = feed.reject_from_normalized(disc.axis).normalize_or_zero();
@@ -145,19 +164,27 @@ impl ServerWorld {
         if into == DVec3::ZERO {
             return None;
         }
+        // A kerf begun guides the teeth: they go on in its plane, a kerf wide from the wall
+        // nearest the plate, and leave no leaf where the plate stands a hair aside.
+        let wall = (touch.faces.iter())
+            .filter(|f| f.gap.abs() < 0.5 * blade.kerf && f.wall.0.dot(f.away) < -STRAIGHT)
+            .min_by(|a, b| a.gap.abs().total_cmp(&b.gap.abs()));
+        let (axis, aside) = wall.map_or((disc.axis, 0.0), |f| {
+            let (n, at) = f.wall;
+            (n, at + 0.5 * blade.kerf - n.dot(disc.centre))
+        });
+        let into = into.reject_from_normalized(axis).normalize_or_zero();
         let each = self.work_per_depth(blade, solid, &disc, into)?;
         let (floor, length) = disc.engaged(solid, into, 0.5 * BITE)?;
-        // (At most a few bites' depth at once: the length met is measured at the first.)
-        let depth = (saved / each).min(4.0 * BITE);
-        (depth >= BITE).then(|| Bite {
+        (saved >= BITE * each).then(|| Bite {
             kerf: KerfBite {
-                start: frame.world_point(disc.centre + into * floor),
+                start: frame.world_point(disc.centre + axis * aside + into * floor),
                 into: frame.world_dir(into),
-                axis: frame.world_dir(disc.axis),
-                depth,
+                axis: frame.world_dir(axis),
+                depth: BITE,
                 half_length: disc.radius,
             },
-            work: depth * each,
+            work: BITE * each,
             volume_per_depth: blade.kerf * length.max(BITE),
             aim: frame.world_dir(aim),
         })

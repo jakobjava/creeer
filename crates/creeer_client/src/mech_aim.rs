@@ -197,7 +197,7 @@ pub(crate) fn describe(hit: MechHit) -> String {
                 }
                 MechSpec::Saw { .. } => {
                     format!(
-                        "Circular Saw · {rpm:+.0} rpm · Lay timber against its teeth, then turn it"
+                        "Circular Saw · {rpm:+.0} rpm · Lay timber against its teeth, then turn its shaft"
                     )
                 }
                 MechSpec::CrankPin { offset } => {

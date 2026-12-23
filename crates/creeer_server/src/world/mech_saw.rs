@@ -123,7 +123,7 @@ impl ServerWorld {
                 } else {
                     bite.work
                 };
-                press.saved = (press.saved - used).max(0.0);
+                press.saved -= used;
             }
             if let Some(done) = done.filter(|d| d.pieces >= 2) {
                 for av in self.avatars() {

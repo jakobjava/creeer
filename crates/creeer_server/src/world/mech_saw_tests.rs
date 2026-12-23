@@ -145,28 +145,39 @@ pub(super) fn set_velocity(w: &mut super::ServerWorld, id: EntityId, v: DVec3) {
     w.world.bodies[i].structure.velocity[0] = v;
 }
 
-/// Holds the body on the line through `line` along `up` and at `turn`, as a bench's guides
-/// do, free to move along it, the bench bearing all of its weight but `press` (N; more than
-/// its weight: pressed down). A blade is solid (ADR-0126): work carried into it at a fixed
-/// speed, as these tests once did, asks some 3 kW of a hand's 60 W and only stops it.
-pub(super) fn let_down(
-    w: &mut super::ServerWorld,
-    id: EntityId,
-    (line, up): (DVec3, DVec3),
-    turn: DQuat,
-    press: f64,
-) {
+/// One tick of the body let down on a bench: its guides hold it aside and square, free to move
+/// along `up`, and bear all of its weight but `press` (N; more than its weight: pressed down).
+/// A blade is solid (ADR-0126): work carried into it at a fixed speed, as these tests once did,
+/// asks some 3 kW of a hand's 60 W and only stops it.
+pub(super) fn let_down(w: &mut super::ServerWorld, id: EntityId, up: DVec3, press: f64) {
+    // (A piece's first cut turns its body's frame to its solid's.)
+    let align = w.ensure_solid(id).expect("workable").1;
+    let whole = !w.solids.bodies.contains_key(&id);
     let i = w.index(id).unwrap();
     let at = w.world.bodies[i].structure.position[0];
+    let turn = w.world.bodies[i].structure.orientation[0];
     let gravity = (w.world.planet.as_ref()).map_or(DVec3::ZERO, |p| p.acceleration(at));
-    let body = &mut w.world.bodies[i];
-    body.wake();
-    let s = &mut body.structure;
-    s.position[0] = line + up * (at - line).dot(up);
-    s.orientation[0] = turn;
-    s.velocity[0] = up * s.velocity[0].dot(up);
-    s.angular_velocity[0] = DVec3::ZERO;
-    s.load[0] = -gravity * s.total_mass() - up * press;
+    let hold = |w: &mut super::ServerWorld, turn: DQuat, load: DVec3| {
+        let Some(i) = w.index(id) else { return };
+        let body = &mut w.world.bodies[i];
+        body.wake();
+        let s = &mut body.structure;
+        s.position[0] = at + up * (s.position[0] - at).dot(up);
+        s.orientation[0] = turn;
+        s.velocity[0] = up * s.velocity[0].dot(up);
+        s.angular_velocity[0] = DVec3::ZERO;
+        s.load[0] = load;
+    };
+    let mass = w.world.bodies[i].structure.total_mass();
+    hold(w, turn, -gravity * mass - up * press);
+    w.step();
+    let promoted = whole && w.solids.bodies.contains_key(&id);
+    let turn = if promoted {
+        (turn * align).normalize()
+    } else {
+        turn
+    };
+    hold(w, turn, DVec3::ZERO);
 }
 
 /// Total mass (kg) of every committed solid.
@@ -344,10 +355,8 @@ fn powered_saw_cuts_only_by_feeding_and_keeps_its_dust_in_one_heap() {
     // Let the rod down on the blade, on the bench's guides, by 200 N of
     // its weight: the groove completes and the rod severs.
     let mut severed = false;
-    let turn = w.world.bodies[w.index(id).unwrap()].structure.orientation[0];
     for _ in 0..12_000 {
-        let_down(&mut w, id, (base, up), turn, 200.0);
-        w.step();
+        let_down(&mut w, id, up, 200.0);
         if w.solids.bodies.len() >= 2 {
             severed = true;
             break;
