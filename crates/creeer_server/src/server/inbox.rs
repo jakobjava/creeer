@@ -43,7 +43,7 @@ impl Server {
                         else {
                             continue;
                         };
-                        let result = if session.may_command() {
+                        let result = if session.may_command(&command) {
                             self.command(&command, avatar)
                         } else {
                             Err("too many commands".into())

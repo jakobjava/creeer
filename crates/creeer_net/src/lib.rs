@@ -89,4 +89,6 @@ pub use renet;
 /// 68 (save v39 unchanged): `Carried::steadies`, what the free hand holds down while the other
 /// strikes it (its hands' byte 3 or 4, the body's or the lying thing's id after the grip;
 /// ADR-0128).
-pub const PROTOCOL_VERSION: u32 = 68;
+/// 69 (save v39 unchanged): `Command::Stroke` (tag 38), a blade drawn along a line on something,
+/// and `ItemLook::edge`, where that blade is on the tool (ADR-0129).
+pub const PROTOCOL_VERSION: u32 = 69;

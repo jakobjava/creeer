@@ -305,6 +305,7 @@ fn made_tool_in_hand_is_not_steered_or_braced_by_holding() {
                     grip: Some(DVec3::ZERO),
                     swing: None,
                     drag_engages: false,
+                    edge: None,
                 },
             );
         }

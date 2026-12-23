@@ -62,7 +62,7 @@ pub struct Session {
     trees_told: usize,
     /// Last mechanical revision sent to this client (G3.1).
     mech_rev: u64,
-    commands: f64,
+    allowance: crate::session_mech::Allowance,
 }
 
 impl Session {
@@ -70,7 +70,6 @@ impl Session {
     pub fn new(client: ClientId) -> Self {
         Self {
             client,
-            commands: COMMAND_BURST,
             ..Self::default()
         }
     }
@@ -80,14 +79,9 @@ impl Session {
         self.sender.ack(tick);
     }
 
-    /// Whether it may give a command now (and counts it).
-    pub fn may_command(&mut self) -> bool {
-        if self.commands >= 1.0 {
-            self.commands -= 1.0;
-            true
-        } else {
-            false
-        }
+    /// Whether it may give `command` now (and counts it).
+    pub fn may_command(&mut self, command: &creeer_net::message::Command) -> bool {
+        self.allowance.take(command)
     }
 
     /// Queues a reliable message.
@@ -328,7 +322,7 @@ impl Session {
     /// snapshot of (network) tick `tick`.
     pub fn send(&mut self, renet: &mut RenetServer, world: &ServerWorld, seconds: f64, tick: u32) {
         self.pacer.refill(seconds);
-        self.commands = (self.commands + COMMANDS_PER_SECOND * seconds).min(COMMAND_BURST);
+        self.allowance.refill(seconds);
         // The round's messages go with this tick's snapshot: said first, once (5 bytes).
         let mut round = Some(to_bytes(&ServerMessage::Round(tick)));
         while let Some(q) = self.outbox.front() {

@@ -88,6 +88,8 @@ pub enum Command {
     /// dragged saw/wedge, a scribe drag and later auger turns all ride;
     /// the server turns successive aims' travel into ordinary contacts.
     DragAim { target: Target, held: bool },
+    /// The blade in hand drawn along a line on something ([`super::Stroke`]).
+    Stroke(super::Stroke),
     /// Print a draft-pad radial pattern as a paper sheet at its point
     /// (research §4 step 5): the pad's own hand action, as staking is; the
     /// server makes the sheet a solid with the contour marked on it.
@@ -268,6 +270,10 @@ impl Encode for Command {
                 w.put(target);
                 w.u8(u8::from(*held));
             }
+            Self::Stroke(stroke) => {
+                w.u8(38);
+                w.put(stroke);
+            }
             Self::PrintPattern(print) => {
                 w.u8(34);
                 w.put(print);
@@ -352,6 +358,7 @@ impl Decode for Command {
                 target: r.get()?,
                 held: r.u8()? != 0,
             },
+            38 => Self::Stroke(r.get()?),
             36 => Self::Sleep { seconds: r.f64()? },
             37 => Self::Pour { target: r.get()? },
             _ => return Err(r.error("unknown command")),

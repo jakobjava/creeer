@@ -372,9 +372,11 @@ mod draw;
 mod grabbed;
 mod held;
 mod hold;
+mod laying;
 mod place;
 mod receive;
 mod spot;
+pub use laying::Laying;
 pub use spot::Rests;
 mod steered;
 #[cfg(test)]

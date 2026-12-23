@@ -1,0 +1,94 @@
+//! One board (docs/milestones/one-board-plan.md): the settled bench cleared of everything but a
+//! spruce board, its end out past the bench's, a saw and a marking point beside it, for
+//! `creeer_client --board`. Staging only, as `woodworking.rs`: ordinary matter, nothing held.
+
+use super::cog::{CogSite, cog_world};
+use crate::ServerWorld;
+use crate::world::sawmill_preview::stage::{frame_quat, solid_box, tool_item};
+use creeer_building::bench::TOP_HEIGHT;
+use creeer_math::glam::DVec3;
+use creeer_net::entity::EntityId;
+use creeer_sim::solid::FaceSurface;
+use creeer_terrain::Terrain;
+use std::sync::Arc;
+
+/// The board's size (m: along the bench, up, across it) and its middle over the bench.
+pub const BOARD: DVec3 = DVec3::new(0.70, 0.022, 0.12);
+pub const MIDDLE: (f64, f64) = (0.47, -0.16);
+
+/// Where the things are.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardSite {
+    pub cog: CogSite,
+    pub board: EntityId,
+    pub tools: Vec<EntityId>,
+}
+
+/// The bench with one board on it, settled.
+pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
+    let (mut w, cog) = cog_world(terrain);
+    let up = cog.up();
+    // What the cog bench is worked with goes: the blank, its holdfast, the stones.
+    let over = |w: &ServerWorld, id: EntityId| {
+        w.index(id).is_some_and(|i| {
+            let p = w.world.bodies[i].structure.position[0] - cog.ground;
+            p.dot(up) > 0.1 && p.length() < 2.0
+        })
+    };
+    let ids: Vec<EntityId> = w.ids().to_vec();
+    for id in ids {
+        if id != cog.bench && over(&w, id) {
+            w.remove_item(id);
+        }
+    }
+    let turn = frame_quat(cog.east, up, cog.north);
+    let centre = cog.at(MIDDLE.0, TOP_HEIGHT + 0.5 * BOARD.y + 0.001, MIDDLE.1);
+    let cut = FaceSurface::CutWood;
+    let board = solid_box(&mut w, BOARD, "spruce_c24", cut, centre, turn, false);
+    let flat = frame_quat(cog.north, cog.east, up);
+    let along = frame_quat(cog.east, -cog.north, up);
+    let tools = [
+        ("bow_saw", -0.45, 0.02, flat),
+        ("scribe", 0.0, -0.20, along),
+    ]
+    .map(|(name, x, z, turn)| {
+        let on = (cog.at(x, TOP_HEIGHT, z), cog.east, up);
+        tool_item(&mut w, name, on, (0.0, 0.0), turn)
+    })
+    .to_vec();
+    for _ in 0..90 {
+        w.step();
+    }
+    (w, BoardSite { cog, board, tools })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::scenes::terrain;
+
+    /// Everything lies where it was put and stays there, on a whole bench.
+    #[test]
+    fn the_board_and_its_tools_lie_still_on_the_bench() {
+        let (mut w, site) = board_world(terrain());
+        let things: Vec<EntityId> = site.tools.iter().copied().chain([site.board]).collect();
+        let at = |w: &ServerWorld, id: EntityId| {
+            let i = w.index(id).expect("still there");
+            w.world.bodies[i].structure.position[0]
+        };
+        // (A bench's planks broke at their nailed ends as the board was laid on them.)
+        let bench = w.index(site.cog.bench).expect("the bench");
+        assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
+        // (The pad it stands on, itself, the board and the two tools: no piece of it.)
+        assert!(w.ids().len() <= 5, "the bench came apart: {:?}", w.ids());
+        let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
+        for _ in 0..180 {
+            w.step();
+        }
+        for (id, was) in things.iter().zip(before) {
+            let now = at(&w, *id);
+            assert!((now - was).length() < 1e-3, "{id:?} moved");
+            assert!((now - site.cog.ground).dot(site.cog.up()) > TOP_HEIGHT);
+        }
+    }
+}

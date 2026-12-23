@@ -35,6 +35,15 @@ const BODY: f64 = 80.0;
 /// The hands' strength moves them too, so even a pebble is lifted no faster than an arm moves.
 pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 
+/// The force a hand draws a tool to and fro with, stroke after stroke (N), and the fastest it
+/// goes (m/s). An arm keeps up about 100 W for minutes, and sawing it goes about a metre a
+/// second (ADR-0129: far under [`STRENGTH`], which it has for one lift).
+pub const DRAWN_FORCE: f64 = 100.0;
+pub const HAND_SPEED: f64 = 3.0;
+/// What a hand laying a tool down presses or pulls with beyond its weight (N): lightly. (With all
+/// of an arm's strength on what lay in its way, a saw broke a bench's batten; ADR-0129.)
+pub const LAID_WITH: f64 = 40.0;
+
 /// The least two hands spread on what they hold (m: shoulder width on a short load, each
 /// holding at most half the strength; G2.10, ADR-0036): [`hands_span`] widens from here to
 /// [`WIDE_HANDS`] as the load lengthens, one span law for the drawn hands and the torque.

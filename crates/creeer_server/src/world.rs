@@ -69,6 +69,7 @@ pub struct ServerWorld {
     heat_live: heat_live::HeatLive,
     embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
+    strokes: stroke::Seats,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
 mod ageing;
@@ -177,6 +178,8 @@ mod items;
 #[cfg(test)]
 mod items_tests;
 mod laid;
+#[cfg(test)]
+mod laying_tests;
 mod locked_head;
 #[cfg(test)]
 mod lod_tests;
@@ -270,6 +273,7 @@ mod strike_aim_tests;
 #[cfg(test)]
 mod strike_height_tests;
 mod strikes;
+mod stroke;
 mod survival;
 #[cfg(test)]
 mod survival_tests;

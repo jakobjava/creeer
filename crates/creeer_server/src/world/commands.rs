@@ -36,6 +36,7 @@ impl ServerWorld {
                 | Command::WantSolid(_)
                 | Command::Stance { .. }
                 | Command::DragAim { .. }
+                | Command::Stroke(_)
                 | Command::Sleep { .. }
                 | Command::Pour { .. }
         );
@@ -70,6 +71,9 @@ impl ServerWorld {
             }
             Command::DragAim { target, held } => {
                 self.drag_aim(by.ok_or("only a player drags")?, target, *held)?
+            }
+            Command::Stroke(stroke) => {
+                self.stroke(by.ok_or("only a player works")?, stroke)?;
             }
             Command::PrintPattern(print) => {
                 within(print.at)?;

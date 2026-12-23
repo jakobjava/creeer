@@ -174,17 +174,19 @@ impl Holding {
         mut draft: Option<&mut crate::draft_site::Drafting>,
     ) {
         let view = camera.rotation();
-        // Made tools ride at the right side (`carry::at_side`), never steered here.
+        // Made tools ride at the right side (`carry::at_side`), steered only as they are put down.
         let tool_word = connection
             .inventory
             .hands
             .as_ref()
             .is_some_and(|h| h.word == "tool");
+        let put_down = self.load.filter(|_| self.placing.is_some());
         let load = connection.own_load().filter(|id| {
-            connection
-                .items
-                .get(id)
-                .map_or(!tool_word, |l| l.grip.is_none() && l.parts.is_empty())
+            put_down == Some(*id)
+                || connection
+                    .items
+                    .get(id)
+                    .map_or(!tool_word, |l| l.grip.is_none() && l.parts.is_empty())
         });
         let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
         let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();

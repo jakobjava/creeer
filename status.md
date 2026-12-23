@@ -1,6 +1,6 @@
 # Status (2026-12-23)
 
-**RESUME HERE (2026-12-23): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. Designed, nothing built.
+**RESUME HERE (2026-12-23): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. The saw is built (ADR-0129: `creeer_client --board`) and waits for the user to play it; knife and marking come after their verdict.
 
 ## Newest (2026-12-23): the holding redesign is built (ADR-0128)
 
@@ -27,8 +27,8 @@ Current truth only. Vision and roadmap: `plan.md`. Milestones: `docs/milestones/
 Loop: measure a site, draft on white paper, stake guides in 3D, power it with composable mechanical primitives, smelt and cast metal (`docs/milestones/g3-plan.md`).
 
 - **Save version:** `39` (plus additive `HTID` and `BDRA`; all 20 golden save fixtures intact).
-- **Network protocol:** `68`.
-- **Next free ADR number:** `0129` (`0127` forge on its agent's branch; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
+- **Network protocol:** `69`.
+- **Next free ADR number:** `0130` (`0127` forge on its agent's branch; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
 - **Static gates:** 1,554 `.rs`/`.wgsl` files, 0 over 400 lines, 0 `unsafe`, 0 `TODO/FIXME`, `cargo fmt --check`, `xtask banned-words` (53 wave-3 allowlisted), `xtask deps`, and `cargo clippy --workspace --all-targets -- -D warnings` all green.
 
 | Area | State |

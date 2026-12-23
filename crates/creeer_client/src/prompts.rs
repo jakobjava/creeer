@@ -40,6 +40,8 @@ pub struct Aimed {
     pub pocketable: bool,
     /// A container one looks into.
     pub container: bool,
+    /// A bench to work at: it stays where it is.
+    pub bench: bool,
     /// A stone (a tool's head).
     pub stone: bool,
 }
@@ -63,6 +65,10 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
+    /// is on is wood to lay it on.
+    pub blade: bool,
+    pub to_lay: bool,
     /// The aimed body and the held working end accept a continuous stroke.
     pub stroke: bool,
     /// A swing of the player's own is in progress (its arm raised or falling, seen): no
@@ -127,8 +133,12 @@ pub fn prompts(seen: &Seen) -> Prompts {
     if let Some(word) = &seen.hands {
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
         if seen.tool {
-            add(Action::Take, "Focus / leave work surface");
-            add(Action::ToolAway, "Put down");
+            if seen.blade {
+                add(Action::Take, "Put down");
+            } else {
+                add(Action::Take, "Focus / leave work surface");
+                add(Action::ToolAway, "Put down");
+            }
             return out;
         }
         if seen.pinned {
@@ -180,6 +190,11 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
     // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
+        _ if seen.blade => {
+            if seen.to_lay {
+                add(Action::Use, "Lay the blade on it");
+            }
+        }
         // Also on what the hands hold, aimed at while braced: a graze along
         // it peels its bark (GS-14); the strike is the only peel there is.
         What::Thing | What::Tree if armed && !seen.swinging => {
@@ -196,7 +211,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
         What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),
         _ => {}
     }
-    if a.what == What::Thing && empty {
+    if a.what == What::Thing && empty && !a.bench {
         // Heavy or not is felt in the reaching; its kilograms are not known by sight
         // (law 8, ADR-0053), so no number is shown here.
         match a.mass {

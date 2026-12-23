@@ -1,0 +1,67 @@
+//! A blade drawn along a line (ADR-0129): the hand's own motion, told as it goes, and where on
+//! a tool that blade is, so a client can lay it on the wood where the player wants it.
+
+use super::Target;
+use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
+use creeer_math::glam::DVec3;
+
+/// Part of a stroke with the blade in hand: laid at `target`, pressed `into` it and drawn
+/// `along` its own line (unit vectors, the world's), `travel` metres back and forth since the
+/// part told before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub target: Target,
+    pub into: DVec3,
+    pub along: DVec3,
+    pub travel: f64,
+}
+
+impl Encode for Stroke {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.target);
+        w.put(&self.into);
+        w.put(&self.along);
+        w.f64(self.travel);
+    }
+}
+
+impl Decode for Stroke {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            target: r.get()?,
+            into: r.get()?,
+            along: r.get()?,
+            travel: r.finite()?,
+        })
+    }
+}
+
+/// A tool's blade, in the frame its parts are told in: the middle of its cutting edge, the way
+/// it runs (forward, away from the grip), the way it faces into the work, and its length (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnEdge {
+    pub at: DVec3,
+    pub along: DVec3,
+    pub out: DVec3,
+    pub length: f64,
+}
+
+impl Encode for DrawnEdge {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.at);
+        w.put(&self.along);
+        w.put(&self.out);
+        w.f64(self.length);
+    }
+}
+
+impl Decode for DrawnEdge {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            at: r.get()?,
+            along: r.get()?,
+            out: r.get()?,
+            length: r.finite()?,
+        })
+    }
+}

@@ -15,6 +15,7 @@ pub(crate) enum Start {
     Bridge,
     Mech,
     Cog,
+    Board,
     Forge,
     Sawmill,
     Woodworking,
@@ -46,6 +47,12 @@ impl Running {
             Start::Mech => crate::bridge_site::mech_view()
                 .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
             Start::Cog => self.enter_cog(),
+            Start::Board => crate::board_site::view().map(|(v, site, camera)| {
+                self.enter_site(v, camera, "Creëer: one board");
+                if let Some(script) = &mut self.script {
+                    script.site = Some(site);
+                }
+            }),
             Start::Woodworking => crate::woodworking_site::view().map(|(v, s)| {
                 self.enter_site(v, crate::cog_site::camera(&s), "Creëer: woodworking")
             }),
@@ -82,20 +89,6 @@ impl Running {
         self.planet = Some(view);
         self.lighting_key = None;
         self.screen.back = Some(BACK);
-    }
-
-    /// Joins the dedicated server at `server` as `name`, walking from the start.
-    pub(super) fn enter_connected(
-        &mut self,
-        server: std::net::SocketAddr,
-        name: &str,
-    ) -> Result<(), String> {
-        let mut view = PlanetView::connect(server, name)?;
-        view.walking = true;
-        self.camera = view.orbit_camera();
-        self.planet = Some(view);
-        self.lighting_key = None;
-        Ok(())
     }
 
     /// An action of the planet game (`PlanetView::act`). Returns whether it was one.
@@ -144,13 +137,15 @@ impl Running {
             self.fly.look(&mut self.camera);
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
+            let walk = planet.work.walk().unwrap_or(walk);
             let thrust = planet.thrust(walk, self.fly.thrusting());
             // Direct spatial hold and mechanical cranking (G3.1).
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());
             // Held Use: stream only for engaging heads on solids, paced.
-            if planet.swing_held && planet.mech.left_held && !planet.mech.wheel.open {
+            let working = planet.work.is_active();
+            if planet.swing_held && !working && planet.mech.left_held && !planet.mech.wheel.open {
                 drag_stream::held_use(planet, &self.camera, &mut self.drag_pacer);
             }
             drain_mech_queue(&mut planet.mech.queue, |cmd| {
@@ -164,6 +159,7 @@ impl Running {
             planet
                 .session
                 .update(dt, (walk, self.fly.jumping(), thrust));
+            planet.work_frame(dt);
             hide_own = planet.follow(&mut self.camera, dt);
         } else {
             // Flying speed follows the height above the ground, and the stake
@@ -211,11 +207,7 @@ impl Running {
         );
         let c = &planet.session.connection;
         stress.draw_when(&mut self.scene, &self.meshes, c, &seen, available);
-        let (walk, carry) = (planet.walking, planet.carrying());
-        let (tool, bench) = (planet.tool_in_hand(), planet.bench.is_active());
-        if crate::crossings::should_draw_crossings(walk, carry, tool, bench) {
-            crate::crossings::draw_crossings(&mut self.lines, &self.camera, c);
-        }
+        planet.draw_cut_line(&mut self.lines, &self.camera);
         planet.draft.draw_world(&mut self.lines, c);
         crate::mech_view::draw(
             &mut self.scene,
@@ -238,6 +230,8 @@ impl Running {
             people.own = own.filter(|_| planet.walking);
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
+            let c = &planet.session.connection;
+            people.working = (planet.work.hands(c)).or_else(|| planet.holding.putting_down(c));
             let drawn_people: Vec<_> = (snapshot.people.iter())
                 .filter(|p| !(hide_own && Some(p.key) == own))
                 .cloned()
@@ -255,7 +249,9 @@ impl Running {
                 physics_view::draw_things(&mut self.scene, &self.meshes, DVec3::ZERO, &p.in_hand);
             }
             planet.session.connection.trunk = people.own.and_then(|key| people.trunk(key));
-            if people.first_person.is_some() && !hide_own && !planet.bench.is_active() {
+            planet.work.head = people.eye();
+            let close = planet.bench.is_active() || planet.work.is_active();
+            if people.first_person.is_some() && !hide_own && !close {
                 (planet.eyes).watch(&mut self.camera, people.steadied(), people.eye(), dt);
                 planet.session.connection.eyes = Some(self.camera.position);
             } else {
@@ -325,14 +321,15 @@ impl Running {
             self.window.set_cursor_visible(false);
         }
         let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
-        self.renderer.render(Frame {
+        let heatmap = stress.heatmap_when(available);
+        let frame = Frame {
             camera: &self.camera,
             scene: &self.scene,
             terrain: &planet.draw,
             terrain_frames: &[],
             lighting: &self.lighting,
             sky: Some(&sky),
-            heatmap: stress.heatmap_when(available).as_ref(),
+            heatmap: heatmap.as_ref(),
             lines: &self.lines,
             overlay: Some(OverlayFrame {
                 primitives: &primitives,
@@ -340,7 +337,13 @@ impl Running {
                 pixels_per_point: output.pixels_per_point,
             }),
             clear_color: BACKGROUND,
-        });
+        };
+        match self.script.as_mut().and_then(script::Script::picture) {
+            Some(file) => script::save(&self.renderer.capture(frame), &file),
+            // (A hidden window is shown a few times a second only.)
+            None if self.script.is_some() => self.renderer.render_offscreen(frame),
+            None => self.renderer.render(frame),
+        }
         // m13: a wheel-opened overlay releases held keys like the key paths.
         if self.screen.wheel_release_keys {
             self.screen.wheel_release_keys = false;

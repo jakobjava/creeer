@@ -94,11 +94,12 @@ impl ServerWorld {
         let c = self.carrying.get_mut(&by).expect("a carrier");
         // Aimed, a thing is held at its balance point (its node's centre: the hands find it, as a
         // beam is carried by its middle), so it sits steady where it is aimed, never drooping
-        // (the user, 2026-10-30: "only limit what you can lift"); a tool by its haft. By
+        // (the user, 2026-10-30: "only limit what you can lift"); a tool too, which is aimed only
+        // to be put down: by its haft a saw swung about for a second on its way. By
         // themselves the hands hold it where it was taken (a pole raised by its end).
         // (Its plan moved with the grip, to where the hands now hold: else it lurched by the
         // shift.)
-        if c.input.is_some() && !c.tool && c.grip != DVec3::ZERO {
+        if c.input.is_some() && c.grip != DVec3::ZERO {
             c.plan.at -= c.plan.turn * c.grip;
             c.grip = DVec3::ZERO;
         }
@@ -161,7 +162,9 @@ impl ServerWorld {
             (a, 0.0, v + c.plan.velocity)
         };
         let c = self.carrying.get(&by).expect("a carrier");
-        let strength = if one_hand {
+        let strength = if steered && c.tool {
+            mass * gravity.length() + carry::LAID_WITH
+        } else if one_hand {
             0.5 * carry::STRENGTH
         } else {
             carry::STRENGTH
@@ -266,7 +269,11 @@ impl ServerWorld {
             Some(h) => (centre + h.offset + h.turn * c.grip, h.turn),
             None => {
                 let at = if c.tool {
-                    carry::at_side(centre, up, c.facing)
+                    let side = carry::at_side(centre, up, c.facing);
+                    if let Some(first) = Self::taken_up(c, (centre, up), side, (held, held_turn)) {
+                        return first;
+                    }
+                    side
                 } else {
                     carry::held_out(centre, up, c.facing, c.ahead)
                 };
@@ -304,6 +311,34 @@ impl ServerWorld {
             return (target, turn);
         }
         (reach::within_arms(centre, up, target), turn)
+    }
+
+    /// Where a tool being taken up is brought first: straight up as it lay, then over to the
+    /// `side` at that height; none once it is nearly there.
+    fn taken_up(
+        c: &mut Carry,
+        (centre, up): (DVec3, DVec3),
+        side: DVec3,
+        (held, held_turn): (DVec3, DQuat),
+    ) -> Option<(DVec3, DQuat)> {
+        /// So near its height it goes over, and so near the side it comes down (m).
+        const RISEN: f64 = 0.06;
+        const BESIDE: f64 = 0.2;
+        let (high, left) = c.lift?;
+        let aside = (held - side).reject_from(up);
+        if left == 0 || aside.length() < BESIDE {
+            c.lift = None;
+            return None;
+        }
+        c.lift = Some((high, left - 1));
+        let over = |p: DVec3| centre + (p - centre).reject_from(up) + up * high;
+        let risen = (held - centre).dot(up) > high - RISEN;
+        Some(if risen {
+            let turn = facing_frame(c.facing, up) * c.turn;
+            (reach::within_arms(centre, up, over(side)), turn)
+        } else {
+            (reach::within_arms(centre, up, over(held)), held_turn)
+        })
     }
 
     /// After the step: each carrier's hands' pull (the body bears it next step), and a load

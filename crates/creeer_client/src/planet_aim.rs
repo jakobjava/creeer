@@ -215,7 +215,7 @@ pub(crate) fn solid_word(
 }
 
 /// A word for what was aimed at: an item by what the server says it is (G1.6), else by its kind.
-fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
+pub(crate) fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
     let Some(id) = aimed.body else {
         return "ground".into();
     };
@@ -256,7 +256,7 @@ impl PlanetView {
         let hit = if self.bench.is_active() {
             target_bench(self, camera)
         } else {
-            target(self, camera)
+            target(self, camera).map(|t| self.within_outline(camera, &t).unwrap_or(t))
         };
         *self.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, hit.clone()));
         hit
@@ -293,6 +293,11 @@ impl PlanetView {
             // (Seated in a staked outline, it is let go there.)
             if self.draft.engaged.is_none()
                 && (self.holding).begin_placing(camera, &self.session.connection)
+            {
+                return;
+            }
+            if self.tool_in_hand()
+                && (self.holding).begin_placing_tool(camera, &self.session.connection)
             {
                 return;
             }

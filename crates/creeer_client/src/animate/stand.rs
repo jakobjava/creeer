@@ -102,7 +102,8 @@ impl State {
         let bones = drawn.bones(&base, forward, up, &self.soles);
         let bones = self.reach_out(bones, (up, forward), dt, ground);
         let bones = self.steady_out(bones, (up, forward), dt);
-        self.wield_out(bones, (up, forward), dt)
+        let bones = self.wield_out(bones, (up, forward), dt);
+        self.work_out(bones, (up, forward), dt)
     }
 
     /// What the body does now, and its pose in the world: the pelvis, the joints' turns and the

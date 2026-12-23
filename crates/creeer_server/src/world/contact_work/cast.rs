@@ -74,7 +74,7 @@ pub(super) fn cast_hit(
     outward: bool,
 ) -> Option<(SolidHit, DVec3)> {
     match ray {
-        WorkRay::Past | WorkRay::Driven => {
+        WorkRay::Past | WorkRay::Driven | WorkRay::Drawn(_) => {
             let driven = *ray == WorkRay::Driven;
             let aim_local = frame.local_dir(way).normalize_or(DVec3::NEG_Z);
             let at_local = frame.local_point(at);

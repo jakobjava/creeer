@@ -86,6 +86,8 @@ pub struct People {
     /// The person seen from within (first person, G2.11): drawn without head, neck or headgear,
     /// so the eyes see their own arms, hands and what they hold cleanly.
     pub first_person: Option<u32>,
+    /// What their own hands work at (`work_view.rs`).
+    pub working: Option<crate::animate::Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
     /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_camera::Eyes`).
@@ -160,6 +162,7 @@ impl People {
             own: None,
             first_person: None,
             looking: None,
+            working: None,
             eye: None,
             own_drawn: None,
         };
@@ -223,6 +226,8 @@ impl People {
             // One's own body faces where the eyes look (head/trunk lead, pelvis follows).
             let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
+            let work = self.working.filter(|_| face_aim);
+            self.animator.works(p.key, work);
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
             // Seen from within: omit head/neck/headgear, shift eyes forward looking down.
             let headless = seen_from && matches!(p.body, Body::Standing(..));
@@ -255,7 +260,15 @@ impl People {
                 _ => held,
             };
             if let (Some((parts, grip, radius)), Some(hands)) = (made, &self.hands) {
-                let frame = bones[5] * hands.grip(0, radius);
+                let mut frame = bones[5] * hands.grip(0, radius);
+                // (At work the blade is where it is: the hand is on it.)
+                if let Some(work) = work {
+                    let s = self.animator.at_work(p.key);
+                    frame = Frame64::new(
+                        frame.position.lerp(work.grip.position, s),
+                        frame.rotation.slerp(work.grip.rotation, s).normalize(),
+                    );
+                }
                 in_hands.extend(in_hand(parts, grip, frame));
             }
             if face_aim {

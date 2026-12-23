@@ -169,7 +169,7 @@ impl ServerWorld {
     }
 
     /// Takes item body `id` out of the world, handing back its item.
-    pub(super) fn remove_item(&mut self, id: EntityId) -> Option<Item> {
+    pub(crate) fn remove_item(&mut self, id: EntityId) -> Option<Item> {
         let i = self.index(id)?;
         let item = self.items.bodies.remove(&id)?;
         self.items.deadwood.remove(&id);
@@ -350,7 +350,12 @@ impl ServerWorld {
         let top = (body.shapes.iter())
             .map(|(_, s)| s.extent(body.structure.orientation[0], up))
             .fold(0.0, f64::max);
-        self.take_hold(by, (load, 0), at + up * top)
+        self.take_hold(by, (load, 0), at + up * top)?;
+        // (In the hands already, it lies on nothing it has to be lifted off.)
+        if let Some(c) = self.carrying.get_mut(&by) {
+            c.lift = None;
+        }
+        Ok(())
     }
 }
 

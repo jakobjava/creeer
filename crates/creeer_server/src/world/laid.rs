@@ -170,6 +170,7 @@ impl ServerWorld {
                     head.working.as_ref().and_then(|w| w.mark_style()),
                 )
             }),
+            edge: None,
         };
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.
@@ -188,6 +189,14 @@ impl ServerWorld {
             look.word = describe_made(a).to_owned();
             look.parts = super::item_bodies::parts(a, centroid, |m| d?.colour(m));
             look.grip = Some(a.grip_offset() - centroid);
+            look.edge =
+                a.drawn_edge()
+                    .map(|(at, along, out, length)| creeer_net::message::DrawnEdge {
+                        at: at - centroid,
+                        along,
+                        out,
+                        length,
+                    });
         }
         Some(look)
     }

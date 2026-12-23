@@ -93,7 +93,9 @@ pub(crate) fn draw(
         let take = game.bindings.name(Action::Take);
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
     }
-    if screen.menu.is_none() {
+    if screen.menu.is_none() && planet.work.is_active() {
+        work_hints(ctx, planet, game);
+    } else if screen.menu.is_none() {
         let target = planet.aimed_now(camera);
         crate::hud_feedback::draw(ctx, &planet.session.connection, &screen.failed);
         let (seen, name) = crate::hud_seen::seen(planet, target.as_ref());
@@ -125,6 +127,29 @@ pub(crate) fn draw(
     }
     profiler.window(ctx, Some(&mut planet.session.connection));
     request
+}
+
+/// At work (`work_view.rs`): what the hand can do, low on the screen, out of the work's way.
+fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("work"),
+    ));
+    let keys = [Action::Use, Action::Back].map(|a| game.bindings.name(a));
+    let row = |key, text| Row {
+        key,
+        text,
+        colour: TEXT,
+        size: BODY,
+    };
+    let mut rows = vec![row(Some(keys[0].as_str()), "Hold, and draw with the mouse")];
+    if !planet.work.cutting() {
+        rows.push(row(Some("Mouse"), "Where"));
+        rows.push(row(Some("Wheel"), "Turn it"));
+    }
+    rows.push(row(Some(keys[1].as_str()), "Step back"));
+    let low = ctx.content_rect().center_bottom() - egui::vec2(0.0, 52.0);
+    paint::strips(&painter, low, &rows, 900.0);
 }
 
 /// Until the player has opened the controls once: how to, at the top of the screen.

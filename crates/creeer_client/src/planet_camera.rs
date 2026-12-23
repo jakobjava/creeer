@@ -72,6 +72,9 @@ impl crate::planet_view::PlanetView {
             };
             (self.boom).place((avatar.position, up, live_fwd), dt, blocked)
         };
+        if self.follow_work(camera, live_pos) {
+            return false;
+        }
         if let Some(hide) = self.follow_bench(camera, dt, (live_pos, live_fwd)) {
             return hide;
         }

@@ -23,6 +23,12 @@ const CLEAR: f64 = 0.01;
 const ONE_HAND: f64 = 9.0;
 pub(super) use carry::WRIST;
 
+/// How high a tool is lifted off what it lies on before it is drawn in to the side (m: over its own
+/// reach as it turns), and for how long at most (ticks). (Drawn straight in, a saw caught in the
+/// bench it lay on in two of eight takes, and hung there up to 0.94 m from the hand; 2026-12-23.)
+const LIFT: f64 = 0.35;
+const LIFTING: u32 = 75;
+
 /// A load carried.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Carry {
@@ -43,6 +49,9 @@ pub(super) struct Carry {
     pub(super) one_hand: bool,
     /// A made tool, carried in the right hand by the side, its haft forward (G1.6d).
     pub(super) tool: bool,
+    /// A tool on its way to the side is lifted off what it lay on first: how high (m, over the
+    /// body's middle), and for how many ticks yet at most (`hands.rs`).
+    pub(super) lift: Option<(f64, u32)>,
     /// Where the player steers it this tick, if they do.
     pub(super) input: Option<Hold>,
     /// Held still in the world (steady, H): where the grip and how turned.
@@ -161,6 +170,9 @@ impl ServerWorld {
                 spin: 0.0,
                 one_hand,
                 tool: tool.is_some(),
+                // (From lower than its own reach under the side, the way there is up already.)
+                lift: (tool.is_some() && (c - carry::at_side(centre, up, facing)).dot(up) > -LIFT)
+                    .then(|| ((c - centre).dot(up) + LIFT, LIFTING)),
                 input: None,
                 steady: None,
                 plan: Plan {

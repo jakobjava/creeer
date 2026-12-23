@@ -126,6 +126,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
         tool: view.tool_in_hand(),
+        blade: view.has_blade(),
+        to_lay: target.is_some_and(|t| view.may_lay(t)),
         stroke: crate::app::drag_stream::streamable(c, target.and_then(|t| t.aimed.body)),
         swinging: c
             .welcome
@@ -158,6 +160,12 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         ..Aimed::default()
     };
     let mut name = t.what.clone();
+    if (t.aimed.body).is_some_and(|id| matches!(c.kinds.get(&id), Some(Kind::Structure(_))))
+        && view.is_bench(t)
+    {
+        aimed.bench = true;
+        name = "bench".to_owned();
+    }
     if what == What::Ground {
         name = ground_name(view, t.aimed.point);
     }

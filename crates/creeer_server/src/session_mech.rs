@@ -12,6 +12,49 @@ pub const EDITS_PER_MESSAGE: usize = 16;
 pub const COMMANDS_PER_SECOND: f64 = 5.0;
 /// See [`COMMANDS_PER_SECOND`].
 pub const COMMAND_BURST: f64 = 10.0;
+/// Parts of a stroke a client may tell a second, and at once: the hand's motion while it works,
+/// told as it goes, no more often than the world steps. (Counted as commands, 5 a second, most
+/// of every stroke was refused, and the work came out in random bits: the user, 2026-12-23.)
+const STROKES_PER_SECOND: f64 = 60.0;
+const STROKE_BURST: f64 = 30.0;
+
+/// What a client may still ask for now.
+#[derive(Debug)]
+pub struct Allowance {
+    commands: f64,
+    strokes: f64,
+}
+
+impl Default for Allowance {
+    fn default() -> Self {
+        Self {
+            commands: COMMAND_BURST,
+            strokes: STROKE_BURST,
+        }
+    }
+}
+
+impl Allowance {
+    /// Whether `command` may be given now (and counts it).
+    pub fn take(&mut self, command: &creeer_net::message::Command) -> bool {
+        use creeer_net::message::Command;
+        let left = match command {
+            Command::Stroke(_) | Command::DragAim { .. } => &mut self.strokes,
+            _ => &mut self.commands,
+        };
+        let may = *left >= 1.0;
+        if may {
+            *left -= 1.0;
+        }
+        may
+    }
+
+    /// `seconds` have passed.
+    pub fn refill(&mut self, seconds: f64) {
+        self.commands = (self.commands + COMMANDS_PER_SECOND * seconds).min(COMMAND_BURST);
+        self.strokes = (self.strokes + STROKES_PER_SECOND * seconds).min(STROKE_BURST);
+    }
+}
 
 /// Which channel a mech-state update rides this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

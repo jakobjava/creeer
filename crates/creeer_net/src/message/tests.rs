@@ -118,6 +118,12 @@ fn client_messages_read_back() {
             },
             on: false,
         },
+        Command::Stroke(crate::message::Stroke {
+            target,
+            into: DVec3::NEG_Y,
+            along: DVec3::X,
+            travel: 0.04,
+        }),
         Command::DragAim { target, held: true },
         Command::DragAim {
             target: Target {

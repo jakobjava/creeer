@@ -83,6 +83,17 @@ impl Running {
             self.set_looking(pressed);
             return true;
         }
+        // At work the button is the hand's (`work_view.rs`), and a step leaves it.
+        if let Some(planet) = self.planet.as_mut().filter(|p| p.work.hand()) {
+            if action == Action::Use {
+                planet.work.press(pressed);
+                return true;
+            }
+            if pressed && (e.group == entry(Action::Forward).group || action == Action::Take) {
+                planet.work.leave();
+                return action == Action::Take;
+            }
+        }
         // A movement key leaves the bench view (ADR 00XX) — and is then
         // processed normally below: delivered, never swallowed.
         if pressed
@@ -187,6 +198,10 @@ impl Running {
             {
                 return true;
             }
+            if planet.begin_work(&self.camera) {
+                planet.work.press(true);
+                return true;
+            }
             if drag_stream::begin_use(planet, &self.camera, &mut self.drag_pacer) {
                 return true;
             }
@@ -213,6 +228,9 @@ impl Running {
             && (p.mech.wheel(notches) || p.draft.wheel(notches, p.holding.fine, p.shift))
         {
             return;
+        }
+        if let Some(p) = self.planet.as_mut().filter(|p| p.work.hand()) {
+            return p.work.wheel(notches);
         }
         // At the bench the wheel slides the camera anchor along the top.
         if let Some(p) = &mut self.planet
@@ -247,6 +265,10 @@ impl Running {
         }
         let gain = gain * self.game.mouse_sensitivity;
         let y = if self.game.invert_y { -1.0 } else { 1.0 };
+        if let Some(p) = self.planet.as_mut().filter(|p| p.work.is_active()) {
+            let by = (delta.0 * gain, delta.1 * gain * y);
+            return p.work.mouse(by, &p.session.connection);
+        }
         // At the bench the mouse looks about the anchor, slowly (ADR 00XX),
         // instead of turning the walking camera the bench pose replaces.
         if let Some(planet) = &mut self.planet

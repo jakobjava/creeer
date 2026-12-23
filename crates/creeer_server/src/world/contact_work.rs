@@ -61,6 +61,8 @@ pub(super) enum WorkRay {
     /// As `Past`, of a head driven in (a blow): it wedges on the walls of a slit narrower than
     /// itself. An edge slid along its own groove (a stroke) does not.
     Driven,
+    /// Past, taking the band of kerf (world) a drawn blade's work has paid for (`stroke.rs`).
+    Drawn(KerfBite),
     /// `bite`: the band of kerf (world) the disc's work has paid for (ADR-0126).
     Disc {
         centre: DVec3,

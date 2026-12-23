@@ -29,7 +29,9 @@ mod stop;
 mod upper;
 mod wield;
 mod winding;
+mod working;
 mod wrist;
+pub use working::Work;
 
 pub use winding::Upper;
 
@@ -113,6 +115,7 @@ struct State {
     soles: [DVec3; 2],
     /// What it strikes with, swung in its hand (`wield.rs`).
     wield: wield::Wield,
+    working: working::Working,
     /// What the hands hold (G2.10, `holding.rs`), and whether they still do (let go, the arms
     /// come back from it); how far the arms reach for it (0 to 1); each hand's hold on it, in
     /// its frame; the fingers' holds drawn (right, left); the stoop's lean (rad) and the hips'
@@ -348,6 +351,7 @@ impl State {
             swing_pitch: 0.0,
             soles: [DVec3::Y; 2],
             wield: wield::Wield::default(),
+            working: working::Working::default(),
             held: None,
             holding: false,
             looking: None,

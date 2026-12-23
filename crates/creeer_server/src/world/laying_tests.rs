@@ -1,0 +1,112 @@
+//! A tool laid down on the bench by a hand's way there (`client/laying.rs`), as a client steers it.
+
+use super::tests::terrain;
+use super::trees_tests::{put, wait};
+use super::*;
+use crate::client::Laying;
+use crate::play::one_board::board_world;
+use creeer_building::bench::TOP_HEIGHT;
+use creeer_net::message::{AvatarInput, Hold};
+
+#[test]
+fn a_saw_is_lifted_from_the_hip_and_laid_flat_on_the_bench() {
+    let (mut w, site) = board_world(terrain());
+    let (cog, saw) = (site.cog, site.tools[0]);
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(cog.at(0.35, 0.0, -0.70));
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 30);
+    let pose = |w: &ServerWorld, id: EntityId| {
+        let s = &w.world.bodies[w.index(id).expect("there")].structure;
+        (s.position[0], s.orientation[0])
+    };
+    // As it lay: flat, and its middle over the bench.
+    let (lay, flat) = pose(&w, saw);
+    let above = (lay - cog.at(0.0, TOP_HEIGHT, 0.0)).dot(cog.up());
+    let i = w.index(saw).expect("the saw");
+    w.take_hold(ada, (i, 0), lay).expect("takes the saw");
+    wait(&mut w, ada, 60);
+    let (from, hung) = pose(&w, saw);
+    let spot = cog.at(-0.40, TOP_HEIGHT + above + 0.008, 0.02);
+    let mut laying = Laying {
+        from: from - pose(&w, ada).0,
+        hung,
+        reach: 0.36,
+        time: 0.0,
+    };
+    let mut most = 0.0_f64;
+    for _ in 0..90 {
+        let body = pose(&w, ada).0;
+        let (offset, turn, _) = laying.now(spot - body, flat, cog.up());
+        let hold = Some(Hold {
+            offset,
+            turn,
+            steady: false,
+        });
+        w.steer(
+            ada,
+            &AvatarInput {
+                hold,
+                ..AvatarInput::default()
+            },
+        );
+        w.step();
+        laying.time += 1.0 / 60.0;
+        most = most.max((pose(&w, saw).0 - (body + offset)).length());
+    }
+    let (at, turned) = pose(&w, saw);
+    assert!((at - spot).length() < 0.02, "{} off", (at - spot).length());
+    assert!(turned.angle_between(flat) < 0.05);
+    assert!(most < 0.25, "torn from the way: {most} m");
+}
+
+/// Taken up from anywhere before the bench, a tool comes to the side and not into the bench.
+#[test]
+fn a_saw_taken_from_the_bench_comes_to_the_side() {
+    let off = |(x, z, grip): (f64, f64, f64)| {
+        let (mut w, site) = board_world(terrain());
+        let (cog, saw) = (site.cog, site.tools[0]);
+        let ada = w.avatar_of("ada");
+        let feet = w.ground_under(cog.at(x, 0.0, z));
+        put(&mut w, ada, feet);
+        wait(&mut w, ada, 30);
+        let i = w.index(saw).expect("the saw");
+        let s = &w.world.bodies[i].structure;
+        let at = s.position[0] + cog.east * grip;
+        w.take_hold(ada, (i, 0), at).expect("takes the saw");
+        let mut last = 0.0_f64;
+        let side = |w: &ServerWorld| {
+            let c = &w.carrying[&ada];
+            let centre = w.world.bodies[w.index(ada).expect("ada")]
+                .structure
+                .position[0];
+            let s = &w.world.bodies[i].structure;
+            let held = s.position[0] + s.orientation[0] * c.grip;
+            (held - creeer_sim::carry::at_side(centre, cog.up(), c.facing)).length()
+        };
+        for _ in 0..90 {
+            wait(&mut w, ada, 1);
+            if let Some(a) = w.carrying.get(&ada).map(|_| side(&w)) {
+                last = a;
+            } else {
+                return (x, z, grip, f64::INFINITY);
+            }
+        }
+        (x, z, grip, last)
+    };
+    let cases = [
+        (0.35, -0.70, 0.0),
+        (0.35, -0.55, 0.0),
+        (0.0, -0.60, 0.2),
+        (0.0, -0.60, -0.2),
+        (-0.45, -0.60, 0.0),
+        (-0.45, -0.75, 0.3),
+        (0.35, -0.70, 0.3),
+        (0.35, -0.70, -0.3),
+    ];
+    let ends: Vec<_> = std::thread::scope(|s| {
+        let runs: Vec<_> = cases.iter().map(|c| s.spawn(|| off(*c))).collect();
+        runs.into_iter().map(|r| r.join().expect("runs")).collect()
+    });
+    assert!(ends.iter().all(|e| e.3 < 0.1), "caught: {ends:?}");
+}

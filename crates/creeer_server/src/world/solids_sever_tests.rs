@@ -74,6 +74,7 @@ fn sever_by_load_commit_splits_the_entity_and_drops_holders() {
             spin: 0.0,
             one_hand: true,
             tool: false,
+            lift: None,
             input: None,
             steady: None,
             plan: Plan {

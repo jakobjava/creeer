@@ -207,7 +207,7 @@ impl ServerWorld {
         // A turning disc takes the band of fibrous matter its work has paid for; what breaks
         // by flakes is sized by the contact, as any toothed blow on it is.
         let sized = match ray {
-            WorkRay::Disc { bite, .. } if solid.grain.is_some() => {
+            WorkRay::Disc { bite, .. } | WorkRay::Drawn(bite) if solid.grain.is_some() => {
                 let bite = KerfBite {
                     start: frame.local_point(bite.start),
                     into: frame.local_dir(bite.into),

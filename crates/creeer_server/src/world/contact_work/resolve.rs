@@ -191,7 +191,7 @@ impl ServerWorld {
         outward: bool,
     ) -> Option<Resolved> {
         let anchor = match ray {
-            WorkRay::Past | WorkRay::Driven => at,
+            WorkRay::Past | WorkRay::Driven | WorkRay::Drawn(_) => at,
             WorkRay::Disc { centre, .. } => *centre,
         };
         let mut best: Option<(f64, Struck)> = None;
@@ -290,7 +290,7 @@ impl ServerWorld {
         let pos = on_axis - axis_cur * (origin_z + s_hit);
         let frame = WorkFrame::from_axes(pos, y_frame, z_frame, axis_cur);
         let (hit, aim_local) = match ray {
-            WorkRay::Past | WorkRay::Driven => {
+            WorkRay::Past | WorkRay::Driven | WorkRay::Drawn(_) => {
                 let aim_local = frame.local_dir(way).normalize_or_zero();
                 if aim_local == DVec3::ZERO {
                     return Some(Resolved::ZeroAim);

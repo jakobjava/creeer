@@ -345,6 +345,7 @@ fn a_fallen_player_never_enters_the_bench_view() {
             grip: Some(DVec3::ZERO),
             swing: None,
             drag_engages: false,
+            edge: None,
         },
     );
     let solid = view.session.connection.solids.get(&part).expect("slab");

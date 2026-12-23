@@ -111,6 +111,38 @@ impl Assembly {
         }
     }
 
+    /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's
+    /// edge, the way it runs forward from the grip, the way the teeth face (from the middle of
+    /// the whole, across the blade) and its length (m), in the assembly's frame.
+    pub fn drawn_edge(&self) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        let blade = self.parts.iter().find(|p| {
+            matches!(
+                p.piece.contact(),
+                crate::items::ContactProfile::Toothed { .. }
+            )
+        })?;
+        let Form::Block { size } = blade.piece.form else {
+            return None;
+        };
+        let mut axes = [(size.x, DVec3::X), (size.y, DVec3::Y), (size.z, DVec3::Z)];
+        axes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let [(length, along), (deep, out), _] = axes;
+        let towards = |way: DVec3, from: DVec3| {
+            let way = blade.turn * way;
+            way * if way.dot(blade.at - from) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            }
+        };
+        let middle = (self.parts.iter())
+            .map(|p| p.at * p.piece.mass())
+            .sum::<DVec3>()
+            / self.mass();
+        let (along, out) = (towards(along, self.grip_offset()), towards(out, middle));
+        Some((blade.at + out * (0.5 * deep), along, out, length))
+    }
+
     /// As swung about its grip (the origin), about the axis across the haft and the head (z).
     pub fn swinging(&self) -> Swinging {
         let mass = self.mass();

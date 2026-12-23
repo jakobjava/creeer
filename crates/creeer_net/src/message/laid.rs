@@ -140,6 +140,8 @@ pub struct ItemLook {
     /// `items::engages_drag` on its head piece): the minimum profile
     /// fact the client needs to stream aims only for heads that drag.
     pub drag_engages: bool,
+    /// Its blade, if it has one that is drawn along what it cuts (a saw's).
+    pub edge: Option<super::DrawnEdge>,
 }
 
 impl Encode for ItemLook {
@@ -151,6 +153,7 @@ impl Encode for ItemLook {
         w.put(&self.grip.unwrap_or_default());
         w.put(&self.swing);
         w.put(&self.drag_engages);
+        w.put(&self.edge);
     }
 }
 
@@ -165,6 +168,7 @@ impl Decode for ItemLook {
             grip: held.then_some(grip),
             swing: r.get()?,
             drag_engages: r.get()?,
+            edge: r.get()?,
         })
     }
 }

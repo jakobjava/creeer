@@ -1,6 +1,6 @@
 # One board: the plan (2026-12-23)
 
-**Status: designed, nothing built yet.** The user rejected the woodworking feel on 2026-12-23.
+**Status: the saw is built (ADR-0129), waiting for the user to play it; knife and marking are not.** The user rejected the woodworking feel on 2026-12-23.
 Forge, sawmill and new features are frozen until they have marked, sawn and smoothed ONE board
 and enjoyed it. Passing tests do not count as done; playing it does.
 
@@ -21,7 +21,7 @@ and enjoyed it. Passing tests do not count as done; playing it does.
 | Knife cracks the wood at random | each tick of a stroke is sized as a driven wedge (`work/sizing.rs`): a split of about 0.2 m (noted in `drag_tests2.rs`, not acted on) |
 | "Too fast: a moment" | the server's command limit (`session.rs::may_command`) refusing the client's own stream |
 | Yellow crosses | `crossings.rs::draw_crossings`, drawn while any non-tool is carried |
-| Bench breaks when a piece is laid down | not found yet (`site_watch.rs:209` only words it) |
+| Bench breaks when a piece is laid down | members broke on steps the solver had not finished; a tool pressed down with an arm's full strength (ADR-0129) |
 | No board on the bench | `play/woodworking.rs` stages the cog bench with a gear blank |
 
 ## Design
@@ -49,10 +49,4 @@ and enjoyed it. Passing tests do not count as done; playing it does.
    edge's place should come from the item (`ItemLook`), not from the tool's name.
 8. **Weight:** the tool lags the mouse as the cut resists (control/display ratio, pseudo-haptics).
 
-## Prior work looked at
-
-Attach-Mend (hold to aim an overlay, click to cut); other woodworking games project a line where
-the saw will cut, or are sawn by dragging the mouse; Woodwork Simulator leaves first-person
-controls while a tool is used. Pseudo-haptics: slowing the cursor is felt as resistance (Kawabe
-2021; Weiss 2023). People saw at about 2 Hz (PLOS ONE 0173281). From search summaries, not yet
-read in full; an ADR (next free: 0129) needs them checked.
+Prior work: checked, in ADR-0129.
