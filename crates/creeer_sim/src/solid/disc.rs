@@ -37,6 +37,8 @@ pub struct FaceTouch {
     pub away: DVec3,
     /// Gap between them (m; negative: pressed in).
     pub gap: f64,
+    /// The matter's own surface there: its outward normal, and that along it from the origin (m).
+    pub wall: (DVec3, f64),
 }
 
 /// Everything a disc touches in one solid.
@@ -87,9 +89,43 @@ impl Disc {
         (p - self.centre).length_squared() <= reach * reach
     }
 
-    /// What of `solid` lies within `margin` (m) of the disc's rim and faces. A cell reaching
-    /// across the disc's plane by less than the rim is pressed into it is met by the disc's
-    /// side (the shorter way out); any other by its rim. At most four points a face and cell.
+    /// The section of `cell` in the plate, if the rim is what meets it: matter that reaches
+    /// through the whole plate within the rim, or lies all inside it, or pokes in from one side
+    /// further than the rim is pressed into it. Else the plate's side meets it (the shorter way
+    /// out), as it does the wall of a kerf it leans on.
+    fn before_rim(&self, cell: &ConvexCell, basis: (DVec3, DVec3)) -> Option<Vec<DVec2>> {
+        let h = 0.5 * self.thickness;
+        let (lo, hi) = self.span(cell);
+        let across = (h - lo).min(hi + h);
+        if across <= 1e-6 {
+            return None;
+        }
+        let ring = hull(self.between(cell, -h, h, basis));
+        if ring.is_empty() {
+            return None;
+        }
+        let inside = lo > -h && hi < h;
+        let reaches = |at: f64| {
+            let section = hull(self.between(cell, at, at, basis));
+            !section.is_empty() && nearest(&section).length() < self.radius
+        };
+        let met = inside
+            || across >= self.radius - nearest(&ring).length()
+            || (lo <= -h && hi >= h && reaches(-h) && reaches(h));
+        met.then_some(ring)
+    }
+
+    /// The least and most of `cell` along the axis from the centre.
+    fn span(&self, cell: &ConvexCell) -> (f64, f64) {
+        (cell.vertices.iter())
+            .map(|p| (*p - self.centre).dot(self.axis))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), a| {
+                (lo.min(a), hi.max(a))
+            })
+    }
+
+    /// What of `solid` lies within `margin` (m) of the disc's rim and faces (at most four points
+    /// a face and cell).
     pub fn touch(&self, solid: &SolidBody, margin: f64) -> DiscTouch {
         let h = 0.5 * self.thickness;
         let basis = self.basis();
@@ -98,30 +134,19 @@ impl Disc {
             if !self.near(cell, self.radius + margin + h) {
                 continue;
             }
-            let along = |p: &DVec3| (*p - self.centre).dot(self.axis);
-            let (lo, hi) = cell
-                .vertices
-                .iter()
-                .map(along)
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), a| {
-                    (lo.min(a), hi.max(a))
-                });
+            let (lo, hi) = self.span(cell);
             if lo > h + margin || hi < -h - margin {
                 continue;
             }
-            let across = (h - lo).min(hi + h);
-            let ring = hull(self.between(cell, -h, h, basis));
-            if across > 1e-6 && !ring.is_empty() {
+            if let Some(ring) = self.before_rim(cell, basis) {
                 let near = nearest(&ring);
                 let distance = near.length();
-                if across >= self.radius - distance || (lo > -h && hi < h) {
-                    if distance <= self.radius + margin
-                        && out.rim.as_ref().is_none_or(|r| distance < r.distance)
-                    {
-                        out.rim = Some(self.rim(&ring, near, basis));
-                    }
-                    continue;
+                if distance <= self.radius + margin
+                    && out.rim.as_ref().is_none_or(|r| distance < r.distance)
+                {
+                    out.rim = Some(self.rim(&ring, near, basis));
                 }
+                continue;
             }
             let side = if h - lo <= hi + h { 1.0 } else { -1.0 };
             self.side(cell, side, margin, basis, &mut out.faces);
@@ -176,16 +201,20 @@ impl Disc {
         for p in points {
             let base = self.centre + u * p.x + v * p.y;
             // The cell's surface facing the disc there: the highest of the planes facing it.
-            let gap = (cell.faces.iter())
+            let facing = (cell.faces.iter())
                 .filter(|f| f.normal.dot(away) < -1e-9)
-                .map(|f| (f.offset - f.normal.dot(base)) / f.normal.dot(away))
-                .fold(f64::NEG_INFINITY, f64::max)
-                - h;
-            if gap.is_finite() && gap <= margin {
+                .map(|f| ((f.offset - f.normal.dot(base)) / f.normal.dot(away), f))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((up, face)) = facing else {
+                continue;
+            };
+            let gap = up - h;
+            if gap <= margin {
                 out.push(FaceTouch {
                     point: base + away * (gap + h),
                     away,
                     gap,
+                    wall: (face.normal, face.offset),
                 });
             }
         }
@@ -198,7 +227,7 @@ impl Disc {
         let basis = (into, self.axis.cross(into));
         let rings: Vec<Vec<DVec2>> = (solid.cells().iter())
             .filter(|c| self.near(c, self.radius + depth + h))
-            .map(|c| hull(self.between(c, -h, h, basis)))
+            .filter_map(|c| self.before_rim(c, basis))
             .filter(|r| r.len() > 2)
             .collect();
         let floor = (rings.iter())

@@ -88,6 +88,22 @@ fn a_disc_stands_free_in_the_slot_it_cut_and_is_held_by_its_walls() {
 }
 
 #[test]
+fn leaning_on_a_wall_is_not_running_into_it() {
+    // A slot 5 cm deep in, the plate 0.7 mm into its wall: the rim still meets the floor, not
+    // the wall's edge at the slot's mouth, and its teeth lie across the floor's width.
+    let b = slotted(0.004, 0.05);
+    let d = disc(DVec3::new(0.0, 0.01 - 0.199, 0.0012));
+    let touch = d.touch(&b, 0.01);
+    assert!((touch.rim.unwrap().distance - 0.199).abs() < 1e-9);
+    let (floor, length) = d.engaged(&b, DVec3::Y, 0.001).unwrap();
+    assert!((floor - 0.199).abs() < 1e-9 && (length - 0.10).abs() < 1e-9);
+    // Deep in the leaf of matter as thin as its kerf that is left before it, it is the leaf the
+    // rim meets, not its side.
+    let deep = disc(DVec3::new(0.0, 0.03 - 0.15, 0.0)).touch(&b, 0.01);
+    assert!((deep.rim.unwrap().distance - 0.13).abs() < 1e-9);
+}
+
+#[test]
 fn a_centre_within_matter_has_no_way_out_to_name() {
     let rim = disc(DVec3::ZERO).touch(&block(), 0.01).rim.unwrap();
     assert_eq!((rim.into, rim.distance), (DVec3::ZERO, 0.0));
@@ -104,4 +120,54 @@ fn the_teeth_lie_in_the_width_of_matter_met() {
     let d = disc(corner - into * 0.2);
     let (floor, length) = d.engaged(&block(), into, 0.001).unwrap();
     assert!((floor - 0.2).abs() < 1e-9 && (length - 0.002).abs() < 1e-9);
+}
+
+#[test]
+fn bites_in_one_plane_take_their_own_volume_and_leave_few_cells() {
+    use crate::items::ContactProfile;
+    use crate::solid::work::{Contact, KerfBite, apply_kerf};
+    let mut b = block();
+    let teeth = Contact {
+        profile: ContactProfile::Toothed {
+            kerf: 0.004,
+            pitch: 0.008,
+            length: 0.4,
+            tip_radius: 0.0,
+        },
+        hardness_pa: 7.0e9,
+        friction: 0.3,
+        aim_dir: DVec3::Y,
+        edge_dir: DVec3::X,
+        energy_j: 26.6,
+        impulse_n_s: 0.0,
+    };
+    let mut taken = 0.0;
+    for k in 0..70 {
+        let bite = KerfBite {
+            start: DVec3::new(0.0, -0.04 + 0.001 * f64::from(k), 0.0),
+            into: DVec3::Y,
+            axis: DVec3::Z,
+            depth: 0.001,
+            half_length: 0.2,
+        };
+        let out = apply_kerf(&mut b, &teeth, &bite).unwrap();
+        // 10 cm wide, 4 mm through, 1 mm deep.
+        assert!((out.removed_m3 - 4.0e-7).abs() < 1e-12, "bite {k}");
+        assert!(out.wear_m3 > 0.0);
+        taken += out.removed_m3;
+    }
+    assert!((b.mass_properties().0 / 420.0 + taken - 0.1 * 0.08 * 0.72).abs() < 1e-9);
+    assert!(b.cells().len() <= 5, "{} cells", b.cells().len());
+    let blunt = Contact {
+        profile: ContactProfile::Blunt { tip_radius: 0.02 },
+        ..teeth
+    };
+    let bite = KerfBite {
+        start: DVec3::ZERO,
+        into: DVec3::Y,
+        axis: DVec3::Z,
+        depth: 0.001,
+        half_length: 0.2,
+    };
+    assert!(apply_kerf(&mut b, &blunt, &bite).is_err());
 }
