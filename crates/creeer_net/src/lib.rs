@@ -86,4 +86,7 @@ pub use renet;
 /// (world position, surface normal, burst thermal energy J) from server strikes to clients.
 /// 67 (save v39 unchanged): `Command::Pour { target }` (tag 37) tips a held hollow vessel into
 /// a reached hollow vessel for one server-authoritative Torricelli drain pulse.
-pub const PROTOCOL_VERSION: u32 = 67;
+/// 68 (save v39 unchanged): `Carried::steadies`, what the free hand holds down while the other
+/// strikes it (its hands' byte 3 or 4, the body's or the lying thing's id after the grip;
+/// ADR-0128).
+pub const PROTOCOL_VERSION: u32 = 68;

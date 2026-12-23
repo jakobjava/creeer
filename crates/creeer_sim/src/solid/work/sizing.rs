@@ -156,18 +156,9 @@ pub(super) fn plan(
         // Saw plane contains `into` and `edge`; its normal is `across_edge`.
         let normal = across_edge;
         let bounds = solid.bounds().map_or(0.3, |(lo, hi)| (hi - lo).length());
-        // Kerf volume a stroke removes: V = E / u_saw, u_saw the workpiece law's
-        // own gross specific energy from data, cheaper when ripping along the
-        // grain by the law's rip factor.
-        let mut u_saw = law.u_saw;
-        if solid.grain.is_some_and(|g| into.dot(g).abs() > 0.7) {
-            u_saw *= law.saw_rip_factor;
-        }
-        // Tooth pitch (GS-13, research L2): coarser teeth clear more matter per joule; u_saw scales by sqrt(reference pitch / pitch) (calibration header; degenerate pitch plans blind).
-        if pitch > 0.0 && pitch.is_finite() {
-            u_saw *= (TOOTH_PITCH_REF_M / pitch).sqrt();
-        }
-        let kerf_area = (c.energy_j / u_saw.max(1.0)) / kerf.max(1e-6);
+        // Kerf volume a stroke removes: V = E / u, u the one specific energy of toothed work.
+        let u_saw = super::kerf::sawing_energy(solid, law, into, pitch);
+        let kerf_area = (c.energy_j / u_saw) / kerf.max(1e-6);
         // Characteristic side (m) of this stroke's kerf patch; no minimum.
         let reach = kerf_area.sqrt().clamp(0.0, length.min(bounds + 0.05));
         let half_line = (length * 0.45).min(bounds * 0.55).max(0.08);

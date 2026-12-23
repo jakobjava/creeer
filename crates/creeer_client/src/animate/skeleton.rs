@@ -2,6 +2,7 @@
 //! joint about its place standing, and the legs placed by two-bone inverse kinematics. A bone
 //! is the rigid motion of its segment from the model at rest to the world.
 
+use super::feet::{HEEL_EDGE, TOE_EDGE};
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -25,6 +26,30 @@ pub const ANKLE: [usize; 2] = [7, 13];
 /// A joint's turn of its segment about its place, as a rigid motion of the model at rest.
 pub fn about(at: DVec3, turn: DQuat) -> Frame64 {
     Frame64::new(at - turn * at, turn)
+}
+
+/// The turn of a trunk upright along `up`, twisted `twist` from the way `forward` (the world's).
+pub fn trunk_turn(up: DVec3, forward: DVec3, twist: f64) -> DQuat {
+    let way = DQuat::from_axis_angle(up, twist) * forward;
+    let left = up.cross(way).normalize_or(DVec3::X);
+    let axes = DMat3::from_cols(left, up, left.cross(up));
+    DQuat::from_mat3(&axes).normalize()
+}
+
+/// `q` as a turn about `along` and then a bend across it: the bend's axis (its length the angle)
+/// and the turn (rad), the bend's axis taken where the turn has carried it.
+pub(super) fn bend_and_turn(q: DQuat, along: DVec3) -> (DVec3, f64) {
+    let swing = DQuat::from_rotation_arc(along, (q * along).normalize());
+    let twist = swing.inverse() * q;
+    let about = 2.0 * creeer_math::det::atan2(twist.xyz().dot(along), twist.w);
+    let turn = if about > std::f64::consts::PI {
+        about - std::f64::consts::TAU
+    } else if about < -std::f64::consts::PI {
+        about + std::f64::consts::TAU
+    } else {
+        about
+    };
+    (twist.inverse() * swing.to_scaled_axis(), turn)
 }
 
 /// `a` after `b`: x ↦ a(b(x)).
@@ -109,8 +134,8 @@ fn leg_chain(side: usize) -> Chain {
     )
 }
 
-/// The knee's most bend (rad).
-const KNEE_MOST: f64 = 2.4;
+/// The knee's most bend, folded under the body's weight (rad: 155°; the simulated body's).
+const KNEE_MOST: f64 = 2.7;
 
 /// The knee's flexion (rad, a turn about +x, which swings a hanging shank back) that puts the
 /// ankle `reach` from the hip, for leg `side` at rest; the straightest when it reaches no
@@ -210,10 +235,17 @@ pub fn limb(
     ([upper, lower], end)
 }
 
+/// The most an ankle bends up under the body's weight, and down (rad: 44° and 57°;
+/// `anatomy.rs`); and the most the heel comes up about the sole's front edge
+/// (rad; as a foot leaves the ground: `feet.rs`).
+pub(super) const ANKLE_UP: f64 = 0.77;
+const ANKLE_DOWN: f64 = 1.0;
+const HEEL_UP: f64 = 1.4;
+
 /// A leg placed by inverse kinematics: its hip joint at `hip` (world), the knee bent about its
 /// hinge until the ankle can reach `ankle`, the leg then turned at the hip to reach it with
-/// the knee's hinge across the way the person faces (`forward`, with `up`), and the foot flat
-/// on ground of normal `ground` pointing `foot_forward` (the way this foot points, which while
+/// the knee's hinge across the way the person faces (`forward`, with `up`), and the foot's
+/// sole along `sole` on ground of normal `ground` pointing `foot_forward` (the way this foot points, which while
 /// planted is its own, not the body's: a sole grips the ground). The leg at rest gives the
 /// model at rest exactly. Returns the thigh's, shank's and foot's bones, and how far the ankle
 /// fell short.
@@ -223,7 +255,7 @@ pub fn leg(
     ankle: DVec3,
     forward: DVec3,
     up: DVec3,
-    ground: DVec3,
+    (sole, ground): (DVec3, DVec3),
     foot_forward: DVec3,
 ) -> ([Frame64; 3], f64) {
     let joints = bones::joints();
@@ -233,15 +265,61 @@ pub fn leg(
         joints[ANKLE[side]].2,
     ];
     let a = rest[2];
-    let bend = knee_for(side, (ankle - hip).length());
     let side_axis = up.cross(forward).try_normalize().unwrap_or(DVec3::X);
-    let ([thigh, shank], reached) = limb(rest, bend, (hip, ankle), side_axis, -up);
+    let shin = |ankle: DVec3| {
+        let bend = knee_for(side, (ankle - hip).length());
+        limb(rest, bend, (hip, ankle), side_axis, -up)
+    };
+    let ([mut thigh, mut shank], mut reached) = shin(ankle);
     // The foot: its up the ground's normal, its forward this foot's along the ground.
-    let n = ground.try_normalize().unwrap_or(up);
+    let n = sole.try_normalize().unwrap_or(up);
     let ahead = across(foot_forward, n, foot_forward);
-    let foot_turn = frame_turn(DVec3::Y, DVec3::Z, n, ahead);
+    let flat = frame_turn(DVec3::Y, DVec3::Z, n, ahead);
+    let mut foot_turn = flat;
+    let mut wants = ankle;
+    let tipped = |shank: &Frame64, foot: DQuat| {
+        bend_and_turn((shank.rotation.inverse() * foot).normalize(), DVec3::Y)
+            .0
+            .x
+    };
+    let bent = tipped(&shank, flat);
+    if bent < -ANKLE_UP {
+        // The shin as far over the foot as an ankle goes: the heel comes up, the foot on its
+        // toes (squatting deep, kneeling, a foot left behind in a stride).
+        // (Its toes up as it lands on its heel, they come down first.)
+        let (toe, heel) = (
+            DVec3::new(a.x, 0.0, TOE_EDGE),
+            DVec3::new(a.x, 0.0, HEEL_EDGE),
+        );
+        let raised = creeer_math::det::asin((flat * DVec3::Z).dot(ground).clamp(-1.0, 1.0));
+        let raised = raised.max(0.0);
+        let turned = |by: f64| (flat * DQuat::from_rotation_x(by)).normalize();
+        let level = turned(raised);
+        let on_heel = |turn: DQuat| ankle + flat * (heel - a) + turn * (a - heel);
+        let at = on_heel(level) + level * (toe - a);
+        let (mut lo, mut hi) = (0.0, HEEL_UP);
+        for _ in 0..10 {
+            let up = 0.5 * (lo + hi);
+            foot_turn = turned(up);
+            wants = if up < raised {
+                on_heel(foot_turn)
+            } else {
+                at + foot_turn * (a - toe)
+            };
+            ([thigh, shank], reached) = shin(wants);
+            if tipped(&shank, foot_turn) < -ANKLE_UP {
+                lo = up;
+            } else {
+                hi = up;
+            }
+        }
+    }
+    // Past that either way, the foot goes with the shin.
+    let bent = tipped(&shank, foot_turn);
+    let within = bent.clamp(-ANKLE_UP, ANKLE_DOWN);
+    foot_turn = (foot_turn * DQuat::from_rotation_x(within - bent)).normalize();
     let foot = Frame64::new(reached - foot_turn * a, foot_turn);
-    ([thigh, shank, foot], (ankle - reached).length())
+    ([thigh, shank, foot], (wants - reached).length())
 }
 
 #[cfg(test)]

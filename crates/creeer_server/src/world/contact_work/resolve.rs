@@ -19,14 +19,14 @@ use creeer_math::glam::DMat3;
 /// plain/compound solids and exactly the built member frame's own dot
 /// conversions (its section axes need not stand square to the chord).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct WorkFrame {
-    pub(super) pos: DVec3,
+pub(in crate::world) struct WorkFrame {
+    pub(in crate::world) pos: DVec3,
     mat: DMat3,
 }
 
 impl WorkFrame {
     /// A solid's frame from its world pose (origin m, turn).
-    pub(super) fn from_quat(pos: DVec3, turn: DQuat) -> Self {
+    pub(in crate::world) fn from_quat(pos: DVec3, turn: DQuat) -> Self {
         Self {
             pos,
             mat: DMat3::from_quat(turn),
@@ -35,7 +35,7 @@ impl WorkFrame {
 
     /// A built part's frame from its member basis (section y, section z,
     /// chord axis; see `building_part_solid.rs` for the local axes).
-    pub(super) fn from_axes(pos: DVec3, x: DVec3, y: DVec3, z: DVec3) -> Self {
+    pub(in crate::world) fn from_axes(pos: DVec3, x: DVec3, y: DVec3, z: DVec3) -> Self {
         Self {
             pos,
             mat: DMat3::from_cols(x, y, z),
@@ -44,27 +44,27 @@ impl WorkFrame {
 
     /// Origin and turn of this frame (a mark contact's pose: a plain
     /// solid's own pose, a built part's basis as a turn).
-    pub(super) fn pose(&self) -> (DVec3, DQuat) {
+    pub(in crate::world) fn pose(&self) -> (DVec3, DQuat) {
         (self.pos, DQuat::from_mat3(&self.mat))
     }
 
     /// A world direction in local components (dimensionless).
-    pub(super) fn local_dir(&self, w: DVec3) -> DVec3 {
+    pub(in crate::world) fn local_dir(&self, w: DVec3) -> DVec3 {
         self.mat.transpose() * w
     }
 
     /// A world point in local coordinates (m).
-    pub(super) fn local_point(&self, w: DVec3) -> DVec3 {
+    pub(in crate::world) fn local_point(&self, w: DVec3) -> DVec3 {
         self.mat.transpose() * (w - self.pos)
     }
 
     /// A local point in world coordinates (m).
-    pub(super) fn world_point(&self, l: DVec3) -> DVec3 {
+    pub(in crate::world) fn world_point(&self, l: DVec3) -> DVec3 {
         self.pos + self.mat * l
     }
 
     /// A local direction in world components (dimensionless).
-    pub(super) fn world_dir(&self, l: DVec3) -> DVec3 {
+    pub(in crate::world) fn world_dir(&self, l: DVec3) -> DVec3 {
         self.mat * l
     }
 }
@@ -374,7 +374,7 @@ fn cast_hit(
             };
             Some((hit, aim_local))
         }
-        WorkRay::Disc { centre, radius } => {
+        WorkRay::Disc { centre, radius, .. } => {
             let centre_l = frame.local_point(*centre);
             let into_l = frame.local_dir(way).normalize_or_zero();
             if into_l == DVec3::ZERO {
@@ -384,12 +384,13 @@ fn cast_hit(
                 .bounds()
                 .map_or(*radius, |(lo, hi)| (hi - lo).length());
             let reach = radius + diag;
-            let hit = solid.raycast(centre_l - into_l * reach, into_l, 2.0 * reach)?;
-            // The feed line meets the workpiece outside the disc: the
-            // blade's rim never reaches it this pass.
-            if (hit.point - centre_l).length() > radius + 1e-9 {
-                return None;
-            }
+            // The feed line meets the workpiece outside the disc, before
+            // and past its centre: the rim never reaches it this pass.
+            let reached = |hit: &SolidHit| (hit.point - centre_l).length() <= radius + 1e-9;
+            let hit = (solid.raycast(centre_l - into_l * reach, into_l, 2.0 * reach))
+                .filter(reached)
+                .or_else(|| solid.raycast(centre_l, into_l, 2.0 * reach))
+                .filter(reached)?;
             Some((hit, into_l))
         }
     }

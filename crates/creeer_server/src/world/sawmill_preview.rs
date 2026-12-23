@@ -1,15 +1,15 @@
 //! Playable G3.3 mechanical sawmill & drivetrain clearing (`creeer_client --sawmill-preview`):
 //! stages real physical matter with pack-derived densities, an anchored built timber frame
 //! carrying bearings, horizontal shafts, meshed 24T→8T wooden spur gears, a 2:1 leather belt
-//! drive, a hand crank, and a circular steel sawblade (`MechSpec::Saw`, GS-13) protruding cleanly
-//! over the split table deck (LAWS 1, 2, 6, 7).
+//! drive, a hand crank, and a circular steel sawblade (`MechSpec::Saw`, GS-13) standing out of a
+//! sloping split bed that timber slides down into it (ADR-0126; LAWS 1, 2, 6, 7).
 
 #[path = "sawmill_preview_stage.rs"]
 pub(crate) mod stage;
 
 use super::item_bodies::body_of;
 use super::*;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{MechCommand, MechSpec};
 use creeer_sim::items::{Form, Item, Piece};
 use creeer_sim::solid::FaceSurface;
@@ -17,7 +17,7 @@ use creeer_terrain::geology::deposits::tangent_frame;
 use stage::{PAD_SIZE, build_frame, density_of, frame_quat, pick_flat_patch, solid_box, tool_item};
 
 const STAND_SOUTH_M: f64 = 1.45;
-/// Finished height of the saw-table deck above the basalt pad (m).
+/// Height of the bed's surface in the blade's upper half above the basalt pad (m).
 pub const TABLE_TOP_Y: f64 = 0.90;
 /// Horizontal shaft axis height above the basalt pad (m).
 pub const SHAFT_Y: f64 = 0.80;
@@ -25,6 +25,12 @@ pub const SHAFT_Y: f64 = 0.80;
 pub const SAW_RADIUS: f64 = 0.22;
 pub const SAW_KERF: f64 = 0.004;
 pub const SAW_PITCH: f64 = 0.008;
+/// The sloping bed (ADR-0126): timber laid on it above the blade slides down into the teeth
+/// by its own weight. Steeper than sawn spruce rests on sawn spruce (friction 0.5: 27°), and
+/// its surface passes this far off the shaft's axis (m, out of the bed): the teeth meet a cant
+/// half way up its face, so its weight neither tips it over the blade nor lifts it.
+pub const BED_SLOPE_DEG: f64 = 60.0;
+pub const BED_OFF: f64 = -0.04;
 
 /// Entity ids, mechanical part ids, and local tangent frame of the staged sawmill clearing.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +73,13 @@ impl SawmillSite {
     /// Sawblade centre in world space.
     pub fn saw_centre(&self) -> DVec3 {
         self.at(0.52, SHAFT_Y, 0.08)
+    }
+    /// The point `up_slope` (m) up the bed from the blade's shaft, `above` its surface and
+    /// `along` the shaft from the blade; and the turn of a thing lying square on the bed.
+    pub fn on_bed(&self, up_slope: f64, above: f64, along: f64) -> (DVec3, DQuat) {
+        let (up_bed, out) = stage::bed_axes(self.east, self.up());
+        let at = up_bed * up_slope + out * (BED_OFF + above) + self.north * along;
+        (self.saw_centre() + at, frame_quat(up_bed, out, self.north))
     }
     /// Every unanchored raw stock piece and comparison hand tool staged at the site.
     pub fn free_items(&self) -> Vec<(&'static str, EntityId)> {

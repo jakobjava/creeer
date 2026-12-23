@@ -246,24 +246,18 @@ impl Running {
                 &planet.terrain,
                 &planet.session.connection,
             );
-            // The made tools in hands as their pieces, as the world's made things are drawn.
-            for (c, q, half, [r, g, b]) in people.draw(&drawn_people, dt, &ground, &mut self.scene)
+            people.draw_with(&drawn_people, dt, &ground, &mut self.scene, &self.meshes);
+            for p in snapshot
+                .people
+                .iter()
+                .filter(|p| hide_own && Some(p.key) == own)
             {
-                let colour = [r, g, b].map(|x| f32::from(x) / 255.0);
-                let material = creeer_render::Material::dielectric(colour, 0.85);
-                physics_view::add_box(
-                    &mut self.scene,
-                    &self.meshes,
-                    DVec3::ZERO,
-                    (c, q, half),
-                    material,
-                    None,
-                );
+                physics_view::draw_things(&mut self.scene, &self.meshes, DVec3::ZERO, &p.in_hand);
             }
+            planet.session.connection.trunk = people.own.and_then(|key| people.trunk(key));
             if people.first_person.is_some() && !hide_own && !planet.bench.is_active() {
-                let eyes = (planet.eyes).follow(self.camera.position, people.eye(), dt);
-                self.camera.position = eyes;
-                planet.session.connection.eyes = Some(eyes);
+                (planet.eyes).watch(&mut self.camera, people.steadied(), people.eye(), dt);
+                planet.session.connection.eyes = Some(self.camera.position);
             } else {
                 planet.session.connection.eyes = None;
             }

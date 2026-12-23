@@ -1,7 +1,7 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
 use crate::entity::{
-    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, SolidPiece, tenths,
+    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, SolidPiece, Steadied, tenths,
 };
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
@@ -24,10 +24,20 @@ impl Encode for Kind {
                 w.put(player);
                 w.put(look);
                 w.u8(u8::from(*fallen));
-                w.u8(carries.map_or(0, |c| 1 + u8::from(c.one_hand)));
+                w.u8(carries.map_or(0, |c| match (c.one_hand, c.steadies) {
+                    (false, _) => 1,
+                    (true, None) => 2,
+                    (true, Some(Steadied::Body(_))) => 3,
+                    (true, Some(Steadied::Lying(_))) => 4,
+                }));
                 if let Some(c) = carries {
                     w.put(&c.load);
                     Quantised::new(c.grip, GRIP_SCALE).write(w, Quantised::default());
+                    match c.steadies.filter(|_| c.one_hand) {
+                        Some(Steadied::Body(thing)) => w.put(&thing),
+                        Some(Steadied::Lying(thing)) => w.u64(thing),
+                        None => {}
+                    }
                 }
             }
             Self::Segment {
@@ -92,10 +102,15 @@ impl Decode for Kind {
                 fallen: flag(r)?,
                 carries: match r.u8()? {
                     0 => None,
-                    hands @ (1 | 2) => Some(Carried {
+                    hands @ 1..=4 => Some(Carried {
                         load: r.get()?,
                         grip: Quantised::read(r, Quantised::default())?.value(GRIP_SCALE),
-                        one_hand: hands == 2,
+                        one_hand: hands > 1,
+                        steadies: match hands {
+                            3 => Some(Steadied::Body(r.get()?)),
+                            4 => Some(Steadied::Lying(r.u64()?)),
+                            _ => None,
+                        },
                     }),
                     _ => return Err(r.error("held in neither one hand nor two")),
                 },

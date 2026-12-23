@@ -147,3 +147,33 @@ pub(crate) fn plain_paints(colour_srgb: Option<[u8; 3]>, wood: bool) -> (Materia
     };
     (bark, inner)
 }
+
+/// Whether `material` is drawn in a look of its own (`Material::look`), not as its kind is:
+/// charcoal has a wood's grain, but no pale rings on its broken faces.
+pub(crate) fn own_look(material: &str) -> bool {
+    static OWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| {
+        let table = creeer_materials::MaterialTable::from_data(&crate::content::data());
+        (table.iter().flat_map(|t| t.all()))
+            .filter(|m| m.look.is_some())
+            .map(|m| m.id.clone())
+            .collect()
+    })
+    .iter()
+    .any(|m| m == material)
+}
+
+#[cfg(test)]
+mod look_tests {
+    #[test]
+    fn charred_things_are_drawn_black_not_as_timber() {
+        let data = crate::content::data();
+        let kit = creeer_sim::items::kit::Densities::from_data(&data).expect("kits");
+        for charred in ["charcoal", "charcoal_wood", "char_cloth"] {
+            let colour = kit.colour(charred).expect("a colour");
+            assert!(colour.iter().all(|c| *c < 64), "{charred}: {colour:?}");
+            assert!(super::own_look(charred));
+        }
+        assert!(!super::own_look("spruce_c24"));
+    }
+}

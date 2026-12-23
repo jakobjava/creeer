@@ -7,7 +7,7 @@ use creeer_net::message::{AvatarInput, Command, Target};
 
 /// Strikes the chert laid at pad-local `spot` until the tinder catches: the blows it took, or
 /// what each did.
-fn blows_to_light(spot: DVec3) -> Result<usize, String> {
+fn blows_to_light(spot: DVec3, nearer: f64) -> Result<usize, String> {
     let (mut w, site, ada) = staged_forge();
     let q = frame_quat(site.east, site.up(), site.north);
     set_pose(
@@ -16,6 +16,11 @@ fn blows_to_light(spot: DVec3) -> Result<usize, String> {
         site.at(spot.x, spot.y, spot.z),
         q,
     );
+    // (`nearer` to it than the scene puts her.)
+    let at = w.pose(ada).expect("ada").0;
+    let way = (site.at(spot.x, spot.y, spot.z) - at).reject_from(site.up());
+    let turn = w.pose(ada).expect("ada").1;
+    set_pose(&mut w, ada, at + way.normalize() * nearer, turn);
     settle_player(&mut w, ada, 60);
     let aim = |w: &ServerWorld, id: EntityId| {
         w.pose(id).map(|(at, _)| Target {
@@ -70,8 +75,17 @@ fn blows_to_light(spot: DVec3) -> Result<usize, String> {
 
 #[test]
 fn chert_braced_against_the_back_wall_lights_the_tinder() {
-    // On the tinder's far edge, the hearth's back wall behind it. (Loose in the open the first
-    // blow knocks it 0.4 m away, out of the sparks' reach, as it would a real cobble.)
-    let blows = blows_to_light(DVec3::new(0.2, 0.07, 0.262));
+    // On the tinder's far edge, the hearth's back wall behind it. (Before the free hand held it
+    // down, ADR-0128, the first blow knocked it 0.4 m away in the open.)
+    let blows = blows_to_light(DVec3::new(0.2, 0.07, 0.262), 0.0);
+    assert!(blows.is_ok(), "never caught:\n{}", blows.unwrap_err());
+}
+
+#[test]
+fn chert_held_beside_the_tinder_lights_it() {
+    // In the open, nothing behind it, struck from near enough to lay a hand on it: the free hand
+    // holds it there (ADR-0128, decision 7).
+    let blows = blows_to_light(DVec3::new(0.2, 0.07, 0.10), 0.3);
+    println!("open: {blows:?}");
     assert!(blows.is_ok(), "never caught:\n{}", blows.unwrap_err());
 }

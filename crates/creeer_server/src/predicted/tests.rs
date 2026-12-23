@@ -111,7 +111,7 @@ fn the_crates_are_drawn_where_the_server_rests_them() {
 #[test]
 fn a_body_resting_on_a_structure_is_not_predicted() {
     use creeer_math::glam::DQuat;
-    use creeer_net::entity::{EntityId, Frame, Kind, Matter, Shape};
+    use creeer_net::entity::{Carried, EntityId, Frame, Kind, Look, Matter, Shape, Steadied};
     use creeer_net::quant::BodyState;
     use creeer_net::snapshot::Snapshot;
     use std::collections::BTreeMap;
@@ -136,7 +136,7 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
         };
         Kind::Body(Shape::Box(DVec3::new(0.5, 0.3, 0.315)), matter)
     };
-    let kinds = BTreeMap::from([
+    let mut kinds = BTreeMap::from([
         (EntityId(1), Kind::Structure(board)),
         (EntityId(2), weight()),
         (EntityId(3), weight()),
@@ -160,6 +160,14 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
         .map(|c| c.0)
         .collect();
     assert_eq!(chosen, [EntityId(3)]);
+    // Nor what a free hand holds down (ADR-0128).
+    let down = Some(Steadied::Body(EntityId(3)));
+    let (player, look, fallen) = ("ada".into(), Look::default(), false);
+    let carries = Some(Carried::new(EntityId(9), DVec3::ZERO, true).steadying(down));
+    #[rustfmt::skip]
+    let ada = Kind::Character { player, look, fallen, carries };
+    kinds.insert(EntityId(8), ada);
+    assert!(super::nearby::chosen(&snapshot, &kinds, &reach, &[]).is_empty());
 }
 
 /// A prediction with no bodies yet, its avatar id, and the avatar centre standing at the

@@ -11,9 +11,6 @@ pub const CRANK_PEAK_POWER: f64 = 180.0;
 /// No-load cadence ceiling for a hand crank (rad/s; ~105 rpm).
 const CRANK_MAX_OMEGA: f64 = 11.0;
 
-/// Minimum angular speed (rad/s) for a circular saw blade to work solid matter (~76 rpm).
-pub const SAW_MIN_OMEGA: f64 = 8.0;
-
 /// Human cranking torque (N·m) applied in direction `dir` (`±1.0`) on a crank of `arm_radius` (m)
 /// turning at `omega` (rad/s): Hill-like decline to zero at [`CRANK_MAX_OMEGA`], capped by
 /// [`CRANK_PEAK_POWER`].
@@ -113,8 +110,30 @@ pub fn winch_rope_force(
     (tension, force_on_load, torque_on_drum)
 }
 
-/// Computes external torques (cranks, blades, winch rope tension, cam lift, saw drag) and
-/// emits reactions, cam drop impulses, and saw cuts into `out`.
+/// The work each blade did this step on what presses on it, at the speeds just solved
+/// (none on an island whose frame is away).
+pub(super) fn saw_hits(
+    parts: &std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
+    ctx: &super::types::StepContext,
+    frozen: &std::collections::BTreeSet<super::types::MechId>,
+) -> Vec<super::types::SawHit> {
+    (ctx.saw_drag.iter())
+        .filter_map(|d| {
+            let p = parts.get(&d.saw_id)?;
+            let power_w = d.torque * p.speed.abs();
+            (power_w > 0.0 && !frozen.contains(&p.axle.unwrap_or(p.id))).then_some(
+                super::types::SawHit {
+                    saw_id: d.saw_id,
+                    entity: d.entity,
+                    power_w,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Computes external torques (cranks, blades, winch rope tension, cam lift, blade drag) and
+/// emits reactions and cam drop impulses into `out`.
 #[allow(clippy::too_many_arguments)] // one gather needs all of the step's state
 pub(super) fn gather_work(
     parts: &mut std::collections::BTreeMap<super::types::MechId, super::types::MechPart>,
@@ -126,7 +145,7 @@ pub(super) fn gather_work(
     axle_brake_cap: &mut std::collections::BTreeMap<super::types::MechId, f64>,
     out: &mut super::types::StepOutput,
 ) {
-    use super::types::{CamStrike, MechKind, MechReaction, MountHost, RotorGeom, SawHit};
+    use super::types::{CamStrike, MechKind, MechReaction, MountHost, RotorGeom};
     // Gravity is a field: each part works in the sample taken at its own
     // pose when the provider gave one (audit m5), else the context default.
     let gravity_for = |id: super::types::MechId| {
@@ -346,29 +365,15 @@ pub(super) fn gather_work(
                     });
                 }
             }
-            MechKind::Saw { radius, .. } => {
-                if p.speed.abs() < SAW_MIN_OMEGA {
-                    continue;
-                }
-                for b in &ctx.bodies {
-                    if !b.workable {
-                        continue;
-                    }
-                    let off = b.position - p.world_pos;
-                    let axial = off.dot(p.world_axis).abs();
-                    let radial = (off - p.world_axis * off.dot(p.world_axis)).length();
-                    if axial <= 0.08 + b.radius * 0.4 && radial <= radius + b.radius {
-                        // Resisting torque (N·m) on the axle; its shaft power
-                        // `|ω·τ|` (W) is the cutting energy this tick's contact
-                        // can deliver, carried to the server on the hit.
-                        let resist = -p.speed.signum() * 14.0 * radius;
-                        *axle_load.entry(axle_id).or_default() += resist;
-                        out.saw_hits.push(SawHit {
-                            saw_id: id,
-                            entity: b.entity,
-                            power_w: (p.speed * resist).abs(),
-                        });
-                    }
+            // What presses on a blade drags on its shaft as dry friction, solved with the
+            // train: it stops the shaft where it holds more than the train gives.
+            MechKind::Saw { .. } => {
+                let drag: f64 = (ctx.saw_drag.iter())
+                    .filter(|d| d.saw_id == id)
+                    .map(|d| d.torque.max(0.0))
+                    .sum();
+                if drag > 0.0 {
+                    *axle_brake_cap.entry(axle_id).or_default() += drag;
                 }
             }
             // A crank pin is geometry on its shaft; a slider's guide friction

@@ -63,6 +63,9 @@ pub(crate) struct Steered {
     probe: Probe,
     probe_kind: Option<creeer_net::entity::Kind>,
     probe_one_hand: bool,
+    /// The steering of what was last let go: drawn on by it until the server's own letting go
+    /// is what is shown (`steered/drawn.rs`).
+    let_go: Option<Box<Steered>>,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
 }
@@ -264,9 +267,12 @@ impl Connection {
         let live = self.steered.live_hold;
         if load != self.steered.load {
             // Taken anew (or let go): the law starts afresh.
+            let mut was = std::mem::take(&mut self.steered);
+            was.let_go = None;
             self.steered = Steered {
                 load,
                 live_hold: live,
+                let_go: was.load.is_some().then(|| Box::new(was)),
                 ..Steered::default()
             };
         }

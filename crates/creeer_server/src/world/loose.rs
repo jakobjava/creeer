@@ -20,8 +20,15 @@ impl ServerWorld {
                 .as_ref()?
                 .token_colour("timber_weathered");
         }
-        let head = self.items.bodies.get(&id)?.head()?;
-        self.items.densities.as_ref()?.colour(&head.material)
+        let item = self.items.bodies.get(&id)?;
+        let material = match item {
+            // A heap in the colour of what there is most of in it.
+            Item::Bulk(heap) => (heap.composition.iter())
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(name, _)| name)?,
+            _ => &item.head()?.material,
+        };
+        self.items.densities.as_ref()?.colour(material)
     }
 
     /// What was picked up, in order: every client has the first `told` already.
@@ -69,6 +76,7 @@ impl ServerWorld {
         let up = centre.normalize();
         let top = (turn.conjugate() * up).abs().dot(super::laid::half(&item));
         self.begin_swing(by, ready, super::strikes::Aim::Lying(id), centre + up * top);
+        self.going_to_steady(by, id, centre, super::laid::half(&item).length());
         Ok(())
     }
 

@@ -90,6 +90,18 @@ impl Strut {
         (point(Some(self.a), self.at_a) - point(self.b, self.at_b)).dot(self.direction)
     }
 
+    /// The velocity of A's point over B's, as `world`'s bodies move (m/s).
+    pub fn over(&self, world: &World) -> DVec3 {
+        let velocity = |side: Option<(usize, NodeId)>, at: DVec3| match side {
+            Some((b, n)) => {
+                let s = &world.bodies[b].structure;
+                s.velocity[n] + s.angular_velocity[n].cross(s.orientation[n] * at)
+            }
+            None => DVec3::ZERO,
+        };
+        velocity(Some(self.a), self.at_a) - velocity(self.b, self.at_b)
+    }
+
     /// Its force at length `d` closing at `closing` (m/s: the rate its length shrinks), as
     /// its law gives it (N).
     pub fn force(&self, d: f64, closing: f64) -> f64 {
@@ -125,16 +137,9 @@ impl World {
     /// against it (N). (A body's velocity change in the step less its gravity and loads is
     /// then what struck it.)
     pub fn strut_pushes(&self) -> Vec<(usize, NodeId, DVec3)> {
-        let velocity = |side: Option<(usize, NodeId)>, at: DVec3| match side {
-            Some((b, n)) => {
-                let s = &self.bodies[b].structure;
-                s.velocity[n] + s.angular_velocity[n].cross(s.orientation[n] * at)
-            }
-            None => DVec3::ZERO,
-        };
         let mut out = Vec::new();
         for s in &self.struts {
-            let over = velocity(Some(s.a), s.at_a) - velocity(s.b, s.at_b);
+            let over = s.over(self);
             let apart = over.dot(s.direction);
             let mut push = s.direction * s.force(s.length(self), -apart);
             if let Some(walk) = &s.walk {

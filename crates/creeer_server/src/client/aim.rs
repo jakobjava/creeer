@@ -3,6 +3,9 @@
 //! judge a reach for it as the player saw it (`world/reach.rs`). Bodies predicted with the
 //! avatar are drawn at the avatar's own tick, the others a little in the past.
 
+#[path = "aim_hull.rs"]
+mod aim_hull;
+
 use super::Connection;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{EntityId, Kind, Shape as NetShape, SolidEntity};

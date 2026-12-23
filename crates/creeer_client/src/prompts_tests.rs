@@ -160,7 +160,10 @@ fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_cros
             Action::Fine
         ]
     );
-    assert_eq!(p.hands[0].verb, "Put down");
+    assert_eq!(
+        p.hands[0].verb,
+        "Put down where you aim (hold: keep aiming)"
+    );
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! own (G2.11, A4; ADR-0042): first person at the eyes (the head's when down), third person on a
 //! boom behind them that is pulled in before anything between.
 
+use crate::fly_camera::MAX_PITCH;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 use creeer_render::Camera;
@@ -97,7 +98,14 @@ pub fn eye(centre: DVec3, up: DVec3) -> DVec3 {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Eyes {
     off: DVec3,
+    /// What they stay on as the head goes down to it and back up (`watch`).
+    watched: Option<DVec3>,
 }
+
+/// Looking further than this from what the free hand steadies (rad), the eyes do not follow it.
+const WATCHES: f64 = 0.6;
+/// The head as good as still (m a second): it is up again.
+const STILL_HEAD: f64 = 0.01;
 
 /// How fast the first-person eyes follow the drawn head (s, a time constant).
 const EYES_FOLLOW: f64 = 0.08;
@@ -120,6 +128,43 @@ impl Eyes {
             .map_or(DVec3::ZERO, |o| o.clamp_length_max(STOOPS));
         self.off += (off - self.off) * (1.0 - det::exp(-dt / EYES_FOLLOW));
         standing + self.off
+    }
+
+    /// `camera`, at the standing eyes, moved to where the drawn head's are ([`Self::follow`]);
+    /// and turned as it moves so that what the free hand steadies (`thing`) stays where it is in
+    /// the view, if the player looks at it: the eyes stay on what a person works at as the head
+    /// moves (the vestibulo-ocular reflex), so the crosshair stays on a stone struck from a
+    /// crouch, blow after blow (ADR-0128, decision 7). The mouse turns the view as ever.
+    pub fn watch(
+        &mut self,
+        camera: &mut Camera,
+        thing: Option<DVec3>,
+        drawn: Option<DVec3>,
+        dt: f64,
+    ) {
+        let (standing, was) = (camera.position, self.off);
+        camera.position = self.follow(standing, drawn, dt);
+        if thing.is_some() {
+            self.watched = thing;
+        }
+        let Some(at) = self.watched else {
+            return;
+        };
+        let (from, to) = (at - standing - was, at - camera.position);
+        if from.angle_between(camera.forward()) < WATCHES && to.length() > 0.1 {
+            let angles = |v: DVec3| {
+                let v = camera.frame.inverse() * v.normalize();
+                (det::atan2(-v.x, -v.z), det::asin(v.y.clamp(-1.0, 1.0)))
+            };
+            let ((y0, p0), (y1, p1)) = (angles(from), angles(to));
+            let turn = std::f64::consts::TAU;
+            let yaw = (y1 - y0 + 0.5 * turn).rem_euclid(turn) - 0.5 * turn;
+            camera.yaw += yaw;
+            camera.pitch = (camera.pitch + p1 - p0).clamp(-MAX_PITCH, MAX_PITCH);
+        }
+        if thing.is_none() && (self.off - was).length() < STILL_HEAD * dt {
+            self.watched = None;
+        }
     }
 }
 
@@ -293,6 +338,39 @@ mod tests {
 
     /// Against something at the eyes' back the camera comes to the eyes, and the own body is not
     /// drawn (the camera would be inside it).
+    #[test]
+    fn the_eyes_stay_on_what_the_free_hand_steadies() {
+        // A stone 0.6 m on, looked at from standing; down to it and up again.
+        let standing = DVec3::new(0.0, 1.65, 0.0);
+        let stone = DVec3::new(0.0, 0.05, -0.6);
+        let crouched = DVec3::new(0.03, 0.75, -0.42);
+        let mut eyes = Eyes::default();
+        let mut camera = Camera::new(standing);
+        let d = (stone - standing).normalize();
+        camera.pitch = det::asin(d.y);
+        let before = (camera.yaw, camera.pitch);
+        let off = |down: bool, eyes: &mut Eyes, camera: &mut Camera| {
+            camera.position = standing;
+            let drawn = if down { crouched } else { standing };
+            eyes.watch(camera, down.then_some(stone), Some(drawn), 1.0 / 144.0);
+            camera.forward().angle_between(stone - camera.position)
+        };
+        for k in 0..288 {
+            let o = off(true, &mut eyes, &mut camera);
+            assert!(o < 0.01, "frame {k}: {o} rad off the stone");
+        }
+        assert!((camera.position - crouched).length() < 0.01);
+        for _ in 0..288 {
+            off(false, &mut eyes, &mut camera);
+        }
+        assert!((camera.yaw - before.0).abs() < 0.01 && (camera.pitch - before.1).abs() < 0.01);
+        assert_eq!(eyes.watched, None, "let go of, standing");
+        // Looking elsewhere, the view stays the mouse's.
+        camera.pitch = 0.2;
+        off(true, &mut eyes, &mut camera);
+        assert!((camera.pitch - 0.2).abs() < 1e-12);
+    }
+
     #[test]
     fn blocked_at_the_eyes_the_own_body_is_hidden() {
         let mut boom = Boom::default();

@@ -21,14 +21,16 @@ use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
-use creeer_sim::solid::work::Contact;
+use creeer_sim::solid::work::{Contact, KerfBite};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
 mod entity;
+mod frames;
 mod lay;
 mod mark;
 mod print_sheet;
 mod resolve;
 mod shed;
+pub(super) use resolve::WorkFrame;
 use resolve::{Resolved, Struck};
 
 /// What one handler pass did: the volume removed (m³, for the blow's
@@ -55,7 +57,12 @@ pub(super) struct WorkDone {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum WorkRay {
     Past,
-    Disc { centre: DVec3, radius: f64 },
+    /// `bite`: the band of kerf (world) the disc's work has paid for (ADR-0126).
+    Disc {
+        centre: DVec3,
+        radius: f64,
+        bite: KerfBite,
+    },
 }
 
 /// Where the handler lays what a contact removed. `Hand` is the hand path's

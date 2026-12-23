@@ -168,8 +168,13 @@ fn build_snapshot(c: &Connection, poses: &BTreeMap<EntityId, Pose>, out: &mut Ph
                         swing: c.swinging(*id),
                         captured: c.captured_swing(*id),
                         swing_pitch,
+                        swing_aim: c.swing_aims.get(id).map(|a| a.point),
+                        in_hand: Vec::new(),
                         holding: (carries.filter(|_| made.is_none())) // G2.10
                             .and_then(|h| crate::held_load::load(&h, &c.kinds, poses)),
+                        steadying: carries.and_then(|h| {
+                            crate::held_load::steadied(h.steadies?, &c.kinds, poses) // (or lying)
+                        }),
                         made,
                     });
                 }
@@ -223,6 +228,7 @@ fn build_snapshot(c: &Connection, poses: &BTreeMap<EntityId, Pose>, out: &mut Ph
             }
         }
     }
+    crate::people_held::take(&mut out.people, &mut out.things);
     let asleep = c
         .receiver()
         .newest()

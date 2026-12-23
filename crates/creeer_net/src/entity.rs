@@ -162,6 +162,14 @@ pub struct SolidPiece {
 /// [`crate::message::OFFSET_SCALE`]).
 pub const GRIP_SCALE: f64 = crate::message::OFFSET_SCALE;
 
+/// What a free hand holds down: a body, or (its hand on the way, the first blow yet to fall) what
+/// lies there as scenery, by its id (`Command::StrikeLoose`'s).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steadied {
+    Body(EntityId),
+    Lying(u64),
+}
+
 /// What a character's hands hold (G1.4f; G2.10, ADR-0036): the thing, the point they hold it
 /// at (in the frame the thing is drawn in, its node 0's, to [`GRIP_SCALE`]; told anew as it
 /// moves along a pole hand over hand: `creeer_server`'s `grip_told.rs`), and whether in one
@@ -171,6 +179,8 @@ pub struct Carried {
     pub load: EntityId,
     pub grip: DVec3,
     pub one_hand: bool,
+    /// What the free hand holds down while the other strikes it (ADR-0128; in one hand only).
+    pub steadies: Option<Steadied>,
 }
 
 impl Carried {
@@ -181,6 +191,16 @@ impl Carried {
             load,
             grip: Quantised::new(grip, GRIP_SCALE).value(GRIP_SCALE),
             one_hand,
+            steadies: None,
+        }
+    }
+
+    /// The same, the free hand on `thing` (none while both hold the load).
+    #[must_use]
+    pub fn steadying(self, thing: Option<Steadied>) -> Self {
+        Self {
+            steadies: thing.filter(|_| self.one_hand),
+            ..self
         }
     }
 }

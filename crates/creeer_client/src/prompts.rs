@@ -138,10 +138,10 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Brace, "Unbrace (move again)");
             add(Action::Take, "Put down");
         } else {
-            add(Action::Take, "Put down");
+            add(Action::Take, "Put down where you aim (hold: keep aiming)");
         }
         if seen.holding && !seen.braced {
-            add(Action::Slide, "Closer / farther");
+            add(Action::Slide, "Hold out / draw in");
             add(Action::Turn, "Turn (hold + mouse; wheel rolls)");
             add(Action::StandOrLay, "Stand up or lay down");
             // (A squared part lies two ways: flat or on edge. A round one rolls alike.)

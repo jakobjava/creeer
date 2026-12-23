@@ -1,9 +1,8 @@
 //! The powered disc's energy budget (W3-6 T3) and its near miss: a geared
 //! blade at about 60 rad/s removes only what each tick's shaft power pays
-//! for, sized by the sizing patch (`reach` deep along the feed, the rod's
-//! chord across, the blade's kerf through), however fast the work is fed.
+//! for, however hard the work is pressed on it (ADR-0126).
 
-use super::mech_saw_tests::{dust_mass, mount_blade, rod_world, set_velocity};
+use super::mech_saw_tests::{dust_mass, let_down, mount_blade, rod_world, set_velocity};
 use super::trees_tests::{axehand, put, stand, strike_until, tree_is_down, wait};
 use super::{DT, ServerWorld};
 use creeer_math::glam::DVec3;
@@ -98,108 +97,77 @@ fn blade_speed(w: &ServerWorld, saw_id: u32) -> f64 {
 
 #[test]
 fn disc_removes_only_what_its_power_pays_for() {
-    // One geared fixture run: spin the blade up stationary against the
-    // raised rod, then feed at `feed` (m/s) for at most `ticks`, totalling
-    // the shaft energy carried into each tick (`|omega|*14*R*DT`, tau from
-    // the sim's resisting torque) and the energy-sized patch bound
-    // `reach * chord * kerf` per tick, `reach = sqrt(E/(u_law*kerf))` from
-    // the workpiece law read here. Returns (severed, energy J, removed m3,
-    // patch bound m3).
-    fn run(feed: f64, ticks: usize) -> (bool, f64, f64, f64) {
+    // One geared run: the blade spun up under the rod held clear of it, then the rod let down
+    // on it with `press` (N) for at most `ticks`. Returns (severed, the work the hand put in
+    // (J), the work the kerf's volume takes at the law's specific energy (J), the blade's
+    // speed at the end).
+    fn run(press: f64, ticks: usize) -> (bool, f64, f64, f64) {
         let (mut w, id, centre, up, north, _) = rod_world(0.9);
-        let rho = w
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.of("spruce_green"))
-            .unwrap_or(550.0);
-        let u_law = w
-            .items
-            .densities
-            .as_ref()
-            .and_then(|d| d.law("spruce_green"))
-            .expect("spruce law")
-            .u_saw;
+        let d = w.items.densities.as_ref().expect("packs");
+        let rho = d.of("spruce_green").expect("density");
+        let u_law = d.law("spruce_green").expect("spruce law").u_saw;
         let (saw_id, crank) = mount_geared_saw(&mut w, centre, north, up);
         let ada = w.avatar_of("ada");
         w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
             .unwrap();
-        let base = centre + up * 0.20;
-        let set_centre = |w: &mut ServerWorld, at: DVec3| {
-            let i = w.index(id).unwrap();
-            w.world.bodies[i].structure.position[0] = at;
+        let base = centre + up * (BLADE_R + ROD_R + 0.01);
+        let hand = |w: &ServerWorld| {
+            let speed = blade_speed(w, crank).abs();
+            creeer_sim::mech_world::crank_torque(0.30, speed, 1.0) * speed * DT
         };
-        set_centre(&mut w, base);
+        let mut energy = 0.0;
         for _ in 0..360 {
             // Held on the feed line (the bench's rollers), carried at rest.
-            set_centre(&mut w, base);
+            let i = w.index(id).unwrap();
+            w.world.bodies[i].structure.position[0] = base;
             set_velocity(&mut w, id, DVec3::ZERO);
             w.step();
+            energy += hand(&w);
         }
         let omega = blade_speed(&w, saw_id).abs();
-        // The 6:1 mesh settles the crank at ~4.9 rad/s (its Hill torque
-        // against the reflected blade load in the island solver), so the
-        // blade carries ~29 rad/s — well past a direct crank's ~10. The
-        // budget below reads the measured speed each tick either way.
-        assert!(
-            omega > 25.0,
-            "geared blade spins past 25 rad/s: saw {omega}, crank {}",
-            blade_speed(&w, crank).abs()
-        );
-        let (mut energy, mut bound, mut fed) = (0.0, 0.0, 0.0);
+        assert!(omega > 25.0, "geared blade spins past 25 rad/s: {omega}");
         let mut severed = false;
         for _ in 0..ticks {
-            // The speed carried into this tick is the speed the sim's
-            // gather reads, so this is the tick's delivered energy. The
-            // rod is held on the feed line and carried at `feed` (m/s)
-            // into the tick, as a bench's rollers carry it.
-            let e = blade_speed(&w, saw_id).abs() * 14.0 * BLADE_R * DT;
-            fed += feed * DT;
-            set_centre(&mut w, base - up * fed);
-            set_velocity(&mut w, id, -up * feed);
-            w.step();
-            energy += e;
-            bound += (e / (u_law * KERF)).sqrt() * (2.0 * ROD_R) * KERF;
+            // (The hand's torque falls with speed: the greater of its work at the speeds
+            // before and after bounds the tick's within the speed's change.)
+            let before = hand(&w);
+            let_down(&mut w, id, up, press);
+            energy += before.max(hand(&w));
             if w.solids.bodies.len() >= 2 {
                 severed = true;
                 break;
             }
         }
         let removed = dust_mass(&w, "spruce_green").0 / rho;
-        (severed, energy, removed, bound)
+        (
+            severed,
+            energy,
+            removed * u_law,
+            blade_speed(&w, saw_id).abs(),
+        )
     }
 
-    // Slow feed (0.05 m/s): fed at disc energy the rod severs, and every
-    // cubic metre removed was inside a tick's energy-sized patch. The implied
-    // specific energy is far below the law's `u_saw`: the patch is a strip
-    // `reach` deep by the blade's length along the edge, not the `reach`
-    // square the hand-saw sizing budgets, and at this feed most of each
-    // tick's patch re-cuts the open groove. What power pays for bounds the
-    // advance (`reach`/tick) and the volume, never the implied `E/V`.
-    let (severed, energy, removed, bound) = run(0.05, 300);
-    assert!(severed, "slow-fed rod severs at disc energy");
+    // Pressed as the train can bear, the rod severs, and the kerf's every joule was the hand's.
+    let (severed, energy, spent, _) = run(60.0, 12_000);
+    println!("60 N: {energy:.0} J in, {spent:.0} J of kerf");
+    assert!(severed, "the rod severs");
+    assert!(spent <= energy, "no free kerf: {spent} J out of {energy} J");
     assert!(
-        removed <= bound * 1.000_001,
-        "no free material: removed {removed:.3e} m3 beyond energy patches {bound:.3e} m3"
+        spent > 0.4 * energy,
+        "most of the hand's work is in the kerf: {spent} J of {energy} J"
     );
-    let implied_u = energy / removed;
+    // The whole section went, a kerf wide.
+    let section = std::f64::consts::PI * ROD_R * ROD_R * KERF * 60.0e6;
     assert!(
-        (0.5e6..170e6).contains(&implied_u),
-        "implied specific energy {implied_u:.3e} J/m3 in the power-saw band \
-         (hand gross 40-150, power circular saw 5-35 MJ/m3; patch strip, above)"
+        (0.8..1.2).contains(&(spent / section)),
+        "{spent} J of {section}"
     );
 
-    // Fast feed (0.5 m/s): presentation cannot free material beyond the
-    // ticks' patches either. (Severing itself is not the energy fact here:
-    // measured, the shared commit path splits the rod at the groove within
-    // the first ticks at both feeds — bond split, not a full-depth kerf —
-    // so what disc energy bounds is the volume removed, asserted below.)
-    let (_severed, _energy, removed, bound) = run(0.5, 30);
-    assert!(removed > 0.0, "the blade is cutting while fed fast");
-    assert!(
-        removed <= bound * 1.000_001,
-        "fast feed frees no material: removed {removed:.3e} m3 beyond {bound:.3e} m3"
-    );
+    // Pressed far beyond it, the blade stops and takes hardly more than it was turning with.
+    let (severed, energy, spent, speed) = run(2000.0, 600);
+    println!("2 kN: {energy:.0} J in, {spent:.0} J of kerf, {speed:.2} rad/s");
+    assert!(!severed && speed < 0.5, "jammed, at {speed} rad/s");
+    assert!(spent <= energy, "no free kerf: {spent} J out of {energy} J");
 }
 
 #[test]
@@ -308,8 +276,7 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
             .sum::<f64>()
     };
     // A cranked blade at the trunk, spun up, then the trunk fed down
-    // through it on the bench (nodes carried rigidly, as the built-board
-    // bench carries its board).
+    // on it on the bench's guides.
     let (_, crank) = mount_blade(&mut w, pos, DVec3::X, 0.3, 0.004);
     // Hands on the crank (mech #7): the felled trunk came to rest beyond
     // reach of where she stood to fell it, and a crank engagement by a
@@ -324,38 +291,24 @@ fn a_spinning_disc_cuts_a_part_still_carrying_its_crown() {
     put(&mut w, ada, crank_pos);
     w.apply_mech(&MechCommand::Crank { crank, dir: 1 }, Some(ada))
         .unwrap();
-    let nodes0: Vec<DVec3> = w.world.bodies[w.index(id).unwrap()]
-        .structure
-        .position
-        .clone();
-    let carry = |w: &mut ServerWorld, fed: f64, vel: f64| {
-        let Some(i) = w.index(id) else { return };
-        let body = &mut w.world.bodies[i];
-        for (p, p0) in body.structure.position.iter_mut().zip(&nodes0) {
-            *p = *p0 + up * (0.30 - fed);
-        }
-        for v in &mut body.structure.velocity {
-            *v = -up * vel;
-        }
-        body.solver.reset_history(&body.structure);
-    };
+    let clear = pos + up * 0.60;
     for _ in 0..60 {
-        carry(&mut w, 0.0, 0.0);
+        let i = w.index(id).unwrap();
+        w.world.bodies[i].structure.position[0] = clear;
+        set_velocity(&mut w, id, DVec3::ZERO);
         w.step();
     }
     let before = apart(&w) + laid(&w);
-    let mut fed = 0.0;
-    for _ in 0..240 {
-        fed += 0.05 * DT;
-        carry(&mut w, fed, 0.05);
-        w.step();
-        if w.index(id).is_none() {
+    let lying = laid(&w);
+    for _ in 0..3600 {
+        let_down(&mut w, id, up, 60.0);
+        if w.index(id).is_none() || laid(&w) > lying + 0.01 {
             break;
         }
     }
     let laid_after = laid(&w);
     assert!(
-        laid_after > 0.0,
+        laid_after > lying,
         "the spinning disc removed matter fed from the crowned stem"
     );
     for branch in &branches {

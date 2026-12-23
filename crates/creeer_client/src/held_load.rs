@@ -8,7 +8,7 @@ use crate::physics_sandbox::PhysicsSnapshot;
 use crate::planet_view::PlanetView;
 use creeer_math::Frame64;
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{Carried, EntityId, Kind, Shape};
+use creeer_net::entity::{Carried, EntityId, Kind, Shape, Steadied};
 use creeer_net::interp::Pose;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -31,6 +31,22 @@ pub fn load(
         one_hand: carried.one_hand,
         points,
         ball,
+    })
+}
+
+/// The body a free hand steadies, held about its middle (as [`load`]).
+pub fn steadied(
+    thing: Steadied,
+    kinds: &BTreeMap<EntityId, Kind>,
+    poses: &BTreeMap<EntityId, Pose>,
+) -> Option<Load> {
+    let Steadied::Body(id) = thing else {
+        return None; // What lies there: `steady_lying`.
+    };
+    let load = load(&Carried::new(id, DVec3::ZERO, true), kinds, poses)?;
+    Some(Load {
+        grip: load.centre,
+        ..load
     })
 }
 
@@ -295,6 +311,36 @@ fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
         points: std::sync::Arc::default(),
         ball: None,
     })
+}
+
+/// The people's free hands on their way to what lies there and is about to be struck: the
+/// ellipsoid it is drawn as.
+pub fn steady_lying(view: &PlanetView, out: &mut PhysicsSnapshot) {
+    for person in &mut out.people {
+        let told = view.session.connection.kinds.get(&EntityId(person.key));
+        let Some(Kind::Character {
+            carries: Some(carried),
+            ..
+        }) = told
+        else {
+            continue;
+        };
+        let Some(Steadied::Lying(id)) = carried.steadies else {
+            continue;
+        };
+        person.steadying = loose_load(view, id).map(|load| Load {
+            points: (0..48)
+                .map(|k| {
+                    let y = 1.0 - 2.0 * (f64::from(k) + 0.5) / 48.0;
+                    let (s, c) = creeer_math::det::sin_cos(2.399_963 * f64::from(k));
+                    let flat = (1.0 - y * y).sqrt();
+                    load.half * DVec3::new(c * flat, y, s * flat)
+                })
+                .collect(),
+            one_hand: true,
+            ..load
+        });
+    }
 }
 
 /// The player's own hands reaching for a thing just grabbed, before the server has told

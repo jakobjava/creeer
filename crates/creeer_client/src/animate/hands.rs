@@ -31,10 +31,6 @@ const MOST: [f64; 3] = [1.75, 1.9, 1.4];
 const FINGER: f64 = 0.011;
 /// The steps a hand closes in (each joint bends at most a 400th of its range a step).
 const CLOSING: u16 = 400;
-/// The most the thumb's joints bend closing over a handle (rad): its base as modelled (turned,
-/// it tore the skin at the thumb's root), its knuckle and last joint kept to a natural smooth arc
-/// so the gloved thumb never kinks backward or pierces the handle.
-const THUMB_MOST: [f64; 3] = [0.0, 0.72, 0.78];
 /// The last bone's length, over the middle one's: its tip lies past its head by this share
 /// of the middle bone (Hamilton and Dunsmuir: the middle joint to the last 1.3 times the last
 /// to the tip).
@@ -56,6 +52,7 @@ struct Digit {
 struct Hand {
     segment: usize,
     digits: [Digit; 5],
+    thumb: thumb::Thumb,
     palm: DVec3,
     across: DVec3,
     knuckles: DVec3,
@@ -64,8 +61,33 @@ struct Hand {
     wrist: DVec3,
 }
 
-/// Each digit's bends, from the thumb, from the hand out (rad).
-type Bends = [[f64; 3]; 5];
+/// A hand's bends (rad): each finger's joints from the hand out, from the index; the thumb's
+/// base, spread out before the palm and brought across it (`hands_thumb.rs`), and its joints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bends {
+    fingers: [[f64; 3]; 4],
+    base: [f64; 2],
+    thumb: [f64; 2],
+}
+
+impl Bends {
+    /// Every joint straight.
+    const OPEN: Self = Self {
+        fingers: [[0.0; 3]; 4],
+        base: [0.0; 2],
+        thumb: [0.0; 2],
+    };
+
+    /// Relaxed, as measured.
+    fn relaxed() -> Self {
+        let r = RELAXED.map(|d| d.map(f64::to_radians));
+        Self {
+            fingers: [r[1], r[2], r[3], r[4]],
+            base: [0.0; 2],
+            thumb: [r[0][1], r[0][2]],
+        }
+    }
+}
 
 /// How a hand is held.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,9 +98,8 @@ pub enum Hold {
     Open,
     /// Closed on a handle of this radius (m) across the palm.
     Grip(f64),
-    /// Closed under an edge across the palm's end (G2.10: a box held by its sides, the fingers
-    /// under its bottom): the palm on one face, the fingers bent until they meet the face beyond.
-    Edge,
+    /// Closed on the surface of what it holds (`hands_fit.rs`): each digit's bends.
+    Fitted(Bends),
 }
 
 /// Both hands' digits at rest, from the model's bones.
@@ -117,13 +138,8 @@ impl Hands {
             let digits = std::array::from_fn(|k| {
                 let h = heads[k];
                 let [d0, d1] = along(&h);
-                // The thumb bends across the palm towards the index; the fingers into the palm.
-                let towards = if k == 0 {
-                    let to = heads[1][0] - h[1];
-                    (to - d1 * to.dot(d1)).normalize()
-                } else {
-                    palm
-                };
+                // The fingers bend into the palm (the thumb: `hands_thumb.rs`).
+                let towards = palm;
                 let flat = |d: DVec3| (d - palm * d.dot(palm)).normalize();
                 let together = if k == 0 {
                     DQuat::IDENTITY
@@ -143,6 +159,7 @@ impl Hands {
             Some(Hand {
                 segment,
                 digits,
+                thumb: thumb::Thumb::new(heads[0], palm, across),
                 palm,
                 across,
                 knuckles,
@@ -163,12 +180,14 @@ impl Hands {
         for (side, (hand, hold)) in self.hands.iter().zip(hold).enumerate() {
             let base = segments[hand.segment];
             let bends = match hold {
-                Hold::Relaxed => RELAXED.map(|d| d.map(f64::to_radians)),
-                Hold::Open => [[0.0; 3]; 5],
+                Hold::Relaxed => Bends::relaxed(),
+                Hold::Open => Bends::OPEN,
                 Hold::Grip(radius) => self.gripping(side, radius),
-                Hold::Edge => self.under_edge(side),
+                Hold::Fitted(bends) => bends,
             };
-            for (digit, bends) in hand.digits.iter().zip(bends) {
+            let thumb = hand.thumb.turns(bends.base, bends.thumb);
+            out.extend(hand.digits[0].turned(base, thumb));
+            for (digit, bends) in hand.digits[1..].iter().zip(bends.fingers) {
                 out.extend(digit.bones(base, bends));
             }
         }
@@ -191,17 +210,14 @@ impl Hands {
     /// Hand `side`'s bends gripping a handle of `radius` (m).
     fn gripping(&self, side: usize, radius: f64) -> Bends {
         self.cached(side, radius.to_bits(), |hand| {
-            std::array::from_fn(|k| {
-                if k == 0 {
-                    hand.thumb_over(radius)
-                } else {
-                    hand.wrapped(k, radius)
-                }
-            })
+            let fingers = [1, 2, 3, 4].map(|k| hand.wrapped(k, radius));
+            let (centre, along) = (hand.handle(radius), hand.across);
+            let apart = |p: DVec3| (p - centre).reject_from(along).length() - radius;
+            Bends::new(fingers, hand.thumb_on(&apart, &hand.laid(&fingers)))
         })
     }
 
-    /// Hand `side`'s bends held as `key` says (a handle's radius's bits; `rest::EDGE`), worked
+    /// Hand `side`'s bends held as `key` says (a handle's radius's bits), worked
     /// out by `close` once (the closing takes a few hundred steps a finger).
     fn cached(&self, side: usize, key: u64, close: impl Fn(&Hand) -> Bends) -> Bends {
         let key = (side, key);
@@ -223,12 +239,16 @@ impl Digit {
 
     /// Its bones' frames on the hand's `base`, bent `bends` (rad) from the hand out.
     fn bones(&self, base: Frame64, bends: [f64; 3]) -> [Frame64; 3] {
+        let mut turns = [0, 1, 2].map(|j| DQuat::from_axis_angle(self.axes[j], bends[j]));
+        turns[0] = (turns[0] * self.together).normalize();
+        self.turned(base, turns)
+    }
+
+    /// Its bones' frames on the hand's `base`, each turned `turns` with those before it.
+    fn turned(&self, base: Frame64, turns: [DQuat; 3]) -> [Frame64; 3] {
         let mut parent = base;
         std::array::from_fn(|j| {
-            let mut turn = DQuat::from_axis_angle(self.axes[j], bends[j]);
-            if j == 0 {
-                turn = (turn * self.together).normalize();
-            }
+            let turn = turns[j].normalize();
             let h = self.heads[j];
             parent = parent * Frame64::new(h - turn * h, turn);
             parent
@@ -264,6 +284,14 @@ impl Hand {
         })
     }
 
+    /// The fingers' joints and tips, bent `fingers`.
+    fn laid(&self, fingers: &[[f64; 3]; 4]) -> [[DVec3; 4]; 4] {
+        std::array::from_fn(|k| {
+            let digit = &self.digits[k + 1];
+            digit.points(fingers[k], digit.tip())
+        })
+    }
+
     /// The bends of digit `k` closed as a hand closes: its joints bending together, each in
     /// proportion to its range, until a bone meets what it holds (`meets`, given the digit's
     /// points and the bone's index); that bone's joint and those before it stop there, and the
@@ -293,52 +321,20 @@ impl Hand {
     }
 }
 
-impl Hand {
-    /// The thumb's bends over a handle of `radius` (m) gripped: each joint (knuckle then tip)
-    /// closes smoothly until that bone meets either the handle's surface or the curled index
-    /// finger, so the thumb wraps cleanly around the stick without piercing through it.
-    fn thumb_over(&self, radius: f64) -> [f64; 3] {
-        let thumb = &self.digits[0];
-        let index = &self.digits[1];
-        let centre = self.handle(radius);
-        let reach = radius + FINGER;
-        let p = index.points(self.wrapped(1, radius), index.tip());
-        let tip = thumb.tip();
-        let hits = |q: &[DVec3; 4], i: usize| {
-            distance_to_line(q[i], q[i + 1], centre, self.across) <= reach
-                || segment_distance(q[i], q[i + 1], p[1], p[2]) <= 2.0 * FINGER
-        };
-        let mut bends = [0.0; 3];
-        let mut moving = 1;
-        for step in 1..=CLOSING {
-            if moving >= 3 {
-                break;
-            }
-            let s = f64::from(step) / f64::from(CLOSING);
-            let mut next = bends;
-            for j in moving..3 {
-                next[j] = THUMB_MOST[j] * s;
-            }
-            let q = thumb.points(next, tip);
-            match (moving..3).find(|&i| hits(&q, i)) {
-                Some(i) => moving = i + 1,
-                None => bends = next,
-            }
-        }
-        bends
-    }
-}
-
-/// How near two segments come (m), sampled along the first.
+/// How near two segments come (m; Ericson, Real-Time Collision Detection, 5.1.9).
 fn segment_distance(a: DVec3, b: DVec3, c: DVec3, d: DVec3) -> f64 {
-    let cd = d - c;
-    (0..=16)
-        .map(|i| {
-            let p = a.lerp(b, f64::from(i) / 16.0);
-            let x = ((p - c).dot(cd) / cd.length_squared().max(1e-12)).clamp(0.0, 1.0);
-            (p - (c + cd * x)).length()
-        })
-        .fold(f64::INFINITY, f64::min)
+    let (u, v, r) = (b - a, d - c, a - c);
+    let (uu, vv) = (u.length_squared().max(1e-12), v.length_squared().max(1e-12));
+    let (uv, ur, vr) = (u.dot(v), u.dot(r), v.dot(r));
+    let across = uu * vv - uv * uv;
+    let s = if across > 1e-12 * uu * vv {
+        ((uv * vr - ur * vv) / across).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let t = ((uv * s + vr) / vv).clamp(0.0, 1.0);
+    let s = ((uv * t - ur) / uu).clamp(0.0, 1.0);
+    (a + u * s - (c + v * t)).length()
 }
 
 /// How near the segment from `a` to `b` comes to the line through `c` along `axis`.
@@ -353,8 +349,12 @@ fn distance_to_line(a: DVec3, b: DVec3, c: DVec3, axis: DVec3) -> f64 {
     (a + ab * x).length()
 }
 
+#[path = "hands_fit.rs"]
+mod fit;
 #[path = "hands_rest.rs"]
 mod rest;
+#[path = "hands_thumb.rs"]
+mod thumb;
 pub use rest::HandShape;
 
 #[cfg(test)]

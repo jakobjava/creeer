@@ -231,9 +231,7 @@ pub fn draw(
         );
     }
     // Things as what they are (G2.11); what has no mesh of its own, plainly in its colour.
-    for t in crate::part_view::draw(scene, &meshes.parts, origin, &current.things) {
-        plain_thing(scene, meshes, origin, &t);
-    }
+    draw_things(scene, meshes, origin, &current.things);
     crate::tree_draw::draw(scene, &meshes.parts, origin, &current.foliage);
     crate::tree_draw::draw_trees(scene, &meshes.parts, origin, &current.trees);
     if let Some(fire) = current.fire {
@@ -241,6 +239,18 @@ pub fn draw(
     }
     for &wall in &current.walls {
         add_box(scene, meshes, origin, wall, CONCRETE, None);
+    }
+}
+
+/// `things` drawn as what they are.
+pub fn draw_things(
+    scene: &mut Scene,
+    meshes: &DemoMeshes,
+    origin: DVec3,
+    things: &[crate::part_view::Thing],
+) {
+    for t in crate::part_view::draw(scene, &meshes.parts, origin, things) {
+        plain_thing(scene, meshes, origin, &t);
     }
 }
 

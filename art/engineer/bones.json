@@ -24,13 +24,13 @@
     {"name": "elbow.R", "child": "forearm.R", "parent": "upper_arm.R", "at": [-0.223, 1.148, 0.004], "axis": [1, 0, 0], "kind": "hinge", "range": [0, 2.5]},
     {"name": "wrist.R", "child": "hand.R", "parent": "forearm.R", "at": [-0.253, 0.899, 0.076], "axis": [1, 0, 0], "kind": "hinge", "range": [-1, 1]},
     {"name": "hip.R", "child": "thigh.R", "parent": "pelvis", "at": [-0.085, 0.959, 0], "axis": [0, -1, 0], "kind": "ball", "cone": 1.4, "twist": [-0.6, 0.6]},
-    {"name": "knee.R", "child": "shank.R", "parent": "thigh.R", "at": [-0.125, 0.524, -0.038], "axis": [1, 0, 0], "kind": "hinge", "range": [-2.4, 0]},
+    {"name": "knee.R", "child": "shank.R", "parent": "thigh.R", "at": [-0.125, 0.524, -0.038], "axis": [1, 0, 0], "kind": "hinge", "range": [-2.7, 0]},
     {"name": "ankle.R", "child": "foot.R", "parent": "shank.R", "at": [-0.123, 0.111, -0.053], "axis": [1, 0, 0], "kind": "hinge", "range": [-0.6, 0.6]},
     {"name": "shoulder.L", "child": "upper_arm.L", "parent": "torso", "at": [0.186, 1.459, -0.005], "axis": [0, -1, 0], "kind": "ball", "cone": 1.6, "twist": [-1, 1]},
     {"name": "elbow.L", "child": "forearm.L", "parent": "upper_arm.L", "at": [0.223, 1.148, 0.004], "axis": [1, 0, 0], "kind": "hinge", "range": [0, 2.5]},
     {"name": "wrist.L", "child": "hand.L", "parent": "forearm.L", "at": [0.253, 0.899, 0.076], "axis": [1, 0, 0], "kind": "hinge", "range": [-1, 1]},
     {"name": "hip.L", "child": "thigh.L", "parent": "pelvis", "at": [0.085, 0.959, 0], "axis": [0, -1, 0], "kind": "ball", "cone": 1.4, "twist": [-0.6, 0.6]},
-    {"name": "knee.L", "child": "shank.L", "parent": "thigh.L", "at": [0.125, 0.524, -0.038], "axis": [1, 0, 0], "kind": "hinge", "range": [-2.4, 0]},
+    {"name": "knee.L", "child": "shank.L", "parent": "thigh.L", "at": [0.125, 0.524, -0.038], "axis": [1, 0, 0], "kind": "hinge", "range": [-2.7, 0]},
     {"name": "ankle.L", "child": "foot.L", "parent": "shank.L", "at": [0.123, 0.111, -0.053], "axis": [1, 0, 0], "kind": "hinge", "range": [-0.6, 0.6]}
   ]
 }

@@ -16,6 +16,7 @@ mod cavity;
 mod cavity_tests;
 pub mod clip;
 pub mod codec;
+pub mod disc;
 pub(crate) mod hulls;
 pub mod marks;
 #[cfg(test)]

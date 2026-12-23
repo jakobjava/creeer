@@ -8,7 +8,7 @@
 
 use super::resolve::{Resolved, Struck};
 use super::*;
-use creeer_sim::solid::work::apply_contact_hot;
+use creeer_sim::solid::work::{apply_contact_hot, apply_kerf};
 use creeer_sim::solid::{FaceSurface, SolidCut};
 
 /// Where a resolved strike commits (GS-6's compound hook joins the
@@ -204,7 +204,21 @@ impl ServerWorld {
             }
             return Some(ZERO_DONE);
         }
-        let outcome = match apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact) {
+        // A turning disc takes the band of fibrous matter its work has paid for; what breaks
+        // by flakes is sized by the contact, as any toothed blow on it is.
+        let sized = match ray {
+            WorkRay::Disc { bite, .. } if solid.grain.is_some() => {
+                let bite = KerfBite {
+                    start: frame.local_point(bite.start),
+                    into: frame.local_dir(bite.into),
+                    axis: frame.local_dir(bite.axis),
+                    ..bite
+                };
+                apply_kerf(&mut solid, &contact, &bite)
+            }
+            _ => apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact),
+        };
+        let outcome = match sized {
             Ok(o) => o,
             Err(why) => {
                 if let Some(by) = by {

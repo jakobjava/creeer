@@ -24,6 +24,8 @@ pub(super) struct MechState {
     pub(super) gear_cache: GearMeasureCache,
     /// Mounted measured gears' solids by entity (the orphan sweep's memory).
     pub(super) mounted_solids: std::collections::BTreeMap<EntityId, u32>,
+    /// What presses on each powered disc (ADR-0126).
+    pub(super) blades: super::mech_blade::Blades,
 }
 
 impl MechState {

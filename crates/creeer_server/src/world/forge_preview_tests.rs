@@ -246,3 +246,11 @@ fn bare_terrain_debris_still_lays_while_hollow_vessel_stays_live_body() {
         "hollow vessel on bare terrain must remain a live physical body"
     );
 }
+
+/// (Told with no colour, the heap was drawn as a sawn timber: the user could not find it.)
+#[test]
+fn the_charcoal_heap_is_told_black() {
+    let (w, site) = staged_site();
+    let colour = w.item_colour(site.charcoal_bed).expect("a colour");
+    assert!(colour.iter().all(|c| *c < 64), "{colour:?}");
+}

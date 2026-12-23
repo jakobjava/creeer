@@ -46,8 +46,14 @@ impl Pose {
     }
 
     /// The bones, the pose put in `base`, the legs reaching their ankles (`forward` and `up` the
-    /// body's).
-    pub fn bones(&self, base: &Frame64, forward: DVec3, up: DVec3) -> Vec<Frame64> {
+    /// body's), each on ground whose normal is `soles`'.
+    pub fn bones(
+        &self,
+        base: &Frame64,
+        forward: DVec3,
+        up: DVec3,
+        soles: &[DVec3; 2],
+    ) -> Vec<Frame64> {
         let root = Frame64::new(
             base.position + base.rotation * self.root.position,
             base.rotation * self.root.rotation,
@@ -58,7 +64,15 @@ impl Pose {
             let hip = root.transform_point(joints[skeleton::HIP[side]].2);
             let (ankle, n, foot_forward) = self.ankles[side];
             let n = n.normalize();
-            let (leg, _) = skeleton::leg(side, hip, ankle, forward, up, n, foot_forward);
+            let (leg, _) = skeleton::leg(
+                side,
+                hip,
+                ankle,
+                forward,
+                up,
+                (n, soles[side]),
+                foot_forward,
+            );
             out[skeleton::THIGH[side]] = leg[0];
             out[skeleton::SHANK[side]] = leg[1];
             out[skeleton::FOOT[side]] = leg[2];

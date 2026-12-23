@@ -105,11 +105,7 @@ fn wiring_reads_the_replicated_facts() {
     assert!(!carried_head_engages(c), "empty hands engage nothing");
     c.kinds.insert(
         avatar,
-        character(Some(Carried {
-            load,
-            grip: DVec3::ZERO,
-            one_hand: true,
-        })),
+        character(Some(Carried::new(load, DVec3::ZERO, true))),
     );
     assert!(!carried_head_engages(c), "no look yet: not engaging");
     c.items.insert(load, look(false));

@@ -29,13 +29,14 @@ impl ServerWorld {
         let held = s.position[c.node] + s.orientation[c.node] * c.grip;
         let grip = s.orientation[0].conjugate() * (held - s.position[0]);
         let one_hand = c.one_hand || self.building.under_way.contains_key(&by);
-        Some(Carried::new(c.load, grip, one_hand))
+        Some(Carried::new(c.load, grip, one_hand).steadying(self.steadies(by)))
     }
 
     /// What clients are told avatar `by`'s hands hold, if anything.
     pub(super) fn told_grip(&self, by: EntityId) -> Option<Carried> {
         let c = self.carrying.get(&by)?;
-        c.told.map(|t| t.carried).or_else(|| self.grip_now(by))
+        let told = c.told.map(|t| t.carried).or_else(|| self.grip_now(by));
+        told.map(|t| t.steadying(self.steadies(by)))
     }
 
     /// Avatar `by` took its load: its grip as told from now.

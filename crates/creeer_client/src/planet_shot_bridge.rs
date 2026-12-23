@@ -113,7 +113,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());
         people.draw(&snapshot.people, 1.0, &ground, &mut Scene::default());
     }
-    people.draw(&snapshot.people, 0.0, &ground, &mut scene);
+    people.draw_with(&snapshot.people, 0.0, &ground, &mut scene, &meshes);
     if fp && let Some(eye) = people.eye() {
         camera.position = eye;
     }
@@ -152,7 +152,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             sky: &sky,
             meshes: &meshes,
             drawn: &snapshot.people,
-            ground: &ground,
+            terrain: &terrain,
         };
         let gpu = (&mut renderer, &mut people);
         crate::planet_shot_things::time_frames(n, &mut view, gpu, &timed);

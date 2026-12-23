@@ -2,7 +2,7 @@
 //! thing, the point held to the nearest of 1/1024 m, and one hand or two.
 
 use super::*;
-use crate::entity::{Carried, EntityId, GRIP_SCALE, Kind, Look};
+use crate::entity::{Carried, EntityId, GRIP_SCALE, Kind, Look, Steadied};
 
 fn holding(carries: Option<Carried>) -> Kind {
     Kind::Character {
@@ -40,12 +40,28 @@ fn a_grip_reads_back_to_the_millimetre_in_one_hand_or_two() {
 }
 
 #[test]
-fn held_in_three_hands_is_refused() {
+fn what_the_free_hand_steadies_reads_back() {
+    let held = Carried::new(EntityId(77), DVec3::ONE, true);
+    for thing in [Steadied::Body(EntityId(300)), Steadied::Lying(1 << 63 | 7)] {
+        let told = held.steadying(Some(thing));
+        let message = ServerMessage::Spawn(EntityId(3), holding(Some(told)));
+        assert_eq!(
+            from_bytes::<ServerMessage>(&to_bytes(&message)).unwrap(),
+            message
+        );
+    }
+    // Both hands on the load, there is none free.
+    let both = Carried::new(EntityId(77), DVec3::ONE, false);
+    assert_eq!(both.steadying(Some(Steadied::Body(EntityId(300)))), both);
+}
+
+#[test]
+fn held_in_five_hands_is_refused() {
     let told = Carried::new(EntityId(77), DVec3::ONE, false);
     let mut bytes = to_bytes(&ServerMessage::Spawn(EntityId(3), holding(Some(told))));
     // The hands' byte is the one before the load's id (77, one byte) and its three varints.
     let at = bytes.len() - 1 - 3 * 2 - 1;
     assert_eq!(bytes[at], 1, "two hands");
-    bytes[at] = 3;
+    bytes[at] = 5;
     assert!(from_bytes::<ServerMessage>(&bytes).is_err());
 }

@@ -1,6 +1,7 @@
 # ADR-0036: Holding by hand: a firm grip, steered by the player
 
 - **Status:** Amended 2026-10-30, 2026-11-14 (G2.11 B / B2), and **2026-11-29 (direct spatial hold + contact-compliant hands + per-axis principal inertia grip)**. Waiting on the user's play at `--bridge`.
+- **Amended 2026-12-22 (ADR-0128):** carried by the body, not along the view's ray; grips chosen on the true surface. Putting down where aimed stands.
 - **Context:** the user's play of G2 (2026-10-28): "this current carrying/hold/grabbing system is absolutely horrible: things float, are not properly grabbed by the hand, start spinning for some reason, go through the player"; building "completely unintuitive, weird, slow (… it is difficult to get the things where you want them)". G2 cannot close until it is fixed. The user's aim: "a realistic system which does not make it hard just because the controls are bad; humans are beings which can manipulate things in space very well if the object is not too heavy". Chosen (2026-10-28): held firmly in the hand; for building, the part held where the player wants it and fastened while held; the key map below.
 - **Replaces:** ADR-0027's G1.4f compliant hands (and its G2.9 amendment, raising by one end: now the grip's torque limit).
 - **Builds on:** ADR-0023 (struts: capped springs solved with their bodies), ADR-0022 (joints; moved points' work booked), ADR-0024 (the energy guard's books).
@@ -562,3 +563,56 @@ grip correctness on the vertical axis); IK bone stretching (already rejected abo
 Numbers: end-on sill axis·heading 1.000 → 0.001 across, start distance 0.712 → 0.38 m;
 stringer drawn hands on its bottom face (was 12 cm off on the axis), 1.1 m apart (was
 0.4 m), forearm midpoints below the beam; 2 m round pole 1.0 m apart (= `hands_span(2)`).
+
+## Amended 2026-12-22: put down where the crosshair is, and a calm body
+
+**Context.** The user's forge playtest, 2026-12-21: "the handling system is awful, with i press g
+it just drops it, i cant place it; also the arms moves in weird ways, the feet and the legs also
+keep moving". Measured through the real client and server (`placing_tests.rs`):
+
+| What the player met | Measured before | Cause |
+|---|---|---|
+| G drops | A small thing is let go where it hangs, about 1.2 m over the ground | Held at most 0.72 m from the eyes since 2026-11-29; placing deleted 2026-12-10 |
+| The arm folds to the face | Looking 70 to 85 degrees down, a lump is held 0.25 m from the body's axis | The hold follows the view's ray, which looking down runs down the holder's own chest |
+| The arm jerks | Glancing 15 degrees either way, a hand moves at 4 to 5 m/s round a flint and a block | The hand held whichever side of the thing's box faced its way; that side switched at 45 degrees |
+| The feet keep stepping | After a turn each further glance takes a step | The pelvis stopped 43 degrees short of the way looked, at the edge where it turns again |
+| (Seen measuring) a thing let go leaps up 23 cm and falls again | Four frames | Drawn from the predicted hands to the server's past at once |
+
+**Decision.**
+1. **G brings what is held to what the crosshair is on, and lets it go there** (`placing.rs`,
+   `Connection::resting_spot`). Tapped, to where was aimed; held, it follows the crosshair, still
+   turned with Q and R, until G is let go. Aimed at a wall it goes to the wall's foot, against it.
+   It comes down from over its place and is let go 8 mm above. A thing within 15 cm of its middle
+   is turned in the hands onto its nearest firm flat side (within 60 degrees), as a person sets a
+   stone down; a longer one is only squared up within 10 degrees, so a post leant stays leaning.
+   Nothing snaps to a grid or to another part. With nothing in reach it is let go at once. Carrying itself is unchanged: nothing
+   switches between carrying and placing but the key.
+2. **Looking down, a thing carried at arm's length stays 0.32 m clear before the body's axis.**
+3. **A small thing (14 cm at most) lies in the palm**, from the hand's own side however it is
+   turned (`grasp_palm.rs`); on a bigger one each hand keeps to its side until another faces its
+   way 1.7 times as squarely (about 60 degrees). Hands slide to a new hold at a reach's 1.7 m/s.
+4. **A turn once begun is finished**: the pelvis comes square to the way looked (`facing.rs`).
+   Feet are drawn on stones, branches and worked wood, not through them.
+5. **What is let go is drawn on by its steering** until the server's own letting go is what is shown.
+
+**Measured after.** Three spots 0.6 to 1.2 m away, seven runs, six of them at once: each came to
+rest within 1 mm of the aim, let go 1 cm above, 0.45 to 0.7 s after G. (Let go before the server's
+own copy had come there too, one on a busy machine leapt 10 cm; the hands wait for it.) Glancing with a flint or a stick the hand moves with it, at about 1 m/s. Glancing after a
+right-angle turn: no steps.
+
+**Prior work** (the games from general knowledge, not looked up anew). Half-Life 2 and Garry's Mod hold a thing before the eyes and drop it; *The Long
+Dark* and *Skyrim* mods, *Valheim* and *Green Hell* place at the crosshair on a key of its own.
+This ADR's own 2026-10-30 decision (flush with what is aimed at, effortless, no ghost, no grid)
+was the user's choice and is what this restores, on the key and not while carrying.
+
+**Measured and rejected.**
+
+| Tried | Measured | Why not |
+|---|---|---|
+| Placing on by itself while carrying (2026-10-30 to 11-29) | Jumped between carrying and surfaces | "things are floating, moving weirdly": only the key places |
+| Let go as it was held | A lump let go on a corner tipped 4 cm, once 12 cm, from its place | Set on a flat side |
+| Going straight to its place | Could touch the ground on the way | Comes down from over it, 0.5 rise over run |
+| The hand on a box side with no memory | 4 to 6.7 m/s at an elbow | Keeps its side |
+
+**Limits.** A right-angle turn on the spot takes about 3 s and 6 steps; a person takes 3 to 5 steps
+in under 2 s. Letting go while walking, the thing still shifts by the walk of one round trip.

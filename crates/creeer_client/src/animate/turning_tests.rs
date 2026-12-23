@@ -182,11 +182,12 @@ fn a_standing_about_face_turns_the_body_behind_the_head_without_sliding() {
     // The head is round within a comfortable time, the pelvis within its comfort of the way
     // (43°, half the twists, left to the head and trunk: standing, a person half-turned).
     let settled = out.head_settled.expect("the head comes round");
-    assert!(settled < 4.0, "head settled at {settled} s: {out:?}");
+    assert!(settled < 3.0, "head settled at {settled} s: {out:?}");
     assert!(out.head_err.abs() < 0.25, "{out:?}");
     assert!(out.pelvis_err.abs() < 0.9, "{out:?}");
-    // No snap: the pelvis at its standing cap (1.2 rad/s), the head spring's fastest.
-    assert!(out.pelvis_step < 0.03, "{out:?}");
+    // No snap: the pelvis at its standing cap (2.8 rad/s since ADR-0128: half round in the
+    // 1.5 to 2 s people take; 1.2 rad/s left what they carried behind them), a frame's worth.
+    assert!(out.pelvis_step < 2.8 / 60.0 + 1e-6, "{out:?}");
     // Within the ragdoll's twists, trunk and head together (0.5 + 1.0 rad).
     assert!(out.back_max < 0.56 && out.head_max < 1.56, "{out:?}");
     // Planted soles neither slide nor turn; the feet step round to follow (at least 3 steps).

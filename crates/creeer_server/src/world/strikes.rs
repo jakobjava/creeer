@@ -58,6 +58,25 @@ pub(super) struct Swinging {
 
 // [`Blow`], [`Miss`] and [`Report`] live in `strikes_fall` (where swings land).
 
+impl Swinging {
+    pub(super) fn striker(&self) -> EntityId {
+        self.by
+    }
+
+    /// The tick its span is over and the next may begin.
+    pub(super) fn over(&self) -> u64 {
+        self.started + ticks(self.swing.span())
+    }
+
+    /// The body it is aimed at, until its blow has fallen, and the tick it is over.
+    pub(super) fn on_body(&self) -> Option<(EntityId, u64)> {
+        match self.aim {
+            Aim::Body(id, ..) if !self.done => Some((id, self.over())),
+            _ => None,
+        }
+    }
+}
+
 /// Ticks in `seconds`, rounded.
 fn ticks(seconds: f64) -> u64 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // seconds, not ages
@@ -284,6 +303,7 @@ impl ServerWorld {
         let aim = match s.aim {
             Aim::Lying(lying) => {
                 let (body, local) = self.rouse_struck(s.by, lying)?;
+                self.steady(s.by, body, s.over(), true);
                 Aim::Body(body, 0, local)
             }
             aim => aim,

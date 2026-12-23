@@ -37,10 +37,18 @@ def measure_fingers(skin, lift):
         for k, v in enumerate(points):
             tree.insert(v.co, k)
         tree.balance()
-        SHARES[tag] = (tree, [H.shares(FINGERS[tag], v.co) for v in points])
+        place = {v.index: k for k, v in enumerate(points)}
+        adjacent = [[] for _ in points]
+        for e in skin.data.edges:
+            a, b = (place.get(i) for i in e.vertices)
+            if a is not None and b is not None:
+                adjacent[a].append(b)
+                adjacent[b].append(a)
+        at = [v.co for v in points]
+        SHARES[tag] = (tree, H.blend_thumb(FINGERS[tag], at, adjacent, [H.shares(FINGERS[tag], p) for p in at]))
 
 
-# Each hand's skin points' shares (a tree of them, and each one's digit and shares): every
+# Each hand's skin points' shares (a tree of them, and each one's shares by bone): every
 # piece takes the shares of the skin point nearest it, as its other weights are the layer
 # beneath it's. By its own place, a glove's point near a finger's root took the next finger
 # and parted from the skin in a fist.
@@ -289,10 +297,8 @@ def skin_groups(obj, rig):
             if w <= 0.0:
                 continue
             tree, shared = SHARES[tag]
-            digit, shares = shared[tree.find(v.co)[1]]
-            hand[v.index] = w * shares[0]
-            for k in range(3):
-                weights[H.bone(digit, k + 1, tag)][v.index] = w * shares[k + 1]
+            for (digit, k), share in shared[tree.find(v.co)[1]].items():
+                weights[f"hand.{tag}" if k == 0 else H.bone(digit, k, tag)][v.index] = w * share
     for i in range(len(obj.data.vertices)):
         ranked = sorted(((w[i], n) for n, w in weights.items() if w[i] > 0.0), reverse=True)[:MOST_BONES]
         total = sum(w for w, _ in ranked)

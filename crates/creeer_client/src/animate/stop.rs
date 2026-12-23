@@ -4,7 +4,7 @@
 //! turned on the spot, or pushed), once the body is at rest. (The user, 2026-10-23: it took
 //! steps on the spot after stopping, the arms swinging with them.)
 
-use super::facing::signed_angle;
+use super::facing::{STILL, signed_angle};
 use super::feet::Foot;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -13,6 +13,97 @@ use creeer_sim::character::bones;
 /// three quarters of the hip's twist limit (the ragdoll's, joint 5).
 fn pivot_most() -> f64 {
     0.75 * bones::joint_twist(5).map_or(0.6, |(lo, hi)| lo.abs().max(hi))
+}
+
+/// How far a foot set down turning on the spot points on past the way faced, towards the way
+/// `left` to turn (rad, signed): as far as the hip twists, so the pelvis comes on over it and
+/// past it before it must step again (people turn half round in three to five steps, the foot
+/// set down turned into the turn: Huxham et al. 2008). Not walking.
+pub(super) fn leading(left: f64, in_place: bool) -> f64 {
+    if in_place {
+        left.clamp(-LEAD * pivot_most(), LEAD * pivot_most())
+    } else {
+        0.0
+    }
+}
+
+/// (Within where a foot across the way faced steps again, [`strayed`].)
+const LEAD: f64 = 0.8;
+
+/// The body's velocity along the ground and how fast it gathers it (m/s²), followed closely:
+/// where it will come to rest is planned by them. (By the body's motion as its lean follows it,
+/// 0.2 s late, the last steps were set down past where it stopped, and one more was taken.)
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Slowing {
+    along: DVec3,
+    ahead: f64,
+}
+
+/// How closely the slowing is followed (1/s): over two ticks.
+const CLOSELY: f64 = 30.0;
+
+impl Slowing {
+    /// Seen going `along` over the last `span` (s).
+    pub fn seen(&mut self, along: DVec3, span: f64) {
+        let follow = (CLOSELY * span).min(1.0);
+        let before = self.along;
+        self.along += (along - before) * follow;
+        let gathers = (self.along.length() - before.length()) / span;
+        self.ahead += (gathers - self.ahead) * follow;
+    }
+
+    /// How far on and how long from now it comes to rest, braking by more than `braking`.
+    pub fn halt(&self, braking: f64) -> Option<(DVec3, f64)> {
+        let speed = self.along.length();
+        (self.ahead < -braking).then(|| {
+            let t = speed / -self.ahead;
+            (self.along * (0.5 * t), t)
+        })
+    }
+}
+
+/// The most a last step is hurried to be down as the body comes to rest.
+const LAST: f64 = 1.8;
+
+/// How much quicker the stride goes for a foot in the air landing in `to_land` (s) to be down
+/// when the body, `rest` from now, comes to rest.
+pub(super) fn in_time(to_land: f64, rest: f64) -> f64 {
+    (to_land / rest.max(1e-3)).clamp(1.0, LAST)
+}
+
+/// Feet one before the other are a way to stand (m).
+const STAGGER: f64 = 0.30;
+/// The farthest from under the hip a foot waits for the body to come to rest (m): a step at a
+/// walk, half of it.
+pub(super) const WAITS: f64 = 0.55;
+/// Gathering speed at this (m/s²) it goes on after all.
+const GOES_ON: f64 = 0.3;
+
+/// Whether foot `f`, down, is where it will stand (`spot` now) once the body has gone `halt` on
+/// and is at rest: it is not lifted again.
+pub(super) fn stays(f: &Foot, spot: DVec3, halt: Option<DVec3>) -> bool {
+    f.down && halt.is_some_and(|on| (f.plant - spot - on).length() < STAGGER)
+}
+
+/// Whether the body comes to rest over its feet as they stand (`was`: it already did): both
+/// down, near where they would stand (`spots` now) once it has gone `halt` on.
+pub(super) fn halted(
+    feet: &[Foot; 2],
+    spots: &[DVec3; 2],
+    halt: Option<DVec3>,
+    was: bool,
+    (ahead, moves): (f64, bool),
+) -> bool {
+    let within = |on: DVec3, most: f64| {
+        (feet.iter().zip(spots)).all(|(f, s)| (f.plant - *s - on).length() < most)
+    };
+    if !moves || !feet.iter().all(|f| f.down) || !within(DVec3::ZERO, WAITS) {
+        return false;
+    }
+    if was {
+        return ahead < GOES_ON;
+    }
+    halt.is_some_and(|on| within(on, STAGGER))
 }
 
 /// `heading` turned no further across any planted foot than [`pivot_most`]: the pelvis waits
@@ -40,7 +131,7 @@ pub(super) fn within_pivot(feet: &[Foot; 2], heading: DVec3, up: DVec3) -> DVec3
 /// length, an offset that shows; nearer, the person stands as the feet came to rest.
 pub(super) const SETTLE: f64 = 0.12;
 /// Stood still, a foot steps into place only this far off where it would stand (m).
-const STRAY: f64 = 0.15;
+const STRAY: f64 = 0.32;
 /// Slower than this (m/s) the body has come to rest after a stop: its last drift is no reason
 /// to step.
 const AT_REST: f64 = 0.03;
@@ -73,9 +164,10 @@ pub(super) fn strayed(
     // steps round before the pelvis is held, not only once it is.
     let across =
         |f: &Foot| f.down && signed_angle(up, f.facing, forward, 0.0).abs() > 0.9 * pivot_most();
-    speed < AT_REST
-        && (feet.iter().zip(rest))
-            .any(|(f, (g, _))| !f.down || (f.plant - *g).length() > STRAY || across(f))
+    // (Turning with a heavy load, the body sways faster than it drifts after a stop.)
+    (speed < STILL && feet.iter().any(across))
+        || speed < AT_REST
+            && (feet.iter().zip(rest)).any(|(f, (g, _))| !f.down || (f.plant - *g).length() > STRAY)
 }
 
 /// Stopping: notes each foot that has been in the air since the stop began (`up`).
@@ -94,6 +186,10 @@ pub(super) fn over(feet: &[Foot; 2], rest: &[(DVec3, DVec3); 2], up: [bool; 2]) 
     let near = (feet.iter().zip(rest)).all(|(f, (g, _))| (f.plant - *g).length() <= STRAY);
     feet.iter().all(|f| f.down) && ((landed && near) || settled(feet, rest))
 }
+
+#[cfg(test)]
+#[path = "stop_tests.rs"]
+mod stop_tests;
 
 #[cfg(test)]
 mod tests {

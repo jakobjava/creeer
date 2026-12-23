@@ -9,6 +9,7 @@ fn ctx(dt: f64) -> StepContext {
         rotor_flow: Vec::new(),
         cranks: Vec::new(),
         bodies: Vec::new(),
+        saw_drag: Vec::new(),
     }
 }
 

@@ -6,14 +6,18 @@ every control. The box at the bottom of the screen names what you aim at and its
 | Key | Does |
 |---|---|
 | W A S D, mouse | Walk, look |
-| G | Take in both hands, or put down |
+| G | Take, or put down where the crosshair is. Hold G to keep aiming, let go to set it down |
 | Left click | Strike with, or work with, what is in hand (hold and drag to saw) |
 | Q + mouse, R, Z | While holding: turn, stand up or lay down, roll |
-| Wheel, Ctrl, H | While holding: nearer or farther, finer, hold still |
+| Wheel, Ctrl, H | While holding: hold it out where you look, or draw it in (all the way: carried again); finer; hold still |
 | F | Put into a container |
 | J, K, U | Fasten, choose another fastener, take apart |
 | Y | Pour molten matter |
 | C, N, M | Creative kit, drawing pad, measuring tape |
+
+What you carry stays with your body: look anywhere, it hangs at your side or against the belly. It
+goes out to where you look while you hold G, turn the wheel up, or place a building part. Strike
+something small on the ground within about a metre, and you kneel and your free hand holds it.
 
 ## 1. Woodworking: `target\release\creeer_client.exe --woodworking-preview`
 
@@ -24,13 +28,14 @@ Tell us: does the blank stay put? Does the cut go where you aimed?
 ## 2. Forge: `target\release\creeer_client.exe --forge-preview`
 
 From a cold hearth to a cast tin bar, about 15 minutes. Every step below was done in a test with a
-player's own commands (`forge_play_tests.rs`).
+player's own commands (`forge_play_tests.rs`). The charcoal is the round black heap in the middle, with
+three black lumps before it; the tinder is the thin black square on its left. The flint is the grey
+stone, the striker the small dark bar.
 
 1. **Fill the pot.** Three small tin ingots lie by the ore. Take one (G), aim at the clay pot, F. All three.
-2. **Set the flint.** Take the flint (grey stone, front row) and put it on the dark cloth tinder beside
-   the charcoal, **right against the hearth's back wall**. In the open the first blow knocks it away.
-3. **Strike.** Take the steel striker (small dark bar) and strike the flint. About two good blows and the
-   tinder glows.
+2. **Set the flint.** Take the flint (G), aim at the hearth's floor **between the tinder and the back
+   wall**, press G: it goes there. Stand within a metre: your free hand then holds it as you strike.
+3. **Strike.** Take the steel striker and strike the flint. About two good blows and the tinder glows.
 4. **Light the charcoal.** Put the striker down, take the glowing tinder and lay it **on the slope of the
    charcoal**. Beside it is not enough: it must touch. The heap reddens there first; the glow crosses it
    in about 10 minutes and it burns for most of an hour. No bellows needed.
@@ -47,6 +52,12 @@ Tell us: did you know what to do next at each step? Did anything refuse you with
 
 ## 3. Sawmill: `target\release\creeer_client.exe --sawmill-preview`
 
-Hold left click on the crank, empty-handed (Shift: backwards). Gears and belt turn the saw six
-times as fast. **Known: one person cannot saw with it yet**: the blade stops as you bring timber
-near, and does not yet push back on wood.
+One person can saw with it (ADR-0126):
+
+1. Take a cant (the two square timbers on the right). Stand before the sloping bed, look at its
+   high end where the blade comes through, hold G, and let go with the cant across the blade: it
+   slides down and comes to rest against the teeth.
+2. Empty-handed, hold left click on the crank (Shift: backwards). Gears and belt turn the saw six
+   times as fast; the cant sinks into it by its own weight as fast as your arms cut.
+3. A cant takes about 80 s of cranking. Untried here: pressing on it, or laying the second cant on the
+   first. Either should cut harder, until the press is too much and the blade stops.
