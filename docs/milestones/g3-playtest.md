@@ -38,4 +38,5 @@ One person can saw with it (ADR-0126):
    bed, across the blade. Let it go: it slides down and comes to rest against the teeth.
 2. Empty-handed, hold left click on the crank (Shift: backwards). Gears and belt turn the saw six
    times as fast; the cant sinks into it by its own weight as fast as your arms cut.
-3. Press on it, or lay the second cant above the first, and it cuts harder, until the blade stops.
+3. A cant takes about 80 s of cranking. Untried here: pressing on it, or laying the second cant on the
+   first. Either should cut harder, until the press is too much and the blade stops.

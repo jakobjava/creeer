@@ -61,11 +61,35 @@ crank.
 
 ## Results
 
-RESULTS
+Release build, this machine, one simulated player using only `Grab`, the steered hold, `Drop` and
+`Crank` (`sawmill_preview_tests2.rs`):
+
+| | laid square on the bed | let go level above the bed |
+|---|---|---|
+| the still blade then holds the cant (moved in 2 s, after 3 s to settle) | within 2 mm | within 2 mm |
+| 10 × 8 cm crosscut | 80.9 s | 89.4 s |
+| blade speed while cutting (mean) | 36.4 rad/s | 35.8 rad/s |
+| worst server tick from the first turn to the two halves | 1.7 ms | 2.0 ms |
+| the halves, 3 s later | 1.19 and 1.21 kg, 0.22 m from the shaft | 1.18 and 1.23 kg, 0.22 m from the shaft |
+
+- The kerf takes 2.7 kJ, so about 33 W over the cut. (The press while cutting was not logged: at
+  μ = 0.3 that power answers to 13 to 14 N on the rim. At rest on the still blade it was 26 N.)
+- A 24 cm rod let down on a geared blade by 60 N: 17.6 kJ from the hand, 10.86 kJ in the kerf, and
+  the section times the kerf times the law's 60 MJ/m³ is 10.86 kJ. The rest is the bearings' and the
+  train's. Pressed by 2 kN instead, the blade stops after 55 J.
+- A cant held a hand's breadth beside the turning blade changes its running down by nothing
+  (under 1e-9 rad/s), where it used to take the blade from 19 to 7 rad/s in half a second.
 
 ## Measured and rejected
 
-REJECTED
+| Tried | Found | Verdict |
+|---|---|---|
+| The main force as 3.3 times the press (zero-rake Merchant, or `u_saw` over hardness) | By reckoning, not run: a cant's own 13–24 N would ask 10–17 N·m of a train that gives the blade 5–6 | Rejected for now; needs an edge's sharpness as data |
+| Bed at 60° with its surface 7 cm above the shaft's axis (the teeth meet a cant's lower corner) | The cant tipped over the blade and fell off, blade still or turning | Rejected: the axis lies 4 cm above the bed, the teeth meet the face half way up |
+| Bites up to 4 mm deep when more work was saved | The width met grows with depth on a round: 963 J of kerf out of 944 J from the hand | Rejected: 1 mm bites, and what a bite takes beyond its measure is owed |
+| Each bite in the plate's own plane | The plate stands up to 0.7 mm aside in its kerf; leaves came off as solids of a gram or two and counted as "sawn through" after 4.5 s | Rejected: the wall of the kerf begun guides the next bite |
+| Every cell in the plate counted as before the rim when measuring the width met | A wall leaned on by 0.1 mm was taken for the kerf's floor; bites went into air and the cut stopped 17 mm in | Rejected: matter poking in from one side less than the rim is pressed in is a wall |
+| Work carried through the blade at 5 cm/s in tests (as before) | 5 cm/s of crosscut on the 24 cm rod is about 2.9 kW; the hand gives 60 W | The tests let the work down by a stated force |
 
 ## Limits
 
