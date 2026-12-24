@@ -119,13 +119,13 @@ impl Element {
         !self.is_joint() && self.material.elongation <= 0.0
     }
 
-    /// What each measure carries before it flows in a step from elastic measures `s_hat`,
+    /// What each measure carries before it flows in a step from elastic measures `start`,
     /// with damping `gamma`: the capacities over 1 + γ, the scaled flows' (`Flow::scaled`)
     /// bit for bit.
-    pub(crate) fn limits(&self, s_hat: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
-        let mut limits = self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma));
+    pub(crate) fn limits(&self, start: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
+        let mut limits = self.capacity_values(start).0.map(|c| c / (1.0 + gamma));
         // A joint's fasteners pull out before its bearing flows (`fastened.rs`).
-        if let Some(pull) = self.pull_capacity(s_hat) {
+        if let Some(pull) = self.pull_capacity(start) {
             limits[0] = limits[0].min(pull / (1.0 + gamma));
         }
         limits
@@ -171,7 +171,7 @@ impl Element {
             return [0.0; MEASURES];
         }
         // A joint's fasteners pulling out (`fastened.rs`), their hold scaled as the flows are.
-        let pull = (self.pull_capacity(flows.s_hat))
+        let pull = (self.pull_capacity(flows.start))
             .map(|c| c / (1.0 + self.material.damping / flows.step.1));
         let flows = &flows.get(self)[1];
         let k = |m: usize, n: usize| self.stiffness.entry(m, n);

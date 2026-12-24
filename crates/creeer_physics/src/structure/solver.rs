@@ -186,23 +186,23 @@ pub(super) struct Work {
     pub frame_torque: Vec<DVec3>,
     /// Element measures at (x̂, q̂), for damping.
     pub s_hat: Vec<[f64; MEASURES]>,
+    /// The same where the step began, for the limits and flows (`Element::limits`).
+    pub s_start: Vec<[f64; MEASURES]>,
     /// What each element's measures carry before they flow in this step: its capacities over
     /// 1 + γ, as the member's series damper sees them (`Element::limits`). Below them a member
     /// is elastic, and its evaluation reads nothing else of its flows.
     pub limits: Vec<[f64; MEASURES]>,
     /// How each element flows plastically during this step (`flow.rs`), and the same with
     /// their work divided by 1 + γ: built when a measure first passes its limit in the step
-    /// (`StepFlows`), where `built` says so. Built for every member at every step, 1.2 kB a
-    /// member, they were most of what a bridge's step moved through memory, and with several
-    /// structures stepping at once memory is what a step waits for.
+    /// (`StepFlows`), where `built` says so. (Always built, 1.2 kB a member, they were most of
+    /// what a bridge's step moved through memory.)
     pub flows: Vec<[[super::flow::Flow; MEASURES]; 2]>,
     pub built: Vec<bool>,
     /// The step and β the limits were found with, to build the flows with.
     pub flow_step: (f64, f64),
     /// Each element's rate-lifted flows as its last evaluation in this step found them (w per
     /// measure, `Flow::increment_from`): where the next one's Newton starts. Emptied as each
-    /// substep begins, so a step does not depend on the steps before it (a loaded world goes on
-    /// bit for bit).
+    /// substep begins (a loaded world goes on bit for bit).
     pub flow_guess: Vec<super::plastic::Guess>,
     pub rotations: Vec<DMat3>,
     /// Newton direction (translation blocks, then rotation blocks).
@@ -304,6 +304,7 @@ impl ImplicitSolver {
                 coriolis: vec![DVec3::ZERO; n],
                 frame_torque: vec![DVec3::ZERO; n],
                 s_hat: vec![[0.0; MEASURES]; structure.element_count()],
+                s_start: vec![[0.0; MEASURES]; structure.element_count()],
                 // Until a step sets them: members that never flow.
                 limits: vec![[f64::INFINITY; MEASURES]; structure.element_count()],
                 flows: vec![[[super::flow::Flow::NEVER; MEASURES]; 2]; structure.element_count()],

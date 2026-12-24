@@ -110,3 +110,63 @@ fn a_saw_taken_from_the_bench_comes_to_the_side() {
     });
     assert!(ends.iter().all(|e| e.3 < 0.1), "caught: {ends:?}");
 }
+
+/// Laid among the board and the tools, knocking them on its way, a saw of 0.7 kg breaks nothing.
+/// (Two of the bench top's nailed ends broke with a hundredth of their strength on them, ADR-0136.)
+#[test]
+fn a_saw_laid_among_the_tools_breaks_nothing_of_the_bench() {
+    let lay = |(x, z): (f64, f64)| {
+        let (mut w, site) = board_world(terrain());
+        let (cog, saw) = (site.cog, site.tools[0]);
+        let ada = w.avatar_of("ada");
+        let feet = w.ground_under(cog.at(0.35, 0.0, -0.75));
+        put(&mut w, ada, feet);
+        wait(&mut w, ada, 30);
+        let pose = |w: &ServerWorld, id: EntityId| {
+            let s = &w.world.bodies[w.index(id).expect("there")].structure;
+            (s.position[0], s.orientation[0])
+        };
+        let (at, flat) = pose(&w, saw);
+        let above = (at - cog.at(0.0, TOP_HEIGHT, 0.0)).dot(cog.up());
+        let i = w.index(saw).expect("the saw");
+        w.take_hold(ada, (i, 0), at).expect("takes the saw");
+        wait(&mut w, ada, 60);
+        let (from, hung) = pose(&w, saw);
+        let spot = cog.at(x, TOP_HEIGHT + above + 0.002, z);
+        let mut laying = Laying {
+            from: from - pose(&w, ada).0,
+            hung,
+            reach: 0.36,
+            time: 0.0,
+        };
+        let bodies = w.ids().len();
+        for _ in 0..110 {
+            let (offset, turn, _) = laying.now(spot - pose(&w, ada).0, flat, cog.up());
+            let hold = Some(Hold {
+                offset,
+                turn,
+                steady: false,
+            });
+            let input = AvatarInput {
+                hold,
+                ..AvatarInput::default()
+            };
+            w.steer(ada, &input);
+            w.step();
+            laying.time += 1.0 / 60.0;
+        }
+        w.apply(&Command::Drop, Some(ada)).expect("lets go");
+        wait(&mut w, ada, 60);
+        let bench = &w.world.bodies[w.index(cog.bench).expect("the bench")];
+        let broken = bench.structure.elements_broken();
+        (x, z, broken, w.ids().len() - bodies)
+    };
+    let spots = [(0.3, 0.05), (0.4, 0.1), (0.2, -0.05), (-0.1, 0.05)];
+    let more = [(0.0, 0.05), (0.1, 0.1), (-0.2, -0.1), (0.26, 0.05)];
+    let ends: Vec<_> = std::thread::scope(|s| {
+        let runs = (spots.into_iter().chain(more)).map(|at| s.spawn(move || lay(at)));
+        let runs: Vec<_> = runs.collect();
+        runs.into_iter().map(|r| r.join().expect("runs")).collect()
+    });
+    assert!(ends.iter().all(|e| (e.2, e.3) == (0, 0)), "broke: {ends:?}");
+}
