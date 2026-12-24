@@ -78,6 +78,28 @@ impl Connection {
         }
     }
 
+    /// What is drawn from the newest snapshot on by the hands' law alone: the load, the one last
+    /// let go, and the avatar they are drawn from. (Run on at the speed it had, as all else is,
+    /// a tool laid down went up to 0.8 m off its way on a machine that stuttered; ADR-0139.)
+    pub(in crate::client) fn steered_known(&self) -> Vec<EntityId> {
+        // (Thrown, it flies on as all else does, once the letting go is shown.)
+        let applied = self.applied_at(self.drawn_at);
+        let let_go = (self.steered.let_go.as_deref())
+            .filter(|s| s.follows.back().is_some_and(|f| f64::from(f.0) > applied))
+            .and_then(|s| s.load);
+        let mut known: Vec<_> = self.steered.load.into_iter().chain(let_go).collect();
+        if !self.fallen && !known.is_empty() {
+            known.extend(self.welcome.as_ref().map(|w| w.avatar));
+        }
+        known
+    }
+
+    /// Whether what the hands hold is drawn as the player steers it (told by the server that it
+    /// does so: till then it is drawn where it hung).
+    pub fn steers(&self) -> bool {
+        !self.steered.follows.is_empty()
+    }
+
     /// How far the player's own load is drawn from where the server has it (m, the world's
     /// frame; rad), as it is drawn now (for tests and diagnostics): the drawn pose less the
     /// server's pose at the same moment.

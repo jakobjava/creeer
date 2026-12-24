@@ -365,7 +365,7 @@ impl Connection {
     }
 
     /// The input the server had applied at tick `tick` of the timeline drawn (fractional: one a
-    /// tick between the snapshots that say).
+    /// tick between the snapshots that say; past the newest, its).
     fn applied_at(&self, tick: f64) -> f64 {
         let mut before: Option<(f64, f64)> = None;
         for s in self.receiver().snapshots() {
@@ -378,7 +378,7 @@ impl Connection {
             }
             before = Some((t, l));
         }
-        before.map_or(0.0, |(t, l)| l + (tick - t).max(0.0))
+        before.map_or(0.0, |(_, l)| l)
     }
 
     /// The timeline drawn moved on: what the server has applied for good is forgotten (one

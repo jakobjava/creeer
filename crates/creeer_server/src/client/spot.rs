@@ -21,6 +21,18 @@ const OFF_WALL: f64 = 0.004;
 const FLOOR_UP: f64 = 0.3;
 /// How far apart the three rays that find a surface's normal are, sideways per metre.
 const SPREAD: f64 = 0.004;
+/// How far before the eyes a thing being put down comes from (m), and how far apart the points
+/// of its underside are that may meet something on the way (m): closer than a bench's boards
+/// are wide; and for the last [`LOW`] of it, closer than a tool's handle lying there is thick
+/// (the saw set down in the knife's handle, 27 mm, was shot off the bench).
+const NEAR: f64 = 0.25;
+const APART: f64 = 0.06;
+const LOW: f64 = 0.06;
+const CLOSE: f64 = 0.025;
+/// At most so many of them along it; and sides whose normals are nearer than this (their cosine:
+/// 60°) are alike to a hand laying it down.
+const MOST: f64 = 40.0;
+const ALIKE: f64 = 0.5;
 /// How far down from a wall's point its floor is looked for (m).
 const DOWN: f64 = 2.5;
 
@@ -37,11 +49,13 @@ const FIRM: f64 = 0.15;
 const END: f64 = 0.75;
 
 /// The flat sides a part can rest on: each side's outward normal (its frame), whether it rests
-/// firmly there and whether it is an end; and how far it reaches (m).
+/// firmly there and whether it is an end; how far it reaches (m); and the planes of all its sides
+/// (outward normal, distance from its middle (m)).
 #[derive(Clone, Debug, Default)]
 pub struct Rests {
     sides: Vec<(DVec3, bool, bool)>,
     reach: f64,
+    planes: Vec<(DVec3, f64)>,
 }
 
 impl Rests {
@@ -51,6 +65,9 @@ impl Rests {
             return Self::default();
         };
         let reach = hull.bounding_radius();
+        let planes = (hull.faces().iter().enumerate())
+            .filter_map(|(f, face)| Some((face.normal, hull.ring(f).next()?.dot(face.normal))))
+            .collect();
         let sides = (hull.faces().iter().enumerate())
             .filter_map(|(f, face)| {
                 // The middle (the hull's origin) along the normal, inside each edge of the side.
@@ -66,7 +83,68 @@ impl Rests {
                 (inside > 0.0).then_some((face.normal, inside > FIRM * reach, end))
             })
             .collect();
-        Self { sides, reach }
+        Self {
+            sides,
+            reach,
+            planes,
+        }
+    }
+
+    /// The ways it can lie on a floor of normal `floor` from `turn`: on each side it rests on
+    /// firmly but its ends (any but the ends, if none is firm), sides nearly alike once.
+    pub fn lying(&self, turn: DQuat, floor: DVec3) -> Vec<DQuat> {
+        let mut kept: Vec<DVec3> = Vec::new();
+        for firm in [true, false] {
+            if !kept.is_empty() {
+                break;
+            }
+            for (n, f, end) in &self.sides {
+                if (*f || !firm) && !end && kept.iter().all(|k| k.dot(*n) < ALIKE) {
+                    kept.push(*n);
+                }
+            }
+        }
+        (kept.iter())
+            .map(|n| (DQuat::from_rotation_arc(turn * *n, -floor) * turn).normalize())
+            .collect()
+    }
+
+    /// Points on its underside, turned `turn`, off its middle, `apart` or a little farther
+    /// (m; at most [`MOST`] along it).
+    fn underside(&self, turn: DQuat, up: DVec3, apart: f64) -> Vec<DVec3> {
+        let planes: Vec<(DVec3, f64)> = self.planes.iter().map(|(n, d)| (turn * *n, *d)).collect();
+        let apart = apart.max(2.0 * self.reach / MOST);
+        // Along the level way its long side goes, as near as its planes tell, and across.
+        let along = (planes.iter())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(n, _)| n.cross(up))
+            .filter(|a| a.length_squared() > 0.25)
+            .map_or_else(|| up.any_orthonormal_vector(), DVec3::normalize);
+        let across = up.cross(along);
+        #[allow(clippy::cast_possible_truncation)] // at most half of MOST
+        let steps = (self.reach / apart).ceil() as i32;
+        let mut out = Vec::new();
+        for i in -steps..=steps {
+            for k in -steps..=steps {
+                let level = (along * f64::from(i) + across * f64::from(k)) * apart;
+                // The plumb line there runs inside it from its lowest to its highest.
+                let (mut low, mut high) = (-self.reach, self.reach);
+                for (n, d) in &planes {
+                    let (lean, room) = (n.dot(up), d - n.dot(level));
+                    if lean < -1e-9 {
+                        low = low.max(room / lean);
+                    } else if lean > 1e-9 {
+                        high = high.min(room / lean);
+                    } else if room < 0.0 {
+                        low = f64::MAX;
+                    }
+                }
+                if low <= high {
+                    out.push(level + up * low);
+                }
+            }
+        }
+        out
     }
 
     /// `turn` turned on the least that sets the part flat on a floor of normal `floor`: onto a
@@ -125,7 +203,8 @@ impl Connection {
         if normal.dot(up) >= FLOOR_UP {
             let turn = sides.flat(turn, normal, meant);
             let below = support(&corners, turn, -normal) + ABOVE;
-            return Some((at.point + normal * below, turn));
+            let to = at.point + normal * below;
+            return Some((self.lies_over(eye, way, (to, turn), sides, load), turn));
         }
         let turn = sides.flat(turn, up, meant);
         let below = support(&corners, turn, -up) + ABOVE;
@@ -134,6 +213,41 @@ impl Connection {
         let off = at.point + out * (support(&corners, turn, -out) + OFF_WALL);
         let floor = meets(off, -up, DOWN).map_or(off, |f| f.point);
         Some((floor + up * below, turn))
+    }
+
+    /// Where it stops, brought along `way` from `eye` to `to` turned `turn`: on whatever is under
+    /// any of it, not only under the point aimed at. (Aimed at a gap between a bench's boards, a
+    /// saw was pressed 20 cm down through them till the bench broke; 2026-12-24.)
+    fn lies_over(
+        &self,
+        eye: DVec3,
+        way: DVec3,
+        (to, turn): (DVec3, DQuat),
+        sides: &Rests,
+        load: creeer_net::entity::EntityId,
+    ) -> DVec3 {
+        let far = (to - eye).dot(way) - NEAR;
+        if far <= 0.0 {
+            return to;
+        }
+        let up = to.normalize();
+        let under = [APART, CLOSE].map(|apart| sides.underside(turn, up, apart));
+        // How far the nearest of its points goes along a way before it meets something.
+        let goes = |fine: usize, back: DVec3, along: DVec3, most: f64| {
+            (under[fine].iter())
+                .filter_map(|p| {
+                    let from = back + *p;
+                    let hit = self.aim_skipping(from, along, most, Some(load))?;
+                    Some((hit.point - from).dot(along))
+                })
+                .fold(most, f64::min)
+        };
+        let short = far - goes(0, to - way * far, way, far);
+        let stopped = to - way * if short < ABOVE { 0.0 } else { short };
+        // Then straight down on what lies there, from over it.
+        let most = LOW + (stopped - to).dot(up).max(0.0) + ABOVE;
+        let from = stopped + up * LOW;
+        from - up * (goes(1, from, -up, most) - ABOVE)
     }
 
     /// The outward normal of the surface met at `point` by the ray from `eye` along `way`,

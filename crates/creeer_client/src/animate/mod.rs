@@ -21,6 +21,7 @@ pub mod hands;
 mod hips;
 mod holding;
 mod inertial;
+mod laying;
 mod pose;
 pub mod skeleton;
 mod stand;

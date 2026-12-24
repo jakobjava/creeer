@@ -187,6 +187,13 @@ impl Reached<'_> {
             + 20.0 * past
     }
 
+    /// Whether its shoulder goes where the hand holds, the elbow `swivel` out.
+    pub(super) fn goes(&self, swivel: f64) -> bool {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        let ([upper, _], _) = self.limb(self.wrist_at(turn), swivel);
+        Shoulder::of(self.side, self.torso.rotation, upper.rotation).past() <= 0.0
+    }
+
     /// The wrist's place with the hand turned `turn`.
     fn wrist_at(&self, turn: DQuat) -> DVec3 {
         self.held.position + turn * (self.joints()[2] - self.rest.position)

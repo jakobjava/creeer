@@ -39,6 +39,7 @@ fn work(round: f64, leans: bool) -> Work {
         pinched: None,
         slant: leans,
         round: atan2(arm.dot(along.cross(edge)), arm.dot(edge)),
+        bound: None,
         leans: leans.then_some((eyes, 1.0)),
         rests: Some((
             WORK + DVec3::new(0.15, 0.0, -0.02),

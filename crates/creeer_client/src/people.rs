@@ -277,7 +277,7 @@ impl People {
                     let s = self.animator.at_work(p.key);
                     frame = Frame64::new(
                         frame.position.lerp(work.grip.position, s),
-                        frame.rotation.slerp(work.grip.rotation, s).normalize(),
+                        frame.rotation.slerp(self.animator.turned(p.key, &work), s),
                     );
                 }
                 in_hands.extend(in_hand(parts, grip, frame));

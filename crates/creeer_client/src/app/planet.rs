@@ -231,6 +231,7 @@ impl Running {
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
             let c = &planet.session.connection;
+            (planet.holding).lay_easily(&self.camera, c, &people.animator);
             people.working = (planet.work.hands(c)).or_else(|| planet.holding.putting_down(c));
             let drawn_people: Vec<_> = (snapshot.people.iter())
                 .filter(|p| !(hide_own && Some(p.key) == own))
@@ -241,11 +242,7 @@ impl Running {
                 &planet.session.connection,
             );
             people.draw_with(&drawn_people, dt, &ground, &mut self.scene, &self.meshes);
-            for p in snapshot
-                .people
-                .iter()
-                .filter(|p| hide_own && Some(p.key) == own)
-            {
+            for p in (snapshot.people.iter()).filter(|p| hide_own && Some(p.key) == own) {
                 physics_view::draw_things(&mut self.scene, &self.meshes, DVec3::ZERO, &p.in_hand);
             }
             planet.session.connection.trunk = people.own.and_then(|key| people.trunk(key));

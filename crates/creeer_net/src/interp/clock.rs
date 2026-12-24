@@ -1,93 +1,32 @@
 //! The playback clock: the drawn tick, its rate-limited following of the snapshots as
 //! they arrive, the buffer fitted to their jitter, and the blends that take an
-//! extrapolation's place back when snapshots resume (the curve itself is in the
-//! parent module).
+//! extrapolation's place back when snapshots resume (the curve itself is in
+//! `easing.rs`).
 
-use super::{
-    BLEND_TICKS, DEV_SLEW, DEV_TAU, JITTER_GAIN, MAX_DELAY, MAX_DEV, MIN_DELAY, PHASE_PER_SNAPSHOT,
-    Pose, RESET, extrapolate_derivs, sample_at, sample_at_derivs, smootherstep,
-};
-
-/// The most correction velocity a blend may add (m/s): a larger correction than
-/// [`BLEND_TICKS`] at 1.875·|offset|/span allows gets a longer span instead of a pop.
-const BLEND_VEL: f64 = 6.0;
-/// The most correction acceleration a blend may add (m/s², about 2.5 g): likewise
-/// through the quintic's curvature peaks (5.77·|offset|/span² from the offset,
-/// 4·|velocity difference|/span from its slope).
-const BLEND_ACCEL: f64 = 25.0;
-/// The longest a blend ever takes (seconds): past this a correction is a session
-/// restart in all but name, and the slide is merely bounded, not gentle.
-const BLEND_MAX_SEC: f64 = 5.0;
 use crate::entity::EntityId;
 use crate::snapshot::Receiver;
 use creeer_math::glam::{DQuat, DVec3};
 use std::collections::BTreeMap;
 
-/// A correction being blended away, anchored at tick [`Blend::at`]: there the drawn
-/// body was [`Blend::offset`] past the interpolated one, moving [`Blend::vel`] (m a
-/// tick) differently and accelerating [`Blend::accel`] (m a tick²) differently, and
-/// turned by [`Blend::turn`] from it. The position correction follows the quintic
-/// Hermite curve through those values to nothing (offset, velocity and acceleration
-/// all zero) over [`Blend::span`], so the drawn body meets the resumed interpolation
-/// with its velocity and acceleration intact: no step in any of them, at either
-/// end. The turn follows the smootherstep down over the same span.
-#[derive(Clone, Copy, Debug)]
-struct Blend {
-    offset: DVec3,
-    vel: DVec3,
-    accel: DVec3,
-    turn: DQuat,
-    at: f64,
-    /// Span of the blend (ticks): at least [`BLEND_TICKS`], longer for a larger
-    /// correction (see `Playback::blend_span`), so no correction pops.
-    span: f64,
-}
+use super::{
+    BLEND_TICKS, DEV_SLEW, DEV_TAU, JITTER_GAIN, MAX_DELAY, MAX_DEV, MIN_DELAY, PHASE_PER_SNAPSHOT,
+    Pose, RESET, easing::Blend, extrapolate_derivs, sample_at, sample_at_derivs,
+};
 
-impl Blend {
-    /// The quintic correction at `tick`, and its first two derivatives with respect
-    /// to the tick (m and m a tick, m a tick²).
-    fn curve(&self, tick: f64) -> (DVec3, DVec3, DVec3) {
-        let s = ((tick - self.at) / self.span).clamp(0.0, 1.0);
-        // Quintic Hermite basis (value, slope, curvature at s = 0; all zero at
-        // s = 1) for the offset, the velocity difference scaled by the span, and
-        // the acceleration difference scaled by its square. The curvature basis
-        // ½s²(1−s)³ is the one whose second derivative also vanishes at s = 1.
-        let (s2, s3) = (s * s, s * s * s);
-        let (s4, s5) = (s2 * s2, s3 * s2);
-        let h0 = 1.0 - 10.0 * s3 + 15.0 * s4 - 6.0 * s5;
-        let h1 = s - 6.0 * s3 + 8.0 * s4 - 3.0 * s5;
-        let h2 = 0.5 * (s2 - 3.0 * s3 + 3.0 * s4 - s5);
-        let d0 = -30.0 * s2 + 60.0 * s3 - 30.0 * s4;
-        let d1 = 1.0 - 18.0 * s2 + 32.0 * s3 - 15.0 * s4;
-        let d2 = 0.5 * (2.0 * s - 9.0 * s2 + 12.0 * s3 - 5.0 * s4);
-        let e0 = -60.0 * s + 180.0 * s2 - 120.0 * s3;
-        let e1 = -36.0 * s + 96.0 * s2 - 60.0 * s3;
-        let e2 = 1.0 - 9.0 * s + 18.0 * s2 - 10.0 * s3;
-        let (m0, a0) = (self.vel * self.span, self.accel * self.span * self.span);
-        (
-            self.offset * h0 + m0 * h1 + a0 * h2,
-            (self.offset * d0 + m0 * d1 + a0 * d2) / self.span,
-            (self.offset * e0 + m0 * e1 + a0 * e2) / (self.span * self.span),
-        )
-    }
-
-    /// What is left of the turn at `tick` (1 at `at`, 0 once blended away).
-    fn remaining_turn(&self, tick: f64) -> f64 {
-        let s = ((tick - self.at) / self.span).clamp(0.0, 1.0);
-        1.0 - smootherstep(s)
-    }
-
-    /// This blend's turn applied to `pose` at `tick` (its position curve is
-    /// [`Blend::curve`]'s).
-    fn applied_turn(&self, mut pose: Pose, tick: f64) -> Pose {
-        let left = self.remaining_turn(tick);
-        if left > 0.0 {
-            pose.orientation =
-                (DQuat::IDENTITY.slerp(self.turn, left) * pose.orientation).normalize();
-        }
-        pose
-    }
-}
+/// The most correction velocity a blend may add (m/s): a larger correction than
+/// [`BLEND_TICKS`] at 1.875·|offset|/span allows gets a longer span instead of a pop.
+const BLEND_VEL: f64 = 6.0;
+/// The most acceleration (m/s², about 2.5 g): likewise through its 5.77·|offset|/span².
+const BLEND_ACCEL: f64 = 25.0;
+/// The longest a blend ever takes (seconds): past this a correction is a session
+/// restart in all but name, and the slide is merely bounded, not gentle.
+const BLEND_MAX_SEC: f64 = 5.0;
+/// The ticks a velocity difference is eased out over, for each that was guessed, and the fewest
+/// (at most [`BLEND_TICKS`]); an acceleration difference takes half that. A guess of a tick that
+/// is off by a hand's uneven steps is gone before the next. (Over the offset's span, up to 5 s,
+/// they threw the tool in the hand up to 130 m off; ADR-0139.)
+const QUICK_GAIN: f64 = 2.0;
+const QUICK_LEAST: f64 = 4.0;
 
 /// The playback clock and the blends: feed it local time and the snapshots as they
 /// arrive, draw at what [`Playback::sample`] gives. One per connection.
@@ -113,6 +52,8 @@ pub struct Playback {
     /// The newest snapshot tick seen, and when (local ticks) it arrived.
     last_newest: Option<u32>,
     last_arrival: Option<(f64, u32)>,
+    /// What is never guessed ([`Playback::knows`]).
+    known: Vec<EntityId>,
     /// Corrections being blended away, by entity.
     blends: BTreeMap<EntityId, Blend>,
     /// The last three drawn pose maps, taken while the clock was extrapolating past
@@ -135,9 +76,16 @@ impl Playback {
             phase: None,
             last_newest: None,
             last_arrival: None,
+            known: Vec::new(),
             blends: BTreeMap::new(),
             cache: Vec::new(),
         }
+    }
+
+    /// What the client itself moves on from the newest snapshot, as `ids`: past it these stay
+    /// where it has them, neither run on nor blended.
+    pub fn knows(&mut self, ids: Vec<EntityId>) {
+        self.known = ids;
     }
 
     /// The buffer waited for now (ticks).
@@ -213,18 +161,15 @@ impl Playback {
         self.drawn
     }
 
-    /// How long a correction of `offset` (m) and velocity difference `vel` (m a
-    /// tick) takes to blend away (ticks): at least [`BLEND_TICKS`], longer when the
-    /// correction is larger, so its peak velocity stays within [`BLEND_VEL`] and
+    /// How long a correction of `offset` (m) takes to blend away (ticks): at least
+    /// [`BLEND_TICKS`], longer when the correction is larger, so its peak velocity stays within [`BLEND_VEL`] and
     /// its peak acceleration within [`BLEND_ACCEL`] (the quintic's basis peaks are
-    /// 1.875, 5.77 and 4.0 for the offset's slope and curvature and the velocity
-    /// difference's curvature), at most [`BLEND_MAX_SEC`].
-    fn blend_span(&self, offset: DVec3, vel: DVec3) -> f64 {
-        let (off, vel_sec) = (offset.length(), vel.length() / self.dt);
+    /// 1.875 and 5.77 for its slope and curvature), at most [`BLEND_MAX_SEC`].
+    fn blend_span(&self, offset: DVec3) -> f64 {
+        let off = offset.length();
         let sec = (BLEND_TICKS * self.dt)
             .max(off / BLEND_VEL)
             .max((5.77 * off / BLEND_ACCEL).sqrt())
-            .max(4.0 * vel_sec / BLEND_ACCEL)
             .min(BLEND_MAX_SEC);
         sec / self.dt
     }
@@ -264,8 +209,13 @@ impl Playback {
         }
         let old_snapshot = receiver.snapshots().find(|s| s.tick == old_tick);
         let pure = sample_at_derivs(receiver, at, self.dt);
+        let past = QUICK_GAIN * (at - f64::from(old_tick));
         let mut blends = BTreeMap::new();
         for (id, (new_pose, new_vel, new_accel)) in &pure {
+            if self.known.contains(id) {
+                blends.extend(self.blends.get(id).map(|b| (*id, *b)));
+                continue;
+            }
             // Where the body was drawn at `at`, with its velocity and acceleration
             // there: run on from the previous newest snapshot when it is still
             // kept, else read off the poses cached while extrapolating (the
@@ -298,7 +248,9 @@ impl Playback {
                 || accel != DVec3::ZERO
                 || turn != DQuat::IDENTITY
             {
-                let span = self.blend_span(offset, vel);
+                let span = self.blend_span(offset);
+                let left = (self.blends.get(id)).map_or(0.0, |b| b.quick - (at - b.at));
+                let quick = past.max(left).clamp(QUICK_LEAST, BLEND_TICKS);
                 blends.insert(
                     *id,
                     Blend {
@@ -308,6 +260,7 @@ impl Playback {
                         turn,
                         at,
                         span,
+                        quick,
                     },
                 );
             }
@@ -342,10 +295,17 @@ impl Playback {
         };
         Some((pose, vel, accel))
     }
+
     /// Every entity's pose to draw now, at the drawn tick: interpolated between
     /// snapshots (run on past the newest), with blends applied.
     pub fn sample(&self, receiver: &Receiver) -> BTreeMap<EntityId, Pose> {
         let mut poses = sample_at(receiver, self.drawn, self.dt);
+        if let Some(newest) = receiver.newest()
+            && self.drawn > f64::from(newest.tick)
+        {
+            let stay = (self.known.iter()).filter_map(|id| Some((*id, newest.states.get(id)?)));
+            poses.extend(stay.map(|(id, state)| (id, super::pose(state))));
+        }
         for (id, blend) in &self.blends {
             if let Some(pose) = poses.get_mut(id) {
                 pose.position += blend.curve(self.drawn).0;
@@ -353,42 +313,5 @@ impl Playback {
             }
         }
         poses
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The quintic correction meets its conditions at both ends, numerically: at
-    /// the anchor it is the offset, velocity and acceleration differences; at the
-    /// span's end all three are zero — in particular the acceleration, whose basis
-    /// once returned the full acceleration difference there.
-    #[test]
-    fn the_blend_curve_is_c2_at_both_ends() {
-        let blend = Blend {
-            offset: DVec3::new(0.4, -1.2, 2.0),
-            vel: DVec3::new(0.03, 0.05, -0.02),
-            accel: DVec3::new(0.001, -0.004, 0.002),
-            turn: DQuat::IDENTITY,
-            at: 10.0,
-            span: 24.0,
-        };
-        let (offset, vel, accel) = blend.curve(10.0);
-        assert!((offset - blend.offset).length() < 1e-12, "{offset:?}");
-        assert!((vel - blend.vel).length() < 1e-12, "{vel:?}");
-        assert!((accel - blend.accel).length() < 1e-12, "{accel:?}");
-        let (offset, vel, accel) = blend.curve(34.0);
-        assert!(offset.length() < 1e-12, "{offset:?}");
-        assert!(vel.length() < 1e-12, "{vel:?}");
-        assert!(accel.length() < 1e-12, "{accel:?}");
-        // The reviewer's case on its own: a pure acceleration difference ends at
-        // zero acceleration, not at itself.
-        let pure_accel = Blend {
-            accel: DVec3::new(0.0, -1.0, 0.0),
-            ..blend
-        };
-        let (_, _, accel) = pure_accel.curve(10.0 + pure_accel.span);
-        assert!(accel.length() < 1e-12, "{accel:?}");
     }
 }

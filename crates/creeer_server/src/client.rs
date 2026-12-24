@@ -279,6 +279,7 @@ impl Connection {
         if let Some(drawn) = got_snapshot {
             self.reconcile_newest(&drawn);
         }
+        self.playback.knows(self.steered_known());
         self.drawn_at = self
             .playback
             .advance(dt.as_secs_f64() * f64::from(TICK_RATE), &self.receiver);
