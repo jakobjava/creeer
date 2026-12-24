@@ -21,6 +21,7 @@
 6. **Two faults in the marks mended** (`solid/marks.rs`). A curve told in short parts became one straight line, up to centimetres off: now a mark goes on only while all of it stays within half a millimetre. A line that a cut crosses was kept or lost whole, by its middle: now each side keeps its own part. (This changes what `severed_fragments_inherit_only_the_marks_on_their_own_wood` expects: it held that the line is gone. The cut takes wood only from the line's middle, so its ends are still there.)
 7. **Drawn 0.8 mm wide**, not 0.5: seen from the saw it was under a pixel and broke up into dashes.
 8. **A tool of round bars only is drawn round and pointed in the hand**, as it is lying down. The saw and the knife, which have a blade, are drawn as before.
+9. **What shows the place before leaning in, for the saw and the knife too, is worked out from where the eyes are in the picture** (`app/planet.rs`). It was worked out before the head had them: a cross lay a hand's breadth under the crosshair, on the board, while the bench was aimed at.
 
 TO ADD A TOOL: a row in `data/tools.ron` with `mark` 0 or 2 and its head at the haft's end. Nothing here names one.
 
