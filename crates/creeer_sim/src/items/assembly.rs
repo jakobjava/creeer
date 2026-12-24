@@ -6,7 +6,7 @@
 
 use super::{Form, Item, Piece, WorkingEnd};
 use creeer_math::det;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec3, Vec3Swizzles};
 
 /// A part of an assembly: a piece where it sits and how it is turned (the assembly's frame).
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +137,21 @@ impl Assembly {
             out,
             edge.length.min(size.x),
         ))
+    }
+
+    /// The point it draws lines with, if it has one, in line with its haft and beyond it (a
+    /// scribe's; an awl's only pricks): its tip and the way it points, in the assembly's frame.
+    pub fn line_point(&self) -> Option<(DVec3, DVec3)> {
+        let [haft, head] = self.parts.as_slice() else {
+            return None;
+        };
+        let Some(WorkingEnd::Point { mark: Some(m), .. }) = head.piece.working else {
+            return None;
+        };
+        let (tip, way) = (tip_of(head)?, head.turn * DVec3::X);
+        let beyond = tip.x > haft.at.x + haft.half().x;
+        let in_line = way.x > 1.0 - 1e-9 && (tip - haft.at).yz().length() < 1e-3;
+        (m != crate::solid::MARK_PRICK && beyond && in_line).then_some((tip, way))
     }
 
     /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's
