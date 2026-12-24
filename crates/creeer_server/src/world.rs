@@ -330,6 +330,8 @@ mod unbuilding;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};
 use {commands::kept, spawn::ground_under};
 #[cfg(test)]
+mod bench_cost_tests;
+#[cfg(test)]
 mod carry_tests;
 mod history;
 #[cfg(test)]

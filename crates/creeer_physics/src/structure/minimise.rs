@@ -184,8 +184,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling) 
             #[cfg(feature = "profile")]
             if std::env::var_os("CREEER_CHECK_HESSIAN").is_some() {
                 let label = format!("iteration {iteration}");
-                super::hessian_check::check(members, coupling, &label);
-                super::hessian_check::check_own(members, coupling, &label);
+                super::hessian_check::check_all(members, coupling, &label);
             }
         }
         if lag_updates > 0 {

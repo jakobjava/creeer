@@ -86,6 +86,13 @@ pub trait Coupling: Sync {
     fn node_stiffness(&self, _member: usize) -> Vec<(usize, DMat3)> {
         Vec::new()
     }
+    /// The whole Gauss-Newton stiffness the coupling adds at `nodes` (member, node) of
+    /// structures, sorted: 6×6 blocks as [`Self::rigid_coupling`]'s, between a member's nodes (each
+    /// pair of two nodes given once each way, possibly several per pair), for the joint solve
+    /// (`coupled.rs`).
+    fn structure_stiffness(&self, _nodes: &[(usize, usize)]) -> Vec<NodeCoupling> {
+        Vec::new()
+    }
     /// Updates lagged quantities (friction's normal force) to `states`; returns whether any
     /// changed enough that the minimisation should continue with the new values.
     fn update_lag(&mut self, _states: &[MemberState<'_>]) -> bool {

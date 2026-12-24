@@ -47,4 +47,4 @@
 
 ## Left open
 
-**What lies on a bench strains the solve.** 97 % of search steps are cut below a fifth, and a group of three or more loose bodies then stops at its 25th iteration. Likely cause, by reading: a contact enters the bench's matrix as a push on a node, never as a turn of it (`contact/matrix.rs::node_blocks`, `coupled.rs`: three numbers a node), and `hessian_check` passes over any group with a structure in it. Solving nodes with their turns in the joint solve is the mend to try. It changes how everything on a structure moves, so it gets a change of its own.
+Nothing. **What lies on a bench strained the solve**, and is mended in [ADR-0131](0131-what-lies-on-a-bench-is-solved-with-it.md). The cause guessed here (a joint's turns missing from the matrix) was the smaller half: half of every face's push was missing too. The step in which a layer comes off now takes under 5 ms.

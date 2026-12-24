@@ -11,16 +11,16 @@ use crate::so3;
 use creeer_math::glam::{DQuat, DVec3};
 
 /// Positions and orientations owned, to perturb.
-type Owned = Vec<(Vec<DVec3>, Vec<DQuat>)>;
+pub(super) type Owned = Vec<(Vec<DVec3>, Vec<DQuat>)>;
 
-fn owned(members: &[Member<'_>]) -> Owned {
+pub(super) fn owned(members: &[Member<'_>]) -> Owned {
     members
         .iter()
         .map(|(s, _)| (s.position.clone(), s.orientation.clone()))
         .collect()
 }
 
-fn view(o: &Owned) -> Vec<MemberState<'_>> {
+pub(super) fn view(o: &Owned) -> Vec<MemberState<'_>> {
     o.iter()
         .map(|(x, q)| MemberState {
             position: x,
@@ -58,8 +58,15 @@ fn gradient(coupling: &dyn Coupling, o: &Owned, members: &[Member<'_>]) -> Vec<[
         .collect()
 }
 
+/// Every check there is.
+pub(super) fn check_all(members: &mut [Member<'_>], coupling: &dyn Coupling, label: &str) {
+    check(members, coupling, label);
+    check_own(members, coupling, label);
+    super::joint_check::check_joints(members, coupling, label);
+}
+
 /// Checks the coupling's rigid blocks and gradient at the members' states.
-pub(super) fn check(members: &[Member<'_>], coupling: &dyn Coupling, label: &str) {
+fn check(members: &[Member<'_>], coupling: &dyn Coupling, label: &str) {
     let rigid: Vec<usize> = (0..members.len())
         .filter(|&m| members[m].0.elements.is_empty() && members[m].0.node_count() == 1)
         .collect();
@@ -218,7 +225,7 @@ fn spectral_rate(truth: &[[f64; 6]; 6], used: &[[f64; 6]; 6]) -> f64 {
 
 /// The full objective's per-body rate: each rigid member's own terms (inertia, drag, loads)
 /// differenced too, with the coupling's, against the matrix the step uses.
-pub(super) fn check_own(members: &mut [Member<'_>], coupling: &dyn Coupling, label: &str) {
+fn check_own(members: &mut [Member<'_>], coupling: &dyn Coupling, label: &str) {
     if members
         .iter()
         .any(|(s, _)| !(s.elements.is_empty() && s.node_count() == 1))

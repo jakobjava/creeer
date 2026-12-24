@@ -1,11 +1,11 @@
 //! The joints' Gauss–Newton blocks for the step's matrices (`group.rs`): each scalar's weight
 //! times its rows' outer product, into the rigid bodies' own 6×6 blocks, the blocks between
-//! two bodies, and structures' nodes' translations.
+//! two bodies, and structures' nodes' own.
 
 use super::group::Joints;
 use super::rows::Row;
 use crate::structure::group::{MemberState, NodeCoupling};
-use creeer_math::glam::{DMat3, DVec3};
+use creeer_math::glam::DMat3;
 
 /// Adds w·u·vᵀ. (Dense and branch-free, so it vectorises: where a row's entry is nought it
 /// adds ±0 to an entry that is a sum of nonzero products from +0, never −0, which leaves it
@@ -19,9 +19,11 @@ fn outer(m6: &mut [[f64; 6]; 6], u: &Row, v: &Row, w: f64) {
     }
 }
 
-fn translation(u: &Row, w: f64) -> DMat3 {
-    let t = DVec3::new(u[0], u[1], u[2]);
-    DMat3::from_cols(t * t.x, t * t.y, t * t.z) * w
+/// w·u·uᵀ.
+fn own(u: &Row, w: f64) -> [[f64; 6]; 6] {
+    let mut m6 = [[0.0; 6]; 6];
+    outer(&mut m6, u, u, w);
+    m6
 }
 
 impl Joints {
@@ -71,7 +73,7 @@ impl Joints {
                 if rigid_side {
                     outer(&mut rigid[m], row, row, w);
                 } else {
-                    nodes.push((m, n, translation(row, w)));
+                    nodes.push((m, n, own(row, w)));
                 }
             }
             if let Some(slot) = slots[j] {
@@ -89,7 +91,7 @@ impl Joints {
                 if rigid_side {
                     outer(&mut rigid[m], row, row, w);
                 } else {
-                    nodes.push((m, n, translation(row, w)));
+                    nodes.push((m, n, own(row, w)));
                 }
             }
             if let (Some(a), Some(b)) = (a, b) {
@@ -107,7 +109,7 @@ impl Joints {
             if rigid_side {
                 outer(&mut rigid[m], &s.a, &s.a, w);
             } else {
-                nodes.push((m, n, translation(&s.a, w)));
+                nodes.push((m, n, own(&s.a, w)));
             }
         });
         (self.rigid, self.cross, self.nodes) = (rigid, cross, nodes);
@@ -118,6 +120,12 @@ impl Joints {
     pub(crate) fn node_blocks(&self, member: usize) -> impl Iterator<Item = (usize, DMat3)> + '_ {
         (self.nodes.iter())
             .filter(move |(m, _, _)| *m == member)
-            .map(|&(_, n, b)| (n, b))
+            .map(|(_, n, b)| {
+                let translation = |c: usize| std::array::from_fn(|r| b[r][c]);
+                (
+                    *n,
+                    DMat3::from_cols_array_2d(&std::array::from_fn(translation)),
+                )
+            })
     }
 }

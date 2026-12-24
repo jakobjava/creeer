@@ -6,6 +6,8 @@
 
 mod anchor;
 mod apart;
+#[cfg(test)]
+mod bench_tests;
 mod body;
 #[cfg(test)]
 mod born_tests;

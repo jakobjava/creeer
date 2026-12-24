@@ -161,3 +161,25 @@ fn it_cuts_only_as_a_hand_can_push_it() {
     assert!(w.apply(&Command::Stroke(far), Some(ada)).is_err());
     assert!((w.solids.bodies[&board].mass() - mass).abs() < 1e-4 * mass);
 }
+
+/// The bench as it comes, then the end pared over ten strokes, then left.
+#[test]
+fn tick_budget_a_board_pared_on_the_bench() {
+    use crate::world::bench_cost_tests::{timed, within_budget};
+    let (mut w, ada, cog, board) = with_knife();
+    let (mut before, mut steps, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+    (0..30).for_each(|_| timed(&mut w, ada, &mut before));
+    let from = MIDDLE.1 - 0.5 * BOARD.z - 0.01;
+    for _ in 0..10 {
+        for k in 0..14 {
+            let stroke = push(&w, &cog, board, from + 0.01 * f64::from(k), 0.01);
+            w.apply(&Command::Stroke(stroke), Some(ada))
+                .expect("pushes");
+            (0..2).for_each(|_| timed(&mut w, ada, &mut steps));
+        }
+    }
+    (0..60).for_each(|_| timed(&mut w, ada, &mut rest));
+    within_budget("before paring", before);
+    within_budget("paring", steps);
+    within_budget("after paring", rest);
+}

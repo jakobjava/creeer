@@ -53,7 +53,7 @@ impl Contacts {
     /// contact points, or (contacts with spheres) the normal part at the contact points and
     /// the friction part at the carried friction points.
     /// (No allocation: this runs for every contact at every matrix assembly.)
-    fn arms_and_blocks(&self, i: usize) -> impl Iterator<Item = (DVec3, DVec3, DMat3)> {
+    pub(super) fn arms_and_blocks(&self, i: usize) -> impl Iterator<Item = (DVec3, DVec3, DMat3)> {
         let c = &self.list[i];
         let blocks = match self.carried(i) {
             None => [Some((c.arm_a, c.arm_b, self.stiffness(c))), None],
@@ -217,7 +217,7 @@ impl Contacts {
     /// body, (n, r × n). A patch's stiffness n_k·n_lᵀ·K_kl between corners k and l then adds
     /// K_kl·(Jₖᵀ·nₖ)·(Jₗᵀ·nₗ)ᵀ to the matrix: rank one per pair, a sixteenth of the work of
     /// the 3×3 products (measured in F5).
-    fn levers(&self, first: usize, on_a: bool) -> [[f64; 6]; 4] {
+    pub(super) fn levers(&self, first: usize, on_a: bool) -> [[f64; 6]; 4] {
         std::array::from_fn(|k| {
             let c = &self.list[first + k];
             let (n, arm) = (c.lever, if on_a { c.arm_a } else { c.arm_b });
@@ -249,7 +249,7 @@ impl Contacts {
 }
 
 /// Adds sign·J_kᵀ·H·J_l to a 6×6 block, J = [I, −[r]×] at lever arms `arm_k` and `arm_l`.
-fn add_block(m6: &mut [[f64; 6]; 6], arm_k: DVec3, arm_l: DVec3, h: DMat3, sign: f64) {
+pub(super) fn add_block(m6: &mut [[f64; 6]; 6], arm_k: DVec3, arm_l: DVec3, h: DMat3, sign: f64) {
     let (sk, sl) = (skew(arm_k), skew(arm_l));
     let blocks = [[h, -(h * sl)], [sk * h, -(sk * h * sl)]];
     for (bi, row) in blocks.iter().enumerate() {
@@ -264,7 +264,7 @@ fn add_block(m6: &mut [[f64; 6]; 6], arm_k: DVec3, arm_l: DVec3, h: DMat3, sign:
 }
 
 /// The node of a side (member, node), or `None` for fixed geometry.
-fn node(side: Side) -> Option<(usize, usize)> {
+pub(super) fn node(side: Side) -> Option<(usize, usize)> {
     match side {
         Side::Node { member, node, .. } => Some((member, node)),
         Side::Fixed(_) => None,
@@ -307,7 +307,7 @@ fn merged(out: &mut Vec<NodeCoupling>, a: Side, b: Side) -> Option<&mut [[f64; 6
 }
 
 /// Adds k·n·nᵀ to the turns' part of a 6×6 block.
-fn add_turns(m6: &mut [[f64; 6]; 6], n: DVec3, k: f64) {
+pub(super) fn add_turns(m6: &mut [[f64; 6]; 6], n: DVec3, k: f64) {
     for r in 0..3 {
         for c in 0..3 {
             m6[3 + r][3 + c] += k * n[r] * n[c];
@@ -316,7 +316,7 @@ fn add_turns(m6: &mut [[f64; 6]; 6], n: DVec3, k: f64) {
 }
 
 /// Adds s·u·vᵀ to a 6×6 block.
-fn add_outer(m6: &mut [[f64; 6]; 6], u: [f64; 6], v: [f64; 6], s: f64) {
+pub(super) fn add_outer(m6: &mut [[f64; 6]; 6], u: [f64; 6], v: [f64; 6], s: f64) {
     for (row, ui) in m6.iter_mut().zip(u) {
         for (x, vj) in row.iter_mut().zip(v) {
             *x += s * ui * vj;

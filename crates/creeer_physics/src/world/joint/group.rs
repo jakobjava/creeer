@@ -6,7 +6,7 @@
 use super::rows::{At, Row, Scalar};
 use super::{ARM, HOLDS, Joint, SETTLED, STIFFER};
 use crate::structure::group::{MemberState, NodeCoupling, StepInfo};
-use creeer_math::glam::{DMat3, DVec3};
+use creeer_math::glam::DVec3;
 
 /// The friction's smoothing: the arms' gap within which it sticks (m; 10⁻⁴ rad of turn).
 pub(super) const STICK: f64 = 1e-5;
@@ -27,10 +27,10 @@ pub(crate) struct Joints {
     /// Each joint's arms' gaps at x̂ (damping's reference).
     hat: Vec<Option<[[f64; 3]; 3]>>,
     /// The blocks for the step's matrices: rigid bodies' own (by member), between nodes (one
-    /// per joint between two bodies), and structures' nodes' translations.
+    /// per joint between two bodies), and structures' nodes' own.
     pub(crate) rigid: Vec<[[f64; 6]; 6]>,
     pub(crate) cross: Vec<NodeCoupling>,
-    pub(super) nodes: Vec<(usize, usize, DMat3)>,
+    pub(crate) nodes: Vec<(usize, usize, [[f64; 6]; 6])>,
     /// The group's struts (`strut.rs`): their terms ride with the joints'.
     pub(crate) struts: Vec<super::strut::GroupStrut>,
     /// The group's grips (`grip.rs`): their terms ride with the joints'.

@@ -17,6 +17,7 @@ use super::contact::{Contacts, Side};
 use super::{Body, anchor, impact};
 use crate::structure::Scheme;
 use crate::structure::group::{Coupling, MemberState, step_group_with};
+use crate::structure::history::Velocities;
 
 /// Longest time step of a deforming impact (s).
 pub const IMPACT_STEP: f64 = 0.5e-3;
@@ -266,6 +267,7 @@ fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
     }
     crate::profile::add(crate::profile::Slot::ImpactSubsteps, u64::from(n));
     let h = dt / f64::from(n);
+    let then: Vec<_> = (bodies.iter().map(|b| Velocities::of(&b.structure))).collect();
     for body in bodies.iter_mut() {
         body.solver.set_time_step(&body.structure, h);
     }
@@ -300,8 +302,8 @@ fn crush(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64) {
         .flat_map(|b| &b.structure.elements)
         .map(|e| e.strain_of(&e.flow_rate))
         .fold(0.0, f64::max);
-    for body in bodies.iter_mut() {
-        body.solver.set_time_step(&body.structure, dt);
+    for (body, then) in bodies.iter_mut().zip(&then) {
+        body.solver.end_substeps(&body.structure, dt, then);
         body.crushing = flowing && fast > FAST_FLOW;
     }
 }
@@ -334,6 +336,7 @@ fn joint_substeps(bodies: &[&mut Body], contacts: &Contacts, dt: f64) -> u32 {
 /// A step in `n` substeps (a group whose joints turn fast: [`JOINT_TURN`]).
 fn swing(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64, n: u32) {
     let h = dt / f64::from(n);
+    let then: Vec<_> = (bodies.iter().map(|b| Velocities::of(&b.structure))).collect();
     for body in bodies.iter_mut() {
         body.solver.set_time_step(&body.structure, h);
     }
@@ -343,8 +346,8 @@ fn swing(bodies: &mut [&mut Body], contacts: &mut Contacts, dt: f64, n: u32) {
         }
         substep(bodies, contacts, false, false);
     }
-    for body in bodies.iter_mut() {
-        body.solver.set_time_step(&body.structure, dt);
+    for (body, then) in bodies.iter_mut().zip(&then) {
+        body.solver.end_substeps(&body.structure, dt, then);
     }
 }
 

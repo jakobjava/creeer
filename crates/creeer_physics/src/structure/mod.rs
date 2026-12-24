@@ -23,6 +23,7 @@ mod coupling;
 mod dashpot;
 #[cfg(test)]
 mod dashpot_tests;
+mod dense;
 #[cfg(test)]
 mod dynamics_tests;
 mod element;
@@ -45,6 +46,8 @@ mod heat_tests;
 #[cfg(feature = "profile")]
 mod hessian_check;
 pub mod history;
+#[cfg(feature = "profile")]
+mod joint_check;
 mod lbfgs;
 #[cfg(test)]
 mod ltb_tests;

@@ -36,6 +36,7 @@ pub mod law;
 mod layer;
 mod matrix;
 mod measure;
+mod nodes;
 mod normal;
 pub mod patch;
 #[cfg(test)]

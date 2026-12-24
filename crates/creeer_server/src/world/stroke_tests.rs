@@ -6,6 +6,7 @@ use super::super::trees_tests::{put, wait};
 use super::*;
 use crate::play::cog::CogSite;
 use crate::play::one_board::{BOARD, MIDDLE, board_world};
+use crate::world::bench_cost_tests::{timed, within_budget};
 use creeer_building::bench::TOP_HEIGHT;
 use creeer_net::message::Target;
 
@@ -157,4 +158,34 @@ fn told_too_much_or_without_a_blade_it_does_not_cut_more() {
     let stroke = laid(&w, &cog, board, 0.60, 0.05, 0.0);
     assert!(w.apply(&Command::Stroke(stroke), Some(ada)).is_err());
     assert_eq!(w.solids.bodies.get(&board).map(SolidBody::mass), before);
+}
+
+/// Draws the saw through the board on the bench, three ticks a stroke, and times each tick.
+fn sawn_through() -> (ServerWorld, EntityId, Vec<f64>) {
+    let (mut w, ada, cog, board) = sawyer();
+    let mut ticks = Vec::new();
+    for _ in 0..80 {
+        if w.solids.bodies.len() > 1 {
+            break;
+        }
+        let stroke = laid(&w, &cog, board, 0.72, 0.05, 0.0);
+        w.apply(&Command::Stroke(stroke), Some(ada)).expect("draws");
+        (0..3).for_each(|_| timed(&mut w, ada, &mut ticks));
+    }
+    (w, ada, ticks)
+}
+
+#[test]
+fn tick_budget_a_board_sawn_through_on_the_bench() {
+    let (_, _, ticks) = sawn_through();
+    within_budget("sawing", ticks);
+}
+
+#[test]
+#[ignore = "the end cut off rattles against the bench's leg for half a second: 17 ms (ADR-0131)"]
+fn tick_budget_an_end_cut_off_falls_beside_the_bench() {
+    let (mut w, ada, _) = sawn_through();
+    let mut ticks = Vec::new();
+    (0..150).for_each(|_| timed(&mut w, ada, &mut ticks));
+    within_budget("after sawing", ticks);
 }

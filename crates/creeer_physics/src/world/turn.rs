@@ -5,7 +5,7 @@ use super::detect::Found;
 use super::shape::Shape;
 use super::{Body, World, sleep};
 use crate::structure::NodeId;
-use crate::structure::history::NodeState;
+use crate::structure::history::{NodeState, Velocities};
 use creeer_math::glam::DQuat;
 
 /// Largest turn of a box within one (sub)step (rad) for deformable groups and hull-hull piles.
@@ -234,12 +234,14 @@ impl World {
         let h = dt / n as f64;
         let only = self.only.clone();
         let stepped = |i: usize| only.as_ref().is_none_or(|only| only[i]);
-        for (_, b) in self
+        let mut then = Vec::new();
+        for (i, b) in self
             .bodies
             .iter_mut()
             .enumerate()
             .filter(|(i, _)| stepped(*i))
         {
+            then.push((i, Velocities::of(&b.structure)));
             b.solver.set_time_step(&b.structure, h);
         }
         self.dt = h;
@@ -247,13 +249,9 @@ impl World {
             self.step_once();
         }
         self.dt = dt;
-        for (_, b) in self
-            .bodies
-            .iter_mut()
-            .enumerate()
-            .filter(|(i, _)| stepped(*i))
-        {
-            b.solver.set_time_step(&b.structure, dt);
+        for (i, then) in then {
+            let b = &mut self.bodies[i];
+            b.solver.end_substeps(&b.structure, dt, &then);
         }
     }
 }

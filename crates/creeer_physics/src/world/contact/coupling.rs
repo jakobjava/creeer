@@ -316,6 +316,10 @@ impl Coupling for Contacts {
         blocks
     }
 
+    fn structure_stiffness(&self, nodes: &[(usize, usize)]) -> Vec<NodeCoupling> {
+        self.structure_blocks(nodes)
+    }
+
     fn rigid_stiffness(&self, member: usize) -> [[f64; 6]; 6] {
         self.rigid.get(member).copied().unwrap_or([[0.0; 6]; 6])
     }

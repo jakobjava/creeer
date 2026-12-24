@@ -115,7 +115,7 @@ pub struct ImplicitSolver {
     pub(super) contact_blocks: Vec<(usize, DMat3)>,
     pub(super) air_blocks: Vec<(usize, DMat3)>,
     pub(super) chol: Cholesky,
-    /// The factor at the unit translations a coupled solve asked for (`coupled.rs`).
+    /// The factor at the unit blocks a coupled solve asked for (`coupled.rs`).
     pub(super) unit_columns: Vec<(usize, [Vec<DVec3>; 3])>,
     pub(super) previous_x: Vec<DVec3>,
     pub(super) previous_v: Vec<DVec3>,

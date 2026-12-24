@@ -6,6 +6,18 @@
 use super::{ImplicitSolver, Structure};
 use creeer_math::glam::{DQuat, DVec3};
 
+/// The velocities of a structure's nodes, and their turning ones, before a step in
+/// substeps ([`ImplicitSolver::end_substeps`]).
+pub(crate) struct Velocities(Vec<(DVec3, DVec3)>);
+
+impl Velocities {
+    /// Those of `s` now.
+    pub fn of(s: &Structure) -> Self {
+        let both = s.velocity.iter().zip(&s.angular_velocity);
+        Self(both.map(|(v, w)| (*v, *w)).collect())
+    }
+}
+
 impl ImplicitSolver {
     /// Changes the time step to `dt` (split into the solver's substeps) and re-linearises.
     /// The history is rebuilt for the new step from the current velocities and the last
@@ -17,12 +29,41 @@ impl ImplicitSolver {
         if h == self.h {
             return;
         }
+        // (What the last step did, as below. After an impact the history says "at rest" and
+        // the accelerations are of all forces but the contacts': a bench's joint pressed by
+        // a holdfast seemed to fly off at 4,760 m/s².)
+        let was = self.previous_v.iter().zip(&self.previous_w);
+        let then = Velocities(was.map(|(v, w)| (*v, *w)).collect());
+        self.rebuild(structure, h, self.h, &then);
+    }
+
+    /// Goes back from substeps to the whole step `dt` they made up, over which the nodes'
+    /// velocities changed from `then` (and turning ones). The last substep's acceleration
+    /// is carried on only as far as it lasted: no further than the velocities' true change
+    /// over the step. A light joint quivering in a crash (17,700 m/s² for an instant) was
+    /// said to have come 2.5 m in the last step, and its bench was given 10 MJ (ADR-0131).
+    pub(crate) fn end_substeps(&mut self, s: &Structure, dt: f64, then: &Velocities) {
+        let h = dt / f64::from(self.substeps);
+        #[allow(clippy::float_cmp)] // one substep: its history is the step's own
+        if h == self.h {
+            return;
+        }
+        self.rebuild(s, h, h, then);
+    }
+
+    /// The history of a motion for steps of `h`, with the last accelerations as far as the
+    /// velocities have changed since `then`, `dt` ago.
+    fn rebuild(&mut self, s: &Structure, h: f64, dt: f64, then: &Velocities) {
         self.h = h;
         self.work.beta = self.beta();
-        self.refactor(structure);
-        let s = structure;
+        self.refactor(s);
         for i in 0..s.node_count() {
-            let (a, alpha) = (self.acceleration[i], self.angular_acceleration[i]);
+            let (mut a, mut alpha) = (self.acceleration[i], self.angular_acceleration[i]);
+            // (A member split in the substeps has a node more: its acceleration as it is.)
+            if let Some((v, w)) = then.0.get(i) {
+                a = a.clamp_length_max((s.velocity[i] - *v).length() / dt);
+                alpha = alpha.clamp_length_max((s.angular_velocity[i] - *w).length() / dt);
+            }
             self.previous_x[i] = s.position[i] - s.velocity[i] * h + a * (0.5 * h * h);
             self.previous_v[i] = s.velocity[i] - a * h;
             let back = -s.angular_velocity[i] * h + alpha * (0.5 * h * h);
@@ -109,5 +150,51 @@ impl NodeState {
             end.end_x.push(x);
             end.end_q.push(q);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structure::section::{STEEL_S235, Section};
+    use crate::structure::shapes::cantilever;
+    use crate::structure::{Scheme, statics};
+
+    const DT: f64 = 1.0 / 60.0;
+
+    /// A bar's end at rest under a push that a contact carries (which its accelerations leave out)
+    /// is at rest in shorter steps too: its history has it where it is.
+    #[test]
+    fn a_pressed_joint_at_rest_did_not_come_flying() {
+        let mut s = cantilever(1.0, 4, Section::round_tube(0.05, 0.003), STEEL_S235);
+        s.load[4] = DVec3::NEG_Y * 500.0;
+        statics::nonlinear(&mut s, 50);
+        s.load[4] = DVec3::ZERO;
+        let mut solver = ImplicitSolver::new(&s, Scheme::Bdf2, DT, 1);
+        solver.reset_history(&s);
+        assert!(solver.acceleration[4].length() > 100.0, "its spring pushes");
+        solver.set_time_step(&s, DT / 2.0);
+        assert!((solver.previous_x[4] - s.position[4]).length() < 1e-12);
+        assert!(solver.previous_v[4].length() < 1e-12);
+    }
+
+    /// Back in whole steps, a joint that quivered in the last substep has moved no further than it
+    /// did; one that braked throughout brakes on.
+    #[test]
+    fn an_instants_acceleration_is_not_a_whole_steps() {
+        let s = cantilever(1.0, 4, Section::round_tube(0.05, 0.003), STEEL_S235);
+        let then = Velocities::of(&s);
+        let mut solver = ImplicitSolver::new(&s, Scheme::Bdf2, DT, 1);
+        solver.set_time_step(&s, DT / 2.0);
+        solver.acceleration[4] = DVec3::Y * 17_700.0;
+        solver.end_substeps(&s, DT, &then);
+        assert!((solver.previous_x[4] - s.position[4]).length() < 1e-12);
+
+        let mut braked = s.clone();
+        braked.velocity[4] = DVec3::NEG_Y * 0.5;
+        solver.set_time_step(&braked, DT / 2.0);
+        solver.acceleration[4] = DVec3::NEG_Y * (0.5 / DT);
+        solver.end_substeps(&braked, DT, &then);
+        assert!(solver.previous_v[4].length() < 1e-12, "at rest a step ago");
     }
 }
