@@ -30,9 +30,9 @@ pub(crate) struct Piece {
 
 impl Piece {
     /// The way it is lit from: a wall is under a pixel high, and a knife leaves its foot round,
-    /// so it is lit half as the face is (lit as upright it broke up into black dashes).
+    /// so it is lit nearly as the face is (as upright, and halfway too, it was black dashes).
     pub fn lit(&self, face: DVec3) -> DVec3 {
-        (self.normal + face).normalize_or(face)
+        (self.normal * 0.4 + face).normalize_or(face)
     }
 }
 

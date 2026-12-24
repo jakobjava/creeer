@@ -2,6 +2,7 @@
 //! a stone struck with goes with the hand, as a made tool does.
 
 use crate::animate::feet::Ground;
+use crate::animate::hands::Hold;
 use crate::demo::DemoMeshes;
 use crate::part_view::{Form, Made, Thing};
 use crate::people::{DrawnPerson, People};
@@ -100,11 +101,23 @@ pub(crate) fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
         .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
 }
 
-/// For each piece of a made tool in hand, whether the whole tool is of round bars, no blade: then
-/// they are drawn round and pointed, as they are lying (a scribe's point was a square peg).
+/// How a made tool is held as it is carried: slantwise if all of it lies in line with its handle,
+/// as a knife's blade does, else square across the fist.
+pub(crate) fn carried(parts: &[creeer_net::message::Part], grip: DVec3) -> Hold {
+    let radius = haft(parts, grip);
+    let in_line =
+        |p: &creeer_net::message::Part| (p.at - grip).reject_from(DVec3::X).length() < 1e-3;
+    if parts.len() > 1 && parts.iter().all(in_line) {
+        Hold::Slant(radius)
+    } else {
+        Hold::Grip(radius)
+    }
+}
+
+/// For each piece of a made tool in hand, whether it is a round bar: drawn round, as it is lying
+/// (a knife's handle was a square block, its corners out between the fingers).
 fn bars((parts, _): &(Vec<creeer_net::message::Part>, DVec3)) -> impl Iterator<Item = bool> {
-    let round = |p: &creeer_net::message::Part| (p.half.y - p.half.z).abs() < 1e-3 * p.half.x;
-    std::iter::repeat_n(parts.iter().all(round), parts.len())
+    (parts.iter()).map(|p| (p.half.y - p.half.z).abs() < 1e-3 * p.half.x)
 }
 
 /// How far beyond `grip` the handle there goes, toward the tool's working end (its x; m).

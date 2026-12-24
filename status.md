@@ -1,6 +1,6 @@
 # Status (2026-12-23)
 
-**RESUME HERE (2026-12-24): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. The saw (ADR-0129) is approved: do not change its feel unasked. The knife (ADR-0130) is built and played: "the hands and the arm block the view sometimes a bit too much", mended (ADR-0132) (`creeer_client --board`); the user on all three, 2026-12-24: "feels pretty good but the knife needs some work": the wood's grain vanished where it cut and little seemed to come off, mended (ADR-0137: true depth, grain, curling shavings), to be tried again by them. A bench struck with the scribe tore apart (the user, 2026-12-24): mended (ADR-0133), to be tried again by them. A saw laid down broke a sound slab: mended (ADR-0136). What lies on a bench is solved with it now, within 5 ms while sawing and paring (ADR-0131); open there: the end cut off, rattling against the bench's leg.
+**RESUME HERE (2026-12-24): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. The saw (ADR-0129) is approved: do not change its feel unasked. The knife (ADR-0130) is built and played: "the hands and the arm block the view sometimes a bit too much", mended (ADR-0132) (`creeer_client --board`); the user on all three, 2026-12-24: "feels pretty good but the knife needs some work": the wood's grain vanished where it cut and little seemed to come off, mended (ADR-0137: true depth, grain, curling shavings). They tried it: "the way the hand is holding the knife looks really bad", mended (ADR-0138), to be seen by them. A bench struck with the scribe tore apart (the user, 2026-12-24): mended (ADR-0133), to be tried again by them. A saw laid down broke a sound slab: mended (ADR-0136). What lies on a bench is solved with it now, within 5 ms while sawing and paring (ADR-0131); open there: the end cut off, rattling against the bench's leg.
 
 ## Newest (2026-12-23): the holding redesign is built (ADR-0128)
 
@@ -28,7 +28,7 @@ Loop: measure a site, draft on white paper, stake guides in 3D, power it with co
 
 - **Save version:** `40` (plus additive `HTID` and `BDRA`; all 20 golden save fixtures intact).
 - **Network protocol:** `70`.
-- **Next free ADR number:** `0138` (`0135` struck tick on `agent/struck-tick`, under way) (`0127` forge on its agent's branch; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
+- **Next free ADR number:** `0139` (`0135` struck tick on `agent/struck-tick`, under way) (`0127` forge on its agent's branch; `0117`/`0119` reserved on unmerged `hole-preserving-hulls`).
 - **Static gates:** 1,554 `.rs`/`.wgsl` files, 0 over 400 lines, 0 `unsafe`, 0 `TODO/FIXME`, `cargo fmt --check`, `xtask banned-words` (53 wave-3 allowlisted), `xtask deps`, and `cargo clippy --workspace --all-targets -- -D warnings` all green.
 
 | Area | State |

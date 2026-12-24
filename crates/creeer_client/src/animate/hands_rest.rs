@@ -59,6 +59,9 @@ impl HandShape {
         if let Hold::Pinch(radius) = hold {
             return self.pinched.frame(radius, self.down);
         }
+        if let Hold::Slant(radius) = hold {
+            return self.slanted(radius);
+        }
         let y = self.across;
         let z = self.down.reject_from(y).normalize();
         let x = y.cross(z);
@@ -66,7 +69,7 @@ impl HandShape {
             Hold::Grip(radius) => {
                 self.knuckles - self.down * radius + self.palm * (radius + FINGER)
             }
-            Hold::Pinch(_) | Hold::Fitted(_) | Hold::Open | Hold::Relaxed => {
+            Hold::Pinch(_) | Hold::Slant(_) | Hold::Fitted(_) | Hold::Open | Hold::Relaxed => {
                 self.knuckles + self.palm * PALM_SKIN
             }
         };

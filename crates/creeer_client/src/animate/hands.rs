@@ -98,6 +98,9 @@ pub enum Hold {
     Open,
     /// Closed on a handle of this radius (m) across the palm.
     Grip(f64),
+    /// Closed on a handle of this radius (m) that lies slantwise in the fist, from the heel of the
+    /// palm out over the index finger's root (`hands_slant.rs`).
+    Slant(f64),
     /// A thin handle of this radius (m) held as a pencil is (`hands_pinch.rs`).
     Pinch(f64),
     /// Closed on the surface of what it holds (`hands_fit.rs`): each digit's bends.
@@ -185,6 +188,10 @@ impl Hands {
                 Hold::Relaxed => Bends::relaxed(),
                 Hold::Open => Bends::OPEN,
                 Hold::Grip(radius) => self.gripping(side, radius),
+                Hold::Slant(radius) => {
+                    // (A radius is never less than nothing.)
+                    self.cached(side, (-radius).to_bits(), |hand| hand.slanting(radius))
+                }
                 Hold::Pinch(radius) => {
                     self.cached(side, !radius.to_bits(), |hand| hand.pinching(radius))
                 }
@@ -361,6 +368,8 @@ mod fit;
 mod pinch;
 #[path = "hands_rest.rs"]
 mod rest;
+#[path = "hands_slant.rs"]
+mod slant;
 #[path = "hands_thumb.rs"]
 mod thumb;
 pub use rest::HandShape;

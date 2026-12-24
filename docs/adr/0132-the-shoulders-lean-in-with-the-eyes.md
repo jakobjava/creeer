@@ -1,6 +1,6 @@
 # ADR-0132: The shoulders lean in with the eyes
 
-- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Status:** Built, 2026-12-24. Not yet played by the user. The way the hand holds the handle, and the tilt of it across the palm: replaced by ADR-0138.
 - **Context:** the user, with two pictures of the knife at work: "the hands and the arm block the view sometimes a bit too much (dont remove them completly, it is good for the immersion)". Seen from the board's end the sleeves filled half the picture and met over the cut. The eyes leant in to the work (ADR-0129, 0130), but the arms still came from a body standing upright: its shoulders were above the eyes and the sleeves came down past them.
 
 ## Prior work

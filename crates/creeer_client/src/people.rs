@@ -6,7 +6,7 @@
 use crate::animate::feet::Ground;
 use crate::animate::hands::{Hands, Hold};
 use crate::animate::{Animator, Body, Work};
-use crate::people_held::{haft, in_hand};
+use crate::people_held::{carried, in_hand};
 use creeer_art::Palette;
 use creeer_art::model::{Entry, Model};
 use creeer_art::wearable::{Wearable, visible};
@@ -263,15 +263,15 @@ impl People {
             let made = p
                 .made
                 .as_ref()
-                .map(|(parts, grip)| (parts, *grip, haft(parts, *grip)));
+                .map(|(parts, grip)| (parts, *grip, carried(parts, *grip)));
             // The fingers closed on a tool's handle, else as the arms reach what they hold.
             let [held, left] = self.animator.holds(p.key);
             let right = match &made {
-                Some((.., radius)) => self.animator.grips(p.key, *radius),
+                Some((.., hold)) => self.animator.grips(p.key, *hold),
                 _ => held,
             };
-            if let (Some((parts, grip, radius)), Some(hands)) = (made, &self.hands) {
-                let mut frame = bones[5] * hands.grip(0, radius);
+            if let (Some((parts, grip, hold)), Some(hands)) = (made, &self.hands) {
+                let mut frame = bones[5] * hands.shapes()[0].rest(hold);
                 // (At work the blade is where it is: the hand is on it.)
                 if let Some(work) = work {
                     let s = self.animator.at_work(p.key);

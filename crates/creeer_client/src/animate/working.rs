@@ -5,7 +5,7 @@
 use super::arms::{Bent, Reached};
 use super::hands::Hold;
 use super::holding::blend_arm;
-use super::skeleton::SHOULDER;
+use super::skeleton::{BACK, SHOULDER, then};
 use super::wrist::within_range;
 use super::{Animator, State};
 use creeer_math::Frame64;
@@ -19,11 +19,9 @@ const UNDER: f64 = 0.12;
 const BEHIND: f64 = 0.19;
 const BENT_OVER: f64 = 0.7;
 
-/// The places round a handle a hand tries, and the slants of the handle across its palm: how many
-/// each way and how far apart (rad); how many places of the elbow for each, and how fast it
-/// settles there (rad/s).
+/// The places round a handle a hand tries: how many each way and how far apart (rad); how many
+/// places of the elbow for each, and how fast it settles there (rad/s).
 const SETTLES: (i32, f64) = (5, 0.22);
-const SLANTS: (i32, f64) = (2, 0.3);
 /// As many round one held as a pencil is.
 const PINCHED: i32 = 2;
 const TRIED: u32 = 8;
@@ -32,6 +30,14 @@ const SETTLING: f64 = 4.0;
 const BETTER: f64 = 0.1;
 /// How uneasy it is with the elbow over the hand (a metre).
 const OVER: f64 = 12.0;
+
+/// The most the trunk bends from the hips after what the arm alone does not reach (rad: 34
+/// degrees), and the places tried.
+const BENDS: f64 = 0.6;
+const BENT_IN: u32 = 12;
+
+/// The bones that go with the trunk: itself, the head and both arms (`bones::SEGMENT_NAMES`).
+const TRUNK: [usize; 8] = [1, 2, 3, 4, 5, 9, 10, 11];
 
 /// How long the arms take to come to the work and to leave it (s).
 const COMES: f64 = 0.25;
@@ -45,6 +51,8 @@ pub struct Work {
     pub radius: f64,
     /// If it is held as a pencil is: how far from the grip toward its working end (m).
     pub pinched: Option<f64>,
+    /// If it lies slantwise in the fist, what it holds in line with it, as a knife does.
+    pub slant: bool,
     /// How far round the handle the hand has it, from the tool's own way (rad).
     pub round: f64,
     /// Where the eyes lean in to, and how far they have (0 to 1). Close by, the arms alone are
@@ -63,11 +71,10 @@ pub(super) struct Working {
     rested: f64,
     left: Option<Frame64>,
     bent: [Option<Bent>; 2],
-    /// How far round the handle from where it was asked to the right hand has it, and how far
-    /// slantwise the handle lies across its palm (rad).
-    settled: (f64, f64),
+    /// How far round the handle from where it was asked to the right hand has it (rad).
+    settled: f64,
     /// Where it is easiest, as far as tried, and the place last tried.
-    best: (f64, f64),
+    best: f64,
     tried: i32,
 }
 
@@ -76,6 +83,7 @@ impl Work {
     fn hold(&self) -> Hold {
         match self.pinched {
             Some(_) => Hold::Pinch(self.radius),
+            None if self.slant => Hold::Slant(self.radius),
             None => Hold::Grip(self.radius),
         }
     }
@@ -99,6 +107,39 @@ fn leant(torso: Frame64, eyes: DVec3, share: f64, (up, forward): (DVec3, DVec3))
     )
 }
 
+/// How far from the hips the trunk of `bones` bends over towards what its right hand holds (`at`,
+/// the elbow `swivel` out) for the arm to reach it: the turn about the hips, none if it does.
+fn bent_after(at: &Reached, hips: DVec3, swivel: f64) -> Frame64 {
+    let way = (at.held.position - hips).reject_from(at.up);
+    let axis = at.up.cross(way).normalize_or(DVec3::X);
+    let bent = |angle: f64| {
+        let turn = DQuat::from_axis_angle(axis, angle);
+        Frame64::new(hips - turn * hips, turn)
+    };
+    let reaches = |angle: f64| {
+        let torso = then(&bent(angle), at.torso);
+        let leaning = Reached {
+            torso: &torso,
+            ..*at
+        };
+        leaning.reaches(swivel)
+    };
+    if reaches(0.0) {
+        return Frame64::IDENTITY;
+    }
+    // (As near as it comes, if it does not reach.)
+    let (mut lo, mut hi) = (0.0, BENDS);
+    for _ in 0..BENT_IN {
+        let mid = 0.5 * (lo + hi);
+        if reaches(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    bent(hi)
+}
+
 fn smooth(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
@@ -112,13 +153,13 @@ impl Animator {
         }
     }
 
-    /// How character `key`'s right hand holds a tool's handle of `radius` (m): at work, as that
+    /// How character `key`'s right hand holds a tool that it carries `carried`: at work, as that
     /// is done.
-    pub fn grips(&self, key: u32, radius: f64) -> Hold {
+    pub fn grips(&self, key: u32, carried: Hold) -> Hold {
         (self.states.get(&key))
             .and_then(|s| s.working.at.filter(|_| s.working.came > 0.5))
             .filter(|w| w.pinched.is_some())
-            .map_or(Hold::Grip(radius), |w| w.hold())
+            .map_or(carried, |w| w.hold())
     }
 
     /// How far its arms have come to that work (0 to 1).
@@ -141,6 +182,25 @@ impl State {
             self.working = Working::default();
             return bones;
         };
+        let rest = self.hands[0].rest(work.hold());
+        if work.leans.is_none() {
+            // (A saw at the end of its stroke, a thing set down far off: the hand stopped short.)
+            let hips = bones[0].transform_point(bones::joints()[BACK].2);
+            let at = Reached {
+                side: 0,
+                torso: &bones[1],
+                rest,
+                held: work.grip,
+                up,
+                forward,
+            };
+            let to = bent_after(&at, hips, w.bent[0].map_or(0.0, |b| b.swivel));
+            let share = DQuat::IDENTITY.slerp(to.rotation, smooth(w.came));
+            let bend = Frame64::new(hips - share * hips, share);
+            for k in TRUNK {
+                bones[k] = then(&bend, &bones[k]);
+            }
+        }
         let torso = work.leans.map_or(bones[1], |(eyes, share)| {
             leant(bones[1], eyes, share, (up, forward))
         });
@@ -155,21 +215,20 @@ impl State {
             }
             .arm(was, dt)
         };
-        let rest = self.hands[0].rest(work.hold());
-        let held = |(more, slant): (f64, f64)| {
-            let turn = DQuat::from_rotation_y(work.round + more) * DQuat::from_rotation_x(slant);
+        let held = |more: f64| {
+            let turn = DQuat::from_rotation_y(work.round + more);
             work.grip * Frame64::new(DVec3::Y * work.pinched.unwrap_or(0.0), turn)
         };
         // (Close to a short tool the hand settles on its handle as the arm has it easiest.)
         if work.leans.is_none() {
-            w.best = (0.0, 0.0);
+            w.best = 0.0;
         } else {
-            let uneasy = |(more, slant): (f64, f64)| {
+            let uneasy = |more: f64| {
                 let hold = Reached {
                     side: 0,
                     torso: &torso,
                     rest,
-                    held: held((more, slant)),
+                    held: held(more),
                     up,
                     forward,
                 };
@@ -177,21 +236,17 @@ impl State {
                 // (An elbow over the hand puts the sleeve before the eyes.)
                 let ([elbow, wrist], _) = hold.forearm(swivel);
                 let over = (elbow - wrist).dot(up).max(0.0);
-                strain + 0.2 * more * more + 0.8 * slant * slant + OVER * over
+                strain + 0.2 * more * more + OVER * over
             };
             // (Between fingertips it lies as it lies, the hand on its side on the wood.)
-            let (turns, slants) = match work.pinched {
-                Some(_) => (PINCHED, 0),
-                None => (SETTLES.0, SLANTS.0),
-            };
-            let places = |n: i32, apart: f64| (-n..=n).map(move |k| f64::from(k) * apart);
+            let turns = work.pinched.map_or(SETTLES.0, |_| PINCHED);
             // (All at first, then one place round it a frame: they change slowly.)
             let first = w.bent[0].is_none();
             w.tried = (w.tried + 1) % (2 * turns + 1);
             let now = f64::from(w.tried - turns) * SETTLES.1;
-            w.best = places(turns, SETTLES.1)
+            w.best = (-turns..=turns)
+                .map(|k| f64::from(k) * SETTLES.1)
                 .filter(|more| first || (more - now).abs() < 1e-9)
-                .flat_map(|more| places(slants, SLANTS.1).map(move |slant| (more, slant)))
                 .map(|at| (uneasy(at), at))
                 .fold((uneasy(w.best), w.best), |a, b| {
                     if b.0 < a.0 - BETTER { b } else { a }
@@ -203,8 +258,7 @@ impl State {
         } else {
             f64::MAX
         };
-        w.settled.0 += (w.best.0 - w.settled.0).clamp(-most, most);
-        w.settled.1 += (w.best.1 - w.settled.1).clamp(-most, most);
+        w.settled += (w.best - w.settled).clamp(-most, most);
         let arm = reach(0, rest, held(w.settled), w.bent[0]);
         w.bent[0] = Some(arm.at);
         blend_arm(&mut bones, 0, &arm.bones, smooth(w.came));

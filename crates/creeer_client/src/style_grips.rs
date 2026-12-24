@@ -21,15 +21,18 @@ enum Thing {
     Nothing,
     Handle(f64),
     Pencil(f64),
+    /// A knife: its handle's radius; the handle 110 mm, its blade 95 on from it.
+    Knife(f64),
     Bar(f64),
     Ball(f64),
     Block(DVec3),
 }
 
-const THINGS: [Thing; 8] = [
+const THINGS: [Thing; 9] = [
     Thing::Nothing,
     Thing::Handle(0.0175),
     Thing::Pencil(0.0125),
+    Thing::Knife(0.0135),
     Thing::Bar(0.015),
     Thing::Ball(0.045),
     Thing::Block(DVec3::new(0.012, 0.05, 0.04)),
@@ -69,14 +72,14 @@ pub fn grips_sheet(
     let palm = shape.rest(Hold::Open);
     let sign = shape.palm_sign();
     let mut sheet = Image {
-        width: SIDE * 8,
+        width: SIDE * 9,
         height: SIDE * 3,
-        rgba: vec![0; (SIDE * SIDE * 8 * 3 * 4) as usize],
+        rgba: vec![0; (SIDE * SIDE * 9 * 3 * 4) as usize],
     };
     for (column, thing) in THINGS.into_iter().enumerate() {
         // Its middle in the palm's frame, and how far a point there is from it.
         let (middle, apart): (DVec3, Box<dyn Fn(DVec3) -> f64>) = match thing {
-            Thing::Nothing | Thing::Handle(_) | Thing::Pencil(_) => {
+            Thing::Nothing | Thing::Handle(_) | Thing::Pencil(_) | Thing::Knife(_) => {
                 (DVec3::ZERO, Box::new(|_| 1.0))
             }
             Thing::Bar(r) => (
@@ -96,6 +99,7 @@ pub fn grips_sheet(
             Thing::Nothing => Hold::Relaxed,
             Thing::Handle(r) => Hold::Grip(r),
             Thing::Pencil(r) => Hold::Pinch(r),
+            Thing::Knife(r) => Hold::Slant(r),
             _ => Hold::Fitted(hands.fit(0, &|p| apart(to_thing.transform_point(p) - middle))),
         };
         let mut scene = board.clone();
@@ -107,6 +111,7 @@ pub fn grips_sheet(
         let frame = standing[5]
             * match thing {
                 Thing::Handle(r) => hands.grip(0, r),
+                Thing::Knife(r) => shape.rest(Hold::Slant(r)),
                 Thing::Pencil(r) => {
                     shape.rest(Hold::Pinch(r)) * Frame64::from_position(DVec3::Y * -0.06)
                 }
@@ -139,6 +144,14 @@ pub fn grips_sheet(
                 DQuat::IDENTITY,
                 DVec3::new(2.0 * r, 0.18, 2.0 * r),
             ),
+            Thing::Knife(r) => {
+                draw(
+                    meshes.cylinder,
+                    DQuat::IDENTITY,
+                    DVec3::new(2.0 * r, 0.11, 2.0 * r),
+                );
+                draw(meshes.cube, DQuat::IDENTITY, DVec3::new(0.0027, 0.3, 0.02));
+            }
             Thing::Ball(r) => draw(meshes.sphere, DQuat::IDENTITY, DVec3::splat(2.0 * r)),
             Thing::Block(h) => draw(meshes.cube, DQuat::IDENTITY, h * 2.0),
         }

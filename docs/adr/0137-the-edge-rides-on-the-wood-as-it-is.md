@@ -1,6 +1,6 @@
 # ADR-0137: The edge rides on the wood as it is, and what it takes is seen
 
-- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Status:** Built, 2026-12-24. Not yet played by the user. The light on the low steps beside a strip: changed by ADR-0138.
 - **Context:** the user on the knife (ADR-0130): "the texture of the plank disappears where you cut and then reappears sometimes randomly, and it feels like it isn't really removing any material". Both were true.
 
 ## What was wrong

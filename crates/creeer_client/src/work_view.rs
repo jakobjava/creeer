@@ -160,6 +160,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         grip: Frame64::new(at, (turn * hand).normalize()),
         radius,
         pinched: None,
+        slant: false,
         round: 0.0,
         leans: None,
         rests: None,
@@ -371,6 +372,7 @@ impl WorkView {
             return Some(Work {
                 round,
                 pinched: at.point.as_ref().map(|p| p.fingers),
+                slant: true,
                 leans: Some((at.eyes(), smooth(self.leant))),
                 rests: at.rests(),
                 ..gripped(grip, turn, at.blade.radius)

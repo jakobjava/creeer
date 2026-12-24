@@ -3,6 +3,7 @@
 
 use super::anatomy::readings;
 use super::arms::tests::{DT, Flat, KEY, centre, engineer};
+use super::hands::Hold;
 use super::skeleton::{ELBOW, SHOULDER};
 use super::{Animator, Body, Work};
 use crate::work_view::{EYES_POINT, STILL, gripped, point_turn, round_in_hand};
@@ -20,7 +21,8 @@ const HANDLE: f64 = 0.12;
 const SLEEVE: f64 = 0.055;
 
 /// The hands at work on a level face, the handle `round` from the player's right toward them,
-/// the eyes leant all the way in, or (`leans` not) the body left standing.
+/// the eyes leant all the way in, or (`leans` not) the body left standing, the handle square in
+/// the fist (as it all was before ADR-0132 and ADR-0138).
 fn work(round: f64, leans: bool) -> Work {
     let (sin, cos) = sin_cos(round);
     let handle = DVec3::new(-cos, 0.0, -sin);
@@ -35,6 +37,7 @@ fn work(round: f64, leans: bool) -> Work {
         grip: Frame64::new(at, DQuat::from_mat3(&(tool * hand)).normalize()),
         radius: 0.012,
         pinched: None,
+        slant: leans,
         round: atan2(arm.dot(along.cross(edge)), arm.dot(edge)),
         leans: leans.then_some((eyes, 1.0)),
         rests: Some((
@@ -139,6 +142,33 @@ fn leaning_in_no_joint_of_an_arm_goes_past_a_persons() {
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// A saw pushed out farther than the arm goes: the trunk leans after it from the hips, the hand
+/// stays closed on the handle, and near by nothing leans (ADR-0138).
+#[test]
+fn the_trunk_leans_after_what_the_arm_does_not_reach() {
+    let mut most = 0.0f64;
+    for k in 0..=8 {
+        // Its handle upright, its blade ahead, from by the hip to where the lean ends.
+        let at = DVec3::new(-0.2, 1.0, 0.25 + 0.05 * f64::from(k));
+        let turn = DQuat::from_mat3(&DMat3::from_cols(DVec3::Y, DVec3::Z, DVec3::X));
+        let work = gripped(at, turn, 0.0175);
+        let bones = at_work(work);
+        let rest = engineer().shapes()[0].rest(Hold::Grip(work.radius));
+        let off = ((bones[5] * rest).position - at).length();
+        let lean = (bones[1].rotation * DVec3::Y).angle_between(DVec3::Y);
+        println!(
+            "{:.2} m ahead: {:.1} mm off, {:.0} deg",
+            at.z,
+            off * 1e3,
+            lean.to_degrees()
+        );
+        assert!(off < 5e-3, "{} m ahead the hand is {off} m off", at.z);
+        assert!(k > 2 || lean < 0.02, "leans {lean} for what is near");
+        most = most.max(lean);
+    }
+    assert!((0.1..0.7).contains(&most), "{most}");
 }
 
 /// Drawing a line with a point held as a pencil is, its tip `at` on a level face, the eyes on

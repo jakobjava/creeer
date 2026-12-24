@@ -215,6 +215,14 @@ impl Reached<'_> {
         ([elbow, reached], (wrist - reached).length())
     }
 
+    /// Whether the hand gets there with the elbow `swivel` out: the arm long enough, and the
+    /// shoulder not turned past a person's.
+    pub fn reaches(&self, swivel: f64) -> bool {
+        let arm = self.placed(swivel, None);
+        let shoulder = Shoulder::of(self.side, self.torso.rotation, arm.bones[0].rotation);
+        arm.short < 1e-3 && shoulder.past() <= 0.0
+    }
+
     /// The arm placed so the hand holds there, its joints having been as `was` `dt` ago (at
     /// once where it is easiest, if it was nowhere). Where its shoulder does not go it stops
     /// short: as far from before the chest towards it as the arm goes.
