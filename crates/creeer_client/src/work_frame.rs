@@ -47,6 +47,7 @@ impl PlanetView {
                 drawn: 0.0,
                 told: 0.0,
                 aside: 0.0,
+                steadied: None,
                 watched: lie.on,
                 over: 2.0 * OVER,
                 stepping: STEPPING,
@@ -120,6 +121,7 @@ impl PlanetView {
                     at.told = now;
                 }
             }
+            at.steadies(c);
             at.watched += (at.lie.on - at.watched) * (LOOKS_ALONG * dt).min(1.0);
             // (With a short tool they step up to it first, then lean over it.)
             let far = at.push.is_some()
@@ -147,16 +149,7 @@ impl PlanetView {
         let (Some(at), Some(way)) = (&self.work.at, self.work.from) else {
             return false;
         };
-        let (out, right) = (-at.lie.into, at.right());
-        // (Never below the work: before an upright face, over it.)
-        let up = at.centre.normalize();
-        let rise = at.facing.dot(up).max(0.0);
-        let back = at.facing * (1.0 - rise) - up * rise;
-        let from = match at.push {
-            Some(_) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
-            None => EYES,
-        };
-        let eyes = at.watched + out * from.x - back * from.y - right * from.z;
+        let eyes = at.eyes();
         let s = smooth(self.work.leant);
         // (Straight again, the eyes stay on what was done.)
         let way = if self.work.leaving {

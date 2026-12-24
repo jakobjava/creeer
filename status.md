@@ -1,6 +1,6 @@
 # Status (2026-12-23)
 
-**RESUME HERE (2026-12-24): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. The saw (ADR-0129) is approved: do not change its feel unasked. The knife (ADR-0130) is built and waits for the user to play it (`creeer_client --board`); marking comes after their verdict. What lies on a bench is solved with it now, within 5 ms while sawing and paring (ADR-0131); open there: the end cut off, rattling against the bench's leg.
+**RESUME HERE (2026-12-24): [one-board-plan.md](docs/milestones/one-board-plan.md).** The woodworking feel was rejected; all else is frozen until the user enjoys making one board. The saw (ADR-0129) is approved: do not change its feel unasked. The knife (ADR-0130) is built and played: "the hands and the arm block the view sometimes a bit too much", mended (ADR-0132) and waiting for their second look (`creeer_client --board`); marking comes after their verdict. What lies on a bench is solved with it now, within 5 ms while sawing and paring (ADR-0131); open there: the end cut off, rattling against the bench's leg.
 
 ## Newest (2026-12-23): the holding redesign is built (ADR-0128)
 

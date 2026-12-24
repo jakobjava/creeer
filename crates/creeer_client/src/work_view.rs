@@ -57,6 +57,8 @@ const BY_IT: f64 = 0.2;
 const STANDS_PUSHED: (f64, f64) = (0.45, 0.14);
 /// How high over the wood the blade is held until it is drawn (m): the line shows under it.
 const OVER: f64 = 0.015;
+/// How far to the right of the eyes the right arm comes from (m).
+const ASIDE: f64 = 0.25;
 /// How long leaning in and straightening up take (s), and how soon the eyes follow along (1/s).
 const LEANS: f64 = 0.35;
 const LOOKS_ALONG: f64 = 2.5;
@@ -91,6 +93,8 @@ struct At {
     aside: f64,
     /// How a blade that is pushed lies and goes (a saw is drawn along itself: none).
     push: Option<Push>,
+    /// Where the left hand holds the wood down.
+    steadied: Option<DVec3>,
     /// Where the eyes look.
     watched: DVec3,
     /// How far the blade is held off the wood (m).
@@ -136,7 +140,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         grip: Frame64::new(at, (turn * hand).normalize()),
         radius,
         round: 0.0,
-        close: false,
+        leans: None,
         rests: None,
     }
 }
@@ -149,6 +153,25 @@ impl At {
 
     fn right(&self) -> DVec3 {
         self.facing.cross(-self.lie.into)
+    }
+
+    /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
+    /// a little higher than they are, over the wood.
+    fn arm(&self, grip: DVec3) -> DVec3 {
+        grip - (self.eyes() + self.right() * ASIDE)
+    }
+
+    /// Where the eyes lean in to.
+    fn eyes(&self) -> DVec3 {
+        // (Never below the work: before an upright face, over it.)
+        let up = self.centre.normalize();
+        let rise = self.facing.dot(up).max(0.0);
+        let back = self.facing * (1.0 - rise) - up * rise;
+        let from = match self.push {
+            Some(_) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
+            None => EYES,
+        };
+        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
     }
 
     /// Where the body's middle would be to work there, level with it now.
@@ -172,7 +195,9 @@ impl At {
         let e = &self.blade.edge;
         let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
         let faces = (self.push).map_or(self.lie.into, |p| p.faces(&self.lie));
-        let turn = across(self.lie.along, faces) * across(e.along, e.out).transpose();
+        let taken = self.push.map_or(0.0, |p| p.taken);
+        let round = DMat3::from_quat(DQuat::from_axis_angle(self.lie.into, taken));
+        let turn = round * across(self.lie.along, faces) * across(e.along, e.out).transpose();
         let off = e.at + e.along * self.place - self.blade.grip;
         (
             DQuat::from_mat3(&turn).normalize(),
@@ -256,6 +281,7 @@ impl WorkView {
             };
             let turn = DQuat::from_axis_angle(-at.lie.into, notches * notch);
             at.lie.along = (turn * at.lie.along).normalize();
+            at.takes_round();
         }
     }
 
@@ -306,9 +332,9 @@ impl WorkView {
         }
         if let Some(push) = &at.push {
             return Some(Work {
-                round: push.round_in_hand(&at.lie, right),
-                close: self.leant > 0.5,
-                rests: at.steadied(c),
+                round: push.round_in_hand(&at.lie, at.arm(grip)),
+                leans: Some((at.eyes(), smooth(self.leant))),
+                rests: at.rests(),
                 ..gripped(grip, turn, at.blade.radius)
             });
         }

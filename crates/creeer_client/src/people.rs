@@ -5,7 +5,7 @@
 
 use crate::animate::feet::Ground;
 use crate::animate::hands::{Hands, Hold};
-use crate::animate::{Animator, Body};
+use crate::animate::{Animator, Body, Work};
 use crate::people_held::{haft, in_hand};
 use creeer_art::Palette;
 use creeer_art::model::{Entry, Model};
@@ -30,9 +30,9 @@ fn shown_first_person(part: &creeer_art::model_skin::Part) -> bool {
     !matches!(part.region.as_str(), "head" | "face" | "hair" | "neck")
 }
 
-/// And with the eyes down at the hands' work: these and the forearms alone, or the chest hides it.
+/// And with the eyes down at the hands' work: the arms alone, or the chest hides it.
 fn shown_at_work(part: &creeer_art::model_skin::Part) -> bool {
-    ["hand.", "forearm."]
+    ["hand.", "forearm.", "upper_arm."]
         .iter()
         .any(|r| part.region.starts_with(r))
 }
@@ -84,7 +84,7 @@ pub struct People {
     bone_of: Vec<Source>,
     /// The fingers at rest, if the model has them.
     hands: Option<Hands>,
-    /// Each outfit's meshes: whole, headless (first person), and hands and forearms alone.
+    /// Each outfit's meshes: whole, headless (first person), and the arms alone.
     outfits: HashMap<Vec<String>, [OutfitId; 3]>,
     /// Their animation (G1.3g).
     pub(crate) animator: Animator,
@@ -94,7 +94,7 @@ pub struct People {
     /// so the eyes see their own arms, hands and what they hold cleanly.
     pub first_person: Option<u32>,
     /// What their own hands work at (`work_view.rs`).
-    pub working: Option<crate::animate::Work>,
+    pub working: Option<Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
     /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_camera::Eyes`).
@@ -233,7 +233,11 @@ impl People {
             // One's own body faces where the eyes look (head/trunk lead, pelvis follows).
             let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
-            let work = self.working.filter(|_| face_aim);
+            // (Seen from outside, the body stands as it does: only the eyes lean in.)
+            let mut work = self.working.filter(|_| face_aim);
+            work.iter_mut()
+                .filter(|_| !seen_from)
+                .for_each(|w| w.leans = None);
             self.animator.works(p.key, work);
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
             // Seen from within: omit head/neck/headgear, shift eyes forward looking down.
@@ -281,7 +285,7 @@ impl People {
             if face_aim {
                 self.own_drawn = Some((bones.clone(), [right, left]));
             }
-            let seen = match work.filter(|w| w.close) {
+            let seen = match work.filter(Work::close) {
                 Some(_) if headless => 2,
                 _ => usize::from(headless),
             };

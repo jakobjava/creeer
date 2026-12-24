@@ -390,3 +390,7 @@ mod turning_tests;
 #[cfg(test)]
 #[path = "anatomy_tests.rs"]
 mod anatomy_tests;
+
+#[cfg(test)]
+#[path = "working_tests.rs"]
+mod working_tests;

@@ -22,6 +22,37 @@ const LAST: f64 = 0.4e-3;
 /// A wheel notch turns it so far (rad: six degrees).
 pub(super) const NOTCH_PUSHED: f64 = 0.105;
 
+/// Where the left hand may lie (m from the blade: farther, and to the left), the best first; how
+/// clear of the blade it is, and how far from it it stays where it lay (m).
+const PLACES: [(f64, f64); 13] = [
+    (-0.02, 0.15),
+    (-0.05, 0.15),
+    (0.03, 0.18),
+    (0.10, 0.13),
+    (0.14, 0.06),
+    (0.16, 0.03),
+    (0.16, 0.0),
+    (0.16, -0.03),
+    (0.12, 0.20),
+    (0.18, 0.12),
+    (0.20, 0.08),
+    (0.20, 0.03),
+    (0.20, -0.03),
+];
+const CLEAR: f64 = 0.12;
+const FAR: f64 = 0.26;
+/// Turned farther round than this, the handle away from the hand, it is taken the other way
+/// round (the cosine to the way a handle comes easiest to the hand), and how soon (1/s).
+const AWAY: f64 = -0.05;
+const TAKEN_ROUND: f64 = 12.0;
+
+/// How far `p` is from the line from `a` to `b` (m).
+fn off_line(p: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let long = b - a;
+    let share = ((p - a).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+    (p - (a + long * share)).length()
+}
+
 /// How a pushed blade is held and where it goes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Push {
@@ -37,6 +68,8 @@ pub(super) struct Push {
     /// Where the hand has gone meanwhile, the button let go before the blade was where the push
     /// was to end: it ends there first.
     later: DVec3,
+    /// How far it has yet to go to be the other way round in the hand (rad).
+    pub taken: f64,
 }
 
 impl Push {
@@ -54,6 +87,7 @@ impl Push {
             from: None,
             settled: false,
             later: DVec3::ZERO,
+            taken: 0.0,
         }
     }
 
@@ -76,12 +110,19 @@ impl Push {
         lie.along.cross(lie.into) * cos + lie.into * sin
     }
 
-    /// How far round its handle the hand has it: the arm comes from the right and from behind,
-    /// whichever way the edge faces.
-    pub fn round_in_hand(&self, lie: &Lie, right: DVec3) -> f64 {
+    /// How far round its handle the hand has it: the arm comes from where the shoulder is (its
+    /// way from there `arm`), whichever way the edge faces.
+    pub fn round_in_hand(&self, lie: &Lie, arm: DVec3) -> f64 {
         let (edge, side) = (self.faces(lie), lie.along.cross(self.faces(lie)));
-        let arm = lie.into * 0.8 - right * 0.5;
         det::atan2(arm.dot(side), arm.dot(edge))
+    }
+
+    /// Its handle to the other side: the edge lies and faces as it did.
+    fn take_round(&mut self, lie: &mut Lie) {
+        lie.along = -lie.along;
+        self.side = -self.side;
+        self.round = std::f64::consts::PI - self.round;
+        self.taken += std::f64::consts::PI;
     }
 
     /// The way it is pushed over the face.
@@ -91,20 +132,52 @@ impl Push {
 }
 
 impl At {
-    /// Where the left hand holds the wood down, beside the blade: flat on the face, if that lies
-    /// flat. (Before an upright one its arm would cross the view of the work.)
-    pub(super) fn steadied(&self, c: &Connection) -> Option<(DVec3, DVec3, DVec3)> {
+    /// Whether a left hand at `p` is clear of the blade, and its arm of the hand on the handle
+    /// (seen from over the wood, where the eyes are).
+    fn clear(&self, p: DVec3) -> bool {
+        let grip = self.tool().1;
+        let tip = self.lie.on + self.lie.along * (0.5 * self.blade.edge.length);
+        let shoulder = self.eyes() - self.right() * ASIDE;
+        let over = |v: DVec3| v.reject_from(self.lie.into);
+        off_line(p, grip, tip) > CLEAR && off_line(over(grip), over(shoulder), over(p)) > CLEAR
+    }
+
+    /// The left hand holds the wood down beside the blade or past it, and stays there until the
+    /// blade comes near or goes far. (Before an upright face its arm would cross the view.)
+    pub(super) fn steadies(&mut self, c: &Connection) {
         let (into, right) = (self.lie.into, self.right());
-        if into.dot(self.centre.normalize()).abs() < 0.5 {
-            return None;
+        if self.push.is_none() || into.dot(self.centre.normalize()).abs() < 0.5 {
+            self.steadied = None;
+            return;
         }
-        let places = [(-0.02, 0.13), (-0.05, 0.13), (0.03, 0.17), (0.08, 0.0)];
-        places.into_iter().find_map(|(far, left)| {
-            let on = self.lie.on + self.facing * far - right * left;
+        let flat = |on: DVec3| {
             let (id, p, n) = hit_from_above(c, on, into)?;
-            let flat = id == self.lie.body && n.dot(into) < -0.9;
-            flat.then_some((p, n, (self.facing * 0.8 + right * 0.6).normalize()))
-        })
+            (id == self.lie.body && n.dot(into) < -0.9 && self.clear(p)).then_some(p)
+        };
+        let stays = self.steadied.filter(|p| {
+            let off = *p - self.lie.on;
+            off.length() < FAR && off.dot(right) < 0.08
+        });
+        self.steadied = stays.and_then(flat).or_else(|| {
+            (PLACES.into_iter())
+                .find_map(|(far, left)| flat(self.lie.on + self.facing * far - right * left))
+        });
+    }
+
+    /// Where that hand lies: the point, the wood's normal there and the way its fingers point.
+    pub(super) fn rests(&self) -> Option<(DVec3, DVec3, DVec3)> {
+        let fingers = (self.facing * 0.8 + self.right() * 0.6).normalize();
+        self.steadied.map(|p| (p, -self.lie.into, fingers))
+    }
+
+    /// The handle turned away from the hand, the hand takes it the other way round: the edge
+    /// lies and faces as it did.
+    pub(super) fn takes_round(&mut self) {
+        let easy = self.right() * 0.7 - self.facing * 0.7;
+        let Some(push) = &mut self.push else { return };
+        if easy.dot(-self.lie.along) < AWAY {
+            push.take_round(&mut self.lie);
+        }
     }
 
     /// The button pressed or let go on a blade that is pushed.
@@ -145,6 +218,7 @@ impl At {
     pub(super) fn pushes(&mut self, dt: f64, c: &Connection) -> Option<Stroke> {
         let push = self.push.as_mut()?;
         let pressed = self.held || push.ends(self.lie.on);
+        push.taken *= (1.0 - TAKEN_ROUND * dt).max(0.0);
         let turn = Push::full(push.side) - push.round;
         push.round += turn.clamp(-TURNS_OVER * dt, TURNS_OVER * dt);
         let step =
@@ -229,10 +303,11 @@ mod tests {
         let l = lie(-DVec3::Z, DVec3::Y);
         let right = DVec3::Y.cross(-l.into);
         let mut push = Push::new(&l, right);
+        let from = l.into * 0.8 - right * 0.5;
         let arm = |push: &Push| {
             // The hand's z, `round` from the tool's y (its edge) toward its z.
             let edge = push.faces(&l);
-            let round = push.round_in_hand(&l, right);
+            let round = push.round_in_hand(&l, from);
             edge * det::cos(round) + l.along.cross(edge) * det::sin(round)
         };
         let one = arm(&push);
@@ -240,6 +315,22 @@ mod tests {
         push.round = Push::full(push.side);
         assert!((arm(&push) - one).length() < 1e-9);
         assert!(one.dot(l.into) > 0.8 && one.dot(right) < -0.4, "{one}");
+    }
+
+    /// Taken the other way round, only the handle has gone to the other side.
+    #[test]
+    fn taken_round_the_edge_lies_and_faces_as_it_did() {
+        let mut l = lie(DVec3::Y, DVec3::Z);
+        let mut push = Push::new(&l, -DVec3::X);
+        let (way, faces, along) = (push.way(&l), push.faces(&l), l.along);
+        push.take_round(&mut l);
+        assert!((push.way(&l) - way).length() < 1e-12);
+        assert!((push.faces(&l) - faces).length() < 1e-12);
+        assert!((l.along + along).length() < 1e-12);
+        assert!(
+            (Push::full(push.side) - push.round).abs() < 1e-12,
+            "settled"
+        );
     }
 
     /// Let go in the middle of a push, it still goes where the hand had gone.

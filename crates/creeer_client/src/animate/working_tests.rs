@@ -1,0 +1,139 @@
+//! Hands at work with a short blade close to the eyes (ADR-0132): the arms come from shoulders
+//! that lean in too, stay within a person's range, and leave the cut in plain sight.
+
+use super::anatomy::readings;
+use super::arms::tests::{DT, Flat, KEY, centre, engineer};
+use super::skeleton::{ELBOW, SHOULDER};
+use super::{Animator, Body, Work};
+use creeer_math::Frame64;
+use creeer_math::det::{atan2, sin_cos};
+use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_sim::character::bones;
+
+/// Where the work is before the body (which faces +z, its right at -x), and the eyes from it
+/// (`work_view.rs`'s for a pushed blade).
+const WORK: DVec3 = DVec3::new(-0.14, 0.92, 0.45);
+const EYES: DVec3 = DVec3::new(0.08, 0.32, -0.20);
+/// From the blade's middle to the hand on its handle, and a sleeve's half thickness (m).
+const HANDLE: f64 = 0.12;
+const SLEEVE: f64 = 0.055;
+
+/// The hands at work on a level face, the handle `round` from the player's right toward them,
+/// the eyes leant all the way in, or (`leans` not) the body left standing.
+fn work(round: f64, leans: bool) -> Work {
+    let (sin, cos) = sin_cos(round);
+    let handle = DVec3::new(-cos, 0.0, -sin);
+    let at = WORK + handle * HANDLE;
+    let eyes = WORK + EYES;
+    // The blade from the handle along x, the edge along y, as `work_view::gripped`'s hand.
+    let (along, edge) = (-handle, handle.cross(DVec3::Y));
+    let tool = DMat3::from_cols(along, edge, along.cross(edge));
+    let hand = DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y);
+    let arm = at - (eyes + DVec3::NEG_X * 0.25);
+    Work {
+        grip: Frame64::new(at, DQuat::from_mat3(&(tool * hand)).normalize()),
+        radius: 0.012,
+        round: atan2(arm.dot(along.cross(edge)), arm.dot(edge)),
+        leans: leans.then_some((eyes, 1.0)),
+        rests: Some((
+            WORK + DVec3::new(0.15, 0.0, -0.02),
+            DVec3::Y,
+            DVec3::new(-0.6, 0.0, 0.8),
+        )),
+    }
+}
+
+/// The bones a second into that work.
+fn at_work(work: Work) -> Vec<Frame64> {
+    let mut animator = Animator::default();
+    animator.set_hands(engineer());
+    let body = Body::Standing(centre(), DQuat::IDENTITY);
+    let mut bones = animator.bones(KEY, &body, DT, &Flat);
+    for _ in 0..60 {
+        animator.works(KEY, Some(work));
+        bones = animator.bones(KEY, &body, DT, &Flat);
+    }
+    bones
+}
+
+/// How much of the picture within `wide` (rad) of the work the sleeves hide from the eyes (0 to
+/// 1).
+fn hidden(bones: &[Frame64], wide: f64) -> f64 {
+    let joints = bones::joints();
+    let sleeves: Vec<DVec3> = (0..2)
+        .flat_map(|s| {
+            let ((up, _, shoulder), (fore, ..)) = (joints[SHOULDER[s]], joints[ELBOW[s]]);
+            let ends = [
+                bones[up].transform_point(shoulder),
+                bones[fore].transform_point(joints[ELBOW[s]].2),
+                bones[fore].transform_point(joints[ELBOW[s] + 1].2),
+            ];
+            (0..=40).map(move |k| {
+                let t = f64::from(k) / 20.0;
+                if t < 1.0 {
+                    ends[0].lerp(ends[1], t)
+                } else {
+                    ends[1].lerp(ends[2], t - 1.0)
+                }
+            })
+        })
+        .collect();
+    let look = (-EYES).normalize();
+    let across = DVec3::NEG_X.reject_from(look).normalize();
+    let mut seen = (0, 0);
+    for i in -12..=12 {
+        for k in -12..=12 {
+            let off = DVec3::new(f64::from(i), f64::from(k), 0.0) / 12.0;
+            if off.length() > 1.0 {
+                continue;
+            }
+            let (sin, cos) = sin_cos(wide * off.length());
+            let round = (across * off.x + across.cross(look) * off.y).normalize_or_zero();
+            let ray = look * cos + round * sin;
+            let behind = sleeves.iter().any(|p| {
+                let ahead = (*p - WORK - EYES).dot(ray);
+                ahead > 0.0 && (*p - WORK - EYES - ray * ahead).length() < SLEEVE
+            });
+            seen.0 += i32::from(behind);
+            seen.1 += 1;
+        }
+    }
+    f64::from(seen.0) / f64::from(seen.1)
+}
+
+/// The ways the handle may point: from right and away to near and left (`work_push.rs` takes it
+/// the other way round past that).
+fn ways() -> impl Iterator<Item = f64> {
+    (-6..=19).map(|k| f64::from(k) * 0.125)
+}
+
+#[test]
+fn the_sleeves_leave_the_cut_in_sight() {
+    let mut stood = 0.0f64;
+    for round in ways() {
+        let (now, was) = (at_work(work(round, true)), at_work(work(round, false)));
+        let [near, all] = [0.25, 0.7].map(|w| (hidden(&now, w), hidden(&was, w)));
+        println!("handle {round:.2}: hidden near {near:.2?}, in all {all:.2?}");
+        assert!(near.0 < 0.05, "handle {round}: {:.2} of the cut", near.0);
+        assert!(all.0 < 0.17, "handle {round}: {:.2} of the view", all.0);
+        stood = stood.max(near.1);
+    }
+    // (From a body left standing it is not so.)
+    assert!(stood > 0.15, "{stood:.2}");
+}
+
+#[test]
+fn leaning_in_no_joint_of_an_arm_goes_past_a_persons() {
+    let mut faults = Vec::new();
+    for round in ways() {
+        for r in readings(&at_work(work(round, true))) {
+            // (Off the trunk leant with them, which is not drawn: not the shoulder.)
+            let arm = ["elbow", "forearm turned", "wrist bent", "wrist sideways"];
+            let past = r.past().to_degrees();
+            if arm.contains(&r.joint) && past > 1.0 {
+                faults.push(format!("handle {round}: {} {past:.0} past", r.joint));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}

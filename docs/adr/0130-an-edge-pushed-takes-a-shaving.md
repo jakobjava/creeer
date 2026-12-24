@@ -18,7 +18,7 @@
 4. **Told, not guessed.** `Stroke::swept` (protocol 70): how far the edge went since last told. The server caps it at a hand's speed and checks reach.
 5. **A strip alone does not wake the bench**: no matter has gone, only the look of a face is new.
 6. **In the hand** (`work_push.rs`): the blade lies 12 degrees off the face, its edge facing the way it is pushed; the start of a push says which way and the hand turns it over. Pushed back within a stroke it slides. A push goes on to where the hand went, also when the button is let go first. The edge is laid across the face's narrow way.
-7. **On a face that stands upright** the mouse's up is up. The player steps up first, then looks from the left past the fist. With a pushed blade the chest and upper arms are not drawn (`people.rs::shown_at_work`): they hid the wood.
+7. **On a face that stands upright** the mouse's up is up. The player steps up first, then looks from the left past the fist. With a pushed blade the chest is not drawn (`people.rs::shown_at_work`): it hid the wood. (The arms: ADR-0132.)
 
 ## Measured
 
@@ -41,7 +41,7 @@
 | A deep hollow lowered whatever is beside it | parted a 1 g lip; the board got a new identity in the middle of a stroke |
 | Blade down, the fist above the board | the wrist cannot; the hand stopped beside the handle |
 | Eyes low and close, the whole body drawn | inside the jacket; sleeves over the cut |
-| Upper arms drawn, chest not | an open shoulder beside the eye |
+| Upper arms drawn, chest not | an open shoulder beside the eye (until the shoulders came along, ADR-0132) |
 | Contact stiffness made again after every search step cut short (`minimise.rs`; [patch](0130/stiffness-again-after-a-cut-step.patch)) | knife on the bench: worst 9.4 to 8.8 ms, median 2.0 to 3.0; without it: worst 5.8 to 8.4. It moves the cost and does not mend the cause |
 | The search's history dropped with it; the bench's matrix made again too | median 3.1 and 4.1 ms, worst 13 and 24 (each run beside the others) |
 

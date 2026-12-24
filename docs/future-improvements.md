@@ -633,7 +633,7 @@ diameter range. Until then hazel stays out of the pack.
 
 | Limit | Why, and what would lift it |
 |---|---|
-| **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130). |
+| **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130, 0132). |
 | **An end cut off that lands against the bench's leg** rattles for half a second: about twenty steps over the budget of 5 ms, one of 17 (23 before ADR-0131; sawing and paring themselves are within it) | It joins the bench's group, and the worst step is solved four times: it turned too far and is done again in shorter steps. To try: tell the turn during the first solve. Its test is there, ignored (ADR-0131). |
 | **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
 | **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
