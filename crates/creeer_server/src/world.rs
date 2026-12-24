@@ -126,6 +126,7 @@ mod drag;
 mod drag_rotary;
 #[cfg(test)]
 mod drag_tests;
+mod drawn_on;
 mod felling;
 pub mod forge_preview;
 #[cfg(test)]

@@ -273,6 +273,18 @@ fn with_a_blade_it_is_told_whether_a_click_leans_in_and_why_not() {
     assert!(wood.state.is_empty());
     assert_eq!(wood.aimed[0].action, Action::Use);
     assert_eq!(wood.aimed[0].verb, "Lean in and lay the blade on it");
+    let line = prompts(&Seen {
+        point: true,
+        ..Seen {
+            hands: Some("scribe".into()),
+            tool: true,
+            blade: true,
+            to_lay: true,
+            aimed: Some(pole(true, 1.0)),
+            ..walking()
+        }
+    });
+    assert_eq!(line.aimed[0].verb, "Lean in to draw a line on it");
     let bench = at(true, false, What::Thing);
     assert_eq!(bench.state, ["not on this: aim at a loose piece of wood"]);
     assert!(actions(&bench.aimed).iter().all(|a| *a != Action::Use));

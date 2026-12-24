@@ -3,7 +3,7 @@
 
 use crate::animate::feet::Ground;
 use crate::demo::DemoMeshes;
-use crate::part_view::Thing;
+use crate::part_view::{Form, Made, Thing};
 use crate::people::{DrawnPerson, People};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
@@ -46,7 +46,22 @@ impl People {
         meshes: &DemoMeshes,
     ) {
         // The made tools in hands as their pieces, as the world's made things are drawn.
-        for (c, q, half, colour) in self.draw(people, dt, ground, scene) {
+        let drawn = self.draw(people, dt, ground, scene);
+        let bars = people.iter().filter_map(|p| p.made.as_ref()).flat_map(bars);
+        for ((c, q, half, colour), bar) in drawn.into_iter().zip(bars) {
+            if bar {
+                let thing = Thing {
+                    centre: c,
+                    turn: q,
+                    form: Form::Piece(half),
+                    made: Made::Colour(colour),
+                    key: 0,
+                    age: (0.0, 0.0),
+                    mass: 0.0,
+                };
+                crate::physics_view::draw_things(scene, meshes, DVec3::ZERO, &[thing]);
+                continue;
+            }
             let material = Material::dielectric(colour.map(|x| f32::from(x) / 255.0), 0.85);
             crate::physics_view::add_box(scene, meshes, DVec3::ZERO, (c, q, half), material, None);
         }
@@ -83,6 +98,26 @@ pub(crate) fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
     (parts.iter())
         .min_by(|a, b| dist_to(a).total_cmp(&dist_to(b)))
         .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
+}
+
+/// For each piece of a made tool in hand, whether the whole tool is of round bars, no blade: then
+/// they are drawn round and pointed, as they are lying (a scribe's point was a square peg).
+fn bars((parts, _): &(Vec<creeer_net::message::Part>, DVec3)) -> impl Iterator<Item = bool> {
+    let round = |p: &creeer_net::message::Part| (p.half.y - p.half.z).abs() < 1e-3 * p.half.x;
+    std::iter::repeat_n(parts.iter().all(round), parts.len())
+}
+
+/// How far beyond `grip` the handle there goes, toward the tool's working end (its x; m).
+pub(crate) fn front(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
+    (parts.iter())
+        .find(|p| {
+            let local = p.turn.conjugate() * (grip - p.at);
+            (local.abs() - p.half).max_element() < 1e-3
+        })
+        .map_or(0.0, |p| {
+            let long = creeer_math::glam::DMat3::from_quat(p.turn).row(0).abs();
+            p.at.x + long.dot(p.half) - grip.x
+        })
 }
 
 /// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's

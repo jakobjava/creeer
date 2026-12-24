@@ -191,6 +191,7 @@ impl ServerWorld {
             look.grip = Some(a.grip_offset() - centroid);
             look.edge = (a.drawn_edge().map(|e| (e, false)))
                 .or_else(|| a.pushed_edge().map(|e| (e, true)))
+                .or_else(|| (a.line_point()).map(|(at, way)| ((at, way, way, 0.0), false)))
                 .map(
                     |((at, along, out, length), pushed)| creeer_net::message::DrawnEdge {
                         at: at - centroid,

@@ -4,11 +4,14 @@
 //! dashed line shows where it will cut until it does. The server cuts (`Command::Stroke`), only
 //! where the blade is; here is where it is and how it feels.
 //!
+//! A point is a blade without length (`work_point.rs`): the mouse draws its line.
+//!
 //! TO ADD A TOOL: its item tells its blade (`ItemLook::edge`); nothing here names one.
 
 use crate::animate::Work;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_net::entity::EntityId;
 use creeer_net::message::DrawnEdge;
 use creeer_server::Connection;
 use creeer_sim::reach;
@@ -21,6 +24,11 @@ mod frame;
 #[path = "work_push.rs"]
 mod push;
 use push::Push;
+#[path = "work_point.rs"]
+mod point;
+use point::Point;
+#[cfg(test)]
+pub(crate) use point::{EYES_POINT, STILL, point_turn, round_in_hand};
 
 /// How far the hand goes a pixel of the mouse: laying the blade, and drawing it (m).
 const LAYING: f64 = 0.22e-3;
@@ -69,10 +77,19 @@ struct Blade {
     edge: DrawnEdge,
     grip: DVec3,
     radius: f64,
+    /// How far beyond the grip its handle goes, toward what it works with (m).
+    front: f64,
+}
+
+impl Blade {
+    /// Whether it is a point: an edge without length.
+    fn is_point(&self) -> bool {
+        self.edge.length <= 0.0
+    }
 }
 
 /// At work: where the blade is (the world).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct At {
     blade: Blade,
     lie: Lie,
@@ -93,6 +110,8 @@ struct At {
     aside: f64,
     /// How a blade that is pushed lies and goes (a saw is drawn along itself: none).
     push: Option<Push>,
+    /// How a point is held and where it goes, if it is one.
+    point: Option<Point>,
     /// Where the left hand holds the wood down.
     steadied: Option<DVec3>,
     /// Where the eyes look.
@@ -129,6 +148,7 @@ fn blade_in_hand(c: &Connection) -> Option<Blade> {
         edge: look.edge?,
         grip,
         radius: crate::people_held::haft(&look.parts, grip),
+        front: crate::people_held::front(&look.parts, grip),
     })
 }
 
@@ -139,6 +159,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
     Work {
         grip: Frame64::new(at, (turn * hand).normalize()),
         radius,
+        pinched: None,
         round: 0.0,
         leans: None,
         rests: None,
@@ -146,6 +167,11 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
 }
 
 impl At {
+    /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
+    fn close(&self) -> bool {
+        self.push.is_some() || self.point.is_some()
+    }
+
     /// Where the blade is: on its kerf's floor, or held over the wood.
     fn touches(&self) -> DVec3 {
         self.lie.on + self.lie.into * (self.sunk - self.over)
@@ -161,15 +187,23 @@ impl At {
         grip - (self.eyes() + self.right() * ASIDE)
     }
 
+    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
+    /// mouse goes, so that a line drawn away from the player runs up the picture.
+    fn looks_at(&self) -> DVec3 {
+        let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
+        self.watched - self.right() * past
+    }
+
     /// Where the eyes lean in to.
     fn eyes(&self) -> DVec3 {
         // (Never below the work: before an upright face, over it.)
         let up = self.centre.normalize();
         let rise = self.facing.dot(up).max(0.0);
         let back = self.facing * (1.0 - rise) - up * rise;
-        let from = match self.push {
-            Some(_) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
-            None => EYES,
+        let from = match (&self.push, &self.point) {
+            (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
+            (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
+            _ => EYES,
         };
         self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
     }
@@ -181,11 +215,7 @@ impl At {
         let back = (-self.lie.into - self.facing)
             .reject_from(up)
             .normalize_or(-self.facing);
-        let (far, left) = if self.push.is_some() {
-            STANDS_PUSHED
-        } else {
-            STANDS
-        };
+        let (far, left) = if self.close() { STANDS_PUSHED } else { STANDS };
         let to = self.stood_to + back * far - self.right() * left;
         self.centre + (to - self.centre).reject_from(up)
     }
@@ -193,6 +223,10 @@ impl At {
     /// The tool where the blade is: its frame's turn and its grip's place.
     fn tool(&self) -> (DQuat, DVec3) {
         let e = &self.blade.edge;
+        if self.point.is_some() {
+            let turn = point::point_turn(e.along, self.lie.into, self.facing);
+            return (turn, self.touches() - turn * (e.at - self.blade.grip));
+        }
         let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
         let faces = (self.push).map_or(self.lie.into, |p| p.faces(&self.lie));
         let taken = self.push.map_or(0.0, |p| p.taken);
@@ -203,20 +237,6 @@ impl At {
             DQuat::from_mat3(&turn).normalize(),
             self.touches() - turn * off,
         )
-    }
-}
-
-impl At {
-    /// Whether the feet still step to the work; and again when it has gone along the wood.
-    fn steps(&mut self, dt: f64) {
-        self.stepping = (self.stepping - dt).max(0.0);
-        if (self.stands() - self.centre).length() < 0.02 {
-            self.stepping = 0.0;
-        }
-        let gone = (self.lie.on - self.stood_to).dot(self.right()).abs();
-        if self.stepping <= 0.0 && !self.held && gone > AGAIN {
-            (self.stood_to, self.stepping) = (self.lie.on, STEPPING);
-        }
     }
 }
 
@@ -247,6 +267,11 @@ impl WorkView {
         (self.at.as_ref()).is_some_and(|a| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS))
     }
 
+    /// Whether it is a point that draws lines.
+    pub fn draws(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.point.is_some())
+    }
+
     /// Whether the blade is pushed over the wood, not drawn along itself.
     pub fn pushed(&self) -> bool {
         self.at.as_ref().is_some_and(|a| a.push.is_some())
@@ -267,13 +292,15 @@ impl WorkView {
             at.meant = at.place;
             at.aside = 0.0;
             at.press_push();
+            at.press_point();
         }
     }
 
     /// The wheel turns the blade where it lies (a kerf holds it as it is).
     pub fn wheel(&mut self, notches: f64) {
         let free = !self.cutting();
-        if let Some(at) = self.at.as_mut().filter(|a| free && !a.held) {
+        // (A point is the same all round.)
+        if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.point.is_none()) {
             let notch = if at.push.is_some() {
                 push::NOTCH_PUSHED
             } else {
@@ -295,6 +322,10 @@ impl WorkView {
         if at.push.is_some() {
             let by = (at.right() * x - at.facing * y) * LAYING;
             return at.slide(by, c);
+        }
+        if at.point.is_some() {
+            let by = (at.right() * x - at.facing * y) * LAYING;
+            return at.point_to(by, c);
         }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
@@ -327,12 +358,19 @@ impl WorkView {
         let at = self.at.as_ref().filter(|_| !self.leaving)?;
         let (turn, grip) = at.tool();
         let right = at.right();
-        if at.push.is_some() && self.leant <= 0.0 {
+        if at.close() && self.leant <= 0.0 {
             return None;
         }
-        if let Some(push) = &at.push {
+        let arm = at.arm(grip);
+        let round = (at.push.map(|p| p.round_in_hand(&at.lie, arm))).or_else(|| {
+            at.point
+                .as_ref()
+                .map(|_| point::round_in_hand(turn, at.lie.into, right))
+        });
+        if let Some(round) = round {
             return Some(Work {
-                round: push.round_in_hand(&at.lie, at.arm(grip)),
+                round,
+                pinched: at.point.as_ref().map(|p| p.fingers),
                 leans: Some((at.eyes(), smooth(self.leant))),
                 rests: at.rests(),
                 ..gripped(grip, turn, at.blade.radius)

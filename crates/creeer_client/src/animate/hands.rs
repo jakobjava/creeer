@@ -98,6 +98,8 @@ pub enum Hold {
     Open,
     /// Closed on a handle of this radius (m) across the palm.
     Grip(f64),
+    /// A thin handle of this radius (m) held as a pencil is (`hands_pinch.rs`).
+    Pinch(f64),
     /// Closed on the surface of what it holds (`hands_fit.rs`): each digit's bends.
     Fitted(Bends),
 }
@@ -183,6 +185,9 @@ impl Hands {
                 Hold::Relaxed => Bends::relaxed(),
                 Hold::Open => Bends::OPEN,
                 Hold::Grip(radius) => self.gripping(side, radius),
+                Hold::Pinch(radius) => {
+                    self.cached(side, !radius.to_bits(), |hand| hand.pinching(radius))
+                }
                 Hold::Fitted(bends) => bends,
             };
             let thumb = hand.thumb.turns(bends.base, bends.thumb);
@@ -217,7 +222,8 @@ impl Hands {
         })
     }
 
-    /// Hand `side`'s bends held as `key` says (a handle's radius's bits), worked
+    /// Hand `side`'s bends held as `key` says (a handle's radius's bits; pinched, their
+    /// opposites), worked
     /// out by `close` once (the closing takes a few hundred steps a finger).
     fn cached(&self, side: usize, key: u64, close: impl Fn(&Hand) -> Bends) -> Bends {
         let key = (side, key);
@@ -351,6 +357,8 @@ fn distance_to_line(a: DVec3, b: DVec3, c: DVec3, axis: DVec3) -> f64 {
 
 #[path = "hands_fit.rs"]
 mod fit;
+#[path = "hands_pinch.rs"]
+mod pinch;
 #[path = "hands_rest.rs"]
 mod rest;
 #[path = "hands_thumb.rs"]

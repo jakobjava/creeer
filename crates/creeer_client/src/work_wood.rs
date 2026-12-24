@@ -20,6 +20,8 @@ const COLOUR: [f32; 4] = [1.0, 0.03, 0.01, 1.0];
 /// Drawn as this many lines side by side, this far apart (m), to be seen from the eyes.
 const THICK: i32 = 2;
 const APART: f64 = 0.0004;
+/// How far past the wood's edges a hand may take an edge or a point (m).
+const PAST: f64 = 0.03;
 /// How finely a pushed edge feels for the wood (m), and how many dashes ahead of it are drawn.
 const STEP: f64 = 0.001;
 const AHEAD: i32 = 8;
@@ -144,6 +146,13 @@ impl Lie {
         let (id, p, n) = hit_from_above(c, at, self.into)?;
         let flat = n.dot(self.into) < -0.98 && (p - at).length() < 0.03;
         (id == self.body && flat).then_some(p)
+    }
+
+    /// Whether there is wood to work at `at` or close by it (`ways`: to the right, and away).
+    pub fn near(&self, c: &Connection, at: DVec3, (right, away): (DVec3, DVec3)) -> bool {
+        [DVec3::ZERO, right, -right, away, -away]
+            .into_iter()
+            .any(|w| self.has(c, at + w * PAST))
     }
 
     /// Whether there is wood to work at `at`.

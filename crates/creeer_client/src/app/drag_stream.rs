@@ -31,9 +31,14 @@ pub(crate) fn carried_head_engages(c: &creeer_server::Connection) -> bool {
     carried_look(c).is_some_and(|l| l.drag_engages)
 }
 
-/// Whether that head has no edge: a scribe's or an awl's point, a saw's teeth.
+/// Whether that head is a point: an awl's, or a scribe's (an edge without length).
 fn carried_point(c: &creeer_server::Connection) -> bool {
-    carried_look(c).is_some_and(|l| l.drag_engages && l.edge.is_none())
+    carried_look(c).is_some_and(|l| l.drag_engages && l.edge.is_none_or(|e| e.length <= 0.0))
+}
+
+/// Whether its strokes are told by the work view (`work_view.rs`), not from here.
+fn worked_close(c: &creeer_server::Connection) -> bool {
+    carried_look(c).is_some_and(|l| l.edge.is_some())
 }
 
 /// What the avatar carries, as an item.
@@ -162,7 +167,11 @@ pub(crate) fn begin_use(
     }
     let aimed = planet.aimed_now(camera);
     let on_solid = aimed.as_ref().is_some_and(|t| {
-        t.in_reach && t.loose.is_none() && t.tree.is_none() && target_on_solid(c, t.aimed.body)
+        !worked_close(c)
+            && t.in_reach
+            && t.loose.is_none()
+            && t.tree.is_none()
+            && target_on_solid(c, t.aimed.body)
     });
     let taps = aimed.as_ref().is_some_and(|t| t.aimed.body.is_some());
     if !on_solid && !planet.bench.is_active() {
@@ -205,7 +214,7 @@ pub(crate) fn held_use(
         .filter(|t| t.in_reach && t.aimed.body.is_some())
         .map(|t| net_target(&t));
     let c = &planet.session.connection;
-    let engages = carried_head_engages(c);
+    let engages = carried_head_engages(c) && !worked_close(c);
     let on_solid = aimed.as_ref().is_some_and(|t| target_on_solid(c, t.body));
     if pacer.in_drag() || (planet.bench.is_active() && engages) {
         if engages

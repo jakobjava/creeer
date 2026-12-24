@@ -43,8 +43,7 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// The mark's midpoint (m, body-local): the point pruning and
-    /// fragment inheritance judge by.
+    /// The mark's midpoint (m, body-local).
     pub fn midpoint(&self) -> DVec3 {
         (self.a + self.b) * 0.5
     }
@@ -74,8 +73,8 @@ impl SolidBody {
     /// Lays one mark (a segment, or a dot when `a == b`) at body-local
     /// points (m) in `style`. A segment continuing the previous
     /// same-style mark — its start within [`COALESCE_TOL_M`] of the
-    /// previous end, the joint deviating no more than that from the
-    /// joined line, travelled in the same direction — extends that mark
+    /// previous end, going on the same way: turned back about their joint
+    /// the mark would lie no farther than that off — extends that mark
     /// instead of appending, so a dragged line is one segment however
     /// many contacts laid it; a dot grown into by a following segment
     /// becomes that segment. Returns whether a mark changed. Refuses
@@ -110,15 +109,14 @@ impl SolidBody {
                 return true;
             }
             if last.a != last.b && (last.b - a).length() <= COALESCE_TOL_M {
-                let joined = b - last.a;
                 let along = last.b - last.a;
-                let len = joined.length();
-                // Same direction, and the joint within tolerance of the
-                // joined line: extend, don't append.
-                if len > 0.0
-                    && along.dot(b - last.b) > 0.0
-                    && along.cross(joined).length() / len <= COALESCE_TOL_M
-                {
+                let on = b - last.b;
+                // Same direction, and the whole mark within tolerance of
+                // the way it goes on: extend, don't append. (The joint's
+                // own distance from the joined line says nothing of the
+                // joints before it: a curve laid in millimetres became one
+                // straight line, centimetres off, ADR-0134.)
+                if along.dot(on) > 0.0 && along.cross(on).length() <= COALESCE_TOL_M * on.length() {
                     last.b = b;
                     return true;
                 }
@@ -135,9 +133,9 @@ impl SolidBody {
         true
     }
 
-    /// Drops marks whose midpoint no remaining cell contains (the
+    /// Drops what of the marks no remaining cell contains (the
     /// surface point itself, within a micrometre of float drift): the
-    /// wood under them was cut away, so the mark goes with it — no
+    /// wood under it was cut away, so the mark goes with it — no
     /// floating ink. Runs after every cell-changing cut (in
     /// [`SolidBody::apply`]); a sever moves no matter and prunes nothing.
     pub fn prune_marks(&mut self) {
@@ -150,8 +148,8 @@ impl SolidBody {
     }
 }
 
-/// The marks whose midpoint lies in one of `cells` (parent frame): a
-/// fragment's inheritance at a sever (its cells are the parent's, before
+/// What of the marks lies in `cells` (parent frame), a line cut across
+/// in its parts: a fragment's inheritance at a sever (its cells are the parent's, before
 /// the commit recentres the fragment — marks translate with the cells
 /// there, in `translate_cells`).
 pub(crate) fn marks_in_cells(cells: &[ConvexCell], marks: &[Mark]) -> Vec<Mark> {
@@ -160,8 +158,59 @@ pub(crate) fn marks_in_cells(cells: &[ConvexCell], marks: &[Mark]) -> Vec<Mark> 
     }
     marks
         .iter()
-        .copied()
-        .filter(|m| point_in_any_cell(cells, m.midpoint()))
+        .flat_map(|m| parts_in_cells(cells, m))
+        .take(MAX_MARKS)
+        .collect()
+}
+
+/// The least a line keeps of itself (m): shorter than its own width it is
+/// no line.
+const LEAST_LINE_M: f64 = 0.0002;
+
+/// The parts of mark `m` that lie in `cells`, whole where it all does.
+fn parts_in_cells(cells: &[ConvexCell], m: &Mark) -> Vec<Mark> {
+    if m.a == m.b {
+        return Vec::from_iter(point_in_any_cell(cells, m.a).then_some(*m));
+    }
+    let along = m.b - m.a;
+    let mut within: Vec<(f64, f64)> = Vec::new();
+    for cell in cells {
+        let (mut from, mut to) = (0.0_f64, 1.0_f64);
+        for f in &cell.faces {
+            // Inside where `at + by·t` is not above 0 (Cyrus and Beck).
+            let (at, by) = (f.normal.dot(m.a) - f.offset - 1e-6, f.normal.dot(along));
+            if by.abs() < 1e-15 {
+                if at > 0.0 {
+                    to = -1.0;
+                }
+            } else if by > 0.0 {
+                to = to.min(-at / by);
+            } else {
+                from = from.max(-at / by);
+            }
+        }
+        if to > from {
+            within.push((from, to));
+        }
+    }
+    within.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // (Cells side by side meet within that micrometre: one part.)
+    let mut parts: Vec<(f64, f64)> = Vec::new();
+    for (from, to) in within {
+        match parts.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => parts.push((from, to)),
+        }
+    }
+    let least = LEAST_LINE_M.min(0.5 * along.length());
+    parts
+        .into_iter()
+        .filter(|(from, to)| (to - from) * along.length() >= least)
+        .map(|(from, to)| Mark {
+            a: if from > 0.0 { m.a + along * from } else { m.a },
+            b: if to < 1.0 { m.a + along * to } else { m.b },
+            style: m.style,
+        })
         .collect()
 }
 

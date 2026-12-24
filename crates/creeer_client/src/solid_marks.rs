@@ -15,8 +15,10 @@ use creeer_sim::solid::{Mark, SolidBody};
 /// precision at bench distances, under a fingernail's notice.
 pub(crate) const MARK_OFFSET_M: f64 = 0.0003;
 /// Half-width of a scribe/prick ribbon (m): a knife line is 0.2–0.5 mm
-/// wide in the wood (research §1.3); drawn at its top end so it reads.
-const LINE_HALF_M: f64 = 0.00025;
+/// wide in the wood (research §1.3), a point's wider, the wood crushed
+/// beside it: 0.8 mm. (At 0.5 it was under a pixel from where one saws
+/// along it, and broke up into dashes: ADR-0134.)
+const LINE_HALF_M: f64 = 0.0004;
 /// Half-width of a prick dot's square (m): a 1 mm awl prick, read at arm's
 /// length.
 const PRICK_HALF_M: f64 = 0.0005;

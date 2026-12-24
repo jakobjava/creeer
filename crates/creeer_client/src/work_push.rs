@@ -13,8 +13,6 @@ const PUSHED: f64 = 0.7;
 const TURNS_OVER: f64 = 14.0;
 /// The first of a push that says which way it goes (m).
 const SAYS: f64 = 2.5e-3;
-/// How far past the wood's edges the blade may go (m).
-const PAST: f64 = 0.03;
 /// A push has ended this near to where the hand meant it to (m).
 const ENDED: f64 = 1.0e-3;
 /// The least told of the last of a push (m).
@@ -146,7 +144,9 @@ impl At {
     /// blade comes near or goes far. (Before an upright face its arm would cross the view.)
     pub(super) fn steadies(&mut self, c: &Connection) {
         let (into, right) = (self.lie.into, self.right());
-        if self.push.is_none() || into.dot(self.centre.normalize()).abs() < 0.5 {
+        // (Beside a point, never in the way of its line.)
+        let beside = if self.point.is_some() { 0.12 } else { f64::MIN };
+        if !self.close() || into.dot(self.centre.normalize()).abs() < 0.5 {
             self.steadied = None;
             return;
         }
@@ -160,6 +160,7 @@ impl At {
         });
         self.steadied = stays.and_then(flat).or_else(|| {
             (PLACES.into_iter())
+                .filter(|(_, left)| *left >= beside)
                 .find_map(|(far, left)| flat(self.lie.on + self.facing * far - right * left))
         });
     }
@@ -200,10 +201,7 @@ impl At {
             return;
         }
         let to = push.to + by + std::mem::take(&mut push.later);
-        let near = [DVec3::ZERO, right, -right, self.facing, -self.facing]
-            .into_iter()
-            .any(|w| lie.has(c, to + w * PAST));
-        if !near || !reach::within(self.centre, up, to) {
+        if !lie.near(c, to, (right, self.facing)) || !reach::within(self.centre, up, to) {
             return;
         }
         push.to = to;

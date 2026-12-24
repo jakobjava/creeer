@@ -207,7 +207,6 @@ impl Running {
         );
         let c = &planet.session.connection;
         stress.draw_when(&mut self.scene, &self.meshes, c, &seen, available);
-        planet.draw_cut_line(&mut self.lines, &self.camera);
         planet.draft.draw_world(&mut self.lines, c);
         crate::mech_view::draw(
             &mut self.scene,
@@ -258,6 +257,8 @@ impl Running {
                 planet.session.connection.eyes = None;
             }
         }
+        // (From where the eyes are now: before, it lay a hand's breadth beside the crosshair.)
+        planet.draw_cut_line(&mut self.lines, &self.camera);
         planet.update_cover(&mut self.renderer, &self.camera);
         self.scene_build_times.push(build_start.elapsed());
         let mut sound = std::mem::take(&mut planet.sound);

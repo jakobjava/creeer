@@ -13,6 +13,11 @@ impl PlanetView {
         blade_in_hand(&self.session.connection).is_some()
     }
 
+    /// Whether that is a point, which draws lines.
+    pub(crate) fn has_point(&self) -> bool {
+        blade_in_hand(&self.session.connection).is_some_and(|b| b.is_point())
+    }
+
     /// Whether that is wood to lay it on.
     pub(crate) fn may_lay(&self, on: &crate::planet_aim::Target) -> bool {
         let solids = &self.session.connection.solids;
@@ -26,7 +31,8 @@ impl PlanetView {
             return false;
         }
         let Some((blade, lie)) = self.would_lay(camera) else {
-            return self.has_blade();
+            // (A point taps what it draws no line on, a blade is not swung.)
+            return blade_in_hand(&self.session.connection).is_some_and(|b| !b.is_point());
         };
         let Some(avatar) = self.session.connection.avatar() else {
             return false;
@@ -39,6 +45,7 @@ impl PlanetView {
                 lie,
                 facing,
                 push,
+                point: (blade.is_point()).then(|| Point::new(&blade, lie.on)),
                 place: 0.0,
                 meant: 0.0,
                 held: false,
@@ -76,7 +83,7 @@ impl PlanetView {
     pub fn work_frame(&mut self, dt: f64) {
         let mut work = std::mem::take(&mut self.work);
         let c = &self.session.connection;
-        let mut stroke = None;
+        let mut strokes = Vec::new();
         if let Some(at) = &mut work.at {
             if let Some(a) = c.avatar().filter(|_| at.stepping > 0.0) {
                 at.centre = a.position;
@@ -96,18 +103,25 @@ impl PlanetView {
             at.deep = under.map(|(_, d)| d.max(0.0));
             let sinks = at.deep.unwrap_or(0.0);
             at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
-            let over = if at.held || sinks > HOLDS { 0.0 } else { OVER };
-            at.over += (over - at.over) * (14.0 * dt).min(1.0);
+            let (over, soon) = match &at.point {
+                Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
+                Some(_) => (point::OVER_POINT, 14.0),
+                None if at.held || sinks > HOLDS => (0.0, 14.0),
+                None => (OVER, 14.0),
+            };
+            at.over += (over - at.over) * (soon * dt).min(1.0);
             let speed = ((at.meant - at.place) * FOLLOWS).clamp(-FASTEST, FASTEST);
             let step = speed * dt;
             at.place += step;
-            if at.push.is_some() {
-                stroke = at.pushes(dt, c);
+            if at.point.is_some() {
+                strokes = at.draws_line(dt, c);
+            } else if at.push.is_some() {
+                strokes.extend(at.pushes(dt, c));
             } else if let Some((body, deep)) = under.filter(|_| at.held) {
                 at.drawn += step.abs();
                 let now = c.drawn_at();
                 if at.drawn > TOLD && now >= at.told + EVERY {
-                    stroke = Some(Stroke {
+                    strokes.push(Stroke {
                         target: Target {
                             body: Some(body),
                             at: at.lie.on + at.lie.into * deep,
@@ -122,9 +136,13 @@ impl PlanetView {
                 }
             }
             at.steadies(c);
-            at.watched += (at.lie.on - at.watched) * (LOOKS_ALONG * dt).min(1.0);
+            // (Over a point they are still until it has gone some way.)
+            let still = at.point.as_ref().map_or(0.0, |_| point::STILL);
+            let gone = at.lie.on - at.watched;
+            let on = gone - gone.clamp_length_max(still);
+            at.watched += on * (LOOKS_ALONG * dt).min(1.0);
             // (With a short tool they step up to it first, then lean over it.)
-            let far = at.push.is_some()
+            let far = at.close()
                 && work.leant <= 0.0
                 && at.stepping > 0.0
                 && (at.stands() - at.centre).length() > BY_IT;
@@ -139,7 +157,7 @@ impl PlanetView {
             work = WorkView::default();
         }
         self.work = work;
-        if let Some(stroke) = stroke {
+        for stroke in strokes {
             self.send(Command::Stroke(stroke));
         }
     }
@@ -157,7 +175,7 @@ impl PlanetView {
         } else {
             way
         };
-        let look = way.lerp((at.watched - eyes).normalize(), s);
+        let look = way.lerp((at.looks_at() - eyes).normalize(), s);
         let fov = camera.fov_y;
         let standing = self.work.head.unwrap_or(standing);
         let up = standing.normalize();
@@ -169,6 +187,13 @@ impl PlanetView {
     /// The line the blade will cut, before it does.
     pub fn draw_cut_line(&self, lines: &mut DebugLines, camera: &Camera) {
         let c = &self.session.connection;
+        if let Some((at, p)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.point.as_ref()?))) {
+            p.draw(lines, c, &at.lie);
+            if !at.point_down() && !self.work.leaving {
+                point::cross(lines, c, &at.lie);
+            }
+            return;
+        }
         let edge = |lie: &Lie, blade: &Blade, push: Option<Push>| {
             let far = blade.edge.length;
             (*lie, far, push.map(|p| p.way(lie)))
@@ -185,6 +210,7 @@ impl PlanetView {
         };
         match at {
             Some((lie, length, Some(way))) => band(lines, c, &lie, length, way),
+            Some((lie, length, None)) if length <= 0.0 => point::cross(lines, c, &lie),
             Some((lie, length, None)) => line(lines, c, &lie, length),
             None => {}
         }
@@ -200,4 +226,18 @@ fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Opt
     let facing = facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
     let push = Push::new(lie, facing.cross(-lie.into));
     (facing, Some(push))
+}
+
+impl At {
+    /// Whether the feet still step to the work; and again when it has gone along the wood.
+    pub(super) fn steps(&mut self, dt: f64) {
+        self.stepping = (self.stepping - dt).max(0.0);
+        if (self.stands() - self.centre).length() < 0.02 {
+            self.stepping = 0.0;
+        }
+        let gone = (self.lie.on - self.stood_to).dot(self.right()).abs();
+        if self.stepping <= 0.0 && !self.held && gone > AGAIN {
+            (self.stood_to, self.stepping) = (self.lie.on, STEPPING);
+        }
+    }
 }

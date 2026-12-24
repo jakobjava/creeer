@@ -150,7 +150,9 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
     let mut rows = vec![row(Some(keys[0].as_str()), hold)];
     if !planet.work.cutting() {
         rows.push(row(Some("Mouse"), "Where"));
-        rows.push(row(Some("Wheel"), "Turn it"));
+        if !planet.work.draws() {
+            rows.push(row(Some("Wheel"), "Turn it"));
+        }
     }
     rows.push(row(Some(keys[1].as_str()), "Step back"));
     let low = ctx.content_rect().center_bottom() - egui::vec2(0.0, 52.0);

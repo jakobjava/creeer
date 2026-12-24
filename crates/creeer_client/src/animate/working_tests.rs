@@ -5,6 +5,7 @@ use super::anatomy::readings;
 use super::arms::tests::{DT, Flat, KEY, centre, engineer};
 use super::skeleton::{ELBOW, SHOULDER};
 use super::{Animator, Body, Work};
+use crate::work_view::{EYES_POINT, STILL, gripped, point_turn, round_in_hand};
 use creeer_math::Frame64;
 use creeer_math::det::{atan2, sin_cos};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
@@ -33,6 +34,7 @@ fn work(round: f64, leans: bool) -> Work {
     Work {
         grip: Frame64::new(at, DQuat::from_mat3(&(tool * hand)).normalize()),
         radius: 0.012,
+        pinched: None,
         round: atan2(arm.dot(along.cross(edge)), arm.dot(edge)),
         leans: leans.then_some((eyes, 1.0)),
         rests: Some((
@@ -58,7 +60,7 @@ fn at_work(work: Work) -> Vec<Frame64> {
 
 /// How much of the picture within `wide` (rad) of the work the sleeves hide from the eyes (0 to
 /// 1).
-fn hidden(bones: &[Frame64], wide: f64) -> f64 {
+fn hidden(bones: &[Frame64], (work, eyes): (DVec3, DVec3), wide: f64) -> f64 {
     let joints = bones::joints();
     let sleeves: Vec<DVec3> = (0..2)
         .flat_map(|s| {
@@ -78,7 +80,7 @@ fn hidden(bones: &[Frame64], wide: f64) -> f64 {
             })
         })
         .collect();
-    let look = (-EYES).normalize();
+    let look = (work - eyes).normalize();
     let across = DVec3::NEG_X.reject_from(look).normalize();
     let mut seen = (0, 0);
     for i in -12..=12 {
@@ -91,7 +93,7 @@ fn hidden(bones: &[Frame64], wide: f64) -> f64 {
             let round = (across * off.x + across.cross(look) * off.y).normalize_or_zero();
             let ray = look * cos + round * sin;
             let behind = sleeves.iter().any(|p| {
-                let ahead = (*p - WORK - EYES).dot(ray);
+                let ahead = (*p - eyes).dot(ray);
                 ahead > 0.0 && (*p - WORK - EYES - ray * ahead).length() < SLEEVE
             });
             seen.0 += i32::from(behind);
@@ -109,10 +111,11 @@ fn ways() -> impl Iterator<Item = f64> {
 
 #[test]
 fn the_sleeves_leave_the_cut_in_sight() {
+    let seen = (WORK, WORK + EYES);
     let mut stood = 0.0f64;
     for round in ways() {
         let (now, was) = (at_work(work(round, true)), at_work(work(round, false)));
-        let [near, all] = [0.25, 0.7].map(|w| (hidden(&now, w), hidden(&was, w)));
+        let [near, all] = [0.25, 0.7].map(|w| (hidden(&now, seen, w), hidden(&was, seen, w)));
         println!("handle {round:.2}: hidden near {near:.2?}, in all {all:.2?}");
         assert!(near.0 < 0.05, "handle {round}: {:.2} of the cut", near.0);
         assert!(all.0 < 0.17, "handle {round}: {:.2} of the view", all.0);
@@ -133,6 +136,70 @@ fn leaning_in_no_joint_of_an_arm_goes_past_a_persons() {
             if arm.contains(&r.joint) && past > 1.0 {
                 faults.push(format!("handle {round}: {} {past:.0} past", r.joint));
             }
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// Drawing a line with a point held as a pencil is, its tip `at` on a level face, the eyes on
+/// [`WORK`] or come after it as far as the game's do (ADR-0134).
+fn drawing(at: DVec3) -> (Work, DVec3) {
+    let watched = at - (at - WORK).clamp_length_max(STILL);
+    let (into, facing, right) = (DVec3::NEG_Y, DVec3::Z, DVec3::NEG_X);
+    let turn = point_turn(DVec3::X, into, facing);
+    let eyes = watched - into * EYES_POINT.x - facing * EYES_POINT.y - right * EYES_POINT.z;
+    // (From the tip back to the grip, and on to the fingers: the shipped scribe's.)
+    let work = Work {
+        round: round_in_hand(turn, into, right),
+        pinched: Some(0.024),
+        leans: Some((eyes, 1.0)),
+        rests: Some((
+            watched - right * 0.15 - facing * 0.02,
+            DVec3::Y,
+            (facing * 0.8 + right * 0.6).normalize(),
+        )),
+        ..gripped(at - turn * (DVec3::X * 0.109), turn, 0.0126)
+    };
+    (work, eyes)
+}
+
+/// Where its tip may be: up to 6 cm from [`WORK`] each way.
+fn tips() -> impl Iterator<Item = DVec3> {
+    (-2..=2).flat_map(|i| {
+        (-2..=2).map(move |k| WORK + DVec3::new(f64::from(i), 0.0, f64::from(k)) * 0.03)
+    })
+}
+
+#[test]
+fn over_a_line_being_drawn_the_arms_leave_it_in_sight() {
+    for at in tips() {
+        let (work, eyes) = drawing(at);
+        let bones = at_work(work);
+        let [near, all] = [0.25, 0.7].map(|w| hidden(&bones, (at, eyes), w));
+        let off = at - WORK;
+        println!("tip {off:.2}: hidden near {near:.2}, in all {all:.2}");
+        assert!(near < 0.05, "tip {off}: {near:.2} of the line");
+        assert!(all < 0.17, "tip {off}: {all:.2} of the view");
+    }
+}
+
+#[test]
+fn drawing_a_line_no_joint_of_an_arm_goes_past_a_persons() {
+    let mut faults = Vec::new();
+    for at in tips() {
+        let bones = at_work(drawing(at).0);
+        for r in readings(&bones) {
+            let arm = ["elbow", "forearm turned", "wrist bent", "wrist sideways"];
+            let past = r.past().to_degrees();
+            if arm.contains(&r.joint) && past > 1.0 {
+                faults.push(format!("tip {}: {} {past:.0} past", at - WORK, r.joint));
+            }
+        }
+        // The hand stays over the wood: its back above it, not turned over under the handle.
+        let wrist = bones[5].transform_point(bones::joints()[ELBOW[0] + 1].2);
+        let up = (wrist - WORK).y;
+        if !(0.0..0.12).contains(&up) {
+            faults.push(format!("tip {}: the wrist {up:.3} m over", at - WORK));
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");

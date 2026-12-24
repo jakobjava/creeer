@@ -69,6 +69,8 @@ pub struct Seen {
     /// is on is wood to lay it on.
     pub blade: bool,
     pub to_lay: bool,
+    /// That blade is a point, which draws lines.
+    pub point: bool,
     /// The aimed body and the held working end accept a continuous stroke.
     pub stroke: bool,
     /// A swing of the player's own is in progress (its arm raised or falling, seen): no
@@ -196,7 +198,11 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     match a.what {
         _ if seen.blade => {
             if seen.to_lay {
-                add(Action::Use, "Lean in and lay the blade on it");
+                let lay = [
+                    "Lean in and lay the blade on it",
+                    "Lean in to draw a line on it",
+                ];
+                add(Action::Use, lay[usize::from(seen.point)]);
             } else if a.what != What::Ground {
                 // (Beside the board the crosshair is on the bench, and a click did nothing: the
                 // user asked how to begin, 2026-12-24.)

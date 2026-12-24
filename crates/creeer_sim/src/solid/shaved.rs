@@ -133,12 +133,19 @@ impl SolidBody {
     /// How much of an edge laid on the outer face `normal` through `on`, reaching `half` to each
     /// side, has wood under it (m).
     pub fn engaged(&self, normal: DVec3, on: DVec3, half: DVec3) -> f64 {
-        let (offset, long) = (on.dot(normal), half.length());
+        let parts = self.under_line(normal, on, half);
+        parts.iter().map(|(a, b)| b - a).sum::<f64>() * half.length()
+    }
+
+    /// The parts of a line on the outer face `normal`, through `on` and `half` to each side, that
+    /// have wood under them: from and to, in halves from `on` (-1 to 1), in order.
+    pub fn under_line(&self, normal: DVec3, on: DVec3, half: DVec3) -> Vec<(f64, f64)> {
+        let offset = on.dot(normal);
         let cells = self.cells();
         let faces = (cells.iter())
             .flat_map(|c| c.faces.iter().map(move |f| (c, f)))
             .filter(|(_, f)| is_plane(f, normal, offset));
-        let mut under = 0.0;
+        let mut under: Vec<(f64, f64)> = Vec::new();
         for (cell, face) in faces {
             // The line cut to the ring, side by side (Cyrus and Beck).
             let (mut a, mut b) = (-1.0_f64, 1.0_f64);
@@ -157,8 +164,11 @@ impl SolidBody {
                     b = b.min(-from / by);
                 }
             }
-            under += (b - a).max(0.0) * long;
+            if b > a {
+                under.push((a, b));
+            }
         }
+        under.sort_by(|a, b| a.0.total_cmp(&b.0));
         under
     }
 

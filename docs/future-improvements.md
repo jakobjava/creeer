@@ -633,7 +633,9 @@ diameter range. Until then hazel stays out of the pack.
 
 | Limit | Why, and what would lift it |
 |---|---|
-| **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130, 0132). |
+| **Saw, knife and scribe** work this way; an awl, dividers and an auger do not yet | They prick, step and turn: each needs its own motion of the hand (ADR-0134). |
+| **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
+| **Tools with a blade are drawn as boxes in the hand**, round when lying (a saw's handle) | Only tools of round bars are drawn alike in both (`people_held.rs`); a blade drawn as when lying is a leaf, and its edge would leave the cut (ADR-0134). |
 | **An end cut off that lands against the bench's leg** rattles for half a second: about twenty steps over the budget of 5 ms, one of 17 (23 before ADR-0131; sawing and paring themselves are within it) | It joins the bench's group, and the worst step is solved four times: it turned too far and is done again in shorter steps. To try: tell the turn during the first solve. Its test is there, ignored (ADR-0131). |
 | **A blow on a bench with things on it** takes about 35 ms in its tick (budget 5; 80 before ADR-0133) | The loose things rattle and every solve runs to its 25 rounds. To try: solve them apart from the bench in the step of the blow. Its test is there, ignored (ADR-0133). |
 | **"It only bruised the bark"** is said of a planed bench too | One sentence for every blunt blow on wood (`work/sizing.rs`), pinned by several tests. |
