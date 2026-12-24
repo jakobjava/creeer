@@ -267,7 +267,7 @@ impl People {
             // The fingers closed on a tool's handle, else as the arms reach what they hold.
             let [held, left] = self.animator.holds(p.key);
             let right = match &made {
-                Some((.., radius)) => Hold::Grip(*radius),
+                Some((.., radius)) => self.animator.grips(p.key, *radius),
                 _ => held,
             };
             if let (Some((parts, grip, radius)), Some(hands)) = (made, &self.hands) {

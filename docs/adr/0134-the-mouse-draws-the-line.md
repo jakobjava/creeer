@@ -1,0 +1,52 @@
+# ADR-0134: The mouse draws the line
+
+- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Context:** a board is to be marked, then sawn along the mark. The scribe was still worked by turning the head (`app/drag_stream.rs`): no hand to be seen, the line where the look went. It is to go as the saw and the knife do (ADR-0129, 0130).
+
+## Prior work
+
+- **Holding a pencil.** The dynamic tripod: the handle against the side of the index finger's knuckle, thumb and index pads on it, the middle finger's side under it, the hand resting on its little finger's side. **Taken**, as a grip of the hand (`animate/hands_pinch.rs`).
+- **Fewer points on a drawn path.** Reumann and Witkam's strip, and the "open window": go on from a point as long as all points passed lie near the straight way. **Taken** for what a client tells.
+- **What a line lies on.** Cyrus and Beck's clipping of a line by a convex shape: used already for shavings (ADR-0130). **Taken** for the wood's edges, and for a line a cut crosses.
+
+(From what is known, not from pages checked again.)
+
+## Decision
+
+1. **A point is an edge without length.** `Assembly::line_point` finds a point that draws lines, set in line with its handle and beyond it; `ItemLook::edge` tells the client, `Command::Stroke` carries where it went. No new message, no new save. An awl only pricks: it taps as before.
+2. **The view** leans in as for the knife, but looks straight along the way the mouse goes, so a line drawn away from the player runs up the picture. It is still until the point is 5 cm off.
+3. **Before it draws** a small thin cross lies on the wood where the tip will touch; gone while drawing. Not a line across the board: where the hand will go next is not known, and showing it would be a ruler nobody laid there (law 8).
+4. **The line is where the tip went.** It starts when the tip is down, not before. The client tells it in parts nowhere more than 0.12 mm off the way, and draws it itself until the wood has it.
+5. **On the server** (`world/drawn_on.rs`) each part is cut at the wood's own edges and kept as a mark. No matter goes, the bench is not woken, no farther at once than a hand goes.
+6. **Two faults in the marks mended** (`solid/marks.rs`). A curve told in short parts became one straight line, up to centimetres off: now a mark goes on only while all of it stays within half a millimetre. A line that a cut crosses was kept or lost whole, by its middle: now each side keeps its own part. (This changes what `severed_fragments_inherit_only_the_marks_on_their_own_wood` expects: it held that the line is gone. The cut takes wood only from the line's middle, so its ends are still there.)
+7. **Drawn 0.8 mm wide**, not 0.5: seen from the saw it was under a pixel and broke up into dashes.
+8. **A tool of round bars only is drawn round and pointed in the hand**, as it is lying down. The saw and the knife, which have a blade, are drawn as before.
+
+TO ADD A TOOL: a row in `data/tools.ron` with `mark` 0 or 2 and its head at the haft's end. Nothing here names one.
+
+## Measured
+
+| | |
+|---|---|
+| Drawn from before the near edge to past the far one (test) | one mark, edge to edge within 0.5 mm |
+| A curve of 4 cm radius (test) | nowhere more than 0.7 mm off, no gaps |
+| Hidden by the sleeves within 14 degrees of the tip / within 40 (25 places) | none / 16 % at most (limits 5 and 17, the saw's). Before the eyes have come after a point 8.5 cm off: 5 and 17 % |
+| The arms' joints past a person's range | none |
+| Drawing for some seconds on the bench (test) | @TICK@ |
+
+## Measured and rejected
+
+| Tried | Result |
+|---|---|
+| Held in the fist, as the knife | not tried: nobody draws a line so |
+| The hand's turn round the handle from the way the arm comes, as a blade's | near the board's near edge the arm comes along the handle: the hand turned over on top of it, thumb down in the bench |
+| The eyes 10 cm to the left, looking at the tip | the picture stood 25 degrees askew: the mouse pushed up drew a line up and to the left |
+| The fingers 2 and 4 cm behind the handle's front | the thumb hid the tip; at 5.5 cm it is seen |
+| Its pieces drawn as boxes | a square post, its point a square peg |
+
+## Left open
+
+- **Straight only as the hand is.** No ruler, no snapping. A straight edge or a square laid on the board, which the point then runs along, is a thing to build.
+- The mark is not felt by the saw: one saws along it by eye.
+- The dividers and the awl still go the old way (`app/drag_stream.rs`).
+- One solid keeps 2048 marks; after that nothing more is drawn, and it is not said.
