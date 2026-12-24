@@ -1,6 +1,7 @@
 //! Finding contacts: conservative body/shape AABB & BVH culling, then exact shape pairs.
 
 use super::anchor::SAME_BUMP;
+use super::detect_seen::{Local, Seen};
 use super::ground::contacts_kept_near;
 use super::shape::{Pose, RawContact, Shape};
 use super::shape_cull::{
@@ -22,6 +23,8 @@ const SKIN: f64 = 0.005;
 pub(in crate::world) struct Item {
     pub body: usize,
     pub node: NodeId,
+    /// Which of the body's shapes it is.
+    pub nth: usize,
     pub shape: Shape,
     pub pose: Pose,
     /// Bounding radius plus the speculative margin.
@@ -97,7 +100,7 @@ impl World {
             // Shapes of a body on several nodes may meet each other (`meet_within`).
             let many = s.node_count() > 1;
             let exact_ball = many || body.shapes.len() > 8;
-            for (node, shape) in &body.shapes {
+            for (nth, (node, shape)) in body.shapes.iter().enumerate() {
                 let node = *node;
                 let radius = shape.bounding_radius();
                 let pose = Pose {
@@ -122,6 +125,7 @@ impl World {
                 items.push(Item {
                     body: b,
                     node,
+                    nth,
                     shape: shape.clone(),
                     bounds,
                     pose,
@@ -170,13 +174,16 @@ impl World {
     }
 
     /// Contacts at the start of the step, as (body A, node A, body and node B or fixed,
-    /// geometry).
-    pub(super) fn detect(&self) -> Vec<Found> {
-        self.detect_with_stats().0
+    /// geometry), with narrowphase/midphase cull counts.
+    #[cfg(test)]
+    pub(super) fn detect_with_stats(&self) -> (Vec<Found>, CullStats) {
+        let (seen, stats) = self.detect(None);
+        (seen.into_contacts(), stats)
     }
 
-    /// Same as [`Self::detect`], also returning narrowphase/midphase cull counts.
-    pub(super) fn detect_with_stats(&self) -> (Vec<Found>, CullStats) {
+    /// The contacts of every shape; `before`: what a pass found with nothing moved since.
+    pub(super) fn detect(&self, before: Option<&Seen>) -> (Seen, CullStats) {
+        let before = before.map(Seen::by_shape).unwrap_or_default();
         let mut stats = CullStats::default();
         let mut items = self.items();
         // Sort and sweep order preserved for exact contact determinism.
@@ -224,13 +231,20 @@ impl World {
         }
         let surfs = super::hull_sat::surf_caches_masked(&items, &need_surf);
         let one = |(i, a): (usize, &Item)| {
-            let mut local = Vec::new();
+            let mut local = Local::default();
+            let seen = before.get(&(a.body, a.nth));
             let mut st_tested = 0usize;
             let mut st_culled = 0usize;
             let mut gr_tested = 0usize;
             let mut gr_culled = 0usize;
             for &j in &partners[i] {
                 let b = &items[j];
+                let key = (b.body, b.nth);
+                if let Some(again) = seen.and_then(|s| s.with(key)) {
+                    local.found.extend_from_slice(again);
+                    local.pairs.push((key, local.found.len()));
+                    continue;
+                }
                 let margin = a.margin + b.margin;
                 let contacts = if free[a.body]
                     && free[b.body]
@@ -283,10 +297,16 @@ impl World {
                     }
                 };
                 for raw in contacts {
-                    local.push((a.body, a.node, Some((b.body, b.node)), raw));
+                    (local.found).push((a.body, a.node, Some((b.body, b.node)), raw));
                 }
+                local.pairs.push((key, local.found.len()));
             }
             if asleep(a.body) {
+                return (local, st_tested, st_culled, gr_tested, gr_culled);
+            }
+            local.fixed = true;
+            if let Some(again) = seen.and_then(|s| s.with_fixed()) {
+                local.found.extend_from_slice(again);
                 return (local, st_tested, st_culled, gr_tested, gr_culled);
             }
             let sum = &summaries[a.body];
@@ -303,7 +323,7 @@ impl World {
                 }
                 st_tested += 1;
                 for raw in narrow::with_static((a.pose, &a.shape), fixed, a.margin) {
-                    local.push((a.body, a.node, None, raw));
+                    local.found.push((a.body, a.node, None, raw));
                 }
             }
             if let Some(ground) = &self.ground {
@@ -325,7 +345,7 @@ impl World {
                             .map(|&(_, inset)| inset)
                     };
                     for raw in contacts_kept_near(&**ground, a.pose, &a.shape, a.margin, &kept) {
-                        local.push((a.body, a.node, None, raw));
+                        local.found.push((a.body, a.node, None, raw));
                     }
                 } else {
                     gr_culled += 1;
@@ -338,14 +358,14 @@ impl World {
         } else {
             items.iter().enumerate().map(one).collect()
         };
-        let mut found = Vec::new();
-        for (local, st_t, st_c, gr_t, gr_c) in chunks {
-            found.extend(local);
+        let mut found = Vec::with_capacity(items.len());
+        for (it, (local, st_t, st_c, gr_t, gr_c)) in items.iter().zip(chunks) {
+            found.push(((it.body, it.nth), local));
             stats.static_shapes_tested += st_t;
             stats.static_shapes_culled += st_c;
             stats.ground_shapes_tested += gr_t;
             stats.ground_shapes_culled += gr_c;
         }
-        (found, stats)
+        (Seen(found), stats)
     }
 }
