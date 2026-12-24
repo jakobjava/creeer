@@ -83,11 +83,26 @@ impl ServerWorld {
             return Err("a point that is not finite".into());
         };
         let along = way.reject_from(into).normalize_or_zero();
-        if !(at.is_finite() && stroke.travel.is_finite()) || along == DVec3::ZERO {
+        let told = at.is_finite() && stroke.travel.is_finite() && stroke.swept.is_finite();
+        if !told || along == DVec3::ZERO {
             return Err("a point that is not finite".into());
         }
         let body = stroke.target.body.ok_or("nothing there")?;
         let locked = self.lock_head(by).ok_or("nothing in hand")?;
+        let i = self.index(by).ok_or("no such avatar")?;
+        let centre = self.world.bodies[i].structure.position[0];
+        let up = character::plumb(&self.world, centre);
+        if !creeer_sim::reach::within(centre, up, at) {
+            return Err("beyond reach".into());
+        }
+        // (What is built in is worked by blows still: `drag.rs`.)
+        if self.building.built.contains_key(&body) {
+            return Ok(());
+        }
+        if let Some(style) = locked.mark_style {
+            self.draw_on((body, stroke), into, style);
+            return Ok(());
+        }
         let (kerf, pitch, length) = match locked.profile {
             ContactProfile::Toothed {
                 kerf,
@@ -96,20 +111,11 @@ impl ServerWorld {
                 ..
             } => (kerf, pitch, length),
             ContactProfile::Wedge(edge) => {
-                return self.pare(by, (body, stroke), &locked, &edge, (into, along));
+                self.pare(by, (body, stroke), &locked, &edge, (into, along));
+                return Ok(());
             }
             _ => return Ok(()),
         };
-        // (What is built in is worked by blows still: `drag.rs`.)
-        if self.building.built.contains_key(&body) {
-            return Ok(());
-        }
-        let i = self.index(by).ok_or("no such avatar")?;
-        let centre = self.world.bodies[i].structure.position[0];
-        let up = character::plumb(&self.world, centre);
-        if !creeer_sim::reach::within(centre, up, at) {
-            return Err("beyond reach".into());
-        }
         let Some((solid, piece, pos, turn, _)) = self.aim_hit(body, at, into) else {
             return Ok(());
         };

@@ -8,7 +8,8 @@ use creeer_math::glam::DVec3;
 /// Part of a stroke with the blade in hand: laid at `target`, pressed `into` it and drawn
 /// `along` its own line (unit vectors, the world's), `travel` metres back and forth since the
 /// part told before. An edge that is pushed (ADR-0130) went over the work by `swept` (m) since
-/// then, to `target`; one drawn along its line, not at all.
+/// then, to `target`; one drawn along its line, not at all. A point (ADR-0134) goes as an edge
+/// that is pushed does; set down, it has not gone yet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub target: Target,
@@ -42,7 +43,8 @@ impl Decode for Stroke {
 
 /// A tool's blade, in the frame its parts are told in: the middle of its cutting edge, the way
 /// it runs (forward, away from the grip), the way it faces into the work, and its length (m);
-/// and whether it cuts pushed the way it faces, over the work, not drawn to and fro.
+/// and whether it cuts pushed the way it faces, over the work, not drawn to and fro. A point that
+/// draws lines (ADR-0134) is one without length, running and facing the way it points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnEdge {
     pub at: DVec3,

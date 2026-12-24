@@ -5,15 +5,15 @@
 
 use super::locked_head::LockedHead;
 use super::*;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::Stroke;
 use creeer_sim::carry;
 use creeer_sim::items::Edge;
 use creeer_sim::solid::work::shaving;
-use creeer_sim::solid::{Shaved, head_wear};
+use creeer_sim::solid::{Shaved, SolidBody, SolidHit, head_wear};
 
 /// How squarely an edge lies on the face it is pushed over (the cosine between them).
-const FLAT: f64 = 0.98;
+pub(super) const FLAT: f64 = 0.98;
 /// The least of the way it goes that is across the edge: under it, it slides along itself.
 const ACROSS: f64 = 0.2;
 
@@ -27,44 +27,25 @@ impl ServerWorld {
         locked: &LockedHead,
         edge: &Edge,
         (into, along): (DVec3, DVec3),
-    ) -> Result<(), String> {
-        let (at, swept) = (stroke.target.at, stroke.swept);
-        if !swept.is_finite() {
-            return Err("a point that is not finite".into());
-        }
-        let i = self.index(by).ok_or("no such avatar")?;
-        let centre = self.world.bodies[i].structure.position[0];
-        let up = character::plumb(&self.world, centre);
-        if !creeer_sim::reach::within(centre, up, at) {
-            return Err("beyond reach".into());
-        }
-        if self.building.built.contains_key(&body) {
-            return Ok(());
-        }
-        // (No farther at once than a hand goes, however much is told.)
-        let swept = swept
-            .reject_from(into)
-            .clamp_length_max(carry::HAND_SPEED * DT * MOST_TICKS);
+    ) {
+        let at = stroke.target.at;
+        let swept = went(stroke, into);
         let sideways = swept.dot(along);
         let forward = (swept - along * sideways).length();
         if forward <= ACROSS * swept.length() || forward <= 0.0 {
-            return Ok(());
+            return;
         }
-        // (The face it went over, found wherever on its way there is wood: a push ends beyond
-        // the work's edge, and what it took up to there is taken.)
-        let met = [0.02, 0.35, 0.7, 0.98]
-            .into_iter()
-            .find_map(|back| self.aim_hit(body, at - swept * back, into));
-        let Some((mut solid, piece, pos, turn, hit)) = met else {
-            return Ok(());
+        let Some((mut solid, piece, pos, turn, hit)) = self.gone_over(body, (at, swept), into)
+        else {
+            return;
         };
         let Some(law) = self.workpiece_law_solid(&solid) else {
-            return Ok(());
+            return;
         };
         let own = turn.conjugate();
         let (on, normal) = (own * (at - pos), hit.normal);
         if normal.dot(own * into) > -FLAT {
-            return Ok(());
+            return;
         }
         // Where it lies on the face itself.
         let on = on + normal * (hit.point - on).dot(normal);
@@ -84,7 +65,7 @@ impl ServerWorld {
                     "too much edge at once: turn the blade to bite less".into(),
                 );
             }
-            return Ok(());
+            return;
         };
         let strip = Shaved {
             from: on - way,
@@ -93,7 +74,7 @@ impl ServerWorld {
             depth,
         };
         if !solid.shave(strip) {
-            return Ok(());
+            return;
         }
         let gone = solid.settle_shaved(normal, on);
         if let Some(tool) = locked.entity {
@@ -112,8 +93,27 @@ impl ServerWorld {
             self.solids.bodies.insert(piece, solid);
             self.changed.push(piece);
         }
-        Ok(())
     }
+
+    /// The face of `body` an edge or a point pressed `into` it went over, `swept` to `at`, found
+    /// wherever on its way there is wood: a push ends beyond the work's edge, and what it did up
+    /// to there is done.
+    pub(super) fn gone_over(
+        &mut self,
+        body: EntityId,
+        (at, swept): (DVec3, DVec3),
+        into: DVec3,
+    ) -> Option<(SolidBody, EntityId, DVec3, DQuat, SolidHit)> {
+        [0.02, 0.35, 0.7, 0.98]
+            .into_iter()
+            .find_map(|back| self.aim_hit(body, at - swept * back, into))
+    }
+}
+
+/// How far over a face pressed `into` a stroke went: no farther at once than a hand goes, however
+/// much is told.
+pub(super) fn went(stroke: &Stroke, into: DVec3) -> DVec3 {
+    (stroke.swept.reject_from(into)).clamp_length_max(carry::HAND_SPEED * DT * MOST_TICKS)
 }
 
 /// The ticks one part of a stroke may tell of.
