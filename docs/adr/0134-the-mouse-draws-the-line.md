@@ -32,7 +32,7 @@ TO ADD A TOOL: a row in `data/tools.ron` with `mark` 0 or 2 and its head at the 
 | A curve of 4 cm radius (test) | nowhere more than 0.7 mm off, no gaps |
 | Hidden by the sleeves within 14 degrees of the tip / within 40 (25 places) | none / 16 % at most (limits 5 and 17, the saw's). Before the eyes have come after a point 8.5 cm off: 5 and 17 % |
 | The arms' joints past a person's range | none |
-| Drawing for some seconds on the bench (test) | @TICK@ |
+| Drawing for some seconds on the bench (test) | tick 0.3 ms, 0.9 at worst (limit 5); a part told 0.03 ms |
 
 ## Measured and rejected
 
@@ -47,6 +47,8 @@ TO ADD A TOOL: a row in `data/tools.ron` with `mark` 0 or 2 and its head at the 
 ## Left open
 
 - **Straight only as the hand is.** No ruler, no snapping. A straight edge or a square laid on the board, which the point then runs along, is a thing to build.
-- The mark is not felt by the saw: one saws along it by eye.
+- The mark is not felt by the saw: one saws along it by eye. Played so: marked, laid down, saw taken, cut a few millimetres beside the line, which stays in sight.
+- **Upright faces** (a sawn end) lean in by the knife's rule and are tested as far as how the handle leans; no play has marked one.
+- A press on the bench is one tap. A line begun there no longer goes on over the board (it did after ADR-0133).
 - The dividers and the awl still go the old way (`app/drag_stream.rs`).
 - One solid keeps 2048 marks; after that nothing more is drawn, and it is not said.
