@@ -28,6 +28,16 @@ pub(crate) fn net_target(t: &crate::planet_aim::Target) -> Target {
 /// the connection carries: the avatar's carried load's replicated
 /// engagement fact (absent look = not engaging).
 pub(crate) fn carried_head_engages(c: &creeer_server::Connection) -> bool {
+    carried_look(c).is_some_and(|l| l.drag_engages)
+}
+
+/// Whether that head has no edge: a scribe's or an awl's point, a saw's teeth.
+fn carried_point(c: &creeer_server::Connection) -> bool {
+    carried_look(c).is_some_and(|l| l.drag_engages && l.edge.is_none())
+}
+
+/// What the avatar carries, as an item.
+fn carried_look(c: &creeer_server::Connection) -> Option<&creeer_net::message::ItemLook> {
     let load = c
         .welcome
         .as_ref()
@@ -40,7 +50,6 @@ pub(crate) fn carried_head_engages(c: &creeer_server::Connection) -> bool {
             _ => None,
         });
     load.and_then(|id| c.items.get(&id))
-        .is_some_and(|l| l.drag_engages)
 }
 
 /// Whether this aim (on `body`) may stream: engaging head + solid.
@@ -155,7 +164,16 @@ pub(crate) fn begin_use(
     let on_solid = aimed.as_ref().is_some_and(|t| {
         t.in_reach && t.loose.is_none() && t.tree.is_none() && target_on_solid(c, t.aimed.body)
     });
+    let taps = aimed.as_ref().is_some_and(|t| t.aimed.body.is_some());
     if !on_solid && !planet.bench.is_active() {
+        // On what it can work no stroke on (a built bench), a pointed tool taps once: held on, it
+        // hammered away at the bench as an axe goes on chopping (ADR-0133).
+        if taps && carried_point(c) {
+            planet.use_tool(camera);
+            pacer.reset();
+            pacer.engage_drag();
+            return true;
+        }
         return false;
     }
     pacer.reset();

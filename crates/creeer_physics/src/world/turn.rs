@@ -59,6 +59,8 @@ impl World {
             let unconverged = std::mem::take(&mut body.solver.unconverged);
             let still_owed = std::mem::take(&mut body.solver.still_owed);
             body.born = unconverged || (body.born && still_owed);
+            // (A blow is over with the first step solved to its end: cut off, its speeds stay.)
+            body.solver.struck &= unconverged;
         }
     }
 
@@ -210,10 +212,19 @@ impl World {
         }
         let mut need = vec![1; self.bodies.len()];
         for &(i, node) in &boxes {
-            let spin = self.bodies[i].structure.angular_velocity[node].length();
-            let r = roots[i];
-            let n = &mut need[r];
-            *n = (*n).max(substeps(spin * self.dt, fine[r]));
+            let (s, r) = (&self.bodies[i].structure, roots[i]);
+            let asks =
+                |node: NodeId| substeps(s.angular_velocity[node].length() * self.dt, fine[r]);
+            // A joint of a structure turns on only as far as what holds it turns with it: one
+            // struck by itself (a bench's by an 80 g scribe, 40 rad/s) is stopped within the step
+            // (what it did turn is checked after it).
+            if asks(node) > need[r] {
+                let held = (s.elements.iter())
+                    .filter(|e| !e.broken && (e.a == node || e.b == node))
+                    .map(|e| asks(if e.a == node { e.b } else { e.a }))
+                    .max();
+                need[r] = need[r].max(held.map_or(asks(node), |held| held.min(asks(node))));
+            }
         }
         Plan {
             boxes,

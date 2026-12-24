@@ -371,6 +371,7 @@ fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Sche
     });
     members[0].1.timings.predict += t.elapsed();
     members[0].1.stalled = false;
+    super::start::lower(members, coupling, &start);
     let converged = minimise(members, coupling);
     for (s, v) in members.iter_mut() {
         v.unconverged |= !converged;

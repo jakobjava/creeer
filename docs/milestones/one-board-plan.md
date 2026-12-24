@@ -1,6 +1,6 @@
 # One board: the plan (2026-12-23)
 
-**Status: the saw is built (ADR-0129) and approved by the user, 2026-12-24 ("this feels exceptional"): do not change its feel unasked. The knife is built (ADR-0130); the user, 2026-12-24: "the hands and the arm block the view sometimes a bit too much (dont remove them completly, it is good for the immersion)": mended (ADR-0132), waiting for their second look; marking after it.** The user rejected the woodworking feel on 2026-12-23.
+**Status: the saw is built (ADR-0129) and approved by the user, 2026-12-24 ("this feels exceptional"): do not change its feel unasked. The knife is built (ADR-0130); the user, 2026-12-24: "the hands and the arm block the view sometimes a bit too much (dont remove them completly, it is good for the immersion)": mended (ADR-0132), waiting for their second look; marking after it. The same day: "when i hit the table with the scribe the table behaves completely weirdly": mended (ADR-0133).** The user rejected the woodworking feel on 2026-12-23.
 Forge, sawmill and new features are frozen until they have marked, sawn and smoothed ONE board
 and enjoyed it. Passing tests do not count as done; playing it does.
 

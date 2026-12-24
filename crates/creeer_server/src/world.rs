@@ -343,4 +343,6 @@ mod reach_tests;
 #[cfg(test)]
 mod strike_tests;
 #[cfg(test)]
+mod struck_bench_tests;
+#[cfg(test)]
 pub(crate) mod tests;

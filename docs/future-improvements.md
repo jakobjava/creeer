@@ -635,6 +635,8 @@ diameter range. Until then hazel stays out of the pack.
 |---|---|
 | **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130, 0132). |
 | **An end cut off that lands against the bench's leg** rattles for half a second: about twenty steps over the budget of 5 ms, one of 17 (23 before ADR-0131; sawing and paring themselves are within it) | It joins the bench's group, and the worst step is solved four times: it turned too far and is done again in shorter steps. To try: tell the turn during the first solve. Its test is there, ignored (ADR-0131). |
+| **A blow on a bench with things on it** takes about 35 ms in its tick (budget 5; 80 before ADR-0133) | The loose things rattle and every solve runs to its 25 rounds. To try: solve them apart from the bench in the step of the blow. Its test is there, ignored (ADR-0133). |
+| **"It only bruised the bark"** is said of a planed bench too | One sentence for every blunt blow on wood (`work/sizing.rs`), pinned by several tests. |
 | **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
 | **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
 | **No curl, no sound** from a shaving | Looks come later (the user, 2026-12-23). |

@@ -94,6 +94,8 @@ pub struct ImplicitSolver {
     pub unconverged: bool,
     /// Whether the last solve's search ended [`STALLED`] short of the minimum (a group's first).
     pub(super) stalled: bool,
+    /// Struck, and no step since solved to its end (`start.rs`; the world sets and clears it).
+    pub(crate) struck: bool,
     /// Whether this body's group ended its step still holding unresolved owed overlap energy
     /// (`group.rs`, `turn.rs`; not saved).
     pub still_owed: bool,
@@ -250,6 +252,7 @@ impl ImplicitSolver {
             plastic_work: 0.0,
             unconverged: false,
             stalled: false,
+            struck: false,
             still_owed: false,
             refactoring: Refactoring::WhenSlow,
             factorisations: 0,

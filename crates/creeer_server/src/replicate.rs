@@ -201,10 +201,12 @@ impl Shapes {
             };
             seen.insert(id);
             // (Asleep ones too: one may have changed since it was last told and then slept.)
-            if tick < told.at + SHAPE_EVERY {
+            let s = &body.structure;
+            // (At once where a piece came off: drawn on as it was, a bench followed its broken
+            // stub about for a tenth of a second.)
+            if tick < told.at + SHAPE_EVERY && s.node_count() == told.nodes.len() {
                 continue;
             }
-            let s = &body.structure;
             let now = offsets(s);
             let (members, broken, _) = members(s);
             let tolerance = SHAPE_TOLERANCE * POSITION_SCALE;
