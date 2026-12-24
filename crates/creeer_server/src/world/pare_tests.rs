@@ -117,7 +117,9 @@ fn half_an_end_pared_is_clean_there_only() {
         wait(&mut w, ada, 2);
     }
     let solid = &w.solids.bodies[&board];
+    // (As deep at its end as at its start: it does not dig itself in, ADR-0137.)
     assert_eq!(solid.shaved.len(), 1, "one stroke");
+    assert!((1e-4..5e-4).contains(&solid.shaved[0].depth));
     assert!((end(&w, &cog, board) - was).abs() < 1e-4);
     let (pos, turn) = w.piece_world_pose(board).expect("posed");
     let on = |z: f64| {

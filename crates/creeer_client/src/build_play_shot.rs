@@ -108,6 +108,7 @@ impl Player {
             &mut self.view,
             &mut self.renderer.meshes,
             &mut scene,
+            1.0 / 60.0,
         );
         // Everyone, the player too: in first person seen from within (`People::first_person`).
         let drawn = snapshot.people.clone();

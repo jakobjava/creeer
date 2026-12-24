@@ -641,9 +641,12 @@ diameter range. Until then hazel stays out of the pack.
 | **"It only bruised the bark"** is said of a planed bench too | One sentence for every blunt blow on wood (`work/sizing.rs`), pinned by several tests. |
 | **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
 | **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
-| **No curl, no sound** from a shaving | Looks come later (the user, 2026-12-23). |
+| **No sound** from a shaving, and the curls (ADR-0137) are a look, not things: they cannot be picked up or burnt, and are gone when the game is closed | Their matter is laid as chips below the work. To make them things: a light body that sleeps at once, or a heap that is drawn as shavings. |
+| **A solid's mass goes down a layer at a time**, not with each shaving | It is owed by the strips until then (ADR-0137): at most 1.5 mm of a place. |
 | **The own shadow loses its chest** while leaning in with a knife | It is drawn from the same meshes as the body: hands and forearms alone then. |
 | **The saw has no weight in the hand**: it follows the mouse however hard the cut | Its lag with the cut's resistance, to be judged by the user. |
 | **Some steps end short of the solver's minimum and are called finished** (495 to 981 in 25 s of laying a saw on a bench, some by over 0.1 m) | A line search that finds no way down is read as "arrived" (`minimise.rs`). The plain mend broke four tests of play (ADR-0129, rejected): what rests on the wrong stop has to be found first. Until then nothing breaks in such a step (`STALLED`); no test of its own pins that. |
 | **A plank past its last nail is a member of its own**, as short as 12 mm and very stiff | It strains the solve most. Moving the nail to the end broke the bench worse; making the stub rigid with its nail's node is untried. |
+| **A solid keeps 128 shaved strips** (ADR-0137): past that the smallest is let go and its wood, some tenths of a millimetre, stands there again | Only a face worked by over a hundred scattered strokes, none covering another. To keep them all: join strips that lie side by side at one depth into one. |
+| **Two tick budgets pass with little to spare**: the stand of 200 trees coming to life (4.0 ms at best, over 5 in 7 of 25 runs, 9 of 25 before ADR-0137), and a board pared on the bench (about 4 ms) | Measured 2026-12-24, in turns with the build before. The stand: spread the rooting of its trees over more ticks. The bench: its joints' solve is most of it (ADR-0131). |
 | **The first picture takes about 8 s** when the game starts | Not looked into. |

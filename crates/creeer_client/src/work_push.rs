@@ -129,6 +129,20 @@ impl Push {
     }
 }
 
+impl WorkView {
+    /// The edge pushed over the wood now, if one is.
+    pub(crate) fn pushing(&self) -> Option<crate::shaving_fx::Pushed> {
+        let at = self.at.as_ref().filter(|_| !self.leaving)?;
+        let push = at.push.filter(|p| p.settled)?;
+        Some(crate::shaving_fx::Pushed {
+            body: at.lie.body,
+            on: at.lie.on,
+            into: at.lie.into,
+            way: push.way(&at.lie),
+        })
+    }
+}
+
 impl At {
     /// Whether a left hand at `p` is clear of the blade, and its arm of the hand on the handle
     /// (seen from over the wood, where the eyes are).

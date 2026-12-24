@@ -1,6 +1,6 @@
 # ADR-0130: An edge pushed over the wood takes a shaving
 
-- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Status:** Built, 2026-12-24. How strips add up, how thick one gets and how they are drawn: changed by [ADR-0137](0137-the-edge-rides-on-the-wood-as-it-is.md).
 - **Context:** the knife cut "completely random": every tick of a stroke was sized as a wedge driven in, a split of about 0.2 m. After the saw (ADR-0129, approved) the knife is next: *smooth the sawn end*. A push must take wood only where the edge goes, and show it at once.
 
 ## Prior work

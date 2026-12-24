@@ -1,32 +1,32 @@
-//! Shavings taken off a solid's faces (ADR-0130). One is thinner than any cell can be cut (a
-//! tenth of a millimetre; what is under 2 cm3 would leave as dust, a whole end's layer with it),
-//! so what the edge has passed over is kept as strips on the face, each as deep as its shaving
-//! was thick: where, not only how much. When the whole face has been gone over its plane comes
-//! down by the least that is off everywhere; a place worked deep by itself is cut out. The solid
-//! loses its matter then, and not before: until then the strips are work done and still owed,
-//! as a saw's first strokes are.
+//! Shavings taken off a solid's faces (ADR-0130, ADR-0137). One is thinner than any cell can be
+//! cut (a tenth of a millimetre; what is under 2 cm3 would leave as dust, a whole end's layer
+//! with it), so where the edge has passed is kept as strips on the face, each as deep below it as
+//! the edge went there; where they lie over each other the deepest is the wood's surface. When
+//! the whole face has been gone over its plane comes down by the least that is off everywhere; a
+//! place worked deep by itself is cut out (`shaved_settle.rs`). The solid loses its matter then,
+//! and not before: until then the strips are work done and still owed, as a saw's first strokes
+//! are.
 
-use super::clip::{SplitHalf, split_cell};
-use super::{ConvexCell, FaceSurface, PlaneExtent, Shape, SolidBody, SolidCut};
+use super::{ConvexCell, Mark, SolidBody};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
 
-/// The most strips one solid keeps.
+/// The most strips one solid may come with, and the most it keeps: past that the least of them
+/// goes for a new one (what looks each stroke over grows as their square).
 pub const MAX_SHAVED: usize = 512;
-/// The least a face's plane comes down at once (m), and how deep one place is worked before it
-/// is cut out by itself (m).
-const LAYER: f64 = 2e-5;
-const HOLLOW: f64 = 0.8e-3;
-/// How far apart a face is looked at to tell whether all of it was gone over (m), and at how
-/// many places at most.
-const LOOK: f64 = 1.5e-3;
-const PLACES: f64 = 1500.0;
+const KEPT: usize = 128;
 /// How near a plane is to be the same (m), and a strip's end to be gone on from (m).
 const SAME: f64 = 1e-6;
 const JOINS: f64 = 2e-4;
+/// How much deeper or less deep a strip may go on and still be the same (m).
+const LEVEL: f64 = 3e-5;
+/// How many of the last strips one may go on from: the edge lies on so many heights at once.
+const AT_ONCE: usize = 4;
+/// How deep the groove of a drawn line is (m): shaved deeper, it is gone.
+const GROOVE: f64 = 1.5e-4;
 
 /// Where an edge has taken a shaving: it went from `from` to `to` (its middle, on the face),
-/// `half` its engaged length to each side, `depth` deep (m, the solid's frame).
+/// `half` its length to each side, `depth` below the face (m, the solid's frame).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shaved {
     pub from: DVec3,
@@ -36,25 +36,55 @@ pub struct Shaved {
 }
 
 impl Shaved {
-    /// Whether the edge passed over `p`, a point on its face.
-    pub fn covers(&self, p: DVec3) -> bool {
+    /// Where it lies, ready to be asked of many places.
+    pub(super) fn over(&self) -> Over {
         let (way, side) = (self.to - self.from, self.half);
         // p = from + way*a + side*b, in the plane of both.
         let (ww, ws, ss) = (way.dot(way), way.dot(side), side.dot(side));
         let det = ww * ss - ws * ws;
-        if det <= 1e-18 {
-            return false;
+        let by = if det <= 1e-18 { f64::NAN } else { 1.0 / det };
+        Over {
+            from: self.from,
+            along: (way * ss - side * ws) * by,
+            across: (side * ww - way * ws) * by,
         }
-        let off = p - self.from;
-        let (ow, os) = (off.dot(way), off.dot(side));
-        let a = (ow * ss - os * ws) / det;
-        let b = (os * ww - ow * ws) / det;
-        let slack = 1e-9;
-        (-slack..=1.0 + slack).contains(&a) && b.abs() <= 1.0 + slack
+    }
+
+    /// Whether the edge passed over `p`, a point on its face.
+    pub fn covers(&self, p: DVec3) -> bool {
+        self.over().covers(p)
+    }
+
+    /// The part of the line from `a` to `b` on its face that it passed over (shares of it).
+    pub fn under(&self, a: DVec3, b: DVec3) -> Option<(f64, f64)> {
+        let over = self.over();
+        let ((a0, b0), (a1, b1)) = (over.within(a), over.within(b));
+        if !(a0 + b0 + a1 + b1).is_finite() {
+            return None;
+        }
+        let (mut from, mut to) = (0.0_f64, 1.0_f64);
+        for (v0, v1, lo, hi) in [(a0, a1, 0.0, 1.0), (b0, b1, -1.0, 1.0)] {
+            let by = v1 - v0;
+            if by.abs() < 1e-12 {
+                if v0 < lo || v0 > hi {
+                    return None;
+                }
+                continue;
+            }
+            let (s, t) = ((lo - v0) / by, (hi - v0) / by);
+            from = from.max(s.min(t));
+            to = to.min(s.max(t));
+        }
+        (to >= from).then_some((from, to))
+    }
+
+    /// Its middle, on its face (m).
+    pub fn middle(&self) -> DVec3 {
+        (self.from + self.to) * 0.5
     }
 
     /// Places all over it, its corners nearly.
-    fn places(self) -> impl Iterator<Item = DVec3> {
+    pub(super) fn places(self) -> impl Iterator<Item = DVec3> {
         (0..=8).flat_map(move |i| {
             (-4..=4).map(move |j| {
                 let (a, b) = (0.01 + 0.98 * f64::from(i) / 8.0, 0.98 * f64::from(j) / 4.0);
@@ -63,14 +93,33 @@ impl Shaved {
         })
     }
 
-    fn middle(&self) -> DVec3 {
-        (self.from + self.to) * 0.5
-    }
-
-    fn on(&self, normal: DVec3, offset: f64) -> bool {
+    /// Whether it lies on the plane `normal`, `offset`.
+    pub fn on(&self, normal: DVec3, offset: f64) -> bool {
         (self.middle().dot(normal) - offset).abs() < SAME
             && self.half.dot(normal).abs() < SAME
             && (self.to - self.from).dot(normal).abs() < SAME
+    }
+}
+
+/// A strip's place on its face: its own ways, along it and across.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Over {
+    from: DVec3,
+    along: DVec3,
+    across: DVec3,
+}
+
+impl Over {
+    /// Where `p` lies in it: how far along its way (0 to 1), and across (-1 to 1).
+    fn within(&self, p: DVec3) -> (f64, f64) {
+        let off = p - self.from;
+        (off.dot(self.along), off.dot(self.across))
+    }
+
+    pub fn covers(&self, p: DVec3) -> bool {
+        let slack = 1e-9;
+        let (a, b) = self.within(p);
+        (-slack..=1.0 + slack).contains(&a) && b.abs() <= 1.0 + slack
     }
 }
 
@@ -107,34 +156,76 @@ impl SolidBody {
         if !(finite && strip.depth > 0.0 && strip.depth.is_finite()) || strip.from == strip.to {
             return false;
         }
-        if let Some(last) = self.shaved.last_mut() {
+        self.rub_out(&strip);
+        let last = self.shaved.len().saturating_sub(AT_ONCE);
+        let goes_on = |last: &Shaved| {
             let way = (last.to - last.from).normalize_or_zero();
             let on = strip.to - last.to;
             let aside = (on - way * on.dot(way)).length();
-            if (last.to - strip.from).length() < JOINS
+            (last.to - strip.from).length() < JOINS
                 && (last.half - strip.half).length() < JOINS
                 && on.dot(way) > 0.0
                 && aside < JOINS
-                && (last.depth - strip.depth).abs() < 0.25 * last.depth
-            {
-                // (As thick as the thinner: no more is off than was taken.)
-                last.depth = last.depth.min(strip.depth);
-                last.to = strip.to;
-                return true;
-            }
+                && (last.depth - strip.depth).abs() < LEVEL
+        };
+        if let Some(last) = self.shaved[last..].iter_mut().rev().find(|s| goes_on(s)) {
+            // (As deep as the less deep: no more is off than was taken.)
+            last.depth = last.depth.min(strip.depth);
+            last.to = strip.to;
+            return true;
         }
-        if self.shaved.len() >= MAX_SHAVED {
-            return false;
+        if self.shaved.len() >= KEPT {
+            // The least of them goes, not the work under the hand.
+            let size = |s: &Shaved| s.depth * (s.to - s.from).cross(s.half).length();
+            let least = (0..self.shaved.len())
+                .min_by(|a, b| size(&self.shaved[*a]).total_cmp(&size(&self.shaved[*b])));
+            self.shaved.remove(least.unwrap_or(0));
         }
         self.shaved.push(strip);
         true
     }
 
-    /// How much of an edge laid on the outer face `normal` through `on`, reaching `half` to each
-    /// side, has wood under it (m).
-    pub fn engaged(&self, normal: DVec3, on: DVec3, half: DVec3) -> f64 {
-        let parts = self.under_line(normal, on, half);
-        parts.iter().map(|(a, b)| b - a).sum::<f64>() * half.length()
+    /// The strip going on from `at` on its plane, if the edge was there: how deep it went (m).
+    pub fn went_to(&self, at: DVec3) -> Option<f64> {
+        let last = self.shaved.len().saturating_sub(AT_ONCE);
+        (self.shaved[last..].iter().rev())
+            .find(|s| (s.to - at).length() < JOINS)
+            .map(|s| s.depth)
+    }
+
+    /// Lines drawn where `strip` goes deeper than the wood was are gone from there.
+    fn rub_out(&mut self, strip: &Shaved) {
+        if self.marks.is_empty() || strip.depth < GROOVE {
+            return;
+        }
+        let Some(normal) = (strip.to - strip.from).cross(strip.half).try_normalize() else {
+            return;
+        };
+        let offset = strip.to.dot(normal);
+        let marks = std::mem::take(&mut self.marks);
+        for m in marks {
+            let on = |p: DVec3| (p.dot(normal) - offset).abs() < 1e-5;
+            let Some((from, to)) = strip.under(m.a, m.b).filter(|_| on(m.a) && on(m.b)) else {
+                self.marks.push(m);
+                continue;
+            };
+            let at = |t: f64| m.a + (m.b - m.a) * t;
+            if self.off_at(at(0.5 * (from + to)), normal, offset) + 1e-6 >= strip.depth {
+                self.marks.push(m);
+                continue;
+            }
+            let long = (m.b - m.a).length();
+            for (a, b) in [(0.0, from), (to, 1.0)] {
+                if (b - a) * long > GROOVE {
+                    self.marks.push(Mark {
+                        a: at(a),
+                        b: at(b),
+                        ..m
+                    });
+                }
+            }
+        }
+        self.marks.truncate(super::MAX_MARKS);
     }
 
     /// The parts of a line on the outer face `normal`, through `on` and `half` to each side, that
@@ -172,169 +263,12 @@ impl SolidBody {
         under
     }
 
-    /// How much is off at `p` on the face `normal`, `offset` (m).
-    fn off_at(&self, p: DVec3, normal: DVec3, offset: f64) -> f64 {
+    /// How far below the face `normal`, `offset` the wood is at `p` on it (m).
+    pub fn off_at(&self, p: DVec3, normal: DVec3, offset: f64) -> f64 {
         (self.shaved.iter())
             .filter(|s| s.depth > 0.0 && s.on(normal, offset) && s.covers(p))
             .map(|s| s.depth)
-            .sum()
-    }
-
-    /// The least that is off anywhere on the outer face `normal`, `offset` (m), and its area.
-    fn off_everywhere(&self, normal: DVec3, offset: f64) -> f64 {
-        let cells = self.cells();
-        let u = normal.any_orthonormal_vector();
-        let v = normal.cross(u);
-        let faces = || {
-            cells.iter().flat_map(move |c| {
-                (c.faces.iter().enumerate())
-                    .filter(move |(_, f)| is_plane(f, normal, offset))
-                    .map(move |(i, f)| (c, i, f))
-            })
-        };
-        let area: f64 = faces().map(|(c, i, _)| c.face_area(i)).sum();
-        let step = LOOK.max((area / PLACES).sqrt());
-        let mut least = f64::MAX;
-        for (cell, _, face) in faces() {
-            let ring: Vec<DVec3> = face.ring.iter().map(|k| cell.vertices[*k]).collect();
-            let span = |w: DVec3| {
-                ring.iter()
-                    .map(|p| p.dot(w))
-                    .fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
-            };
-            let ((u0, u1), (v0, v1)) = (span(u), span(v));
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let many = |a: f64, b: f64| ((b - a) / step).ceil().clamp(1.0, 4000.0) as u32;
-            let (nu, nv) = (many(u0, u1), many(v0, v1));
-            for i in 0..nu {
-                for j in 0..nv {
-                    let at = |a: f64, b: f64, k: u32, n: u32| {
-                        a + (b - a) * (f64::from(k) + 0.5) / f64::from(n)
-                    };
-                    let p = u * at(u0, u1, i, nu) + v * at(v0, v1, j, nv) + normal * offset;
-                    if !within(&ring, normal, p) {
-                        continue;
-                    }
-                    least = least.min(self.off_at(p, normal, offset));
-                    if least < LAYER {
-                        return 0.0;
-                    }
-                }
-            }
-        }
-        if least < f64::MAX { least } else { 0.0 }
-    }
-
-    /// What the strips on the face `normal` at `on` have paid for is taken off, if it is a whole
-    /// layer of the face, or a hollow by itself: the matter gone (m3).
-    pub fn settle_shaved(&mut self, normal: DVec3, on: DVec3) -> f64 {
-        let offset = on.dot(normal);
-        let layer = self.off_everywhere(normal, offset);
-        if layer >= LAYER {
-            return self.lower(normal, offset, layer);
-        }
-        self.hollow(normal, offset)
-    }
-
-    /// The face `normal`, `offset` comes down by `by` (m), its strips with it.
-    fn lower(&mut self, normal: DVec3, offset: f64, by: f64) -> f64 {
-        let before = self.volume();
-        self.materialize();
-        let mut work: Vec<ConvexCell> = self.cells().to_vec();
-        for cell in &mut work {
-            let Some(face) = cell.faces.iter().find(|f| is_plane(f, normal, offset)) else {
-                continue;
-            };
-            let surface = match face.surface {
-                FaceSurface::Bark => FaceSurface::CutWood,
-                other => other,
-            };
-            match split_cell(cell, normal, offset - by, surface).0 {
-                SplitHalf::Cell(kept) => *cell = kept,
-                // (A cell no thicker than the layer: left for the next.)
-                SplitHalf::Empty | SplitHalf::Culled => return 0.0,
-            }
-        }
-        self.shape = Shape::Cells(work.into());
-        let mut strips = std::mem::take(&mut self.shaved);
-        for s in strips.iter_mut().filter(|s| s.on(normal, offset)) {
-            let down = normal * by;
-            (s.from, s.to) = (s.from - down, s.to - down);
-            s.depth = (s.depth - by).max(0.0);
-        }
-        self.shaved = strips;
-        self.forget_covered();
-        self.prune_marks();
-        self.severed.clear();
-        self.revision = self.revision.wrapping_add(1);
-        (before - self.volume()).max(0.0)
-    }
-
-    /// The place the last strip lies, if it is deep enough and what lies beside it stays.
-    fn hollow(&mut self, normal: DVec3, offset: f64) -> f64 {
-        let Some(strip) = self.shaved.last().copied() else {
-            return 0.0;
-        };
-        let way = strip.to - strip.from;
-        let deep = [-0.8, 0.0, 0.8]
-            .into_iter()
-            .flat_map(|a| [0.1, 0.5, 0.9].map(|b| strip.from + way * b + strip.half * a))
-            .map(|p| self.off_at(p, normal, offset))
-            .fold(f64::MAX, f64::min);
-        if deep < HOLLOW {
-            return 0.0;
-        }
-        let along = way.normalize_or_zero();
-        let side = normal.cross(along);
-        let wide = strip.half.dot(side).abs();
-        let extent = PlaneExtent {
-            center: strip.middle(),
-            along,
-            half_along: 0.5 * way.length(),
-            across: side,
-            half_across: wide,
-        };
-        let mut cut = self.clone();
-        let done = cut.apply(SolidCut::Plane {
-            point: strip.middle(),
-            normal,
-            kerf: 2.0 * deep,
-            extent: Some(extent),
-            surface: FaceSurface::CutWood,
-        });
-        // (Thin leftovers beside it would go as dust: then it waits until it is deeper.)
-        let meant = deep * way.length() * 2.0 * wide;
-        // And it parts nothing: a lip left standing beside it stays on.
-        let whole = cut.components_with_law(None).len() == 1;
-        if !done.changed || done.removed_volume > 1.05 * meant || !whole {
-            return 0.0;
-        }
-        cut.shaved.retain(|s| {
-            let gone = s.on(normal, offset) && {
-                let from = s.middle() - strip.middle();
-                from.dot(along).abs() < extent.half_along && from.dot(side).abs() < wide
-            };
-            !gone
-        });
-        *self = cut;
-        done.removed_volume
-    }
-
-    /// Strips with nothing owed that later ones lie over, wherever there is wood, are seen no
-    /// more.
-    fn forget_covered(&mut self) {
-        let (cells, strips) = (self.cells(), std::mem::take(&mut self.shaved));
-        let hidden = |k: usize, s: &Shaved| {
-            s.depth <= 0.0
-                && s.places().all(|p| {
-                    strips[k + 1..].iter().any(|over| over.covers(p))
-                        || !super::marks::point_in_any_cell(&cells, p)
-                })
-        };
-        self.shaved = (strips.iter().enumerate())
-            .filter(|(k, s)| !hidden(*k, s))
-            .map(|(_, s)| *s)
-            .collect();
+            .fold(0.0, f64::max)
     }
 
     /// Strips whose wood a cut has taken go with it.
@@ -358,16 +292,8 @@ pub(crate) fn shaved_in_cells(cells: &[ConvexCell], strips: &[Shaved]) -> Vec<Sh
         .collect()
 }
 
-fn is_plane(f: &super::ConvexFace, normal: DVec3, offset: f64) -> bool {
+pub(super) fn is_plane(f: &super::ConvexFace, normal: DVec3, offset: f64) -> bool {
     f.normal.dot(normal) > 1.0 - 1e-9 && (f.offset - offset).abs() < SAME
-}
-
-/// Whether `p` lies in the convex `ring` seen from `normal`.
-fn within(ring: &[DVec3], normal: DVec3, p: DVec3) -> bool {
-    (0..ring.len()).all(|k| {
-        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
-        normal.dot((b - a).cross(p - a)) >= -1e-12
-    })
 }
 
 #[cfg(test)]

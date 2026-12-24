@@ -5,7 +5,7 @@
 
 use crate::planet_view::PlanetView;
 use crate::solid_meshes::{
-    CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_to_meshes, trunk_height_mode,
+    CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_meshes, trunk_height_mode,
 };
 use crate::tree_view::TreeView;
 use creeer_math::Frame64;
@@ -48,13 +48,17 @@ pub struct SolidView {
     standing: BTreeMap<u64, CachedSolid>,
     standing_specs: BTreeMap<u64, Vec<u8>>,
     pub(crate) entities_specs: BTreeMap<(EntityId, u32), Vec<u8>>, // entity sequel
+    pub(crate) shavings: crate::shaving_fx::Shavings,
 }
 
 impl SolidView {
     /// Draws editable solids and carved standing-tree notches (law 8, ADR-0053).
-    pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene) {
+    pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene, dt: f64) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);
+        planet
+            .solids
+            .draw_shavings((c, planet.work.pushing()), arena, scene, dt);
         if let Some(trees) = &planet.trees {
             planet.solids.emit_standing_notches(trees, c, arena, scene);
         }
@@ -127,8 +131,8 @@ pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene
     // chalk), never the face's: plain vertices take the instance material.
     let mark_material = Material::dielectric([0.16, 0.11, 0.08], 1.0);
     let chalk_material = Material::dielectric([0.92, 0.91, 0.87], 1.0);
-    // Fresh wood where an edge has just been, paler than what has seen the air.
-    let fresh_material = Material::dielectric([0.93, 0.83, 0.62], 0.6);
+    // Fresh wood where an edge has just been: the same wood and grain, a little paler.
+    let fresh_material = paint.fresh();
     for (mesh, material, heat) in [
         (bark, paint.bark_material, paint.bark_heat),
         (cut, paint.cut_material, paint.cut_heat),
@@ -161,12 +165,11 @@ pub(crate) fn build_cached(
     arena: &mut MeshArena,
     old: Option<&CachedSolid>,
 ) -> CachedSolid {
-    let (bark_data, cut_data, natural_data, to_mesh) = solid_to_meshes(&solid, &paint);
+    let (bark_data, cut_data, natural_data, fresh_data, to_mesh) = solid_meshes(&solid, &paint);
     // Marks ride the same rebuild (the spec hash already changes when a
     // mark is laid): dark scribe/prick ribbons and pale chalk, batched.
     let marks_data = crate::solid_marks::marks_to_mesh(&solid, &paint, false);
     let chalk_data = crate::solid_marks::marks_to_mesh(&solid, &paint, true);
-    let fresh_data = crate::solid_shaved::shaved_to_mesh(&solid, &paint);
     CachedSolid {
         hash,
         paint,

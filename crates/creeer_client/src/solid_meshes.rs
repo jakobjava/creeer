@@ -69,11 +69,12 @@ struct Weld {
 
 /// Builds a solid's bark (smooth), cut and natural (flat) meshes in its canonical frame,
 /// with the turn taking canonical back to the solid's frame (`to_mesh`, composed into the
-/// instance frame by the caller). Empty buckets come back empty; the caller drops them.
-pub(crate) fn solid_to_meshes(
+/// instance frame by the caller), and where an edge has just been over it (`solid_shaved.rs`).
+/// Empty buckets come back empty; the caller drops them.
+pub(crate) fn solid_meshes(
     solid: &SolidBody,
     paint: &SolidPaint,
-) -> (MeshData, MeshData, MeshData, DQuat) {
+) -> (MeshData, MeshData, MeshData, MeshData, DQuat) {
     // Canonical only when the look needs the grain axis up: tree bark, or round-grain cuts.
     let to_canonical = (paint.bark_token.is_some() || paint.cut_token.is_some())
         .then_some(solid.grain)
@@ -93,6 +94,31 @@ pub(crate) fn solid_to_meshes(
         .and_then(|_| crate::solid_end_grain::EndGrainFrame::new(solid, turn));
     let ring_lines = 1.0 / paint.ring_width_m.max(0.0005);
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
+    let mut fresh = MeshData::default();
+    let cut_vertex = paint.cut_token.map(|token| {
+        let frame = &end_frame;
+        move |p: Vec3, n: Vec3| {
+            if let Some(frame) = frame {
+                let (centre, outer_r) = frame.at(f64::from(p.y));
+                let heart_r = (outer_r - f64::from(paint.sapwood_m)).max(0.0);
+                let c3 = centre.as_vec3();
+                #[allow(clippy::cast_possible_truncation)]
+                let heart_f = heart_r as f32;
+                MeshVertex::end_grain(
+                    p.to_array(),
+                    n.to_array(),
+                    token,
+                    [c3.x, c3.z],
+                    ring_lines,
+                    heart_f,
+                    paint.sapwood_m,
+                    paint.bark_m,
+                )
+            } else {
+                MeshVertex::plain(p.to_array(), n.to_array()).as_part(token, Grain::Round, None)
+            }
+        }
+    });
     let mut bark_faces: Vec<BarkFace> = Vec::new();
     // Faces two cells share are internal bond faces, never surfaces (`solid_shared`):
     // every stem ring boundary's paired caps vanish here, for every solid.
@@ -113,6 +139,25 @@ pub(crate) fn solid_to_meshes(
         for (fi, face) in cell.faces.iter().enumerate() {
             if face.ring.len() < 3 || internal[ci][fi] || is_open_top(face) {
                 continue;
+            }
+            let strips = crate::solid_shaved::on_face(&solid.shaved, face);
+            if !strips.is_empty() {
+                let bark = face.surface == FaceSurface::Bark;
+                for piece in crate::solid_shaved::pieces(cell, face, &strips, bark) {
+                    let wood = piece.fresh
+                        || matches!(face.surface, FaceSurface::CutWood | FaceSurface::Split);
+                    let mesh = match (piece.fresh, wood) {
+                        (true, _) => &mut fresh,
+                        (false, true) => &mut cut,
+                        (false, false) => &mut natural,
+                    };
+                    let ring = piece.ring.iter().map(|p| at(*p));
+                    let make = cut_vertex.as_ref().filter(|_| wood);
+                    push_flat(mesh, ring, facing(piece.lit(face.normal)), make);
+                }
+                if !bark {
+                    continue;
+                }
             }
             match face.surface {
                 FaceSurface::Bark => {
@@ -139,52 +184,31 @@ pub(crate) fn solid_to_meshes(
                 }
                 FaceSurface::CutWood | FaceSurface::Split => push_flat(
                     &mut cut,
-                    cell,
-                    face,
-                    &at,
-                    &facing,
-                    paint.cut_token.map(|token| {
-                        let frame = &end_frame;
-                        move |p: Vec3, n: Vec3| {
-                            if let Some(frame) = frame {
-                                let (centre, outer_r) = frame.at(f64::from(p.y));
-                                let heart_r = (outer_r - f64::from(paint.sapwood_m)).max(0.0);
-                                let c3 = centre.as_vec3();
-                                #[allow(clippy::cast_possible_truncation)]
-                                let heart_f = heart_r as f32;
-                                MeshVertex::end_grain(
-                                    p.to_array(),
-                                    n.to_array(),
-                                    token,
-                                    [c3.x, c3.z],
-                                    ring_lines,
-                                    heart_f,
-                                    paint.sapwood_m,
-                                    paint.bark_m,
-                                )
-                            } else {
-                                MeshVertex::plain(p.to_array(), n.to_array()).as_part(
-                                    token,
-                                    Grain::Round,
-                                    None,
-                                )
-                            }
-                        }
-                    }),
+                    face.ring.iter().map(|&vi| at(cell.vertices[vi])),
+                    facing(face.normal),
+                    cut_vertex.as_ref(),
                 ),
                 FaceSurface::Natural | FaceSurface::Flaked => push_flat(
                     &mut natural,
-                    cell,
-                    face,
-                    &at,
-                    &facing,
-                    None::<fn(Vec3, Vec3) -> MeshVertex>,
+                    face.ring.iter().map(|&vi| at(cell.vertices[vi])),
+                    facing(face.normal),
+                    None::<&fn(Vec3, Vec3) -> MeshVertex>,
                 ),
             }
         }
     }
     // An empty bucket has no indices (a face only ever pushes both), and the caller drops it.
     let bark = bark_mesh(&bark_faces, paint);
+    (bark, cut, natural, fresh, to_mesh)
+}
+
+/// The same without what an edge has just been over.
+#[cfg(test)]
+pub(crate) fn solid_to_meshes(
+    solid: &SolidBody,
+    paint: &SolidPaint,
+) -> (MeshData, MeshData, MeshData, DQuat) {
+    let (bark, cut, natural, _, to_mesh) = solid_meshes(solid, paint);
     (bark, cut, natural, to_mesh)
 }
 
@@ -274,30 +298,20 @@ fn bark_mesh(faces: &[BarkFace], paint: &SolidPaint) -> MeshData {
     mesh
 }
 
-/// Pushes one flat-shaded face (its ring, fan-triangulated) into `mesh`, its vertices made
-/// by `make` (`None`: plain vertices).
-fn push_flat<F>(
-    mesh: &mut MeshData,
-    cell: &creeer_sim::solid::ConvexCell,
-    face: &creeer_sim::solid::ConvexFace,
-    at: &impl Fn(DVec3) -> Vec3,
-    facing: &impl Fn(DVec3) -> Vec3,
-    make: Option<F>,
-) where
+/// Pushes one flat-shaded convex ring facing `n` (fan-triangulated) into `mesh`, its vertices
+/// made by `make` (`None`: plain vertices).
+fn push_flat<F>(mesh: &mut MeshData, ring: impl Iterator<Item = Vec3>, n: Vec3, make: Option<&F>)
+where
     F: Fn(Vec3, Vec3) -> MeshVertex,
 {
     let Ok(base) = u32::try_from(mesh.vertices.len()) else {
         return;
     };
-    let n = facing(face.normal);
-    for &vi in &face.ring {
-        let v = match &make {
-            Some(make) => make(at(cell.vertices[vi]), n),
-            None => MeshVertex::plain(at(cell.vertices[vi]).to_array(), n.to_array()),
-        };
-        mesh.vertices.push(v);
-    }
-    let m = u32::try_from(face.ring.len()).unwrap_or(0);
+    mesh.vertices.extend(ring.map(|p| match make {
+        Some(make) => make(p, n),
+        None => MeshVertex::plain(p.to_array(), n.to_array()),
+    }));
+    let m = u32::try_from(mesh.vertices.len()).unwrap_or(base) - base;
     for k in 1..m.saturating_sub(1) {
         mesh.indices
             .extend_from_slice(&[base, base + k, base + k + 1]);

@@ -172,6 +172,7 @@ mod prompts;
 mod sandbox;
 mod sawmill_site;
 mod settings;
+mod shaving_fx;
 mod shimmer;
 mod sleep_ui;
 #[cfg(test)]

@@ -216,9 +216,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             crate::people_ground::PlanetGround::new(&view.terrain, &view.session.connection);
         people.draw(&snapshot.people, dt, &ground, &mut scene);
         if what == "aim" {
-            // The solids as the app draws them (`SolidView::draw_planet`): the notched
-            // stem's meshes rebuilt per blow, the down parts' solids emitted per frame.
-            crate::solid_view::SolidView::draw_planet(&mut view, &mut renderer.meshes, &mut scene);
+            // The solids as the app draws them: a notched stem's meshes rebuilt per blow.
+            let arena = &mut renderer.meshes;
+            crate::solid_view::SolidView::draw_planet(&mut view, arena, &mut scene, dt);
         }
         mark(4, &mut lap);
         let _ = crate::planet_aim::target(&view, &camera);

@@ -1,6 +1,6 @@
-//! An edge pushed over the work (`Command::Stroke` with a wedge in hand, ADR-0130): it takes a
-//! shaving as thick as the hand's push can part there (`solid::work::shaving`), where it went
-//! and nowhere else. It never wedges the wood apart, as a blow does. (That it is pushed the way
+//! An edge pushed over the work (`Command::Stroke` with a wedge in hand, ADR-0130, ADR-0137): it
+//! rides on what stands highest under it and takes a shaving as thick as the hand's push can
+//! part there (`solid::work::Bite`), where it went and nowhere else. It never wedges the wood apart, as a blow does. (That it is pushed the way
 //! it faces, and slides when pulled back, is the client's to tell: `work_view.rs`.)
 
 use super::locked_head::LockedHead;
@@ -9,7 +9,7 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::Stroke;
 use creeer_sim::carry;
 use creeer_sim::items::Edge;
-use creeer_sim::solid::work::shaving;
+use creeer_sim::solid::work::Bite;
 use creeer_sim::solid::{Shaved, SolidBody, SolidHit, head_wear};
 
 /// How squarely an edge lies on the face it is pushed over (the cosine between them).
@@ -51,32 +51,56 @@ impl ServerWorld {
         let on = on + normal * (hit.point - on).dot(normal);
         let half = (own * along).reject_from(normal).normalize_or_zero() * (0.5 * edge.length);
         let way = (own * swept).reject_from(normal);
-        // (The most of the edge that has wood under it anywhere on its way.)
-        let engaged = (0..=4)
-            .map(|k| solid.engaged(normal, on - way * (0.25 * f64::from(k)), half))
-            .fold(0.0, f64::max);
-        let friction = self.tool_friction_solid(&locked.material, &solid);
-        let push = (carry::PUSHED_FORCE, engaged);
-        let slice = sideways / forward;
-        let Some(depth) = shaving(&solid, &law, edge, normal, push, slice, friction) else {
-            if engaged > 0.0 {
-                self.note(
-                    by,
-                    "too much edge at once: turn the blade to bite less".into(),
-                );
+        // (Where on its way the most of it has wood under it; not where it came from: that is what
+        // it has just cut.)
+        let (mut felt, mut apart) = (Vec::new(), 0.0);
+        for back in [0.0, 0.5, 0.9] {
+            let (here, step) = solid.felt(normal, on - way * back, half);
+            if here.len() > felt.len() {
+                (felt, apart) = (here, step);
             }
+        }
+        if felt.is_empty() {
+            return;
+        }
+        let friction = self.tool_friction_solid(&locked.material, &solid);
+        let (push, slice) = (carry::PUSHED_FORCE, sideways / forward);
+        let mut lies: Vec<f64> = felt.iter().map(|f| f.lies).collect();
+        let Some(goes) = Bite::of(&solid, &law, edge, normal, push, slice, friction)
+            .and_then(|bite| bite.goes(&mut lies, apart))
+        else {
+            self.note(
+                by,
+                "too much edge at once: turn the blade to bite less".into(),
+            );
             return;
         };
+        // Come over the wood's edge it is in at once; from on the wood it goes down into it.
+        let from = on - way;
+        let was = solid.went_to(from).or_else(|| {
+            let (before, _) = solid.felt(normal, from, half);
+            before.iter().map(|f| f.lies).min_by(f64::total_cmp)
+        });
+        let depth = was.map_or(goes, |was| {
+            goes.min(was.max(lies[0]) + Bite::dives(forward))
+        });
         let strip = Shaved {
-            from: on - way,
+            from,
             to: on,
             half,
             depth,
         };
-        if !solid.shave(strip) {
+        if !solid.shave_felt(normal, strip, &felt) {
             return;
         }
-        let gone = solid.settle_shaved(normal, on);
+        let begun = solid
+            .shaved
+            .last()
+            .is_some_and(|s| (s.from - from).length() < 1e-9);
+        let mut gone = solid.settle_shaved(normal, on);
+        if begun && gone <= 0.0 {
+            gone = solid.hollow_shaved(normal, on);
+        }
         if let Some(tool) = locked.entity {
             let energy = carry::PUSHED_FORCE * swept.length();
             self.wear_head(tool, head_wear(energy, locked.hardness_pa, 1.0));

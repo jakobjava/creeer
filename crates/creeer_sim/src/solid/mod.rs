@@ -36,6 +36,8 @@ pub mod section;
 mod shape_truth_tests;
 pub mod shapes;
 pub mod shaved;
+mod shaved_edge;
+mod shaved_settle;
 mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
@@ -58,6 +60,7 @@ pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;
 pub use shaved::{MAX_SHAVED, Shaved};
+pub use shaved_edge::Felt;
 pub use work::{Contact, WorkOutcome, apply_contact, apply_contact_hot, head_wear};
 
 use base::build_base_cells;

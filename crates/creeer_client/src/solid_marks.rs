@@ -9,7 +9,7 @@
 use crate::solid_meshes::{SolidPaint, grain_to_up};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_render::{MeshData, MeshVertex};
-use creeer_sim::solid::{Mark, SolidBody};
+use creeer_sim::solid::{Mark, Shaved, SolidBody};
 
 /// How far a drawn mark floats off its face (m): 0.3 mm, past depth
 /// precision at bench distances, under a fingernail's notice.
@@ -46,7 +46,13 @@ pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, chalk: bool) 
         if (mark.style == creeer_sim::solid::MARK_CHALK) != chalk {
             continue;
         }
-        push_mark(&mut mesh, &cells, mark, turn, solid.grain_origin);
+        push_mark(
+            &mut mesh,
+            (&cells, &solid.shaved),
+            mark,
+            turn,
+            solid.grain_origin,
+        );
     }
     mesh
 }
@@ -56,14 +62,14 @@ pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, chalk: bool) 
 /// style width, normals the face's.
 fn push_mark(
     mesh: &mut MeshData,
-    cells: &[creeer_sim::solid::ConvexCell],
+    (cells, shaved): (&[creeer_sim::solid::ConvexCell], &[Shaved]),
     mark: &Mark,
     turn: DQuat,
     origin: DVec3,
 ) {
     let mid = (mark.a + mark.b) * 0.5;
     let normal = nearest_face_normal(cells, mid);
-    let lift = normal * MARK_OFFSET_M;
+    let lift = -normal * crate::solid_shaved::lies(shaved, normal, mark.a, mark.b);
     let a = mark.a + lift;
     let b = mark.b + lift;
     let n = (turn * normal).normalize_or(DVec3::Z);

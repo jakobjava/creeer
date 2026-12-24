@@ -222,6 +222,7 @@ impl Running {
             planet,
             &mut self.renderer.meshes,
             &mut self.scene,
+            dt,
         );
         // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
