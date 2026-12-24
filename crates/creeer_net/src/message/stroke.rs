@@ -7,13 +7,15 @@ use creeer_math::glam::DVec3;
 
 /// Part of a stroke with the blade in hand: laid at `target`, pressed `into` it and drawn
 /// `along` its own line (unit vectors, the world's), `travel` metres back and forth since the
-/// part told before.
+/// part told before. An edge that is pushed (ADR-0130) went over the work by `swept` (m) since
+/// then, to `target`; one drawn along its line, not at all.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub target: Target,
     pub into: DVec3,
     pub along: DVec3,
     pub travel: f64,
+    pub swept: DVec3,
 }
 
 impl Encode for Stroke {
@@ -22,6 +24,7 @@ impl Encode for Stroke {
         w.put(&self.into);
         w.put(&self.along);
         w.f64(self.travel);
+        w.put(&self.swept);
     }
 }
 
@@ -32,18 +35,21 @@ impl Decode for Stroke {
             into: r.get()?,
             along: r.get()?,
             travel: r.finite()?,
+            swept: r.get()?,
         })
     }
 }
 
 /// A tool's blade, in the frame its parts are told in: the middle of its cutting edge, the way
-/// it runs (forward, away from the grip), the way it faces into the work, and its length (m).
+/// it runs (forward, away from the grip), the way it faces into the work, and its length (m);
+/// and whether it cuts pushed the way it faces, over the work, not drawn to and fro.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnEdge {
     pub at: DVec3,
     pub along: DVec3,
     pub out: DVec3,
     pub length: f64,
+    pub pushed: bool,
 }
 
 impl Encode for DrawnEdge {
@@ -52,6 +58,7 @@ impl Encode for DrawnEdge {
         w.put(&self.along);
         w.put(&self.out);
         w.f64(self.length);
+        w.u8(u8::from(self.pushed));
     }
 }
 
@@ -62,6 +69,11 @@ impl Decode for DrawnEdge {
             along: r.get()?,
             out: r.get()?,
             length: r.finite()?,
+            pushed: match r.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(r.error("neither pushed nor drawn")),
+            },
         })
     }
 }

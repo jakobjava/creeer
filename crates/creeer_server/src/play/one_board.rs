@@ -1,5 +1,5 @@
 //! One board (docs/milestones/one-board-plan.md): the settled bench cleared of everything but a
-//! spruce board, its end out past the bench's, a saw and a marking point beside it, for
+//! spruce board, its end out past the bench's, a saw, a marking point and a knife beside it, for
 //! `creeer_client --board`. Staging only, as `woodworking.rs`: ordinary matter, nothing held.
 
 use super::cog::{CogSite, cog_world};
@@ -50,6 +50,7 @@ pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
     let tools = [
         ("bow_saw", -0.45, 0.02, flat),
         ("scribe", 0.0, -0.20, along),
+        ("knife", -0.02, -0.10, along),
     ]
     .map(|(name, x, z, turn)| {
         let on = (cog.at(x, TOP_HEIGHT, z), cog.east, up);
@@ -79,8 +80,8 @@ mod tests {
         // (A bench's planks broke at their nailed ends as the board was laid on them.)
         let bench = w.index(site.cog.bench).expect("the bench");
         assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
-        // (The pad it stands on, itself, the board and the two tools: no piece of it.)
-        assert!(w.ids().len() <= 5, "the bench came apart: {:?}", w.ids());
+        // (The pad it stands on, itself, the board and the three tools: no piece of it.)
+        assert!(w.ids().len() <= 6, "the bench came apart: {:?}", w.ids());
         let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
         for _ in 0..180 {
             w.step();

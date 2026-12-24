@@ -1,6 +1,6 @@
 # ADR-0129: The mouse moves the tool
 
-- **Status:** Built for the saw, 2026-12-23; **not yet played by the user**, whose enjoyment is the test. Knife: not built.
+- **Status:** Built for the saw, 2026-12-23; **played and approved by the user 2026-12-24** ("this feels exceptional"): the standard for every other tool. The knife: ADR-0130.
 - **Context:** the user's recording, 2026-12-23: cuts "completely random", "absolutely no control", "the natural motion is not translated into some mouse motion, there is no visual feedback", the table "refused to pick something". Decided with them: the mouse moves the tool, the view leans in by itself, cuts only where the blade is, a line on the wood shows where it will cut, things stay in the hands, looks later. Plan: `docs/milestones/one-board-plan.md`.
 - **Amends** principle 13 (no magic HUD knowledge) for the held tool only: the line is where its blade is.
 - **Replaces** the streamed aim of a stroke (`app/drag_stream.rs`) for any tool with a straight cutting edge. The old bench view stays for tools without one.
@@ -49,4 +49,4 @@
 
 ## Left open
 
-Knife and marking; the saw's weight and sound; steps the solver calls finished too early (`docs/future-improvements.md`).
+Marking; the saw's weight and sound; steps the solver calls finished too early (`docs/future-improvements.md`).

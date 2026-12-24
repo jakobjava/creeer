@@ -1,6 +1,6 @@
 # One board: the plan (2026-12-23)
 
-**Status: the saw is built (ADR-0129), waiting for the user to play it; knife and marking are not.** The user rejected the woodworking feel on 2026-12-23.
+**Status: the saw is built (ADR-0129) and approved by the user, 2026-12-24 ("this feels exceptional"): do not change its feel unasked. The knife is built (ADR-0130) and waits for their verdict; marking after it.** The user rejected the woodworking feel on 2026-12-23.
 Forge, sawmill and new features are frozen until they have marked, sawn and smoothed ONE board
 and enjoyed it. Passing tests do not count as done; playing it does.
 

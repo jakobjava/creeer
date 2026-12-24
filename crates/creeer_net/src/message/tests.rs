@@ -123,6 +123,7 @@ fn client_messages_read_back() {
             into: DVec3::NEG_Y,
             along: DVec3::X,
             travel: 0.04,
+            swept: DVec3::new(0.0, 0.0, 0.01),
         }),
         Command::DragAim { target, held: true },
         Command::DragAim {

@@ -23,17 +23,21 @@ const PRICK_HALF_M: f64 = 0.0005;
 /// Half-width of a chalk ribbon (m): chalk rubs a few mm wide.
 const CHALK_HALF_M: f64 = 0.0015;
 
+/// How a solid's own frame is turned to the one its meshes are built in (grain up).
+pub(crate) fn to_drawn(solid: &SolidBody, paint: &SolidPaint) -> DQuat {
+    (paint.bark_token.is_some() || paint.cut_token.is_some())
+        .then_some(solid.grain)
+        .flatten()
+        .map_or(DQuat::IDENTITY, grain_to_up)
+}
+
 /// The mesh of `solid`'s marks of one class (`chalk` true: style 2 only;
 /// false: scribe lines and pricks), in the same canonical (grain-up)
 /// frame [`crate::solid_meshes::solid_to_meshes`] builds, so one instance
 /// frame draws all of a solid's meshes. Empty when the solid carries no
 /// mark of the class.
 pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, chalk: bool) -> MeshData {
-    let to_canonical = (paint.bark_token.is_some() || paint.cut_token.is_some())
-        .then_some(solid.grain)
-        .flatten()
-        .map(grain_to_up);
-    let turn = to_canonical.unwrap_or(DQuat::IDENTITY);
+    let turn = to_drawn(solid, paint);
     let cells = solid.cells();
     let mut mesh = MeshData::default();
     for mark in &solid.marks {

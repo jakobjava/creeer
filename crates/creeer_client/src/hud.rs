@@ -142,7 +142,12 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
         colour: TEXT,
         size: BODY,
     };
-    let mut rows = vec![row(Some(keys[0].as_str()), "Hold, and draw with the mouse")];
+    let hold = if planet.work.pushed() {
+        "Hold, and push it over the wood"
+    } else {
+        "Hold, and draw with the mouse"
+    };
+    let mut rows = vec![row(Some(keys[0].as_str()), hold)];
     if !planet.work.cutting() {
         rows.push(row(Some("Mouse"), "Where"));
         rows.push(row(Some("Wheel"), "Turn it"));

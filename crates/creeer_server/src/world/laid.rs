@@ -189,14 +189,17 @@ impl ServerWorld {
             look.word = describe_made(a).to_owned();
             look.parts = super::item_bodies::parts(a, centroid, |m| d?.colour(m));
             look.grip = Some(a.grip_offset() - centroid);
-            look.edge =
-                a.drawn_edge()
-                    .map(|(at, along, out, length)| creeer_net::message::DrawnEdge {
+            look.edge = (a.drawn_edge().map(|e| (e, false)))
+                .or_else(|| a.pushed_edge().map(|e| (e, true)))
+                .map(
+                    |((at, along, out, length), pushed)| creeer_net::message::DrawnEdge {
                         at: at - centroid,
                         along,
                         out,
                         length,
-                    });
+                        pushed,
+                    },
+                );
         }
         Some(look)
     }

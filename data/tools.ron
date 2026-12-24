@@ -125,4 +125,9 @@
     // 0.05548838024402972 kg; carry/gyration/strike are the built assembly's
     // (legs closed), solved from the same rod+block geometry.
     (name: "dividers", model: "axe", haft_material: "steel_hardened", head_material: "steel_hardened", mass: 0.07056038024402972, head: 0.015072, length: 0.20, grip: 0.01, radius: 0.01, carry: 0.07077561380326072, carry_radius: 0.01, gyration: 0.09221705804359197, strike: 0.1800173602739469, tip: 0.0005, legs: Some((0.18, 0.0025)), hold_n: 50000.0, head_dims: (0.02, 0.012, 0.008)),
+    // A carver's knife (ADR-0130): a blade 95 mm long, 20 mm wide and 2.7 mm thick on a 110 mm
+    // birch handle, ground to 20 deg, as the common Scandinavian carving knives are (their listed
+    // blades run 80-100 mm by 18-22 mm by 2.5-2.7 mm; an estimate, no one knife's numbers). The
+    // blade is set in line with the handle: held by it and pushed over the wood, never swung.
+    (name: "knife", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.09317460612718677, head: 0.04027050000000001, length: 0.205, grip: 0.055, radius: 0.0135, carry: 0.09930097879207025, carry_radius: 0.0135, gyration: 0.11565818551538226, strike: 0.20524375751773793, tip: 0.00001, edge: Some((20.0, 0.095)), in_line: true, hold_n: 50000.0, head_dims: (0.095, 0.020, 0.0027)),
 ]

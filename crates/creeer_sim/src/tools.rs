@@ -8,10 +8,12 @@
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
+use in_line::in_line_item;
 use pair_legs::pair_legs_item;
 use saw_frame::saw_frame_item;
 use serde::Deserialize;
 
+mod in_line;
 mod kit_made;
 mod pair_legs;
 mod problems;
@@ -81,6 +83,11 @@ pub struct Recipe {
     /// mass. Absent on every single-head row.
     #[serde(default)]
     pub legs: Option<(f64, f64)>,
+    /// Its head is set in the end of its haft, in line with it, as a knife's or a chisel's
+    /// blade is: the haft is `length` less the head's (ADR-0130). Absent: across the haft,
+    /// where its balance puts it.
+    #[serde(default)]
+    pub in_line: bool,
     /// Its parts as the kit's pieces by name (haft, head, binding), assembled
     /// through the one `bind_split` path a hand binding takes — a creative
     /// key that hands the tool as a player makes it (row data; no tool is
@@ -168,6 +175,9 @@ impl Recipe {
         // A toothed row builds a closed multi-part frame (`saw_frame_item`).
         if let Some(teeth) = self.teeth {
             return saw_frame_item(self, haft_rho, head_rho, haft_mass, teeth);
+        }
+        if self.in_line {
+            return in_line_item(self, haft_rho, head_rho, haft_mass);
         }
         let haft_len = self.length.max(0.2);
         let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len)).sqrt();

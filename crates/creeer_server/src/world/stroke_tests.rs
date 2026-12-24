@@ -49,6 +49,7 @@ fn laid(
         into: -cog.up(),
         along: cog.north * c + cog.east * s,
         travel,
+        swept: DVec3::ZERO,
     }
 }
 

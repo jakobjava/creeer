@@ -125,7 +125,11 @@ pub fn prompts(seen: &Seen) -> Prompts {
         .aimed
         .is_some_and(|a| !a.in_reach && a.what != What::Ground)
     {
-        out.state.push("too far".to_owned());
+        out.state.push(if seen.blade {
+            "too far to work on: step closer".to_owned()
+        } else {
+            "too far".to_owned()
+        });
     }
     if let Some(a) = seen.aimed.filter(|a| a.in_reach) {
         aimed(seen, a, &mut out);
@@ -192,7 +196,12 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     match a.what {
         _ if seen.blade => {
             if seen.to_lay {
-                add(Action::Use, "Lay the blade on it");
+                add(Action::Use, "Lean in and lay the blade on it");
+            } else if a.what != What::Ground {
+                // (Beside the board the crosshair is on the bench, and a click did nothing: the
+                // user asked how to begin, 2026-12-24.)
+                out.state
+                    .push("not on this: aim at a loose piece of wood".to_owned());
             }
         }
         // Also on what the hands hold, aimed at while braced: a graze along

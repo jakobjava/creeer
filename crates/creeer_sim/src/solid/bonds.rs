@@ -208,6 +208,7 @@ impl SolidBody {
             .map(|group| {
                 let picked: Vec<ConvexCell> = group.iter().map(|&i| cells[i].clone()).collect();
                 let inherited = super::marks::marks_in_cells(&picked, &self.marks);
+                let shaved = super::shaved::shaved_in_cells(&picked, &self.shaved);
                 let mut frag =
                     SolidBody::from_cells(picked, self.material.clone(), self.density, self.grain);
                 frag.pith = self.pith.clone();
@@ -217,6 +218,7 @@ impl SolidBody {
                 frag.grain_origin = self.grain_origin;
                 frag.paint_seed = self.paint_seed;
                 frag.marks = inherited;
+                frag.shaved = shaved;
                 frag
             })
             .collect()

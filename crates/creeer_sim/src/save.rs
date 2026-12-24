@@ -1,5 +1,6 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 40** (ADR-0130): as 39, plus each `SOLI` spec trails the shavings taken off its faces (protocol 70; older decode none).
 //! **Version 39**: `SOLI` specs trail `grain_origin` and `paint_seed` (protocol 64; older decode zero).
 //! **Version 38** (GS-9 rooted materialisation): as 37, plus trailing `TREE` roots (tree, rooted compound root entity, last notch height (m), root anchor in the root piece frame (m)) so a touched standing stem comes back as the rooted compound it was played on; `TREE` cuts and the `SOLI` standing specs are written empty (a standing stem's shape rides `SOLI` bodies like every solid's) and `TREE` trunks writes 0 (no static trunk tail any more). Older saves' standing specs and cut summaries migrate at load into rooted compounds (the one migration place, server `persist`).
 //! **Version 37** (GS-13 powered heads): as 36, plus each `MECH` `Saw` trails its tooth pitch (m) and head material id, each `Cam` its hammer head's material id (protocol 62; entered 36/61 on the branch above g3's 35/60, renumbered at merge above g3's 36/61 -- g3's 36 is fire step 9's `HOTS`, gate `>= 37`). Older heads were catalogue hardened steel at the reference pitch, read as such.
@@ -102,8 +103,8 @@ use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
 
-/// The version this game writes (39: `SolidSpec` grain origin + paint seed; see header).
-pub const VERSION: u32 = 39;
+/// The version this game writes (40: `SolidSpec` shavings, ADR-0130; see header).
+pub const VERSION: u32 = 40;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

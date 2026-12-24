@@ -18,6 +18,9 @@ mod wood;
 use wood::{Lie, hit_from_above};
 #[path = "work_frame.rs"]
 mod frame;
+#[path = "work_push.rs"]
+mod push;
+use push::Push;
 
 /// How far the hand goes a pixel of the mouse: laying the blade, and drawing it (m).
 const LAYING: f64 = 0.22e-3;
@@ -46,6 +49,12 @@ const STANDS: (f64, f64) = (0.62, 0.18);
 const STEPS: f64 = 1.1;
 const STEPPING: f64 = 1.5;
 const AGAIN: f64 = 0.15;
+/// The same with a blade that is pushed, its handle short: nearer, looking down on it, and more
+/// so on a face that stands upright. The eyes go there once the feet are as near as this (m).
+const EYES_PUSHED: DVec3 = DVec3::new(0.32, 0.20, 0.08);
+const EYES_UPRIGHT: DVec3 = DVec3::new(0.25, 0.25, 0.20);
+const BY_IT: f64 = 0.2;
+const STANDS_PUSHED: (f64, f64) = (0.45, 0.14);
 /// How high over the wood the blade is held until it is drawn (m): the line shows under it.
 const OVER: f64 = 0.015;
 /// How long leaning in and straightening up take (s), and how soon the eyes follow along (1/s).
@@ -80,6 +89,8 @@ struct At {
     told: f64,
     /// How far sideways the hand has gone with the blade in its kerf (m).
     aside: f64,
+    /// How a blade that is pushed lies and goes (a saw is drawn along itself: none).
+    push: Option<Push>,
     /// Where the eyes look.
     watched: DVec3,
     /// How far the blade is held off the wood (m).
@@ -124,6 +135,8 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
     Work {
         grip: Frame64::new(at, (turn * hand).normalize()),
         radius,
+        round: 0.0,
+        close: false,
         rests: None,
     }
 }
@@ -141,7 +154,16 @@ impl At {
     /// Where the body's middle would be to work there, level with it now.
     fn stands(&self) -> DVec3 {
         let up = self.centre.normalize();
-        let to = self.stood_to - self.facing * STANDS.0 - self.right() * STANDS.1;
+        // Back from it, or before a face that stands upright.
+        let back = (-self.lie.into - self.facing)
+            .reject_from(up)
+            .normalize_or(-self.facing);
+        let (far, left) = if self.push.is_some() {
+            STANDS_PUSHED
+        } else {
+            STANDS
+        };
+        let to = self.stood_to + back * far - self.right() * left;
         self.centre + (to - self.centre).reject_from(up)
     }
 
@@ -149,7 +171,8 @@ impl At {
     fn tool(&self) -> (DQuat, DVec3) {
         let e = &self.blade.edge;
         let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
-        let turn = across(self.lie.along, self.lie.into) * across(e.along, e.out).transpose();
+        let faces = (self.push).map_or(self.lie.into, |p| p.faces(&self.lie));
+        let turn = across(self.lie.along, faces) * across(e.along, e.out).transpose();
         let off = e.at + e.along * self.place - self.blade.grip;
         (
             DQuat::from_mat3(&turn).normalize(),
@@ -196,7 +219,12 @@ impl WorkView {
 
     /// Whether the blade is in a kerf of its own.
     pub fn cutting(&self) -> bool {
-        (self.at.as_ref()).is_some_and(|a| a.deep.is_some_and(|d| d > HOLDS))
+        (self.at.as_ref()).is_some_and(|a| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS))
+    }
+
+    /// Whether the blade is pushed over the wood, not drawn along itself.
+    pub fn pushed(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.push.is_some())
     }
 
     /// Straightens up.
@@ -213,6 +241,7 @@ impl WorkView {
             at.held = held && !self.leaving;
             at.meant = at.place;
             at.aside = 0.0;
+            at.press_push();
         }
     }
 
@@ -220,7 +249,12 @@ impl WorkView {
     pub fn wheel(&mut self, notches: f64) {
         let free = !self.cutting();
         if let Some(at) = self.at.as_mut().filter(|a| free && !a.held) {
-            let turn = DQuat::from_axis_angle(-at.lie.into, notches * NOTCH);
+            let notch = if at.push.is_some() {
+                push::NOTCH_PUSHED
+            } else {
+                NOTCH
+            };
+            let turn = DQuat::from_axis_angle(-at.lie.into, notches * notch);
             at.lie.along = (turn * at.lie.along).normalize();
         }
     }
@@ -232,6 +266,10 @@ impl WorkView {
             return;
         };
         let half = 0.5 * at.blade.edge.length;
+        if at.push.is_some() {
+            let by = (at.right() * x - at.facing * y) * LAYING;
+            return at.slide(by, c);
+        }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
             at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
@@ -263,6 +301,17 @@ impl WorkView {
         let at = self.at.as_ref().filter(|_| !self.leaving)?;
         let (turn, grip) = at.tool();
         let right = at.right();
+        if at.push.is_some() && self.leant <= 0.0 {
+            return None;
+        }
+        if let Some(push) = &at.push {
+            return Some(Work {
+                round: push.round_in_hand(&at.lie, right),
+                close: self.leant > 0.5,
+                rests: at.steadied(c),
+                ..gripped(grip, turn, at.blade.radius)
+            });
+        }
         let rests = [(-0.13, 0.0), (-0.13, -0.05), (-0.17, 0.03), (-0.10, -0.03)]
             .into_iter()
             .find_map(|(r, f)| {

@@ -30,6 +30,13 @@ fn shown_first_person(part: &creeer_art::model_skin::Part) -> bool {
     !matches!(part.region.as_str(), "head" | "face" | "hair" | "neck")
 }
 
+/// And with the eyes down at the hands' work: these and the forearms alone, or the chest hides it.
+fn shown_at_work(part: &creeer_art::model_skin::Part) -> bool {
+    ["hand.", "forearm."]
+        .iter()
+        .any(|r| part.region.starts_with(r))
+}
+
 /// The grey the player's colour is laid on at half strength (`art-style.md` §3.3, FFF-218;
 /// `art/engineer/outfit.py`).
 const JACKET_BASE: [u8; 3] = [0x5c, 0x5a, 0x57];
@@ -77,8 +84,8 @@ pub struct People {
     bone_of: Vec<Source>,
     /// The fingers at rest, if the model has them.
     hands: Option<Hands>,
-    /// Each outfit's full (third-person) and headless (first-person) meshes.
-    outfits: HashMap<Vec<String>, (OutfitId, OutfitId)>,
+    /// Each outfit's meshes: whole, headless (first person), and hands and forearms alone.
+    outfits: HashMap<Vec<String>, [OutfitId; 3]>,
     /// Their animation (G1.3g).
     pub(crate) animator: Animator,
     /// The local player's own avatar key (faces `looking` while holding/wielding in third person).
@@ -179,11 +186,11 @@ impl People {
         if !self.outfits.contains_key(&names) {
             let parts = visible(&self.model, &self.wearables, worn);
             let full = renderer.add_outfit(self.id, &parts);
-            let headless: Vec<_> = (parts.into_iter())
-                .filter(|p| shown_first_person(p))
-                .collect();
-            let first_person = renderer.add_outfit(self.id, &headless);
-            self.outfits.insert(names, (full, first_person));
+            let [headless, hands] = [shown_first_person, shown_at_work].map(|shown| {
+                let kept: Vec<_> = parts.iter().copied().filter(|p| shown(p)).collect();
+                renderer.add_outfit(self.id, &kept)
+            });
+            self.outfits.insert(names, [full, headless, hands]);
         }
     }
 
@@ -274,9 +281,13 @@ impl People {
             if face_aim {
                 self.own_drawn = Some((bones.clone(), [right, left]));
             }
+            let seen = match work.filter(|w| w.close) {
+                Some(_) if headless => 2,
+                _ => usize::from(headless),
+            };
             scene
                 .characters
-                .push(self.draw_character(&p.look, &bones, [right, left], headless));
+                .push(self.draw_character(&p.look, &bones, [right, left], seen));
         }
         in_hands
     }
@@ -291,7 +302,7 @@ impl People {
     /// Someone looking `look` with `bones` (the ragdoll's order), the hands held `hold` (right,
     /// left), as the renderer draws them.
     pub fn holding(&self, look: &Look, bones: &[Frame64], hold: [Hold; 2]) -> Character {
-        self.draw_character(look, bones, hold, false)
+        self.draw_character(look, bones, hold, 0)
     }
 
     fn draw_character(
@@ -299,14 +310,12 @@ impl People {
         look: &Look,
         bones: &[Frame64],
         hold: [Hold; 2],
-        headless: bool,
+        seen: usize,
     ) -> Character {
         let start: Vec<String> = STARTING_OUTFIT.iter().map(|&w| w.to_owned()).collect();
-        let (full, first_person) = (self.outfits.get(&look.outfit))
+        let outfit = (self.outfits.get(&look.outfit))
             .or_else(|| self.outfits.get(&start))
-            .copied()
-            .expect("the starting outfit is registered");
-        let outfit = if headless { first_person } else { full };
+            .expect("the starting outfit is registered")[seen];
         let fingers = (self.hands.as_ref()).map_or_else(Vec::new, |h| h.pose(bones, hold));
         Character {
             outfit,

@@ -228,6 +228,7 @@ mod mech_tests;
 #[cfg(test)]
 mod mech_tests2;
 mod nailing;
+mod pare;
 pub mod people;
 mod persist;
 mod persist_save;

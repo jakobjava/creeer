@@ -1,5 +1,5 @@
 //! One board as a game (docs/milestones/one-board-plan.md): `creeer_client --board`. The player
-//! stands before the board's free end with a saw and a marking point on the bench. Unsaved.
+//! stands before the board's free end with a saw, a marking point and a knife on the bench. Unsaved.
 
 use crate::planet_view::PlanetView;
 use creeer_render::Camera;

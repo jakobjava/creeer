@@ -633,7 +633,12 @@ diameter range. Until then hazel stays out of the pack.
 
 | Limit | Why, and what would lift it |
 |---|---|
-| **Only the saw** works this way; knife and scribe do not yet | The user tries the saw first. A shaving is a thin plane cut under the blade's path (`docs/milestones/one-board-plan.md`). |
+| **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130). |
+| **What lies on a bench strains the solve**: up to 26 ms in the step a layer is pared off, 9 to 15 ms at worst while sawing with a knife lying by (budget 5) | Likely: a contact turns a structure's node too, and that is not in the matrix (`node_blocks`, `coupled.rs`; ADR-0130, Left open). Next in the physics core; also make `hessian_check` cover groups with structures. |
+| **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
+| **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
+| **No curl, no sound** from a shaving | Looks come later (the user, 2026-12-23). |
+| **The own shadow loses its chest** while leaning in with a knife | It is drawn from the same meshes as the body: hands and forearms alone then. |
 | **The saw has no weight in the hand**: it follows the mouse however hard the cut | Its lag with the cut's resistance, to be judged by the user. |
 | **Some steps end short of the solver's minimum and are called finished** (495 to 981 in 25 s of laying a saw on a bench, some by over 0.1 m) | A line search that finds no way down is read as "arrived" (`minimise.rs`). The plain mend broke four tests of play (ADR-0129, rejected): what rests on the wrong stop has to be found first. Until then nothing breaks in such a step (`STALLED`); no test of its own pins that. |
 | **A plank past its last nail is a member of its own**, as short as 12 mm and very stiff | It strains the solve most. Moving the nail to the end broke the bench worse; making the stub rigid with its nail's node is untried. |

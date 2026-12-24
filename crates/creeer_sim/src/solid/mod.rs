@@ -1,6 +1,7 @@
 //! Compound-convex solid matter engine (ADR-0046). The object's current shape
 //! is the truth (ARCHITECTURE.md §1.1, ADR-0057): untouched is [`Shape::Recipe`].
 
+mod base;
 mod body;
 pub mod bonds;
 mod bonds_load;
@@ -34,6 +35,7 @@ pub mod section;
 #[cfg(test)]
 mod shape_truth_tests;
 pub mod shapes;
+pub mod shaved;
 mod spec_codec;
 pub(crate) mod subtract;
 #[cfg(test)]
@@ -55,8 +57,10 @@ pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
 pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;
+pub use shaved::{MAX_SHAVED, Shaved};
 pub use work::{Contact, WorkOutcome, apply_contact, apply_contact_hot, head_wear};
 
+use base::build_base_cells;
 use creeer_math::glam::DVec3;
 
 /// Hard physics collision-hull budget per solid; excess cells merge by minimal bloat.
@@ -206,6 +210,8 @@ pub struct SolidBody {
     /// the spec (save v32+), translated with the cells, pruned with the
     /// cells under them by every cut.
     pub marks: Vec<Mark>,
+    /// Where shavings were taken off its faces (ADR-0130), as `marks` are kept (save v40+).
+    pub shaved: Vec<Shaved>,
     /// Alloy constituent fractions (pool constituent names by mass share)
     /// for a solid born from a frozen pool (G3.2 S6, save v33+): empty for
     /// every single-material solid, whose law stays its material row's.
@@ -243,6 +249,7 @@ impl PartialEq for SolidBody {
             && self.external == other.external
             && self.heat == other.heat
             && self.marks == other.marks
+            && self.shaved == other.shaved
             && self.alloy == other.alloy
             && self.cooling_rate_k_s == other.cooling_rate_k_s
             && self.grain_origin == other.grain_origin
@@ -275,6 +282,7 @@ impl SolidBody {
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
             marks: Vec::new(),
+            shaved: Vec::new(),
             alloy: Vec::new(),
             cooling_rate_k_s: 0.0,
             grain_origin: DVec3::ZERO,
@@ -303,6 +311,7 @@ impl SolidBody {
             external: Vec::new(),
             heat: crate::heat_state::SolidHeat::cold(),
             marks: Vec::new(),
+            shaved: Vec::new(),
             alloy: Vec::new(),
             cooling_rate_k_s: 0.0,
             grain_origin: DVec3::ZERO,
@@ -368,30 +377,4 @@ fn norm_grain(grain: Option<DVec3>) -> Option<DVec3> {
     grain
         .map(DVec3::normalize_or_zero)
         .filter(|g| *g != DVec3::ZERO)
-}
-
-fn build_base_cells(base: &SolidBase) -> Vec<ConvexCell> {
-    match base {
-        SolidBase::Box { half, surface } => shapes::cell_box(DVec3::ZERO, *half, *surface)
-            .into_iter()
-            .collect(),
-        SolidBase::CurvedStem {
-            rings, sides, bark, ..
-        } => rings
-            .windows(2)
-            .filter_map(|w| {
-                shapes::cell_frustum(
-                    w[0].center,
-                    w[0].radius,
-                    w[1].center,
-                    w[1].radius,
-                    *sides,
-                    *bark,
-                )
-            })
-            .collect(),
-        SolidBase::Lump { half, surface } => {
-            shapes::cell_lump(*half, *surface).into_iter().collect()
-        }
-    }
 }

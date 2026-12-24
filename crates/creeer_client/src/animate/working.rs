@@ -19,6 +19,10 @@ const COMES: f64 = 0.25;
 pub struct Work {
     pub grip: Frame64,
     pub radius: f64,
+    /// How far round the handle the hand has it, from the tool's own way (rad).
+    pub round: f64,
+    /// Whether the eyes are down close to it (then the arms alone are drawn).
+    pub close: bool,
     pub rests: Option<(DVec3, DVec3, DVec3)>,
 }
 
@@ -80,7 +84,8 @@ impl State {
             .arm(was, dt)
         };
         let rest = self.hands[0].rest(Hold::Grip(work.radius));
-        let arm = reach(0, rest, work.grip, w.bent[0]);
+        let held = work.grip * Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(work.round));
+        let arm = reach(0, rest, held, w.bent[0]);
         w.bent[0] = Some(arm.at);
         blend_arm(&mut bones, 0, &arm.bones, smooth(w.came));
         // The left, flat on the wood, sliding along with the work.

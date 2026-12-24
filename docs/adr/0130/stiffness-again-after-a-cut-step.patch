@@ -1,0 +1,36 @@
+diff --git a/crates/creeer_physics/src/structure/minimise.rs b/crates/creeer_physics/src/structure/minimise.rs
+index 3eeaff39..2cd230e1 100644
+--- a/crates/creeer_physics/src/structure/minimise.rs
++++ b/crates/creeer_physics/src/structure/minimise.rs
+@@ -148,7 +148,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling)
+         .collect();
+     let mut direction = residual.clone();
+     let (mut previous_move, mut previous_rate) = (f64::INFINITY, None);
+-    let mut lag_updates = 0;
++    let (mut lag_updates, mut cut_short) = (0, 0.0);
+     // Rigid bodies (including mixed groups with structures, G2P) take their contacts' stiffness
+     // at each iteration's state into their matrices: Newton's method proper. Frozen at iteration 0
+     // whenever a structure touched a pile, sliding/rocking bodies crept to the 500-iteration limit.
+@@ -157,11 +157,12 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling)
+     let mut converged = false;
+     for iteration in 0..max_iterations {
+         // (Not at the very end: within ten tolerances the last iterate's matrix serves as well,
+-        // and making it again cost a stack of crates a tenth of its step.)
++        // and making it again cost a stack of crates a tenth of its step. A step cut short is not
++        // the end, however little it moved: tools on a bench crept so to the last iteration.)
+         // Dense Schur coupled groups reuse their fixed A_s⁻¹·E columns (`Coupled::refill`).
+         if relinear
+             && iteration > 0
+-            && previous_move > 10.0 * tolerance
++            && previous_move.max(cut_short) > 10.0 * tolerance
+             && coupling.relinearise(&states(members))
+         {
+             let timer = crate::profile::start();
+@@ -339,6 +340,7 @@ pub(super) fn minimise(members: &mut [Member<'_>], coupling: &mut dyn Coupling)
+             _ => moved,
+         };
+         (previous_move, previous_rate) = (moved, rate);
++        cut_short = if alpha < first_alpha { longest } else { 0.0 };
+         if remaining < tolerance {
+             // Converged with the lagged quantities: refresh them (at most 3 times) and go on
+             // if they moved (IPC's lagged friction iterations).

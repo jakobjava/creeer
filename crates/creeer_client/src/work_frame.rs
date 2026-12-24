@@ -1,7 +1,7 @@
 //! The work view's part in the game (`work_view.rs`): a click begins it, each frame draws the blade
 //! as the hand does and tells the server, the eyes lean in, and the line is drawn.
 
-use super::wood::{laid_on, line};
+use super::wood::{band, facing, laid_on, line};
 use super::*;
 use crate::planet_view::PlanetView;
 use creeer_net::message::{Command, Stroke, Target};
@@ -31,12 +31,14 @@ impl PlanetView {
         let Some(avatar) = self.session.connection.avatar() else {
             return false;
         };
+        let (facing, push) = held(&blade, &lie, camera, avatar.position);
         self.leave_bench_now(camera);
         self.work = WorkView {
             at: Some(At {
                 blade,
                 lie,
-                facing: lie.along,
+                facing,
+                push,
                 place: 0.0,
                 meant: 0.0,
                 held: false,
@@ -63,7 +65,9 @@ impl PlanetView {
         let c = &self.session.connection;
         let blade = blade_in_hand(c)?;
         let target = self.aimed_now(camera).filter(|t| t.in_reach)?;
-        let lie = laid_on(c, target.aimed.body?, target.aimed.point, camera.forward())?;
+        let look = (camera.forward(), c.avatar()?.position.normalize());
+        let (body, on) = (target.aimed.body?, target.aimed.point);
+        let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
         Some((blade, lie))
     }
 
@@ -96,7 +100,9 @@ impl PlanetView {
             let speed = ((at.meant - at.place) * FOLLOWS).clamp(-FASTEST, FASTEST);
             let step = speed * dt;
             at.place += step;
-            if let Some((body, deep)) = under.filter(|_| at.held) {
+            if at.push.is_some() {
+                stroke = at.pushes(dt, c);
+            } else if let Some((body, deep)) = under.filter(|_| at.held) {
                 at.drawn += step.abs();
                 let now = c.drawn_at();
                 if at.drawn > TOLD && now >= at.told + EVERY {
@@ -109,12 +115,22 @@ impl PlanetView {
                         into: at.lie.into,
                         along: at.lie.along,
                         travel: std::mem::take(&mut at.drawn),
+                        swept: DVec3::ZERO,
                     });
                     at.told = now;
                 }
             }
             at.watched += (at.lie.on - at.watched) * (LOOKS_ALONG * dt).min(1.0);
-            let step = dt / LEANS;
+            // (With a short tool they step up to it first, then lean over it.)
+            let far = at.push.is_some()
+                && work.leant <= 0.0
+                && at.stepping > 0.0
+                && (at.stands() - at.centre).length() > BY_IT;
+            let step = if far && !work.leaving {
+                0.0
+            } else {
+                dt / LEANS
+            };
             work.leant = (work.leant + if work.leaving { -step } else { step }).clamp(0.0, 1.0);
         }
         if work.leaving && work.leant <= 0.0 {
@@ -132,7 +148,15 @@ impl PlanetView {
             return false;
         };
         let (out, right) = (-at.lie.into, at.right());
-        let eyes = at.watched + out * EYES.x - at.facing * EYES.y - right * EYES.z;
+        // (Never below the work: before an upright face, over it.)
+        let up = at.centre.normalize();
+        let rise = at.facing.dot(up).max(0.0);
+        let back = at.facing * (1.0 - rise) - up * rise;
+        let from = match at.push {
+            Some(_) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
+            None => EYES,
+        };
+        let eyes = at.watched + out * from.x - back * from.y - right * from.z;
         let s = smooth(self.work.leant);
         // (Straight again, the eyes stay on what was done.)
         let way = if self.work.leaving {
@@ -152,14 +176,35 @@ impl PlanetView {
     /// The line the blade will cut, before it does.
     pub fn draw_cut_line(&self, lines: &mut DebugLines, camera: &Camera) {
         let c = &self.session.connection;
+        let edge = |lie: &Lie, blade: &Blade, push: Option<Push>| {
+            let far = blade.edge.length;
+            (*lie, far, push.map(|p| p.way(lie)))
+        };
         let at = match &self.work.at {
+            Some(at) if at.push.is_some() && at.held => return,
             Some(at) if self.work.leaving || self.work.cutting() || at.deep.is_none() => return,
-            Some(at) => Some((at.lie, at.blade)),
-            None if self.walking => self.would_lay(camera).map(|(b, l)| (l, b)),
+            Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
+            None if self.walking => self.would_lay(camera).map(|(b, l)| {
+                let centre = c.avatar().map_or(l.on, |a| a.position);
+                edge(&l, &b, held(&b, &l, camera, centre).1)
+            }),
             None => None,
         };
-        if let Some((lie, blade)) = at {
-            line(lines, c, &lie, blade.edge.length);
+        match at {
+            Some((lie, length, Some(way))) => band(lines, c, &lie, length, way),
+            Some((lie, length, None)) => line(lines, c, &lie, length),
+            None => {}
         }
     }
+}
+
+/// How a blade laid at `lie` by someone at `centre` is held: what the mouse's up is on the
+/// wood, and, if it is pushed, which way it goes first.
+fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
+    if !blade.edge.pushed {
+        return (lie.along, None);
+    }
+    let facing = facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
+    let push = Push::new(lie, facing.cross(-lie.into));
+    (facing, Some(push))
 }

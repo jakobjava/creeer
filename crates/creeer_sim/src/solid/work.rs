@@ -12,6 +12,7 @@ use crate::items::ContactProfile;
 use creeer_materials::{HotWork, MatterLaw};
 use creeer_math::glam::DVec3;
 pub use kerf::{KerfBite, apply_kerf, sawing_energy};
+pub use shave::shaving;
 
 /// What touches the matter in one contact (ARCHITECTURE §2): the striking
 /// profile, the head's hardness (Pa) and the pair friction (dimensionless,
@@ -71,6 +72,7 @@ mod flake_geom;
 mod hot;
 mod kerf;
 mod patch;
+mod shave;
 mod sizing;
 mod stroke;
 

@@ -91,4 +91,6 @@ pub use renet;
 /// ADR-0128).
 /// 69 (save v39 unchanged): `Command::Stroke` (tag 38), a blade drawn along a line on something,
 /// and `ItemLook::edge`, where that blade is on the tool (ADR-0129).
-pub const PROTOCOL_VERSION: u32 = 69;
+/// 70 (save v40): `SolidSpec` trails the shavings taken off its faces; `Stroke::swept` and
+/// `DrawnEdge::pushed`, an edge pushed over the work (ADR-0130).
+pub const PROTOCOL_VERSION: u32 = 70;

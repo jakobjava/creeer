@@ -88,14 +88,17 @@ impl ServerWorld {
         }
         let body = stroke.target.body.ok_or("nothing there")?;
         let locked = self.lock_head(by).ok_or("nothing in hand")?;
-        let ContactProfile::Toothed {
-            kerf,
-            pitch,
-            length,
-            ..
-        } = locked.profile
-        else {
-            return Ok(());
+        let (kerf, pitch, length) = match locked.profile {
+            ContactProfile::Toothed {
+                kerf,
+                pitch,
+                length,
+                ..
+            } => (kerf, pitch, length),
+            ContactProfile::Wedge(edge) => {
+                return self.pare(by, (body, stroke), &locked, &edge, (into, along));
+            }
+            _ => return Ok(()),
         };
         // (What is built in is worked by blows still: `drag.rs`.)
         if self.building.built.contains_key(&body) {

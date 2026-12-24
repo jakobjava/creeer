@@ -52,7 +52,7 @@ fn the_version_34_fixture_reads_as_it_was_saved() {
         .expect("the fixture's cast slab survives the read");
     assert_eq!(spec.alloy, fixture_alloy());
     assert!((spec.cooling_rate_k_s - 3.25).abs() < 1e-12);
-    assert_eq!(super::VERSION, 39);
+    assert_eq!(super::VERSION, 40);
     let again = Save::from_bytes(&save.to_bytes()).unwrap();
     assert_eq!(again.to_bytes(), save.to_bytes());
 }

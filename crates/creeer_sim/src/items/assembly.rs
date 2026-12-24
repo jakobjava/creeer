@@ -106,9 +106,37 @@ impl Assembly {
     pub fn grip_offset(&self) -> DVec3 {
         if self.parts.len() > 2 {
             DVec3::ZERO
+        } else if let Some((haft, _)) = self.in_line() {
+            haft.at
         } else {
             DVec3::X * self.swinging().carry
         }
+    }
+
+    /// Its haft and its edged blade, if that is set in the haft's end and lies wholly beyond it,
+    /// as a knife's or a chisel's (ADR-0130): held by the haft and pushed, not swung.
+    fn in_line(&self) -> Option<(&Part, &Part)> {
+        let [haft, blade] = self.parts.as_slice() else {
+            return None;
+        };
+        let beyond = blade.at.x - blade.half().x >= haft.at.x + haft.half().x - 1e-3;
+        (haft.piece.edge.is_none() && blade.piece.edge.is_some() && beyond).then_some((haft, blade))
+    }
+
+    /// Its edge, if it is one pushed across itself: as [`Self::drawn_edge`] tells a saw's.
+    pub fn pushed_edge(&self) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        let (_, blade) = self.in_line()?;
+        let (Form::Block { size }, Some(edge)) = (blade.piece.form, blade.piece.edge) else {
+            return None;
+        };
+        // (Along the haft, as every wedge's edge is: `edge_axis_of`.)
+        let out = blade.turn * DVec3::Y;
+        Some((
+            blade.at + out * (0.5 * size.y),
+            blade.turn * DVec3::X,
+            out,
+            edge.length.min(size.x),
+        ))
     }
 
     /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's

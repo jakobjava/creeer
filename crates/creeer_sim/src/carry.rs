@@ -40,6 +40,10 @@ pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 /// second (ADR-0129: far under [`STRENGTH`], which it has for one lift).
 pub const DRAWN_FORCE: f64 = 100.0;
 pub const HAND_SPEED: f64 = 3.0;
+/// The force a hand pushes a blade over the work with, the body behind it (N; ADR-0130): what
+/// a standing man pushes with one arm at elbow height, of the order of 200 N (an estimate, from
+/// the push strengths ergonomics tables give; paring asks 20 to 50 N of it, end grain most).
+pub const PUSHED_FORCE: f64 = 200.0;
 /// What a hand laying a tool down presses or pulls with beyond its weight (N): lightly. (With all
 /// of an arm's strength on what lay in its way, a saw broke a bench's batten; ADR-0129.)
 pub const LAID_WITH: f64 = 40.0;

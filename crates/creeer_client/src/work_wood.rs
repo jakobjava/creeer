@@ -20,6 +20,9 @@ const COLOUR: [f32; 4] = [1.0, 0.03, 0.01, 1.0];
 /// Drawn as this many lines side by side, this far apart (m), to be seen from the eyes.
 const THICK: i32 = 2;
 const APART: f64 = 0.0004;
+/// How finely a pushed edge feels for the wood (m), and how many dashes ahead of it are drawn.
+const STEP: f64 = 0.001;
+const AHEAD: i32 = 8;
 
 /// Where a blade lies: on `body` at `on`, pressed `into` it, running `along` (the world).
 #[derive(Clone, Copy, Debug)]
@@ -57,18 +60,43 @@ pub fn hit_from_above(c: &Connection, at: DVec3, into: DVec3) -> Option<(EntityI
     cast(c, at - into * LOOKED, into, 2.0 * LOOKED)
 }
 
-/// A blade laid on `body` at `point` by someone looking `way`: flat on its surface, along
-/// whichever of the wood's own ways goes most nearly from them, as a hand feels its edge.
-pub fn laid_on(c: &Connection, body: EntityId, point: DVec3, way: DVec3) -> Option<Lie> {
-    c.solids.get(&body)?;
+/// The way over a face that is on from someone looking `way` with `up` over them: away from
+/// them, or up a face that stands upright.
+pub fn facing(normal: DVec3, (way, up): (DVec3, DVec3)) -> Option<DVec3> {
+    let on = if normal.dot(up).abs() < 0.5 { up } else { way };
+    on.reject_from(normal).try_normalize()
+}
+
+/// A blade laid on `body` at `point` by someone looking `way` with `up` over them: flat on its
+/// surface, along whichever of the wood's own ways goes most nearly from them, as a hand feels
+/// its edge; a `pushed` one across the face's narrow way, its handle toward them.
+pub fn laid_on(
+    c: &Connection,
+    body: EntityId,
+    point: DVec3,
+    (way, up): (DVec3, DVec3),
+    pushed: bool,
+) -> Option<Lie> {
+    let (lo, hi) = c.solids.get(&body)?.bounds()?;
     let (_, on, normal) = cast(c, point - way * 0.02, way, 0.05).filter(|(id, ..)| *id == body)?;
-    let facing = way.reject_from(normal).try_normalize()?;
+    let facing = facing(normal, (way, up))?;
     let turn = c.poses_shared().get(&body)?.orientation;
-    let along = [DVec3::X, DVec3::Y, DVec3::Z]
+    let ways = [DVec3::X, DVec3::Y, DVec3::Z]
         .into_iter()
-        .filter_map(|axis| (turn * axis).reject_from(normal).try_normalize())
-        .map(|a| if a.dot(facing) < 0.0 { -a } else { a })
-        .max_by(|a, b| a.dot(facing).total_cmp(&b.dot(facing)))?;
+        .filter_map(|axis| Some(((turn * axis).reject_from(normal).try_normalize()?, axis)))
+        .map(|(a, axis)| (if a.dot(facing) < 0.0 { -a } else { a }, axis));
+    let along = if pushed {
+        let (along, _) = ways
+            .filter(|(_, axis)| (turn * *axis).dot(normal).abs() < 0.5)
+            .min_by(|a, b| (hi - lo).dot(a.1).total_cmp(&(hi - lo).dot(b.1)))?;
+        // The handle toward the hand: this side of a face lain flat, below an upright one, else to
+        // the right.
+        let hand = facing - facing.cross(normal) * 0.1;
+        if along.dot(hand) < 0.0 { -along } else { along }
+    } else {
+        ways.max_by(|a, b| a.0.dot(facing).total_cmp(&b.0.dot(facing)))?
+            .0
+    };
     Some(Lie {
         body,
         on,
@@ -79,6 +107,18 @@ pub fn laid_on(c: &Connection, body: EntityId, point: DVec3, way: DVec3) -> Opti
 }
 
 impl Lie {
+    /// One made up.
+    #[cfg(test)]
+    pub fn at(on: DVec3, into: DVec3, along: DVec3) -> Self {
+        Self {
+            body: EntityId(0),
+            on,
+            into,
+            along,
+            was: None,
+        }
+    }
+
     /// Goes with its wood where that has moved since last seen. (A cut gives it a new middle:
     /// then the blade stays where it is.)
     pub fn follow(&mut self, c: &Connection) {
@@ -97,6 +137,18 @@ impl Lie {
             (self.into, self.along) = (turn * self.into, turn * self.along);
         }
         self.was = Some((pose.position, pose.orientation, revision));
+    }
+
+    /// Its own wood's face at `at`, if it is there (not another face beside it).
+    pub fn face(&self, c: &Connection, at: DVec3) -> Option<DVec3> {
+        let (id, p, n) = hit_from_above(c, at, self.into)?;
+        let flat = n.dot(self.into) < -0.98 && (p - at).length() < 0.03;
+        (id == self.body && flat).then_some(p)
+    }
+
+    /// Whether there is wood to work at `at`.
+    pub fn has(&self, c: &Connection, at: DVec3) -> bool {
+        self.face(c, at).is_some()
     }
 
     /// The highest wood under a blade `length` long lying so: whose, and how deep below where it
@@ -155,6 +207,31 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64) {
                 break;
             };
             draw(lines, a, b, lie);
+        }
+    }
+}
+
+/// Where a pushed edge `length` long lying so will go: the edge itself over the wood, and
+/// dashes from it the `way` it takes its shaving.
+pub fn band(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, way: DVec3) {
+    let on = |p: DVec3| lie.face(c, p).map(|p| p - lie.into * OFF);
+    #[allow(clippy::cast_possible_truncation)] // a hundred or so
+    let many = (length / STEP) as i32;
+    let edge: Vec<DVec3> = (0..=many)
+        .filter_map(|k| on(lie.on + lie.along * (STEP * f64::from(k) - 0.5 * length)))
+        .collect();
+    let (Some(first), Some(last)) = (edge.first(), edge.last()) else {
+        return;
+    };
+    draw(lines, *first, *last, lie);
+    let across = Lie { along: way, ..*lie };
+    for from in [*first, *last] {
+        for k in (1..AHEAD).step_by(2) {
+            let at = |k: i32| on(from + way * (DASH * f64::from(k)));
+            let (Some(a), Some(b)) = (at(k), at(k + 1)) else {
+                break;
+            };
+            draw(lines, a, b, &across);
         }
     }
 }

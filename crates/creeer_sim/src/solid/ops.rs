@@ -116,6 +116,7 @@ impl SolidBody {
         self.shape = Shape::Cells(work.into());
         // Marks on the wood this cut took go with their cells.
         self.prune_marks();
+        self.prune_shaved();
         self.revision = self.revision.wrapping_add(1);
         CutResult {
             removed_volume: (before - after).max(0.0),

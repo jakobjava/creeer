@@ -112,7 +112,7 @@ fn the_version_29_fixture_keeps_its_crank_slider_datum() {
     );
     assert_eq!(save.mech.elem_state.len(), 1);
     assert_eq!(save.mech.elem_state[0].key, ElemKey::CrankSlider(1, 4));
-    assert_eq!(super::VERSION, 39, "v29 fixture reads at today's version");
+    assert_eq!(super::VERSION, 40, "v29 fixture reads at today's version");
 }
 
 #[test]

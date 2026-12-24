@@ -183,6 +183,7 @@ mod solid_meshes;
 mod solid_paint;
 mod solid_pieces;
 mod solid_shared;
+mod solid_shaved;
 mod solid_view;
 mod sound_render;
 mod sounds;
