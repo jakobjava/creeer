@@ -35,14 +35,22 @@ pub struct StepInfo<'a> {
 pub type NodeCoupling = ((usize, usize), (usize, usize), [[f64; 6]; 6]);
 
 /// Energy terms coupling the members of a group.
-pub trait Coupling: Sync {
+pub trait Coupling: Send + Sync {
     /// Called before every minimisation.
     fn begin(&mut self, info: &StepInfo<'_>);
+    /// The same coupling once more, to try a step with beside this one (`draft.rs`); none if it
+    /// cannot be.
+    fn copy(&self) -> Option<Box<dyn Coupling>> {
+        None
+    }
     /// The largest remaining error of positions (m) the step may stop at, as far as the
     /// coupling's forces need it (the solver's own tolerance applies too).
     fn tolerance(&self) -> f64 {
         f64::INFINITY
     }
+    /// Moves every place in the world it keeps by `by`: from here on `states` are given from an
+    /// origin moved by −`by` (`local.rs`).
+    fn shift(&mut self, by: DVec3);
     /// Contribution to the incremental potential (elastic, damping, friction).
     fn energy(&self, states: &[MemberState<'_>]) -> f64;
     /// Stored elastic energy only (for the energy guard).
@@ -69,6 +77,12 @@ pub trait Coupling: Sync {
     /// node b)` (columns), with the same factors as [`Self::rigid_stiffness`].
     fn rigid_coupling(&self) -> Vec<NodeCoupling> {
         Vec::new()
+    }
+    /// What the coupling's forces add to the matrix as the members turn, where it was last
+    /// relinearised: 6×6 blocks as [`Self::rigid_coupling`]'s, each pair of nodes once, a node's
+    /// own among them. Not positive definite: for the joint solve alone.
+    fn bending(&self) -> &[NodeCoupling] {
+        &[]
     }
     /// How far along `direction` (each member's blocks from `offsets[member]`) the first of
     /// the coupling's terms now inactive comes into play, if one does within a full step: a
@@ -147,6 +161,7 @@ pub struct NoCoupling;
 
 impl Coupling for NoCoupling {
     fn begin(&mut self, _: &StepInfo<'_>) {}
+    fn shift(&mut self, _: DVec3) {}
     fn energy(&self, _: &[MemberState<'_>]) -> f64 {
         0.0
     }

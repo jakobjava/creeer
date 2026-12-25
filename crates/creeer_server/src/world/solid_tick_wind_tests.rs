@@ -278,7 +278,6 @@ fn a_drag_compound_save_round_trip_keeps_drag_area_and_bit_identical_wind_outcom
     let root_l = loaded.solids.bonds.first().map_or(root, |b| b.stem);
     w.set_wind(east * 12.0);
     loaded.set_wind(east * 12.0);
-    let mut worst: f64 = 0.0;
     for _ in 0..200 {
         if let Some(i) = w.index(root) {
             w.world.bodies[i].wake();
@@ -289,15 +288,8 @@ fn a_drag_compound_save_round_trip_keeps_drag_area_and_bit_identical_wind_outcom
         w.step();
         loaded.step();
         assert_eq!(w.solids.bonds.len(), loaded.solids.bonds.len());
+        // To the bit, the landing in the soil included (ADR-0135).
         let gap = apart(&w, root, &loaded, root_l);
-        worst = worst.max(gap);
-        assert!(
-            worst < 1e-3,
-            "wind tick outcomes alike after reload: {worst} m"
-        );
+        assert!(gap == 0.0, "wind tick outcomes alike after reload: {gap} m");
     }
-    assert!(
-        worst < 1e-3,
-        "wind tick outcomes alike after reload: {worst} m"
-    );
 }

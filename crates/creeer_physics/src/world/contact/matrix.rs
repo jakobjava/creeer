@@ -56,7 +56,17 @@ impl Contacts {
     pub(super) fn arms_and_blocks(&self, i: usize) -> impl Iterator<Item = (DVec3, DVec3, DMat3)> {
         let c = &self.list[i];
         let blocks = match self.carried(i) {
-            None => [Some((c.arm_a, c.arm_b, self.stiffness(c))), None],
+            None if c.push == [c.arm_a, c.arm_b] && c.rub == c.arm_b => {
+                [Some((c.arm_a, c.arm_b, self.stiffness(c))), None]
+            }
+            None => {
+                let (normal, tangent) = self.stiffness_parts(c);
+                let point = matches!(c.law, Law::Hertz(_));
+                [
+                    point.then_some((c.push[0], c.push[1], normal)),
+                    Some((c.arm_a, c.rub, tangent)),
+                ]
+            }
             Some([fa, fb]) => {
                 let (normal, tangent) = self.stiffness_parts(c);
                 [
@@ -220,7 +230,7 @@ impl Contacts {
     pub(super) fn levers(&self, first: usize, on_a: bool) -> [[f64; 6]; 4] {
         std::array::from_fn(|k| {
             let c = &self.list[first + k];
-            let (n, arm) = (c.lever, if on_a { c.arm_a } else { c.arm_b });
+            let (n, arm) = (c.lever, c.push[usize::from(!on_a)]);
             let turn = arm.cross(n);
             [n.x, n.y, n.z, turn.x, turn.y, turn.z]
         })
@@ -250,6 +260,10 @@ impl Contacts {
 
 /// Adds sign·J_kᵀ·H·J_l to a 6×6 block, J = [I, −[r]×] at lever arms `arm_k` and `arm_l`.
 pub(super) fn add_block(m6: &mut [[f64; 6]; 6], arm_k: DVec3, arm_l: DVec3, h: DMat3, sign: f64) {
+    // (A lifted contact holds nothing.)
+    if h == DMat3::ZERO {
+        return;
+    }
     let (sk, sl) = (skew(arm_k), skew(arm_l));
     let blocks = [[h, -(h * sl)], [sk * h, -(sk * h * sl)]];
     for (bi, row) in blocks.iter().enumerate() {

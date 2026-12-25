@@ -273,6 +273,44 @@ fn obb_hull(pts: &[DVec3]) -> Option<(Hull, DVec3)> {
     Hull::new(&corners).ok()
 }
 
+/// Puts each of `pieces` (the root first) into [`Solids::piece_hulls`], those unchanged since
+/// they were last put there left as they are: what a compound's body is built of, and what the
+/// ground under it is judged by (`winkler.rs`). `None` where a piece has no solid.
+pub(in crate::world) fn keep_piece_hulls(
+    solids: &mut Solids,
+    pieces: &[(EntityId, DVec3, DQuat)],
+) -> Option<()> {
+    for (i, &(pid, pos, turn)) in pieces.iter().enumerate() {
+        let cap = if i == 0 {
+            MAX_PHYSICS_HULLS
+        } else {
+            PIECE_HULLS
+        };
+        let solid = solids.bodies.get(&pid)?;
+        let revision = solid.revision;
+        let hit = solids.piece_hulls.get(&pid).is_some_and(|c| {
+            c.revision == revision && c.cap == cap && c.pos == pos && c.turn == turn
+        });
+        if hit {
+            continue;
+        }
+        let (mass, centroid, inertia) = solid.mass_properties();
+        let hulls = piece_hulls(solid, pos, turn, DVec3::ZERO, cap);
+        let kept = CachedPieceHulls {
+            revision,
+            pos,
+            turn,
+            cap,
+            mass,
+            centroid,
+            inertia,
+            hulls,
+        };
+        solids.piece_hulls.insert(pid, kept);
+    }
+    Some(())
+}
+
 /// Builds the one physics body of compound `root` standing at its root
 /// piece's world pose (`root_origin`, `root_turn`): mass, centre and inertia
 /// summed from the pieces, hulls from all of them. Unchanged pieces reuse
@@ -288,37 +326,10 @@ pub(in crate::world) fn body_for_compound(
 ) -> Option<(Body, DVec3)> {
     let pieces = compound_pieces(solids, root);
     let (mass, centre, inertia) = compound_mass(solids, root, &pieces)?;
+    keep_piece_hulls(solids, &pieces)?;
     let mut hulls: Vec<Hull> = Vec::with_capacity(pieces.len() * PIECE_HULLS + MAX_PHYSICS_HULLS);
-    for (i, &(pid, pos, turn)) in pieces.iter().enumerate() {
-        let cap = if i == 0 {
-            MAX_PHYSICS_HULLS
-        } else {
-            PIECE_HULLS
-        };
-        let rev = solids.bodies.get(&pid)?.revision;
-        let hit = solids
-            .piece_hulls
-            .get(&pid)
-            .is_some_and(|c| c.revision == rev && c.cap == cap && c.pos == pos && c.turn == turn);
-        if !hit {
-            let solid = solids.bodies.get(&pid)?;
-            let (mass, centroid, inertia) = solid.mass_properties();
-            let built = piece_hulls(solid, pos, turn, DVec3::ZERO, cap);
-            solids.piece_hulls.insert(
-                pid,
-                CachedPieceHulls {
-                    revision: rev,
-                    pos,
-                    turn,
-                    cap,
-                    mass,
-                    centroid,
-                    inertia,
-                    hulls: built,
-                },
-            );
-        }
-        for h in &solids.piece_hulls[&pid].hulls {
+    for (pid, _, _) in &pieces {
+        for h in &solids.piece_hulls[pid].hulls {
             hulls.push(h.clone().about(centre));
         }
     }

@@ -1,5 +1,6 @@
 //! Rigid bodies resting on structures, solved jointly with them via a Schur complement
-//! `[I + G·D, G·C; Cᵀ, A_r]·[u; z_r] = [Eᵀ·A_s⁻¹·r_s; r_r]` (F5, G2P).
+//! `[A_r, Cᵀ; C, G⁻¹ + D]·[z_r; u] = [r_r; G⁻¹·Eᵀ·A_s⁻¹·r_s]`, G = Eᵀ·A_s⁻¹·E (F5, G2P): symmetric,
+//! and mostly empty (as `[I + G·D, G·C; Cᵀ, A_r]` it was neither, until ADR-0135).
 //!
 //! u are the touched nodes' moves *and turns*, D what the coupling adds to them beyond what the
 //! structure's own factor holds: all of it, so that each push of a loose body is in the matrix on
@@ -10,8 +11,8 @@
 //! `A_r` includes the rigid-to-rigid off-diagonal couplings so entire rigid piles on structures
 //! converge in Newton steps rather than uncoupled block-Jacobi iterations.
 
-use super::dense::{factor, substitute};
-use super::group::{Coupling, Member};
+use super::blocks::{Block, Blocks, invert, times, turned};
+use super::group::{Coupling, Member, NodeCoupling};
 use super::rigid_system::RigidSystem;
 use creeer_math::glam::{DMat3, DVec3};
 
@@ -20,31 +21,23 @@ const MOST: usize = 48;
 /// Most rigid bodies included jointly with structures (with rigid-to-rigid couplings in `A_r`).
 const MOST_RIGID: usize = 32;
 
-type Block = [[f64; 6]; 6];
-
 /// The rigid bodies of a group resting on its structures, solved jointly with them. Its unknowns:
-/// six for each joint, then six for each body.
+/// six for each body, then six for each joint.
 pub(super) struct Coupled {
     rigid: Vec<usize>,
     joints: Vec<(usize, usize)>,
     all_rigid: bool,
-    /// A_s⁻¹ at each joint's moves and turns, and of that the joints' own part (G, row major).
-    columns: Vec<[[Vec<DVec3>; 3]; 2]>,
-    g: Vec<f64>,
-    now: Assembled,
+    /// (Eᵀ·A_s⁻¹·E)⁻¹: what the structures alone set against their joints' moves and turns.
+    stiff: Vec<(usize, usize, Block)>,
+    /// The whole matrix, factored: what changes with the contacts' stiffness.
+    now: Blocks,
 }
 
-/// What changes with the contacts' stiffness.
-struct Assembled {
-    /// D and C: each block's joint, and its first unknown.
-    blocks: Vec<(usize, usize, Block)>,
-    lu: Vec<f64>,
-    pivots: Vec<usize>,
-}
-
+/// Whether all rigid bodies are taken, and the structures' joints and the bodies pressed together
+/// in `cross` (`Coupling::rigid_coupling`).
 fn touching(
     members: &[Member<'_>],
-    coupling: &dyn Coupling,
+    cross: &[NodeCoupling],
     rigid: &[Option<[[f64; 6]; 6]>],
     system: Option<&RigidSystem>,
 ) -> (bool, Vec<(usize, usize)>, Vec<usize>) {
@@ -53,8 +46,14 @@ fn touching(
     let taken =
         |m: usize| rigid[m].is_some() && (all_rigid || !system.is_some_and(|j| j.contains(m)));
     let (mut joints, mut bodies) = (Vec::new(), Vec::new());
-    for ((ma, na), (mb, nb), _) in coupling.rigid_coupling() {
-        if structure(ma) && taken(mb) && nb == 0 {
+    for &((ma, na), (mb, nb), m6) in cross {
+        // (A lifted contact joins nothing: where it closes in the search, `refill` takes it in.)
+        if m6.iter().flatten().all(|v| *v == 0.0) {
+            continue;
+        }
+        if structure(ma) && structure(mb) {
+            joints.extend([(ma, na), (mb, nb)]);
+        } else if structure(ma) && taken(mb) && nb == 0 {
             joints.push((ma, na));
             bodies.push(mb);
         } else if structure(mb) && taken(ma) && na == 0 {
@@ -67,15 +66,44 @@ fn touching(
     (all_rigid, joints, bodies)
 }
 
-/// Adds `add` to the block at (`row`, `column`), made if it is not there.
-fn into(blocks: &mut Vec<(usize, usize, Block)>, row: usize, column: usize, add: &Block) {
-    if let Some(b) = blocks.iter_mut().find(|b| (b.0, b.1) == (row, column)) {
-        for (x, a) in b.2.iter_mut().flatten().zip(add.iter().flatten()) {
-            *x += a;
+/// What the structures set against moves and turns of these joints, all others free: the inverse of
+/// how the joints answer pushes (each structure's own; `ImplicitSolver::response`).
+fn against(
+    members: &[Member<'_>],
+    joints: &[(usize, usize)],
+) -> Option<Vec<(usize, usize, Block)>> {
+    let mut stiff = Vec::new();
+    let mut first = 0;
+    for own in joints.chunk_by(|a, b| a.0 == b.0) {
+        let (s, v) = &members[own[0].0];
+        let n = s.node_count();
+        let at = |a: usize, b: usize| a * (a + 1) / 2 + b;
+        let mut g: Vec<Block> = vec![[[0.0; 6]; 6]; at(own.len(), 0)];
+        // (Each joint's moves, then its turns.)
+        let blocks: Vec<usize> = own.iter().flat_map(|j| [j.1, n + j.1]).collect();
+        for (b, &pushed) in blocks.iter().enumerate() {
+            let from = b / 2;
+            for (a, block) in (2 * from..).zip(v.response(&blocks[2 * from..], pushed)) {
+                let to = &mut g[at(a / 2, from)];
+                for (k, l) in (0..3).flat_map(|k| (0..3).map(move |l| (k, l))) {
+                    to[3 * (a % 2) + k][3 * (b % 2) + l] = block.col(l)[k];
+                }
+            }
         }
-    } else {
-        blocks.push((row, column, *add));
+        // (A fixed axis answers nothing: alone in its row, it stays where it is.)
+        for (a, &(m, node)) in own.iter().enumerate() {
+            for k in (0..6).filter(|&k| free(members, m, node, k) == 0.0) {
+                g[at(a, a)][k][k] = 1.0;
+            }
+        }
+        if !invert(&mut g, own.len()) {
+            return None;
+        }
+        let places = (0..own.len()).flat_map(|a| (0..=a).map(move |b| (first + a, first + b)));
+        stiff.extend(places.zip(g).map(|((a, b), block)| (a, b, block)));
+        first += own.len();
     }
+    Some(stiff)
 }
 
 impl Coupled {
@@ -86,7 +114,7 @@ impl Coupled {
         rigid: &[Option<[[f64; 6]; 6]>],
         system: Option<&RigidSystem>,
     ) -> Vec<(usize, usize)> {
-        let (_, mut joints, _) = touching(members, coupling, rigid, system);
+        let (_, mut joints, _) = touching(members, &coupling.rigid_coupling(), rigid, system);
         if joints.len() > MOST {
             joints.clear();
         }
@@ -100,7 +128,23 @@ impl Coupled {
         rigid: &[Option<Block>],
         system: Option<&RigidSystem>,
     ) -> Option<Self> {
-        let (all_rigid, joints, touching_bodies) = touching(members, coupling, rigid, system);
+        let cross = coupling.rigid_coupling();
+        let (all_rigid, joints, bodies) = touching(members, &cross, rigid, system);
+        Self::of(
+            members,
+            (coupling, &cross),
+            rigid,
+            (all_rigid, joints, bodies),
+        )
+    }
+
+    /// The joint solve of these `joints` and the bodies touching them, or all.
+    fn of(
+        members: &mut [Member<'_>],
+        (coupling, cross): (&dyn Coupling, &[NodeCoupling]),
+        rigid: &[Option<Block>],
+        (all_rigid, joints, touching_bodies): (bool, Vec<(usize, usize)>, Vec<usize>),
+    ) -> Option<Self> {
         let mut bodies: Vec<usize> = if all_rigid && !joints.is_empty() {
             (0..members.len()).filter(|&m| rigid[m].is_some()).collect()
         } else {
@@ -108,56 +152,62 @@ impl Coupled {
         };
         bodies.sort_unstable();
         bodies.dedup();
-        if bodies.is_empty() || joints.is_empty() || joints.len() > MOST {
+        if joints.is_empty() || joints.len() > MOST {
             return None;
         }
-        let columns: Vec<[[Vec<DVec3>; 3]; 2]> = joints
-            .iter()
-            .map(|&(s, node)| {
-                let (st, v) = &mut members[s];
-                let n = st.node_count();
-                [v.unit_columns(st, node), v.unit_columns(st, n + node)]
-            })
-            .collect();
-        let size = 6 * joints.len();
-        let mut g = vec![0.0; size * size];
-        for (a, &(s, node)) in joints.iter().enumerate() {
-            let n = members[s].0.node_count();
-            for (b, _) in joints.iter().enumerate().filter(|(_, j)| j.0 == s) {
-                for (k, l) in (0..6).flat_map(|k| (0..6).map(move |l| (k, l))) {
-                    let block = node + (k / 3) * n;
-                    g[(6 * a + k) * size + 6 * b + l] = columns[b][l / 3][l % 3][block][k % 3];
-                }
-            }
+        for (m, (s, v)) in members.iter_mut().enumerate() {
+            let own = joints.iter().filter(|j| j.0 == m).map(|j| j.1);
+            v.solve_units(own.flat_map(|node| [node, s.node_count() + node]));
         }
         let mut new = Self {
+            stiff: against(members, &joints)?,
             rigid: bodies,
             joints,
             all_rigid,
-            columns,
-            g,
-            now: Assembled {
-                blocks: Vec::new(),
-                lu: Vec::new(),
-                pivots: Vec::new(),
-            },
+            now: Blocks::default(),
         };
-        new.refill(members, coupling, rigid).then_some(new)
+        new.now = new.assemble(members, (coupling, cross), rigid, true)?;
+        Some(new)
     }
 
     /// Re-assembles and factors the dense Schur system using updated contact stiffnesses while
-    /// reusing the structure's fixed `A_s⁻¹·E` columns (`self.columns`).
+    /// reusing the structure's fixed response between the joints (`self.g`), with the joints that
+    /// have come into contact since.
     pub(super) fn refill(
+        &mut self,
+        members: &mut [Member<'_>],
+        coupling: &dyn Coupling,
+        rigid: &[Option<Block>],
+    ) -> bool {
+        let cross = coupling.rigid_coupling();
+        if self.all_rigid {
+            let (_, mut joints, _) = touching(members, &cross, rigid, None);
+            if joints.iter().any(|j| self.joints.binary_search(j).is_err()) {
+                joints.extend(&self.joints);
+                joints.sort_unstable();
+                joints.dedup();
+                let all = (true, joints, Vec::new());
+                let new = Self::of(members, (coupling, &cross), rigid, all);
+                return new.map(|new| *self = new).is_some();
+            }
+        }
+        self.made(self.assemble(members, (coupling, &cross), rigid, true))
+    }
+
+    /// The same without what the pushes add as the bodies turn (`Coupling::bending`), the one part
+    /// that is often not positive.
+    pub(super) fn unbent(
         &mut self,
         members: &[Member<'_>],
         coupling: &dyn Coupling,
         rigid: &[Option<Block>],
     ) -> bool {
-        let Some(now) = self.assemble(members, coupling, rigid) else {
-            return false;
-        };
-        self.now = now;
-        true
+        let cross = coupling.rigid_coupling();
+        self.made(self.assemble(members, (coupling, &cross), rigid, false))
+    }
+
+    fn made(&mut self, now: Option<Blocks>) -> bool {
+        now.map(|now| self.now = now).is_some()
     }
 
     /// Whether group member `m` is solved here.
@@ -177,56 +227,81 @@ impl Coupled {
     }
 
     /// Applies the Schur solve to `all` (structures already preconditioned with `A_s⁻¹·r_s`).
-    pub(super) fn solve(&self, all: &mut [DVec3], residuals: &[[f64; 6]], offsets: &[usize]) {
-        let nj = 6 * self.joints.len();
-        // (Each member's blocks: its nodes' moves, then their turns.)
-        let turns = |j: usize| self.columns[j][0][0].len() / 2;
-        let mut rhs: Vec<f64> = Vec::with_capacity(nj + 6 * self.rigid.len());
-        for (j, &(s, node)) in self.joints.iter().enumerate() {
-            let (y, t) = (all[offsets[s] + node], all[offsets[s] + turns(j) + node]);
-            rhs.extend([y.x, y.y, y.z, t.x, t.y, t.z]);
+    pub(super) fn solve(
+        &self,
+        members: &mut [Member<'_>],
+        all: &mut [DVec3],
+        residuals: &[[f64; 6]],
+        offsets: &[usize],
+    ) {
+        let mut x = residuals.to_vec();
+        // The structures' own answers at the joints, as the pushes that make them there.
+        let mut moved: Vec<[f64; 6]> = Vec::with_capacity(self.joints.len());
+        for &(s, node) in &self.joints {
+            let at = offsets[s] + node;
+            let (y, t) = (all[at], all[at + members[s].0.node_count()]);
+            moved.push([y.x, y.y, y.z, t.x, t.y, t.z]);
         }
-        rhs.extend(residuals.iter().flatten());
-        let x = substitute(&self.now.lu, &self.now.pivots, rhs);
-        let mut w = vec![[0.0; 6]; self.joints.len()];
-        for (j, first, block) in &self.now.blocks {
-            for (w, row) in w[*j].iter_mut().zip(block) {
-                *w += row
-                    .iter()
-                    .zip(&x[*first..])
-                    .map(|(b, x)| b * x)
-                    .sum::<f64>();
+        x.extend(self.against(&moved));
+        self.now.solve(&mut x);
+        // What pushes the joints on from there to where the solve has them.
+        for (from, to) in moved.iter_mut().zip(&x[self.rigid.len()..]) {
+            from.iter_mut().zip(to).for_each(|(from, to)| *from -= to);
+        }
+        let w = self.against(&moved);
+        // Each structure less its answer to these pushes on its joints.
+        for (m, (s, v)) in members.iter_mut().enumerate() {
+            if self.joints.iter().all(|j| j.0 != m) {
+                continue;
+            }
+            let n = s.node_count();
+            let mut push = vec![DVec3::ZERO; 2 * n];
+            for (&(_, node), w) in self.joints.iter().zip(&w).filter(|(j, _)| j.0 == m) {
+                push[node] = DVec3::new(w[0], w[1], w[2]);
+                push[n + node] = DVec3::new(w[3], w[4], w[5]);
+            }
+            v.precondition(s, &mut push, None);
+            for (a, p) in all[offsets[m]..].iter_mut().zip(&push) {
+                *a -= *p;
             }
         }
-        for (j, &(s, _)) in self.joints.iter().enumerate() {
-            for (column, weight) in self.columns[j].iter().flatten().zip(w[j]) {
-                if weight == 0.0 {
-                    continue;
-                }
-                let part = &mut all[offsets[s]..offsets[s] + column.len()];
-                for (a, c) in part.iter_mut().zip(column) {
-                    *a -= *c * weight;
-                }
+        for (&m, x) in self.rigid.iter().zip(&x) {
+            all[offsets[m]] = DVec3::new(x[0], x[1], x[2]);
+            all[offsets[m] + 1] = DVec3::new(x[3], x[4], x[5]);
+        }
+    }
+
+    /// What the structures set against their joints moved by `moved`.
+    fn against(&self, moved: &[[f64; 6]]) -> Vec<[f64; 6]> {
+        let mut push = vec![[0.0; 6]; moved.len()];
+        let mut add = |to: usize, y: [f64; 6]| {
+            push[to].iter_mut().zip(y).for_each(|(x, y)| *x += y);
+        };
+        for (a, b, block) in &self.stiff {
+            add(*a, times(block, &moved[*b]));
+            if a != b {
+                add(*b, times(&turned(block), &moved[*a]));
             }
         }
-        for (b, &m) in self.rigid.iter().enumerate() {
-            let k = nj + 6 * b;
-            all[offsets[m]] = DVec3::new(x[k], x[k + 1], x[k + 2]);
-            all[offsets[m] + 1] = DVec3::new(x[k + 3], x[k + 4], x[k + 5]);
-        }
+        push
     }
 
     /// The blocks D and C and the bodies' own, put together and factored.
     fn assemble(
         &self,
         members: &[Member<'_>],
-        coupling: &dyn Coupling,
+        (coupling, cross): (&dyn Coupling, &[NodeCoupling]),
         rigid: &[Option<Block>],
-    ) -> Option<Assembled> {
+        bent: bool,
+    ) -> Option<Blocks> {
         let b2 = members[0].1.work.beta * members[0].1.work.beta;
-        let nj = 6 * self.joints.len();
-        let joint = |n: (usize, usize)| self.joints.binary_search(&n).ok();
-        let body = |m: usize| self.rigid.binary_search(&m).ok();
+        let bodies = self.rigid.len();
+        // The bodies first, then the joints.
+        let at = |n: (usize, usize)| match self.joints.binary_search(&n) {
+            Ok(j) => Some(bodies + j),
+            Err(_) if n.1 == 0 => self.rigid.binary_search(&n.0).ok(),
+            Err(_) => None,
+        };
         // (Fixed axes neither push nor are pushed.)
         let scaled = |(ma, na): (usize, usize), (mb, nb): (usize, usize), b: &Block| -> Block {
             std::array::from_fn(|i| {
@@ -234,39 +309,38 @@ impl Coupled {
                 std::array::from_fn(|k| b[i][k] * row * free(members, mb, nb, k))
             })
         };
-        let mut blocks: Vec<(usize, usize, Block)> = Vec::new();
-        let mut between: Vec<(usize, usize, Block)> = Vec::new();
+        let mut all = Blocks::new(bodies + self.joints.len());
+        for (r, &m) in self.rigid.iter().enumerate() {
+            all.add(r, r, &rigid[m].expect("rigid"));
+        }
+        for (i, j, b) in &self.stiff {
+            all.add(bodies + i, bodies + j, b);
+        }
+        for (i, held) in self.held(members).iter().enumerate() {
+            all.add(bodies + i, bodies + i, held);
+        }
+        // (Given for both orders of two joints.)
         for (a, b, m6) in &coupling.structure_stiffness(&self.joints) {
-            if let (Some(i), Some(j)) = (joint(*a), joint(*b)) {
-                into(&mut blocks, i, 6 * j, &scaled(*a, *b, m6));
-            }
-        }
-        for (i, held) in self.held(members).into_iter().enumerate() {
-            into(&mut blocks, i, 6 * i, &held);
-        }
-        for (a, b, m6) in &coupling.rigid_coupling() {
-            let structure = |m: usize| rigid[m].is_none() && !members[m].0.elements.is_empty();
-            if structure(a.0) && b.1 == 0 {
-                if let (Some(j), Some(r)) = (joint(*a), body(b.0)) {
-                    into(&mut blocks, j, nj + 6 * r, &scaled(*a, *b, m6));
-                }
-            } else if structure(b.0) && a.1 == 0 {
-                if let (Some(j), Some(r)) = (joint(*b), body(a.0)) {
-                    let t = std::array::from_fn(|i| std::array::from_fn(|j| m6[j][i]));
-                    into(&mut blocks, j, nj + 6 * r, &scaled(*b, *a, &t));
-                }
-            } else if self.all_rigid
-                && a.0 != b.0
-                && a.1 == 0
-                && b.1 == 0
-                && let (Some(i), Some(j)) = (body(a.0), body(b.0))
+            if let (Some(i), Some(j)) = (at(*a), at(*b))
+                && j <= i
             {
-                between.push((i, j, scaled(*a, *b, m6)));
+                all.add(i, j, &scaled(*a, *b, m6));
             }
         }
-        let matrix = self.dense(&blocks, rigid, &between);
-        let (lu, pivots) = factor(matrix, nj + 6 * self.rigid.len())?;
-        Some(Assembled { blocks, lu, pivots })
+        for (a, b, m6) in cross {
+            if let (Some(i), Some(j)) = (at(*a), at(*b))
+                && i != j
+                && (self.all_rigid || i.max(j) >= bodies)
+            {
+                all.add(i, j, &scaled(*a, *b, m6));
+            }
+        }
+        for (a, b, m6) in coupling.bending().iter().filter(|_| bent) {
+            if let (Some(i), Some(j)) = (at(*a), at(*b)) {
+                all.add(i, j, &scaled(*a, *b, m6));
+            }
+        }
+        all.factor().then_some(all)
     }
 
     /// Less what each joint's node holds of contacts in its structure's own factor already, as
@@ -282,8 +356,9 @@ impl Coupled {
                 };
                 // (Air and water are in the factor alone: they stay.)
                 let then = at(&v.contact_blocks) - at(&v.air_blocks);
+                let beta = v.beta_for(v.factor_scheme);
                 let (turn, p) = (v.turns[node], DMat3::from_diagonal(st.block_mask(block)));
-                let then = p * (turn * then * turn.transpose()) * p * (v.beta() * v.beta());
+                let then = p * (turn * then * turn.transpose()) * p * (beta * beta);
                 for (r, c) in (0..3).flat_map(|r| (0..3).map(move |c| (r, c))) {
                     m6[3 * half + r][3 * half + c] = -then.col(c)[r];
                 }
@@ -291,49 +366,6 @@ impl Coupled {
             m6
         };
         self.joints.iter().map(less).collect()
-    }
-
-    /// `[I + G·D, G·C; Cᵀ, A_r]`, row major.
-    fn dense(
-        &self,
-        blocks: &[(usize, usize, Block)],
-        rigid: &[Option<Block>],
-        between: &[(usize, usize, Block)],
-    ) -> Vec<f64> {
-        let nj = 6 * self.joints.len();
-        let size = nj + 6 * self.rigid.len();
-        let mut m = vec![0.0; size * size];
-        for row in 0..nj {
-            let (g, m) = (&self.g[row * nj..][..nj], &mut m[row * size..][..size]);
-            m[row] += 1.0;
-            for (joint, first, block) in blocks {
-                for (g, b) in g[6 * joint..].iter().zip(block) {
-                    if *g != 0.0 {
-                        for (x, b) in m[*first..].iter_mut().zip(b) {
-                            *x += g * b;
-                        }
-                    }
-                }
-            }
-        }
-        let mut add = |row: usize, column: usize, block: &Block, turned: bool| {
-            for (i, k) in (0..6).flat_map(|i| (0..6).map(move |k| (i, k))) {
-                let (r, c) = if turned { (k, i) } else { (i, k) };
-                m[(row + r) * size + column + c] += block[i][k];
-            }
-        };
-        for (joint, first, block) in blocks.iter().filter(|b| b.1 >= nj) {
-            add(*first, 6 * joint, block, true);
-        }
-        for (b, &r) in self.rigid.iter().enumerate() {
-            let own = rigid[r].as_ref().expect("rigid");
-            add(nj + 6 * b, nj + 6 * b, own, false);
-        }
-        for (a, b, block) in between {
-            add(nj + 6 * a, nj + 6 * b, block, false);
-            add(nj + 6 * b, nj + 6 * a, block, true);
-        }
-        m
     }
 }
 

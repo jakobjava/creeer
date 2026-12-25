@@ -56,7 +56,7 @@ impl ImplicitSolver {
     fn rebuild(&mut self, s: &Structure, h: f64, dt: f64, then: &Velocities) {
         self.h = h;
         self.work.beta = self.beta();
-        self.refactor(s);
+        self.refactor_later(s);
         for i in 0..s.node_count() {
             let (mut a, mut alpha) = (self.acceleration[i], self.angular_acceleration[i]);
             // (A member split in the substeps has a node more: its acceleration as it is.)
@@ -176,6 +176,32 @@ mod tests {
         solver.set_time_step(&s, DT / 2.0);
         assert!((solver.previous_x[4] - s.position[4]).length() < 1e-12);
         assert!(solver.previous_v[4].length() < 1e-12);
+    }
+
+    /// The matrix left for later is the one made at once, bit for bit, wherever the bar has gone
+    /// meanwhile, and making it leaves the bar where it is.
+    #[test]
+    fn a_matrix_made_later_is_the_same() {
+        let mut s = cantilever(1.0, 4, Section::round_tube(0.05, 0.003), STEEL_S235);
+        s.position[3] += DVec3::Y * 0.01;
+        let mut later = ImplicitSolver::new(&s, Scheme::Bdf2, DT, 1);
+        later.set_time_step(&s, DT / 2.0);
+        let mut at_once = later.clone();
+        at_once.refactor_due(&mut s);
+        s.position[4] += DVec3::Y * 0.02;
+        s.orientation[2] = DQuat::from_xyzw(0.6, 0.0, 0.0, 0.8);
+        let there = (s.position.clone(), s.orientation.clone());
+        later.refactor_due(&mut s);
+        assert_eq!((s.position.clone(), s.orientation.clone()), there);
+        for solver in [&mut later, &mut at_once] {
+            solver.update_turns(&s);
+            solver.solve_units([4, 9].into_iter());
+        }
+        assert_eq!(
+            later.response(&[2, 4, 9], 4),
+            at_once.response(&[2, 4, 9], 4)
+        );
+        assert_eq!(later.factor_position, at_once.factor_position);
     }
 
     /// Back in whole steps, a joint that quivered in the last substep has moved no further than it

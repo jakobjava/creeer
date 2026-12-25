@@ -17,6 +17,7 @@ mod crush_tests;
 mod detect;
 #[cfg(test)]
 mod detect_cull_tests;
+mod detect_seen;
 pub mod frame;
 mod friction;
 #[cfg(test)]
@@ -245,12 +246,13 @@ impl World {
         // Contacts between an awake and a sleeping body wake the sleeper, which may touch
         // further sleepers: detect until nothing new wakes (a hit at the top of a sleeping
         // stack wakes the whole stack).
+        let mut before = None;
         let found = loop {
             // Bodies joined to awake ones wake with them (one group).
             let mut woke = self.wake_joined();
             woke |= self.wake_strutted();
-            let found = self.detect();
-            for (a, _, b, _) in &found {
+            let (seen, _) = self.detect(before.as_ref());
+            for (a, _, b, _) in seen.contacts() {
                 if let Some((b, _)) = b {
                     let (a, b) = (*a, *b);
                     if self.bodies[a].sleep.asleep != self.bodies[b].sleep.asleep {
@@ -261,8 +263,9 @@ impl World {
                 }
             }
             if !woke {
-                break found;
+                break seen.into_contacts();
             }
+            before = Some(seen);
         };
         timer.stop(Slot::Detect);
         found

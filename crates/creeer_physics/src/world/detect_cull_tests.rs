@@ -110,6 +110,7 @@ fn detect_exhaustive(world: &World) -> Vec<Found> {
             items.push(Item {
                 body: b,
                 node,
+                nth: 0,
                 shape: shape.clone(),
                 bounds,
                 pose,

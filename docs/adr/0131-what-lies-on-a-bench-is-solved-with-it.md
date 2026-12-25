@@ -50,4 +50,4 @@ All against the last row above (rounds in the 150 ticks after sawing: 902).
 
 ## Left open
 
-**The end cut off, landing against the bench's leg**, joins the whole bench's group and rattles for half a second: about twenty steps over 5 ms, one of 17. That one is solved four times: it turns more than its steps allow and is done again in shorter ones. Its test is there, ignored (`tick_budget_an_end_cut_off_falls_beside_the_bench`). To try: tell the turn during the first solve, not after it.
+**Closed by ADR-0135**: 4 ms. As it was then: **The end cut off, landing against the bench's leg**, joins the whole bench's group and rattles for half a second: about twenty steps over 5 ms, one of 17. That one is solved four times: it turns more than its steps allow and is done again in shorter ones. Its test is there, ignored (`tick_budget_an_end_cut_off_falls_beside_the_bench`). To try: tell the turn during the first solve, not after it.

@@ -9,6 +9,8 @@
 use super::Structure;
 use super::booked::{Start, acting, give, unbooked_work};
 pub use super::coupling::{Coupling, MemberState, NoCoupling, NodeCoupling, StepInfo};
+use super::draft;
+use super::guard::{ENERGY_SLACK, group_energy};
 use super::minimise::minimise;
 use super::owed;
 use super::solver::{ImplicitSolver, Scheme, Timings};
@@ -36,41 +38,6 @@ pub(super) fn trial_states<'a>(members: &'a [Member<'_>]) -> Vec<MemberState<'a>
             orientation: &v.work.trial_q,
         })
         .collect()
-}
-
-/// Energy may rise by this fraction of the energy in motion before the guard rejects a step
-/// (rounding, Newmark's bounded energy oscillation, and its second-order error in fields that
-/// vary in space): the kinetic and elastic energy before or after the step, whichever is
-/// larger, but of the contacts' and struts' energy (found or set anew each step) only what it
-/// changed by in the step (`step_group_with`).
-const ENERGY_SLACK: f64 = 1.0e-3;
-
-/// Total energy (kinetic, elastic, potential of gravity and loads, coupling), its kinetic +
-/// elastic part less the coupling's energy held under weight (`Coupling::elastic_and_held`),
-/// and that. Member elastic energies come
-/// from the last minimisation when it has `just_minimised` the members, or when the state
-/// is unchanged since (checked bit for bit). Right after a minimisation only its value is right: the step's plastic flow is not
-/// yet permanent, and the members' own elastic energy would count it as stored.
-fn group_energy(
-    members: &[Member<'_>],
-    coupling: &dyn Coupling,
-    just_minimised: bool,
-) -> (f64, f64, f64) {
-    let mut total = (0.0, 0.0);
-    for (s, v) in members {
-        let unchanged =
-            just_minimised || (s.position == v.snapshot.end_x && s.orientation == v.snapshot.end_q);
-        let elastic = if unchanged {
-            v.work.current_elastic
-        } else {
-            s.elastic_energy()
-        };
-        let (kinetic, potential) = s.node_energy();
-        total.0 += kinetic + elastic + potential;
-        total.1 += kinetic + elastic;
-    }
-    let (coupled, held) = coupling.elastic_and_held(&states(members));
-    (total.0 + coupled, total.1 + coupled - held, held)
 }
 
 /// Advances every member by one step of its solver, solving them jointly with `coupling`.
@@ -166,10 +133,21 @@ pub fn step_group_with(
                 }
             };
             members[0].1.timings.guard += t.elapsed();
-            let mut converged = substep(members, coupling, scheme);
+            // After a substep by `scheme`: the energy, that in motion, and that held.
+            let ended = |members: &[Member<'_>], coupling: &dyn Coupling, scheme| {
+                let (energy, active, held) = group_energy(members, coupling, true);
+                let energy = net(members, energy, scheme, coupling.driven_work());
+                (energy, active, held)
+            };
+            let mut refused = if owed > 0.0 {
+                None
+            } else {
+                draft::refused(members, coupling, scheme, (before, active, held), &ended)
+            };
+            let mut converged = refused.is_none() && substep(members, coupling, scheme, false);
             let t = Instant::now();
-            let (after, active_after, held_after) = group_energy(members, coupling, true);
-            let after = net(members, after, scheme, coupling.driven_work());
+            let (after, active_after, held_after) =
+                (refused.as_ref()).map_or_else(|| ended(members, coupling, scheme), |r| r.energies);
             members[0].1.timings.guard += t.elapsed();
             // The slack scales with the energy in motion before or after the step, whichever
             // is larger: a body starting from rest in a varying field (planet gravity) makes
@@ -203,7 +181,7 @@ pub fn step_group_with(
                 if owed > 0.0 {
                     owed::remove_gained(members, &starts, excess);
                 } else {
-                    remove_kinetic(members, excess);
+                    owed::remove_kinetic(members, excess);
                 }
             };
             let (mut after, mut removed) = (after, false);
@@ -218,11 +196,13 @@ pub fn step_group_with(
                     Scheme::BackwardEuler => &[],
                 };
                 for &fallback in fallbacks {
-                    for (s, v) in members.iter_mut() {
-                        v.restore(s);
-                        v.fallbacks += 1;
-                    }
-                    converged = substep(members, coupling, fallback);
+                    (members.iter_mut()).for_each(|(_, v)| v.fallbacks += 1);
+                    converged = if let Some(done) = refused.take() {
+                        done.converged
+                    } else {
+                        (members.iter_mut()).for_each(|(s, v)| v.restore(s));
+                        substep(members, coupling, fallback, false)
+                    };
                     used = fallback;
                     final_owed = owed_now(members, coupling);
                     target = before - owed + final_owed;
@@ -264,7 +244,7 @@ pub fn step_group_with(
             // 233 GJ in their contacts and threw them apart at kilometres a second (G2.11).
             solved = converged;
         } else {
-            solved = substep(members, coupling, scheme);
+            solved = substep(members, coupling, scheme, false);
         }
         if !solved {
             coupling.owe_all();
@@ -325,9 +305,15 @@ pub fn step_group_with(
     }
 }
 
-fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Scheme) -> bool {
+/// One substep by `scheme`; `draft`: only until the search is near its end (`draft.rs`).
+pub(super) fn substep(
+    members: &mut [Member<'_>],
+    coupling: &mut dyn Coupling,
+    scheme: Scheme,
+    draft: bool,
+) -> bool {
     let t = Instant::now();
-    let start: Vec<(Vec<DVec3>, Vec<DQuat>)> = members
+    let mut start: Vec<(Vec<DVec3>, Vec<DQuat>)> = members
         .iter()
         .map(|(s, _)| (s.position.clone(), s.orientation.clone()))
         .collect();
@@ -371,26 +357,14 @@ fn substep(members: &mut [Member<'_>], coupling: &mut dyn Coupling, scheme: Sche
     });
     members[0].1.timings.predict += t.elapsed();
     members[0].1.stalled = false;
-    super::start::lower(members, coupling, &start);
-    let converged = minimise(members, coupling);
+    let converged = super::local::near(members, coupling, &mut start, |m, c, start| {
+        super::start::lower(m, c, start);
+        minimise(m, c, scheme, draft)
+    });
     for (s, v) in members.iter_mut() {
         v.unconverged |= !converged;
         v.finish_substep(s);
     }
     coupling.project(members);
     converged
-}
-
-/// Scales all velocities of the group so that its kinetic energy drops by `excess`.
-pub(super) fn remove_kinetic(members: &mut [Member<'_>], excess: f64) {
-    let kinetic: f64 = members.iter().map(|(s, _)| s.node_energy().0).sum();
-    if kinetic <= 0.0 {
-        return;
-    }
-    let factor = ((kinetic - excess).max(0.0) / kinetic).sqrt();
-    for (s, _) in members.iter_mut() {
-        for v in s.velocity.iter_mut().chain(s.angular_velocity.iter_mut()) {
-            *v *= factor;
-        }
-    }
 }

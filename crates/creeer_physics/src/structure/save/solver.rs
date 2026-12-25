@@ -17,9 +17,33 @@ fn scheme_tag(scheme: Scheme) -> u8 {
     }
 }
 
+/// The schemes of a solver's steps and of its matrix, as one tag: the first's alone where both are
+/// the same (as every save had it before a joint solve's matrix was the step's own, ADR-0135).
+fn schemes_tag(own: Scheme, matrix: Scheme) -> u8 {
+    if own == matrix {
+        scheme_tag(own)
+    } else {
+        3 + 3 * scheme_tag(own) + scheme_tag(matrix)
+    }
+}
+
+fn schemes(tag: u8) -> Option<(Scheme, Scheme)> {
+    let scheme = |tag: u8| match tag {
+        0 => Some(Scheme::BackwardEuler),
+        1 => Some(Scheme::Bdf2),
+        2 => Some(Scheme::Newmark),
+        _ => None,
+    };
+    if tag < 3 {
+        return scheme(tag).map(|own| (own, own));
+    }
+    let (own, matrix) = (scheme((tag - 3) / 3)?, scheme((tag - 3) % 3)?);
+    (own != matrix).then_some((own, matrix))
+}
+
 /// Writes what of a solver lasts from step to step: its settings and its history.
 pub(crate) fn write_solver(solver: &ImplicitSolver, w: &mut Writer) {
-    w.u8(scheme_tag(solver.scheme));
+    w.u8(schemes_tag(solver.scheme, solver.factor_scheme));
     w.put(&solver.substeps);
     w.f64(solver.h);
     w.put(&solver.max_iterations);
@@ -62,12 +86,7 @@ pub(crate) fn read_solver(
     structure: &Structure,
     r: &mut Reader<'_>,
 ) -> Result<ImplicitSolver, DecodeError> {
-    let scheme = match r.u8()? {
-        0 => Scheme::BackwardEuler,
-        1 => Scheme::Bdf2,
-        2 => Scheme::Newmark,
-        _ => return Err(r.error("unknown scheme")),
-    };
+    let (scheme, factor_scheme) = schemes(r.u8()?).ok_or_else(|| r.error("unknown scheme"))?;
     let substeps: u32 = r.get()?;
     let h = r.finite()?;
     if substeps == 0 || h <= 0.0 {
@@ -171,6 +190,7 @@ pub(crate) fn read_solver(
         }
     }
     solver.contact_blocks = blocks;
+    solver.factor_scheme = factor_scheme;
     // Before version 4 the last step's loads were not kept: taken as the loads now (as if
     // they had not changed in the step before the save).
     if r.version() >= 4 {
@@ -191,4 +211,20 @@ pub(crate) fn read_solver(
     solver.factor_broken = broken;
     solver.factorisations = factorisations;
     Ok(solver)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both schemes come back from their tag, and one that serves for both has the tag it had.
+    #[test]
+    fn the_schemes_of_steps_and_matrix_are_kept() {
+        let all = [Scheme::BackwardEuler, Scheme::Bdf2, Scheme::Newmark];
+        for (own, matrix) in all.into_iter().flat_map(|a| all.map(|b| (a, b))) {
+            assert_eq!(schemes(schemes_tag(own, matrix)), Some((own, matrix)));
+        }
+        assert_eq!(all.map(|s| schemes_tag(s, s)), [0, 1, 2]);
+        assert_eq!((schemes(3), schemes(12)), (None, None));
+    }
 }

@@ -53,6 +53,20 @@ pub(super) fn remove_gained(members: &mut [Member<'_>], starts: &Velocities, exc
         }
     }
     if c > target {
-        super::group::remove_kinetic(members, c - target);
+        remove_kinetic(members, c - target);
+    }
+}
+
+/// Scales all velocities of the group so that its kinetic energy drops by `excess`.
+pub(super) fn remove_kinetic(members: &mut [Member<'_>], excess: f64) {
+    let kinetic: f64 = members.iter().map(|(s, _)| s.node_energy().0).sum();
+    if kinetic <= 0.0 {
+        return;
+    }
+    let factor = ((kinetic - excess).max(0.0) / kinetic).sqrt();
+    for (s, _) in members.iter_mut() {
+        for v in s.velocity.iter_mut().chain(s.angular_velocity.iter_mut()) {
+            *v *= factor;
+        }
     }
 }

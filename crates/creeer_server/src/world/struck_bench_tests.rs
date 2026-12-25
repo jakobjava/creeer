@@ -110,10 +110,9 @@ fn a_bench_struck_hard_does_not_burst() {
     });
 }
 
-/// What the blows cost. The tick of the blow is over the budget (35 ms, 80 before): the board and
-/// the tools rattle on the bench, and 25 rounds of the solver do not end it (ADR-0133).
+/// What the blows cost: the board and the tools rattle on the bench in the tick of the blow (22 ms
+/// before ADR-0135, 80 before ADR-0133).
 #[test]
-#[ignore = "over budget: the tick of the blow (ADR-0133, left open)"]
 fn tick_budget_a_bench_struck_with_things_on_it() {
     let (mut w, ada, cog) = with_scribe();
     let mut steps = Vec::new();

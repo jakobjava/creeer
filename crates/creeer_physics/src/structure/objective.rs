@@ -63,7 +63,7 @@ impl Work {
             // Air drag: a dashpot on the new velocity (x − x̂)/β.
             // A planet's field enters through its potential, relative to x* like the rest.
             let field = s.planet.as_ref().map_or(0.0, |g| {
-                s.mass[i] * g.potential_difference(x[i], this.x_star[i])
+                s.mass[i] * g.potential_difference_from(this.origin, x[i], this.x_star[i])
             });
             0.5 * this.drag_rate[i] / this.beta * moved.length_squared()
                 + 0.5
@@ -155,10 +155,9 @@ impl Work {
             .for_each(|(block, out)| {
                 let i = block % n;
                 let mut r = if block < n {
-                    let field = s
-                        .planet
-                        .as_ref()
-                        .map_or(DVec3::ZERO, |g| g.acceleration(s.position[i]) * s.mass[i]);
+                    let field = s.planet.as_ref().map_or(DVec3::ZERO, |g| {
+                        g.acceleration(s.position[i] + this.origin) * s.mass[i]
+                    });
                     s.gravity * s.mass[i] + s.load[i] + this.coriolis[i] + field
                         - (s.position[i] - this.x_star[i]) * (s.mass[i] * inv_b2)
                         - (s.position[i] - this.x_hat[i]) * (this.drag_rate[i] / this.beta)

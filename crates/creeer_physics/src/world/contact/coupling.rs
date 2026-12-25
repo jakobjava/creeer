@@ -1,14 +1,23 @@
 //! The contacts as a coupling of the group's minimisation: setting up the step, their
 //! energy, its gradient, and the lagged normal forces of friction (see `mod.rs`).
 
-use super::{CONVERGED, Carried, Contacts, Law, Memo, STICK_DISTANCE, Side, point};
+use super::{CONVERGED, Carried, Contacts, Law, Memo, STICK_DISTANCE, Side, nodes, point};
 use crate::structure::group::{Coupling, MemberState, NodeCoupling, StepInfo};
 use creeer_math::glam::{DMat3, DVec3};
 
 impl Coupling for Contacts {
+    fn shift(&mut self, by: DVec3) {
+        self.shifted(by);
+    }
+
+    fn copy(&self) -> Option<Box<dyn Coupling>> {
+        Some(Box::new(self.clone()))
+    }
+
     fn begin(&mut self, info: &StepInfo<'_>) {
         self.joints.begin(info);
         self.kept.clear();
+        self.bent.clear();
         self.beta = info.beta;
         self.smoothing = STICK_DISTANCE;
         self.carried.clear();
@@ -63,6 +72,7 @@ impl Coupling for Contacts {
             let c = &mut self.list[i];
             c.arm_a = arm_a;
             c.arm_b = arm_b;
+            (c.push, c.rub) = ([arm_a, arm_b], arm_b);
             c.lever = c.normal;
             c.gap_hat = gaps_hat[i];
             c.tangent = None;
@@ -179,21 +189,26 @@ impl Coupling for Contacts {
                 dashpots[i] - forces[i]
             };
             let friction = slip * (c.friction * c.lambda * self.smooth(slip.length()).1);
-            // The normal force acts at the contact points; friction at the material points
-            // too (one force), or for spheres at the carried friction points.
-            let at_points = match self.carried(i) {
-                None => direction * d_gap + friction,
+            // The normal force acts at the contact points; friction at A's and at the point of B
+            // its slip is measured from (at B's contact point its torque was not its energy's
+            // slope, and the last rounds of a search went for a place that is no minimum,
+            // ADR-0135), or for spheres at the carried friction points.
+            let (on_a, on_b, held) = match self.carried(i) {
+                None => {
+                    let push = direction * d_gap;
+                    (push + friction, push, Some(friction))
+                }
                 Some([fa, fb]) => {
                     fa.add_gradient(states, friction, gradient);
                     fb.add_gradient(states, -friction, gradient);
-                    direction * d_gap
+                    (direction * d_gap, direction * d_gap, None)
                 }
             };
-            for (side, g, arm) in [(c.a, at_points, ra), (c.b, -at_points, rb)] {
+            let anchored = held.map(|f| (c.anchor, -f, point(c.anchor, states).1));
+            let sides = [Some((c.a, on_a, ra)), Some((c.b, -on_b, rb)), anchored];
+            for (side, g, arm) in sides.into_iter().flatten() {
                 if let Side::Node { member, node, .. } = side {
-                    let half = gradient[member].len() / 2;
-                    gradient[member][node] += g;
-                    gradient[member][half + node] += arm.cross(g);
+                    nodes::push(gradient, (member, node), g, arm);
                 }
             }
             // A normal turning with a body: the gap's slope by that body's turn (`turning.rs`).
@@ -214,12 +229,10 @@ impl Coupling for Contacts {
             if forces.iter().chain(damping).all(|&f| f == 0.0) {
                 continue;
             }
-            let half = gradient[member].len() / 2;
             let at = self.measured_points(p, states);
             for ((&force, &damped), &(_, direction, arm)) in forces.iter().zip(damping).zip(&at) {
                 let g = direction * (damped - force);
-                gradient[member][node] += g;
-                gradient[member][half + node] += arm.cross(g);
+                nodes::push(gradient, (member, node), g, arm);
             }
         }
     }
@@ -254,10 +267,12 @@ impl Coupling for Contacts {
         let geometry = self.geometry(states);
         let gaps = geometry.gaps();
         for i in 0..self.list.len() {
+            let push = self.push_arms(i, states, &geometry.at[i]);
             let (gap, slip) = (geometry.at[i].0, geometry.at[i].3);
             let at = geometry.at[i];
             let c = &mut self.list[i];
             (c.lever, c.arm_a, c.arm_b) = (at.2, at.4, at.5);
+            (c.push, c.rub) = (push, point(c.anchor, states).1);
             // Its normal stiffness while pressed, none apart: the step's anticipating stiffness
             // kept for a contact come apart made a sliding rock's matrix a hundred times too stiff
             // (and the pile took a third more iterations, F6).
@@ -291,7 +306,12 @@ impl Coupling for Contacts {
             .collect();
         self.pairs = faces;
         self.rigid = self.rigid_blocks();
+        self.bent = self.bent(states);
         true
+    }
+
+    fn bending(&self) -> &[NodeCoupling] {
+        &self.bent
     }
 
     fn rigid_coupling(&self) -> Vec<NodeCoupling> {

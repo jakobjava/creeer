@@ -44,8 +44,8 @@ impl Tidal {
 
     /// Φ(x) − Φ(y) of its tidal potential −μ·(1/|d − x| − d·x/|d|³) (J/kg), with the
     /// difference of the reciprocal distances written without cancellation.
-    fn potential_difference(&self, x: DVec3, y: DVec3) -> f64 {
-        let (dx, dy) = (self.at - x, self.at - y);
+    fn potential_difference(&self, origin: DVec3, x: DVec3, y: DVec3) -> f64 {
+        let (dx, dy) = (self.at - (x + origin), self.at - (y + origin));
         let (rx, ry) = (dx.length(), dy.length());
         let r0 = self.at.length();
         // 1/|d−x| − 1/|d−y| = (|d−y| − |d−x|)/(|d−x||d−y|), and
@@ -91,7 +91,7 @@ impl PlanetGravity {
         let tides: f64 = self
             .tidal
             .iter()
-            .map(|t| t.potential_difference(x, DVec3::ZERO))
+            .map(|t| t.potential_difference(DVec3::ZERO, x, DVec3::ZERO))
             .sum();
         newton - 0.5 * self.spin.cross(x).length_squared() - self.uniform.dot(x) + tides
     }
@@ -99,21 +99,28 @@ impl PlanetGravity {
     /// Φ(x) − Φ(y) (J/kg), without the cancellation of subtracting two potentials of
     /// 5 MJ/kg that differ by millijoules (one step of motion on a 500 km planet).
     pub fn potential_difference(&self, x: DVec3, y: DVec3) -> f64 {
+        self.potential_difference_from(DVec3::ZERO, x, y)
+    }
+
+    /// As [`Self::potential_difference`], of the places `origin` + `x` and `origin` + `y`: as exact
+    /// as `x` and `y` are, however far off `origin` lies.
+    pub fn potential_difference_from(&self, origin: DVec3, x: DVec3, y: DVec3) -> f64 {
+        let (far_x, far_y) = (x + origin, y + origin);
         let newton = if self.mu > 0.0 {
-            let (rx, ry) = (x.length(), y.length());
+            let (rx, ry) = (far_x.length(), far_y.length());
             // |y| − |x| = (y − x)·(y + x) / (|x| + |y|)
-            let dr = (y - x).dot(y + x) / (rx + ry);
+            let dr = (y - x).dot(far_y + far_x) / (rx + ry);
             -self.mu * dr / (rx * ry)
         } else {
             0.0
         };
         // |ω×x|² − |ω×y|² = (ω×(x − y))·(ω×(x + y))
-        let centrifugal = -0.5 * self.spin.cross(x - y).dot(self.spin.cross(x + y));
+        let centrifugal = -0.5 * self.spin.cross(x - y).dot(self.spin.cross(far_x + far_y));
         let uniform = -self.uniform.dot(x - y);
         let tides: f64 = self
             .tidal
             .iter()
-            .map(|t| t.potential_difference(x, y))
+            .map(|t| t.potential_difference(origin, x, y))
             .sum();
         newton + centrifugal + uniform + tides
     }

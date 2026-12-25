@@ -3,6 +3,11 @@
 use super::group::{Coupling, Member, states};
 use creeer_math::glam::{DQuat, DVec3};
 
+/// Whether a structure was struck, and no step solved to its end since.
+pub(super) fn struck(members: &[Member<'_>]) -> bool {
+    (members.iter()).any(|(s, v)| v.struck && !s.elements.is_empty())
+}
+
 /// After a blow, until a step is solved to its end (`ImplicitSolver::struck`), Newton starts where
 /// the step's objective is lower: at the prediction, where the members are, or where the step began
 /// (`start`). A blow gives one joint its speed as if nothing held it: a bench's, struck at 2.5 m/s,
@@ -14,10 +19,7 @@ pub(super) fn lower(
     coupling: &dyn Coupling,
     start: &[(Vec<DVec3>, Vec<DQuat>)],
 ) {
-    if !members
-        .iter()
-        .any(|(s, v)| v.struck && !s.elements.is_empty())
-    {
+    if !struck(members) {
         return;
     }
     let value = |members: &mut [Member<'_>]| {
