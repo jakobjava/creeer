@@ -1,6 +1,6 @@
 # ADR-0141: A walk on straight legs with loose arms, and a jump that is a stride
 
-- **Status:** Built, 2026-12-25. Not yet played by the user.
+- **Status:** Built, 2026-12-25. Approved by the user, 2026-12-25 ("nailed it!").
 - **Context:** the user, 2026-12-24: "robot like (for example how the arms swing when walking), unnatural and just unhuman", "the jump animation looks very bad and sprint jumping looks very weird"; 2026-12-25: "walking still feels robotic (especially the arms)".
 
 ## What was wrong

@@ -21,6 +21,8 @@ const OFF_WALL: f64 = 0.004;
 const FLOOR_UP: f64 = 0.3;
 /// How far apart the three rays that find a surface's normal are, sideways per metre.
 const SPREAD: f64 = 0.004;
+/// Normals farther apart than this (rad) are two surfaces', met at an edge.
+const EDGE: f64 = 0.2;
 /// How far before the eyes a thing being put down comes from (m), and how far apart the points
 /// of its underside are that may meet something on the way (m): closer than a bench's boards
 /// are wide; and for the last [`LOW`] of it, closer than a tool's handle lying there is thick
@@ -45,8 +47,11 @@ const TURNED: f64 = 1.05;
 const SQUARED: f64 = 0.17;
 /// A side it rests on firmly: its middle this share of its reach inside the side's edges.
 const FIRM: f64 = 0.15;
-/// An end of a long thing: a side farther off its middle than this share of its reach.
+/// An end of a long thing: a side farther off its middle than this share of its reach; or than this
+/// share, and so many times as far as its nearest side. (A knife's handle is the heavy end: it was
+/// stood on its butt; 2026-12-25.)
 const END: f64 = 0.75;
+const STANDS: (f64, f64) = (0.4, 2.5);
 
 /// The flat sides a part can rest on: each side's outward normal (its frame), whether it rests
 /// firmly there and whether it is an end; how far it reaches (m); and the planes of all its sides
@@ -65,9 +70,10 @@ impl Rests {
             return Self::default();
         };
         let reach = hull.bounding_radius();
-        let planes = (hull.faces().iter().enumerate())
+        let planes: Vec<(DVec3, f64)> = (hull.faces().iter().enumerate())
             .filter_map(|(f, face)| Some((face.normal, hull.ring(f).next()?.dot(face.normal))))
             .collect();
+        let least = planes.iter().fold(f64::MAX, |a, p| a.min(p.1));
         let sides = (hull.faces().iter().enumerate())
             .filter_map(|(f, face)| {
                 // The middle (the hull's origin) along the normal, inside each edge of the side.
@@ -79,7 +85,8 @@ impl Rests {
                         Some((-a).dot(face.normal.cross(edge)))
                     })
                     .fold(f64::MAX, f64::min);
-                let end = ring[0].dot(face.normal) > END * reach;
+                let far = ring[0].dot(face.normal);
+                let end = far > END * reach || (far > STANDS.0 * reach && far > STANDS.1 * least);
                 (inside > 0.0).then_some((face.normal, inside > FIRM * reach, end))
             })
             .collect();
@@ -107,6 +114,11 @@ impl Rests {
         (kept.iter())
             .map(|n| (DQuat::from_rotation_arc(turn * *n, -floor) * turn).normalize())
             .collect()
+    }
+
+    /// How far under its middle it reaches (m), turned `turn`.
+    pub fn hangs(&self, turn: DQuat, up: DVec3) -> f64 {
+        (self.underside(turn, up, CLOSE).iter()).fold(0.0, |low, p| f64::max(low, -p.dot(up)))
     }
 
     /// Points on its underside, turned `turn`, off its middle, `apart` or a little farther
@@ -200,7 +212,17 @@ impl Connection {
             return None;
         }
         let normal = self.normal_there(eye, way, at.point, load).unwrap_or(up);
-        if normal.dot(up) >= FLOOR_UP {
+        // (A gap it does not fit into, between a bench's boards say, is no wall it lies at the foot
+        // of: it lies over it. A board was laid 28 cm beside where it was aimed; 2026-12-25.)
+        let fits = || {
+            let out = normal.reject_from(up).normalize_or(-way);
+            let turn = sides.flat(turn, up, meant);
+            let deep = support(&corners, turn, -out) + support(&corners, turn, out);
+            meets(at.point + out * OFF_WALL, out, deep).is_none()
+        };
+        let floor = normal.dot(up) >= FLOOR_UP;
+        if floor || !fits() {
+            let normal = if floor { normal } else { up };
             let turn = sides.flat(turn, normal, meant);
             let below = support(&corners, turn, -normal) + ABOVE;
             let to = at.point + normal * below;
@@ -251,7 +273,9 @@ impl Connection {
     }
 
     /// The outward normal of the surface met at `point` by the ray from `eye` along `way`,
-    /// from two rays beside it that meet the same surface (none: an edge, or too far aslant).
+    /// from two rays beside it that meet the same surface (none: an edge, or too far aslant). At
+    /// an edge, where the rays to its other sides tell otherwise, straight up if either surface
+    /// there is a floor: rays that meet both tell of a slope that is not there. (A thing aimed at the rim of a bench's board was stood aslant 20 cm over it.)
     fn normal_there(
         &self,
         eye: DVec3,
@@ -267,16 +291,52 @@ impl Connection {
                 .point;
             ((p - point).length() < 0.1).then_some(p - point)
         };
-        let n = beside(side)?
-            .cross(beside(way.cross(side))?)
-            .try_normalize()?;
-        Some(if n.dot(way) > 0.0 { -n } else { n })
+        let of = |a: f64, b: f64| {
+            let n = beside(side * a)?
+                .cross(beside(way.cross(side) * b)?)
+                .try_normalize()?;
+            Some(if n.dot(way) > 0.0 { -n } else { n })
+        };
+        let (n, other) = (of(1.0, 1.0), of(-1.0, -1.0));
+        if let (Some(n), Some(other)) = (n, other)
+            && n.angle_between(other) < EDGE
+        {
+            return Some(n);
+        }
+        let up = point.normalize();
+        let mut met = [n, other, of(1.0, -1.0), of(-1.0, 1.0)]
+            .into_iter()
+            .flatten();
+        let rim = met.clone().any(|n| n.dot(up) >= FLOOR_UP);
+        if rim { Some(up) } else { met.next() }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A knife lies, however it is turned: its heavy handle's butt is no side to lie on.
+    #[test]
+    fn a_thing_heavy_at_one_end_is_not_stood_on_it() {
+        let corners: Vec<DVec3> = [(-0.05, 0.014), (0.06, 0.012), (0.17, 0.002)]
+            .iter()
+            .flat_map(|(x, r)| {
+                (0..8).map(move |k| {
+                    let a = std::f64::consts::TAU * f64::from(k) / 8.0;
+                    let round = DVec3::new(0.0, creeer_math::det::cos(a), creeer_math::det::sin(a));
+                    DVec3::X * *x + round * *r
+                })
+            })
+            .collect();
+        let ways = Rests::of(&corners).lying(DQuat::IDENTITY, DVec3::Y);
+        assert!(!ways.is_empty());
+        for turn in ways {
+            assert!(Rests::of(&corners).hangs(turn, DVec3::Y) < 0.03);
+            let along = (turn * DVec3::X).y;
+            assert!(along.abs() < 0.2, "stands: {along}");
+        }
+    }
 
     /// A brick held 40 degrees over is set on its flat; a post leant 25 degrees is left leaning,
     /// one 5 degrees off upright is stood square.

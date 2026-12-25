@@ -65,6 +65,9 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// If it is being put down: whether it is aimed yet, G held, and whether no arm turns it
+    /// farther round.
+    pub placing: Option<(bool, bool)>,
     /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
     /// is on is wood to lay it on.
     pub blade: bool,
@@ -121,6 +124,18 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
+    if let Some((aiming, stuck)) = seen.placing {
+        // (Nothing else is told of what it is put on: it is not worked on now.)
+        if stuck {
+            out.state
+                .push("your arm turns it no farther: walk round".to_owned());
+        }
+        if aiming {
+            out.hands.push(prompt(Action::Take, "Let go: put it down"));
+            out.hands.push(prompt(Action::Slide, "Turn it round"));
+        }
+        return out;
+    }
     // (The kinematic placement prompts are gone with the placement carry: what the
     // hands hold is steered, and laid down by letting go — below.)
     if seen
@@ -140,7 +155,7 @@ pub fn prompts(seen: &Seen) -> Prompts {
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
         if seen.tool {
             if seen.blade {
-                add(Action::Take, "Put down");
+                add(Action::Take, "Put down (hold: aim and turn it)");
             } else {
                 add(Action::Take, "Focus / leave work surface");
                 add(Action::ToolAway, "Put down");
@@ -154,7 +169,10 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Brace, "Unbrace (move again)");
             add(Action::Take, "Put down");
         } else {
-            add(Action::Take, "Put down where you aim (hold: keep aiming)");
+            add(
+                Action::Take,
+                "Put down where you aim (hold: aim and turn it)",
+            );
         }
         if seen.holding && !seen.braced {
             add(Action::Slide, "Hold out / draw in");

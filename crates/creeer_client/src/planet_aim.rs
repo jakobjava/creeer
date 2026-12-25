@@ -295,7 +295,7 @@ impl PlanetView {
         if self.carrying() {
             // (Seated in a staked outline, it is let go there.)
             if self.draft.engaged.is_none()
-                && (self.holding).begin_placing(camera, &self.session.connection)
+                && (self.holding).begin_placing_load(camera, &self.session.connection)
             {
                 return;
             }

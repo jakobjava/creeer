@@ -1,6 +1,6 @@
 # ADR-0140: A tool is taken up by the hand that has gone to it
 
-- **Status:** Built, 2026-12-25. Not yet played by the user.
+- **Status:** Built, 2026-12-25. Approved by the user, 2026-12-25 ("nailed it!").
 - **Context:** the user, after putting down (ADR-0139): "picking up does not have an animation, can we just use a similar system to putting down (i guess jus in reverse)".
 
 ## What was wrong

@@ -53,6 +53,22 @@ impl Laying {
         self.whole(spot, flat, up).0
     }
 
+    /// When (s) it comes to be only `above` over its place (m), on its way down.
+    pub fn hovers(&self, (spot, flat): (DVec3, DQuat), up: DVec3, above: f64) -> f64 {
+        let (whole, high, _) = self.whole(spot, flat, up);
+        let part = 1.0 - above / (high - spot.dot(up)).max(above);
+        let (mut lo, mut hi) = SETS;
+        for _ in 0..16 {
+            let mid = 0.5 * (lo + hi);
+            if along(mid, SETS) < part {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo * whole
+    }
+
     /// How long it takes (s), how high its middle goes, and from where to where the hand goes on
     /// the level (m).
     fn whole(&self, spot: DVec3, flat: DQuat, up: DVec3) -> (f64, f64, [DVec3; 2]) {
@@ -118,5 +134,14 @@ mod tests {
             laying.time += 0.01;
         }
         assert!((was - spot).length() < 0.02 && laying.time < 1.8);
+        // Held on its way while it is aimed: just over its place, wherever that is.
+        for spot in [spot, spot + DVec3::new(-0.3, 0.2, -0.1)] {
+            laying.time = laying.hovers((spot, DQuat::IDENTITY), up, 0.03);
+            let (at, turn, _) = laying.now(spot, DQuat::IDENTITY, up);
+            let off = at - spot;
+            assert!((off.y - 0.03).abs() < 0.002, "{off}");
+            assert!(off.reject_from(up).length() < 0.01, "{off}");
+            assert!(turn.angle_between(DQuat::IDENTITY) < 0.05, "{turn}");
+        }
     }
 }

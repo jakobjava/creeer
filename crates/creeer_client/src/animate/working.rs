@@ -7,7 +7,7 @@ use super::hands::Hold;
 use super::holding::blend_arm;
 use super::resting::{Resting, led};
 use super::skeleton::{BACK, then};
-use super::trunk::{bent_after, leant, shoulder_back};
+use super::trunk::{bent_after, leant, shoulder_back, twisted};
 use super::wrist::within_range;
 use super::{Animator, State};
 use creeer_math::glam::{DQuat, DVec3};
@@ -56,6 +56,8 @@ pub struct Work {
     pub slant: bool,
     /// How far round the handle the hand has it, from the tool's own way (rad).
     pub round: f64,
+    /// How far the trunk turns with it by when it lies there (rad about up).
+    pub twist: f64,
     /// Where the grip is going, and how far the body has gone with it (0 to 1).
     pub bound: Option<(Frame64, f64)>,
     /// While the hand is on its way to it from hanging: how far (0 to 1, of the time).
@@ -78,6 +80,8 @@ pub(super) struct Working {
     /// How the hand had it, carried, in the trunk; and how the tool is turned in it by now.
     carried: Option<DQuat>,
     turned: Option<DQuat>,
+    /// How far on its way it was; so much less, it goes another way.
+    gone: f64,
     brought: Option<DVec3>,
     eased: DVec3,
     /// How the trunk is bent after it (about the hips).
@@ -92,6 +96,9 @@ pub(super) struct Working {
     best: f64,
     tried: i32,
 }
+
+/// See [`Working::gone`].
+const AGAIN: f64 = 0.5;
 
 impl Work {
     /// How the right hand holds the handle.
@@ -190,8 +197,17 @@ impl State {
             // staying in the fist. (Turned as its body hung, off the fist, the wrist was wrung
             // half round to it at the hip; the user, 2026-12-24: "twists his hand".)
             let hand = bones[5].rotation * rest.rotation;
-            let from = *(w.carried).get_or_insert(bones[1].rotation.inverse() * hand);
             let roll = DQuat::from_rotation_y(work.round);
+            // (Swung round to lie another way, it goes on from how the hand has it.)
+            let hand = match w.turned.filter(|_| gone < w.gone - AGAIN) {
+                Some(turned) => {
+                    w.carried = None;
+                    turned * roll
+                }
+                None => hand,
+            };
+            w.gone = gone;
+            let from = *(w.carried).get_or_insert(bones[1].rotation.inverse() * hand);
             let to = there.rotation.slerp(work.grip.rotation, gone) * roll;
             ((bones[1].rotation * from).slerp(to, gone) * roll.inverse()).normalize()
         });
@@ -210,10 +226,17 @@ impl State {
                 forward,
             };
             let swivel = w.bent.map_or(0.0, |b| b.swivel);
-            let mut to = bent_after(&at, hips, swivel).rotation;
+            let turned = |share: f64| twisted(work.twist * share, (hips, up));
+            let bent = |held: Frame64, share: f64| {
+                let twist = turned(share);
+                let torso = &then(&twist, &bones[1]);
+                let at = Reached { torso, held, ..at };
+                bent_after(&at, hips, swivel).rotation * twist.rotation
+            };
+            let mut to = bent(work.grip, work.bound.map_or(0.0, |b| b.1));
             // The body goes over with the arm, not after it when it has run out.
             if let Some((held, share)) = work.bound {
-                let there = bent_after(&Reached { held, ..at }, hips, swivel).rotation;
+                let there = bent(held, 1.0);
                 let with = DQuat::IDENTITY.slerp(there, share);
                 if with.w.abs() < to.w.abs() {
                     to = with;

@@ -7,7 +7,7 @@
 use super::arms::{Bent, Reached, SWINGING, SWIVEL, TRIED};
 use super::hands::Hold;
 use super::skeleton::trunk_turn;
-use super::trunk::bent_after;
+use super::trunk::{bent_after, twisted};
 use super::{Animator, Work};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
@@ -25,8 +25,9 @@ const ELBOWS: u32 = 6;
 /// (squared).
 const SHORT: f64 = 200.0;
 const TURNED: f64 = 0.05;
-/// And with its palm straight up.
+/// And with its palm straight up; so far up its fingers are under what it holds.
 const UNDER: f64 = 3.0;
+const PALM: f64 = 0.3;
 
 /// The most the hand turns what it lays off the straight way there, halfway (rad: 80 degrees); how
 /// fast (rad/s); and how uneasy that is itself (a radian, squared).
@@ -91,7 +92,21 @@ pub struct Lain {
     pub turn: DQuat,
     pub roll: f64,
     pub short: f64,
+    /// How far the trunk turns with it (rad about up).
+    pub twist: f64,
+    /// Whether an arm has it so with no joint past its range.
+    pub able: bool,
 }
+
+/// Turned as the player wants it, the handle rolls in the fingers by such steps, so many either
+/// way.
+const ROLLS: (i32, f64) = (6, TAU / 12.0);
+/// And the trunk turns by so much either way (rad: 17 and 34 degrees; a person's goes 45), and how
+/// uneasy that is (a radian, squared).
+const TWISTS: [f64; 5] = [0.0, -0.3, 0.3, -0.6, 0.6];
+const TWISTED: f64 = 2.0;
+/// And with a joint past its range.
+const PAST: f64 = 50.0;
 
 /// Round a handle that lies as it does, the hand tries so many ways; and how uneasy a turn of it in
 /// the fingers is once it is carried (rad, squared).
@@ -210,7 +225,78 @@ impl Animator {
             turn: (DQuat::from_axis_angle(up, round) * flat).normalize(),
             roll: best.1,
             short: best.2,
+            twist: 0.0,
+            able: true,
         })
+    }
+
+    /// How far short of what it has as `held` says the hand is, at most bent over after it (m).
+    pub fn lacks(&self, (centre, up, forward): (DVec3, DVec3, DVec3), held: &Work) -> f64 {
+        let Some(hands) = &self.hands else {
+            return 0.0;
+        };
+        let standing = Frame64::new(centre - up * heights().0, trunk_turn(up, forward, 0.0));
+        let hips = standing.transform_point(bones::joints()[super::skeleton::BACK].2);
+        let torso = super::skeleton::then(&twisted(held.twist, (hips, up)), &standing);
+        let mut hold = Reached {
+            side: 0,
+            torso: &torso,
+            rest: hands.shapes()[0].rest(Hold::Grip(held.radius)),
+            held: held.grip * Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(held.round)),
+            up,
+            forward,
+        };
+        let leant = super::skeleton::then(&bent_after(&hold, hips, 0.0), &torso);
+        hold.torso = &leant;
+        hold.forearm(hold.easiest(ELBOWS).1).1
+    }
+
+    /// As [`Self::lays`], for what the player has turned so themself: the hand has it as `held`
+    /// says, its handle rolled `was` by now.
+    pub fn lays_so(
+        &self,
+        (centre, up, forward): (DVec3, DVec3, DVec3),
+        (turn, held): (DQuat, &Work),
+        was: f64,
+    ) -> Option<Lain> {
+        let rest = self.hands.as_ref()?.shapes()[0].rest(Hold::Grip(held.radius));
+        let standing = Frame64::new(centre - up * heights().0, trunk_turn(up, forward, 0.0));
+        let hips = standing.transform_point(bones::joints()[super::skeleton::BACK].2);
+        let of = |twist: f64, roll: f64| {
+            let torso = super::skeleton::then(&twisted(twist, (hips, up)), &standing);
+            let mut hold = Reached {
+                side: 0,
+                torso: &torso,
+                rest,
+                held: held.grip * Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(roll)),
+                up,
+                forward,
+            };
+            let leant = super::skeleton::then(&bent_after(&hold, hips, 0.0), &torso);
+            hold.torso = &leant;
+            let palm = (hold.held.rotation * rest.rotation.inverse()) * DVec3::X;
+            let palm = palm.dot(up).max(0.0);
+            let (strain, swivel) = hold.easiest(ELBOWS);
+            let short = hold.forearm(swivel).1;
+            let off = roll - was;
+            let settled = UNDER * palm + REGRIPS * off * off + TWISTED * twist * twist;
+            let able = palm < PALM && hold.able(swivel);
+            let past = if able { 0.0 } else { PAST };
+            let cost = strain + SHORT * short + settled + past;
+            let lain = Lain {
+                turn,
+                roll,
+                short,
+                twist,
+                able,
+            };
+            (cost, lain)
+        };
+        (-ROLLS.0..=ROLLS.0)
+            .map(|k| was + f64::from(k) * ROLLS.1)
+            .flat_map(|roll| TWISTS.map(|twist| of(twist, roll)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|b| b.1)
     }
 }
 

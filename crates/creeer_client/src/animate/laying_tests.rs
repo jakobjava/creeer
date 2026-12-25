@@ -171,7 +171,8 @@ impl Player {
         self.looks(at, 0.02);
         self.view.holding.release_placing();
         let (_, wrung) = self.looks(at, 0.05);
-        let to = self.view.holding.puts_at().expect("a place") - self.site.at(0.0, TOP_HEIGHT, 0.0);
+        let to =
+            self.view.holding.puts_at().expect("a place").0 - self.site.at(0.0, TOP_HEIGHT, 0.0);
         let over = to.dot(self.site.up());
         assert!(
             (0.0..0.1).contains(&over),
@@ -390,3 +391,6 @@ fn a_tool_is_taken_up_by_the_hand_that_has_gone_to_it() {
     }
     assert!(faults.is_empty(), "{faults:#?}");
 }
+
+#[path = "laying_round_tests.rs"]
+mod round;

@@ -162,7 +162,7 @@ fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_cros
     );
     assert_eq!(
         p.hands[0].verb,
-        "Put down where you aim (hold: keep aiming)"
+        "Put down where you aim (hold: aim and turn it)"
     );
 }
 
@@ -292,4 +292,20 @@ fn with_a_blade_it_is_told_whether_a_click_leans_in_and_why_not() {
     assert_eq!(far.state, ["too far to work on: step closer"]);
     // (Walking about with the saw, the ground is not remarked on.)
     assert!(at(true, false, What::Ground).state.is_empty());
+}
+
+#[test]
+fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
+    let seen = |stuck| Seen {
+        hands: Some("bow saw".into()),
+        tool: true,
+        blade: true,
+        placing: Some((true, stuck)),
+        aimed: Some(pole(true, 1.0)),
+        ..walking()
+    };
+    let p = prompts(&seen(false));
+    assert_eq!(actions(&p.hands), [Action::Take, Action::Slide]);
+    assert!(p.state.is_empty() && p.aimed.is_empty());
+    assert_eq!(prompts(&seen(true)).state.len(), 1);
 }

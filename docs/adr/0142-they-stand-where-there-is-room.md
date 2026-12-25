@@ -1,6 +1,6 @@
 # ADR-0142: They stand where there is room, a shoulder back for the knife
 
-- **Status:** Built, 2026-12-25. Not yet played by the user.
+- **Status:** Built, 2026-12-25. Approved by the user, 2026-12-25 ("nailed it!").
 - **Context:** the user, 2026-12-24, on the knife: "why is the hand joint bend like that"; and earlier "the hands and the arm block the view sometimes a bit too much". The bench thrown over was found in our own film of the saw.
 
 ## What was wrong

@@ -39,6 +39,7 @@ fn work(round: f64, leans: bool) -> Work {
         pinched: None,
         slant: leans,
         round: atan2(arm.dot(along.cross(edge)), arm.dot(edge)),
+        twist: 0.0,
         bound: None,
         comes: None,
         hangs: None,

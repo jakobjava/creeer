@@ -167,6 +167,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         pinched: None,
         slant: false,
         round: 0.0,
+        twist: 0.0,
         bound: None,
         comes: None,
         hangs: None,

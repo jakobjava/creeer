@@ -27,7 +27,7 @@ The Quaternius library was downloaded with the user's yes, 2026-12-25 (Standard,
 | 2 (done, ADR-0142) | The wrist bent oddly at the knife | bent forward and sideways at once, each inside its own range | the two ranges joined as the ellipse they are in people; the forearm behind the tool | bend and sideways together inside the ellipse in every stroke |
 | 3 (done, ADR-0141) | Jump very bad, sprint jump weird | no crouch before, both legs tucked alike, no give on landing; standing and sprinting the same (`aloft.rs`) | recorded: crouch and arm swing, stretch, landing in the knees; sprinting, one leg leads and one pushes off | films beside the recording; the jump comes as soon as the key is pressed |
 | 4 (done, ADR-0141) | Arms swing like a robot's | one plane, both sides alike, the trunk never turns against the hips (`upper.rs`) | recorded: trunk against hips, arms a little across the body, the elbow late, the wrist loose | films beside the recording; the range-of-motion test |
-| 5 | Which way round a thing is laid cannot be chosen | always what the arm has easiest | G held: the wheel turns it, the ghost shows it | laid as shown |
+| 5 (done, ADR-0143) | Which way round a thing is laid cannot be chosen | always what the arm has easiest | G held: it hangs over its place in the hand, and the wheel turns it | laid as shown |
 
 Each is filmed from the eyes and from outside before it is handed over, and goes into the range-of-motion test (ADR-0128). The saw's feel is approved and stays.
 

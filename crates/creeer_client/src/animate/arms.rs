@@ -188,6 +188,18 @@ impl Reached<'_> {
             + 20.0 * past
     }
 
+    /// Whether no joint is past a person's range, the elbow `swivel` out.
+    pub(super) fn able(&self, swivel: f64) -> bool {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        let ([upper, fore], _) = self.limb(self.wrist_at(turn), swivel);
+        let w = self.wrist(&fore, turn);
+        let shoulder = Shoulder::of(self.side, self.torso.rotation, upper.rotation);
+        shoulder.past() <= 0.0
+            && w.share() <= 1.0
+            && w.turn.abs() <= TURN
+            && shoulder.turned.abs() <= ARM_TURN
+    }
+
     /// Whether its shoulder goes where the hand holds, the elbow `swivel` out.
     pub(super) fn goes(&self, swivel: f64) -> bool {
         let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();

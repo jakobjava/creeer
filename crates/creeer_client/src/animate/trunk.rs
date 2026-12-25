@@ -46,6 +46,12 @@ pub(super) fn shoulder_back(work: &Work, (up, forward): (DVec3, DVec3)) -> f64 {
     -SHOULDER_BACK * share * share * (3.0 - 2.0 * share)
 }
 
+/// A trunk turned `by` (rad) about `up` on its `hips`.
+pub(super) fn twisted(by: f64, (hips, up): (DVec3, DVec3)) -> Frame64 {
+    let turn = DQuat::from_axis_angle(up, by);
+    Frame64::new(hips - turn * hips, turn)
+}
+
 /// `torso` as it is with the eyes leant over to `eyes`, a `share` of the way there, and turned
 /// `round`.
 pub(super) fn leant(

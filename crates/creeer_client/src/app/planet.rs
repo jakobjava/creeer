@@ -151,6 +151,7 @@ impl Running {
             drain_mech_queue(&mut planet.mech.queue, |cmd| {
                 planet.session.command(cmd);
             });
+            planet.aims_from(&self.camera);
             planet.holding.update_with_draft(
                 &self.camera,
                 &mut planet.session.connection,
@@ -249,9 +250,8 @@ impl Running {
             planet.work.head = people.eye();
             let close = planet.bench.is_active() || planet.work.is_active();
             if people.first_person.is_some() && !hide_own && !close {
-                let taken = planet.holding.takes_from(&planet.session.connection);
-                planet.eyes.steps |= taken.is_some();
-                let on = people.steadied().or(taken);
+                let on = planet.stays_on();
+                let on = people.steadied().or(on);
                 (planet.eyes).watch(&mut self.camera, on, people.eye(), dt);
                 planet.session.connection.eyes = Some(self.camera.position);
             } else {

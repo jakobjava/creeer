@@ -50,3 +50,17 @@ and enjoyed it. Passing tests do not count as done; playing it does.
 8. **Weight:** the tool lags the mouse as the cut resists (control/display ratio, pseudo-haptics).
 
 Prior work: checked, in ADR-0129.
+
+## After the board: what is left of G3 (2026-12-25)
+
+In this order, each played by the user before the next:
+
+1. **One clean board from beginning to end:** marked, sawn, smoothed. Boards and stones reached for
+   by the hand as tools are (they still jump to it).
+2. **A cog from the player's own drawing** (the user, 2026-12-25: "havent you forgotten to integrate
+   the pen and paper system to build things like cogs?"). The drawing pad (N, ADR-0044) and staking
+   a drawing in the world exist but are frozen since the reset, and nobody has checked them with the
+   new way of using tools. Wanted: draw the cog, have its outline on the blank, and cut it out with
+   the new saw and knife. First look at what of that works today.
+3. **Forge and sawmill unfrozen** and brought to the same feel.
+4. **All three previews played**, what is found mended, and the complete `cargo xtask ci`.

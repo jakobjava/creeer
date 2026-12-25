@@ -68,7 +68,7 @@ The whole path is one test, server and client, on the bench of `--board`: `a_too
 
 ## Left open
 
-- **The player cannot choose which way round a thing is laid.** It is what the arm has easiest.
+- **The player cannot choose which way round a thing is laid.** It is what the arm has easiest. (Since ADR-0143 the wheel turns it.)
 - A made tool is one hull: a saw does not lie round a knife, it lies on it.
 - Below 30 frames a second the elbow comes late for some frames of the quickest part of the swing: the hand was up to 26 cm off the tool for about 0.2 s, once. It is on it again well before the tool is down.
 - `looking_about_the_hands_move_no_faster_than_a_reach` steps 10 ms a frame against a real clock: on a machine that stalls it reads a leap. Seen once in 16 runs of this code; it passed the other 15.

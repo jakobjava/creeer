@@ -21,12 +21,22 @@ pub struct Eyes {
     /// (`taking.rs`, ADR-0140): they stay on it as it goes, too.
     stood: DVec3,
     pub steps: bool,
+    /// Whether they stay where the player aims what they put down as the head leans out over it, but
+    /// go with the body as it walks (`placing_round.rs`, ADR-0143).
+    pub leans: bool,
+    /// Where they were off the standing eyes as it began to be aimed, while it is.
+    from: Option<DVec3>,
+    /// The same as the head leant, how far the view has tipped since to stay on it (rad), and how
+    /// much of that it has still to catch up with (1: all, as the head had gone before).
+    leant: Option<(DVec3, f64, f64)>,
 }
 
 /// Looking further than this from what the free hand steadies (rad), the eyes do not follow it.
 const WATCHES: f64 = 0.6;
 /// The head as good as still (m a second): it is up again.
 const STILL_HEAD: f64 = 0.01;
+/// And no farther aside of where it was than this (m).
+const UPRIGHT: f64 = 0.01;
 
 /// How fast the first-person eyes follow the drawn head (s, a time constant).
 const EYES_FOLLOW: f64 = 0.08;
@@ -63,18 +73,58 @@ fn short_way(angle: f64) -> f64 {
     (angle + 0.5 * turn).rem_euclid(turn) - 0.5 * turn
 }
 
+/// How far a head drawn with its eyes at `drawn` is off the standing eyes, if it can be.
+fn leaning(standing: DVec3, drawn: Option<DVec3>) -> DVec3 {
+    drawn
+        .map(|d| d - standing)
+        .filter(|o| o.is_finite() && o.length() <= MAX_GLITCH_OFF)
+        .map_or(DVec3::ZERO, |o| o.clamp_length_max(STOOPS))
+}
+
+impl crate::planet_view::PlanetView {
+    /// From where the player aims what they put down, before it is held there this frame.
+    pub(crate) fn aims_from(&mut self, camera: &Camera) {
+        (self.eyes).aiming(self.holding.turning_down().is_some_and(|t| t.0));
+        self.holding.aims = self.eyes.aims(camera);
+    }
+
+    /// What the eyes stay on: what is stepped up to, or where what is put down is aimed.
+    pub(crate) fn stays_on(&mut self) -> Option<DVec3> {
+        let taken = self.holding.takes_from(&self.session.connection);
+        let aimed = self.holding.aims_at();
+        self.eyes.steps |= taken.is_some();
+        self.eyes.leans |= aimed.is_some();
+        taken.or(aimed)
+    }
+}
+
 impl Eyes {
     /// The eyes for a body standing with its eyes at `standing`, its head drawn with its eyes at
     /// `drawn` (if it was), `dt` seconds after the last frame. (A drawn head further than a
     /// plausible pose takes it is not believed: in one frame of a post set in its hole the drawn
     /// head was 280,000 km off.)
     pub fn follow(&mut self, standing: DVec3, drawn: Option<DVec3>, dt: f64) -> DVec3 {
-        let off = drawn
-            .map(|d| d - standing)
-            .filter(|o| o.is_finite() && o.length() <= MAX_GLITCH_OFF)
-            .map_or(DVec3::ZERO, |o| o.clamp_length_max(STOOPS));
+        let off = leaning(standing, drawn);
         self.off += (off - self.off) * (1.0 - det::exp(-dt / EYES_FOLLOW));
         standing + self.off
+    }
+
+    /// From where and along what way the player aims what they put down with `camera`: as if they
+    /// had not leant over it since. (Aimed from the eyes as they went, a thing ran on before the
+    /// head that leant after it, off the far side of the bench; 2026-12-25.)
+    pub fn aims(&self, camera: &Camera) -> Option<(DVec3, DVec3)> {
+        let leant = self.leant.filter(|_| self.leans).map(|l| (l.0, l.1));
+        let (off, tipped) = leant.or(self.from.map(|off| (off, 0.0)))?;
+        let mut upright = *camera;
+        upright.pitch -= tipped;
+        Some((camera.position - self.off + off, upright.forward()))
+    }
+
+    /// Whether something is being aimed to be put down now: it is from where they are as it begins.
+    /// (From where they were a quarter of a second on, the head bent low after a board by then, it
+    /// was aimed through between the bench's boards, and pressed the hook off it; 2026-12-25.)
+    pub fn aiming(&mut self, now: bool) {
+        self.from = now.then(|| self.from.unwrap_or(self.off));
     }
 
     /// `camera`, at the standing eyes, moved to where the drawn head's are ([`Self::follow`]);
@@ -98,7 +148,28 @@ impl Eyes {
         let Some(at) = self.watched else {
             return;
         };
-        if self.steps {
+        let mut beside = 0.0;
+        if self.leans && !self.steps {
+            let level = |eye: DVec3| camera.frame.inverse() * (at - eye);
+            let began = (
+                self.from.unwrap_or(was),
+                0.0,
+                f64::from(self.from.is_some()),
+            );
+            let (off, had, late) = *self.leant.get_or_insert(began);
+            let late = late * det::exp(-dt / EYES_FOLLOW);
+            // The head goes over towards it, not aside of it: so the view need not turn. (It swung
+            // left and right as the trunk turned with what the hand turned.)
+            let ahead = camera.forward().reject_from(camera.frame * DVec3::Y);
+            let aside = (camera.frame * DVec3::Y).cross(ahead.normalize_or_zero());
+            self.off -= aside * (self.off - off).dot(aside) * (1.0 - late);
+            beside = (leaning(standing, drawn) - off).dot(aside).abs();
+            camera.position = standing + self.off;
+            let (a, b) = (level(standing + off), level(camera.position));
+            let now = (glance(a, b).1 - glance(a, a).1) * (1.0 - late);
+            camera.pitch = (camera.pitch + now - had).clamp(-MAX_PITCH, MAX_PITCH);
+            self.leant = Some((off, now, late));
+        } else if self.steps {
             let up = camera.frame * DVec3::Y;
             let under = OVER.min((standing - at).dot(up)) - (camera.position - at).dot(up);
             self.off += up * under.max(0.0);
@@ -108,8 +179,14 @@ impl Eyes {
             let (a, b) = (look(stood, stood + was), look(standing, camera.position));
             camera.yaw += b.0.zip(a.0).map_or(0.0, |(b, a)| short_way(b - a));
             camera.pitch = (camera.pitch + b.1 - a.1).clamp(-MAX_PITCH, MAX_PITCH);
-            if thing.is_none() && (self.off - was).length() < STILL_HEAD * dt {
-                (self.watched, self.steps) = (None, false);
+        }
+        if self.steps || self.leans {
+            // (Not while the trunk is turned still: the view swayed 6 degrees and back as what was
+            // turned round was let go; 2026-12-25.)
+            let still = (self.off - was).length() < STILL_HEAD * dt && beside < UPRIGHT;
+            if thing.is_none() && still {
+                (self.watched, self.steps, self.leans) = (None, false, false);
+                self.leant = None;
             }
             return;
         }
@@ -130,171 +207,5 @@ impl Eyes {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_eyes_stay_on_what_the_free_hand_steadies() {
-        // A stone 0.6 m on, looked at from standing; down to it and up again.
-        let standing = DVec3::new(0.0, 1.65, 0.0);
-        let stone = DVec3::new(0.0, 0.05, -0.6);
-        let crouched = DVec3::new(0.03, 0.75, -0.42);
-        let mut eyes = Eyes::default();
-        let mut camera = Camera::new(standing);
-        let d = (stone - standing).normalize();
-        camera.pitch = det::asin(d.y);
-        let before = (camera.yaw, camera.pitch);
-        let off = |down: bool, eyes: &mut Eyes, camera: &mut Camera| {
-            camera.position = standing;
-            let drawn = if down { crouched } else { standing };
-            eyes.watch(camera, down.then_some(stone), Some(drawn), 1.0 / 144.0);
-            camera.forward().angle_between(stone - camera.position)
-        };
-        for k in 0..288 {
-            let o = off(true, &mut eyes, &mut camera);
-            assert!(o < 0.01, "frame {k}: {o} rad off the stone");
-        }
-        assert!((camera.position - crouched).length() < 0.01);
-        for _ in 0..288 {
-            off(false, &mut eyes, &mut camera);
-        }
-        assert!((camera.yaw - before.0).abs() < 0.01 && (camera.pitch - before.1).abs() < 0.01);
-        assert_eq!(eyes.watched, None, "let go of, standing");
-        // Looking elsewhere, the view stays the mouse's.
-        camera.pitch = 0.2;
-        off(true, &mut eyes, &mut camera);
-        assert!((camera.pitch - 0.2).abs() < 1e-12);
-    }
-
-    #[test]
-    fn the_eyes_stay_on_what_the_player_steps_up_to() {
-        let tool = DVec3::new(0.6, 0.9, -0.9);
-        let mut eyes = Eyes::default();
-        let mut camera = Camera::new(DVec3::new(0.0, 1.65, 0.0));
-        let d = (tool - camera.position).normalize();
-        (camera.yaw, camera.pitch) = (det::atan2(-d.x, -d.z), det::asin(d.y));
-        for k in 0..120 {
-            let standing = DVec3::new(0.005 * f64::from(k.min(100)), 1.65, 0.0);
-            camera.position = standing;
-            eyes.steps = true;
-            if k == 0 {
-                eyes.stood = standing;
-            }
-            eyes.watch(&mut camera, Some(tool), Some(standing), 1.0 / 144.0);
-            let off = camera.forward().angle_between(tool - camera.position);
-            assert!(off < 0.01, "frame {k}: {off} rad off the tool");
-        }
-    }
-
-    #[test]
-    fn a_head_leant_out_over_what_is_taken_tips_the_view_and_never_turns_it() {
-        let tool = DVec3::new(0.15, 0.9, -0.5);
-        let standing = DVec3::new(0.0, 1.65, 0.0);
-        let mut eyes = Eyes::default();
-        let mut camera = Camera::new(standing);
-        let d = (tool - standing).normalize();
-        (camera.yaw, camera.pitch) = (det::atan2(-d.x, -d.z), det::asin(d.y));
-        let before = (camera.yaw, camera.pitch);
-        eyes.watch(&mut camera, None, Some(standing), 1.0 / 144.0);
-        // Out over it, to beside and beyond it, and back.
-        for k in 0..400 {
-            let out = if k < 200 { 1.0 } else { 0.0 };
-            let was = camera.pitch;
-            camera.position = standing;
-            eyes.steps |= k < 200;
-            let drawn = standing + DVec3::new(-0.1, -0.35, -0.7) * out;
-            eyes.watch(
-                &mut camera,
-                (k < 200).then_some(tool),
-                Some(drawn),
-                1.0 / 144.0,
-            );
-            assert!((camera.yaw - before.0).abs() < 1e-9, "turned in frame {k}");
-            assert!((camera.pitch - was).abs() < 0.1, "whipped in frame {k}");
-        }
-        assert!((camera.pitch - before.1).abs() < 0.02, "back where it was");
-        assert_eq!((eyes.watched, eyes.steps), (None, false));
-    }
-
-    #[test]
-    fn a_head_bent_too_deep_never_looks_from_under_what_is_taken() {
-        let tool = DVec3::new(0.2, 0.9, -0.5);
-        let mut eyes = Eyes::default();
-        let mut camera = Camera::new(DVec3::new(0.0, 1.65, 0.0));
-        camera.pitch = -0.9;
-        eyes.stood = camera.position;
-        for _ in 0..4 {
-            camera.position = DVec3::new(0.0, 1.65, 0.0);
-            eyes.steps = true;
-            let drawn = DVec3::new(0.1, 0.8, -0.3);
-            eyes.watch(&mut camera, Some(tool), Some(drawn), 0.3);
-            assert!(camera.position.y > tool.y + OVER - 1e-9);
-            assert!(camera.pitch < -0.5, "looks up: {}", camera.pitch);
-        }
-    }
-
-    /// Stooping, the eyes go to the drawn head's within a few frames, no frame jumping more than
-    /// a stoop's speed allows; a drawn head further off than a body stoops is not followed.
-    #[test]
-    fn the_eyes_follow_the_stooping_head() {
-        let standing = DVec3::new(0.0, 1.68, 0.0);
-        let drawn = standing + DVec3::new(0.0, -0.6, -0.45);
-        let mut eyes = Eyes::default();
-        let mut last = standing;
-        for _ in 0..72 {
-            let at = eyes.follow(standing, Some(drawn), 1.0 / 144.0);
-            assert!(
-                (at - last).length() < 0.07,
-                "a jump of {}",
-                (at - last).length()
-            );
-            last = at;
-        }
-        assert!((last - drawn).length() < 0.01, "{last}");
-        // (Two seconds: at the eyes' 0.08 s the stoop's 0.75 m is under a micrometre by then.)
-        for _ in 0..288 {
-            last = eyes.follow(standing, Some(standing + DVec3::Y * 3e8), 1.0 / 144.0);
-        }
-        assert!((last - standing).length() < 1e-6, "{last}");
-    }
-
-    /// A full squat-and-stoop with the first-person look-down eye shift can exceed 1.0 m from the
-    /// standing eyes: it must follow and clamp smoothly instead of snapping back to standing.
-    #[test]
-    fn deep_stoop_past_one_metre_never_snaps_back_to_standing() {
-        let standing = DVec3::new(0.0, 1.68, 0.0);
-        let deep = standing + DVec3::new(0.0, -0.82, -0.78); // 1.13 m from standing
-        let mut eyes = Eyes::default();
-        let mut last = standing;
-        for _ in 0..144 {
-            let at = eyes.follow(standing, Some(deep), 1.0 / 144.0);
-            assert!(
-                (at - last).length() < 0.11,
-                "jump of {} while stooping",
-                (at - last).length()
-            );
-            assert!(
-                (at - deep).length() <= (last - deep).length() + 1e-12,
-                "snapped away from deep stoop"
-            );
-            last = at;
-        }
-        assert!((last - deep).length() < 0.01, "expected {deep}, got {last}");
-        // Beyond STOOPS (but still finite and plausible): clamps smoothly at STOOPS, never snaps.
-        let extreme = standing + DVec3::new(0.0, -1.2, -1.0); // 1.56 m
-        for _ in 0..144 {
-            let at = eyes.follow(standing, Some(extreme), 1.0 / 144.0);
-            assert!(
-                (at - last).length() < 0.05,
-                "jump of {} while clamping",
-                (at - last).length()
-            );
-            last = at;
-        }
-        assert!(
-            ((last - standing).length() - STOOPS).abs() < 0.01,
-            "expected clamped length {STOOPS}, got {}",
-            (last - standing).length()
-        );
-    }
-}
+#[path = "planet_eyes_tests.rs"]
+mod tests;

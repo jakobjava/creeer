@@ -89,6 +89,8 @@ pub struct Holding {
     turned: bool,
     /// Being put down where it is aimed (`placing.rs`).
     placing: Option<placing::Placing>,
+    /// From where, along what way the player aims it, if not as the camera is.
+    pub aims: Option<(DVec3, DVec3)>,
     /// A tool being taken up (`taking.rs`), and what was asked for meanwhile, now due.
     taking: Option<taking::Taking>,
     due: Option<taking::Then>,
@@ -116,6 +118,7 @@ impl Default for Holding {
             pending_stand_or_lay: false,
             turned: false,
             placing: None,
+            aims: None,
             taking: None,
             due: None,
         }
@@ -180,7 +183,8 @@ impl Holding {
     ) {
         let view = camera.rotation();
         let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
-        let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
+        let ahead = self.aims.map_or(view * DVec3::NEG_Z, |a| a.1);
+        let level_forward = ahead.reject_from(up).normalize_or_zero();
         connection.set_facing(level_forward);
         if let Some(lifted) = self.take(connection, level_forward) {
             connection.set_hold(Some(lifted));

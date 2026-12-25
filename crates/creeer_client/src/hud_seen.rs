@@ -126,6 +126,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
         tool: view.tool_in_hand(),
+        placing: view.holding.turning_down(),
         blade: view.has_blade(),
         point: view.has_point(),
         to_lay: target.is_some_and(|t| view.may_lay(t)),
