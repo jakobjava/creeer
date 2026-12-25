@@ -146,6 +146,29 @@ fn whatever_it_does_no_joint_goes_past_a_persons() {
         }
         seen.say(name, &mut faults);
     }
+    // Jumping standing, walking and running, and off a ledge, and landing.
+    for (name, speed, push) in [
+        ("jumping", 0.0, 2.8),
+        ("jumping walking", 1.4, 2.8),
+        ("jumping running", 4.0, 2.8),
+        ("stepping off a ledge", 1.4, 0.0),
+    ] {
+        let (mut a, mut seen, mut at) = (animator(), Seen::default(), centre());
+        let (mut climb, mut high) = (0.0, if push > 0.0 { 0.0 } else { 0.4 });
+        for k in 0..360 {
+            let jumps = push > 0.0 && k % 97 == 90;
+            at += DVec3::Z * speed * DT;
+            let below = if push > 0.0 || at.z > 1.0 { 0.0 } else { 0.4 };
+            climb = if jumps { push } else { climb - 9.8 * DT };
+            high += climb * DT;
+            if high <= below {
+                (high, climb) = (below, 0.0);
+            }
+            at.y = centre().y + high;
+            seen.look(&a.bones(KEY, &Body::Standing(at, DQuat::IDENTITY), DT, &Flat));
+        }
+        seen.say(name, &mut faults);
+    }
     // Carrying, the eyes anywhere.
     for (name, mut thing) in things() {
         for pitch in [-1.4, -0.7, 0.0, 0.7] {

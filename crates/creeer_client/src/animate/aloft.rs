@@ -3,10 +3,11 @@
 
 use super::facing::{self, STILL};
 use super::pose::{Ankles, Mode, free};
+use super::skeleton::HIP;
 use super::{State, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_sim::character::JUMP_SPEED;
+use creeer_sim::character::{JUMP_SPEED, bones};
 
 /// Further below the feet than this, the ground is not stood on (m): in the air, or on
 /// something unknown as ground (a crate): the feet stand at the body's height.
@@ -19,8 +20,19 @@ pub(super) const TAKE_OFF: f64 = 0.5 * JUMP_SPEED;
 const LIFT_OFF: f64 = 0.03;
 /// Gathering speed downward faster than this, it falls freely (m/s²): half of gravity.
 const FREE_FALL: f64 = 0.5 * 9.806_65;
-/// The ankles drawn up and forward at the top of a flight (m, in the body's frame).
-const TUCK: DVec3 = DVec3::new(0.0, 0.12, 0.08);
+/// How far the trunk leans over the legs in flight (rad).
+const LEANS: f64 = 0.08;
+
+/// The pelvis at `root` leaning `lean` (rad) forward about the hips, so the legs keep their reach.
+pub(super) fn tilted(mut root: Frame64, lean: f64, up: DVec3, forward: DVec3) -> Frame64 {
+    let joints = bones::joints();
+    let hips = 0.5 * (joints[HIP[0]].2 + joints[HIP[1]].2);
+    let at = root.transform_point(hips);
+    let tilt = DQuat::from_axis_angle(up.cross(forward).normalize_or(DVec3::X), lean);
+    root.rotation = (tilt * root.rotation).normalize();
+    root.position = at - root.rotation * hips;
+    root
+}
 
 impl State {
     /// The pose in the water or in the air, if it is in either (`root` and `turns` standing; the
@@ -72,19 +84,21 @@ impl State {
                 // Leaving the ground it falls freely from then on: the push that sent it up
                 // is not a fall slowing (measured, the leap would read so for 0.2 s).
                 self.sinking = 2.0 * FREE_FALL;
-                self.flight = self.climb;
+                let ahead = self.velocity.dot(forward);
+                self.leap.leaves(self.climb, ahead, self.phase);
             }
-            self.flight -= 2.0 * FREE_FALL * dt;
+            self.leap.flight -= 2.0 * FREE_FALL * dt;
             self.feet = None;
-            upper::airborne(&mut turns);
+            self.soles = [up; 2];
+            let (leap, pace) = (self.leap, (speed, self.carriage));
+            let lean = LEANS + upper::lean(self.carriage, 0.0) * leap.split;
+            upper::airborne(&mut turns, &leap, pace, lean, self.twist[0]);
             {
                 let tw = self.twist;
                 facing::turned(tw, &mut turns);
             }
-            // Legs drawn up at the top of a flight, down at leaving and meeting again.
-            let rise = (self.flight / JUMP_SPEED).clamp(-1.0, 1.0);
-            let tuck = (1.0 - rise * rise) * (1.0 - rise * rise);
-            let ankles = free(root, |_, _| TUCK * tuck, self.time, up, forward);
+            let root = tilted(root, lean, up, forward);
+            let ankles = leap.ankles(&root, up, forward);
             return Some((Mode::Airborne, root, turns, ankles));
         }
         None

@@ -19,6 +19,7 @@ pub const BACK: usize = 0;
 pub const NECK: usize = 1;
 pub const SHOULDER: [usize; 2] = [2, 8];
 pub const ELBOW: [usize; 2] = [3, 9];
+pub const WRIST: [usize; 2] = [4, 10];
 pub const HIP: [usize; 2] = [5, 11];
 pub const KNEE: [usize; 2] = [6, 12];
 pub const ANKLE: [usize; 2] = [7, 13];

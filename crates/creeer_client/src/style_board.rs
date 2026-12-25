@@ -191,18 +191,14 @@ impl Board {
         crate::style_people::hands_sheet(&mut self.renderer, &self.people, (&sky, &lighting), scene)
     }
 
-    /// A stride of the engineer at `speed` (m/s), on `scene`'s slab, the sun at `sun`.
-    fn walk(&mut self, scene: &Scene, sun: f64, speed: f64) -> Image {
+    /// A stride of the engineer at a speed (m/s) from his side, or from ahead of him, or a jump, on `scene`'s
+    /// slab, the sun at `sun`.
+    fn walk(&mut self, scene: &Scene, sun: f64, way: crate::style_people::Way) -> Image {
         let sky = demo::sky(DVec3::ZERO);
         let at = DVec3::new(0.0, 1.0, 0.0);
         let lighting = sky.lighting(at, demo::sun_direction(sun), &Lighting::default());
-        crate::style_people::walk_sheet(
-            &mut self.renderer,
-            &self.people,
-            (&sky, &lighting),
-            scene,
-            speed,
-        )
+        let (b, light) = (&mut *self, (&sky, &lighting));
+        crate::style_people::walk_sheet(&mut b.renderer, &b.people, light, scene, way)
     }
 }
 
@@ -275,8 +271,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .image(&scene, sun, &camera)
         .save_png(Path::new(path))?;
     if let Some(sheet) = value_of("--walk") {
-        board.walk(&scene, sun, 1.4).save_png(Path::new(sheet))?;
-        println!("saved {sheet}: a stride walking at 1.4 m/s in eight frames");
+        let sheets = crate::style_people::WAYS.map(|way| board.walk(&scene, sun, way));
+        crate::style_people::stacked(&sheets).save_png(Path::new(sheet))?;
+        println!(
+            "saved {sheet}: a stride walking at 1.4 m/s and one running at 3.5, and jumps, in eight frames"
+        );
     }
     if let Some(sheet) = value_of("--holding") {
         let sky = demo::sky(DVec3::ZERO);
@@ -330,8 +329,14 @@ fn all(
                     board.image(&scene, sun, &far_camera()),
                 ));
             }
-            images.push(("walk".into(), board.walk(&scene, TIMES[0].1, 1.4)));
-            images.push(("run".into(), board.walk(&scene, TIMES[0].1, 3.5)));
+            images.push((
+                "walk".into(),
+                board.walk(&scene, TIMES[0].1, crate::style_people::WAYS[0]),
+            ));
+            images.push((
+                "run".into(),
+                board.walk(&scene, TIMES[0].1, crate::style_people::WAYS[2]),
+            ));
             images.push(("hands".into(), board.hands(&scene, TIMES[0].1)));
             images.push(("tools".into(), board.tools(&scene, TIMES[0].1)));
             // The ten skin tones side by side (G1.3i).

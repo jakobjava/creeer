@@ -22,7 +22,9 @@ mod hips;
 mod holding;
 mod inertial;
 mod laying;
+mod leap;
 mod pose;
+mod recorded;
 mod resting;
 pub mod skeleton;
 mod stand;
@@ -67,12 +69,10 @@ struct State {
     /// followed): in the air, as fast as it falls.
     climb: f64,
     sinking: f64,
-    /// The time since the body was last seen to move (s).
+    /// The time since the body was last seen to move (s), and whether it jumped then.
     unseen: f64,
-    /// It jumped as last seen.
     leapt: bool,
-    /// How fast it rises in flight (m/s), as a body falling freely from its leap.
-    flight: f64,
+    leap: leap::Leap,
     heading: DVec3,
     /// The pelvis's yaw rate about the body's up (rad/s, signed), and the trunk's and head's
     /// twists from square (rad, each with its rate): how facing turns (`facing.rs`).
@@ -327,7 +327,7 @@ impl State {
             sinking: 0.0,
             unseen: 0.0,
             leapt: false,
-            flight: 0.0,
+            leap: leap::Leap::default(),
             heading: orientation * DVec3::Z,
             pelvis_rate: 0.0,
             squaring: false,

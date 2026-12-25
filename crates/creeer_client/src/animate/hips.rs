@@ -16,6 +16,15 @@ use creeer_sim::character::bones;
 /// (Perry: the stance knee 15–20° at its most bent, about 5° at mid-stance).
 const HIPS: f64 = 40.0;
 
+/// From how far through its swing a foot asks for the hips it will land with. Until then the leg
+/// the body stands on alone carries them, nearly straight, over the top of the step (asking from
+/// the start, they came down at once and the knee walked bent 30-47°: people's is at about 5°
+/// two fifths through the stride, Perry).
+const ASKS: f64 = 0.4;
+/// And from here on they go down as far as it needs where it is: it swings ahead fast, and its leg
+/// would lock straight before it lands.
+const FOLLOWS: f64 = 0.8;
+
 /// The body's motion as the feet are placed: its up, the way it faces, its velocity along the
 /// ground (m/s) and its acceleration the way it faces (m/s²).
 pub(super) struct Going {
@@ -67,18 +76,35 @@ pub(super) fn needed(root: &Frame64, going: &Going, feet: &[Reached; 2], steppin
                 false,
             );
             let then = need(side, lands, foot.lands_in);
-            let ramp = s * s * (3.0 - 2.0 * s);
+            let ramp = |by: f64| {
+                let late = ((s - ASKS) / (by - ASKS)).clamp(0.0, 1.0);
+                late * late * (3.0 - 2.0 * late)
+            };
             // And reached now with a stance's bent knee as it comes down (reaching straight to the
             // last, the knee bent 13° in the frame it landed: near straight, a knee's bend goes as
             // the square root of the leg's shortfall).
             drop = drop
-                .max(then * ramp)
-                .max(need(side, foot.ankle, 0.0) * ramp);
+                .max(then * ramp(1.0))
+                .max(need(side, foot.ankle, 0.0) * ramp(FOLLOWS));
         } else {
             drop = drop.max(need(side, foot.ankle, 0.0));
         }
     }
     drop
+}
+
+/// How far a runner's hips sink onto the leg they land on, at the most (m): lowest over the
+/// standing foot, highest between steps, as on a spring (walking is the other way about, over a
+/// straight leg like a pendulum turned up: Cavagna, Heglund and Taylor 1977). So far the knee
+/// bends about 40° there, as runners' do (Novacheck 1998).
+const SINKS: f64 = 0.06;
+
+/// How far the hips sink of themselves (m) at `phase` through the stride of `gait`, going
+/// `ahead` (`feet::passed`): running.
+pub(super) fn sunk(phase: f64, gait: &super::gait::Gait, ahead: f64) -> f64 {
+    let over = phase - feet::passed(gait.duty, gait.running, ahead);
+    let wave = creeer_math::det::cos(2.0 * std::f64::consts::TAU * over);
+    gait.running * SINKS * 0.5 * (1.0 + wave)
 }
 
 impl State {

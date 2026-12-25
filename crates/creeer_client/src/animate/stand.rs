@@ -4,11 +4,11 @@
 //! stop within about a step: Ridge et al. 2013); no steps in place after it unless a foot
 //! stands well off where it would, or the body has turned across it (`stop.rs`).
 
-use super::aloft::{REACH, TAKE_OFF};
+use super::aloft::{REACH, TAKE_OFF, tilted};
 use super::facing::{self, STILL};
 use super::feet::{self, Foot, Ground, Through};
 use super::pose::{Ankles, Mode, Pose};
-use super::{State, gait, hips, skeleton, stop, upper};
+use super::{State, gait, hips, stop, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -60,8 +60,9 @@ impl State {
             self.velocity += (seen - self.velocity) * (FOLLOW * span).min(1.0);
             let climb = seen.dot(up);
             // A jump: the body rising faster by half a jump's speed at once (the simulation's
-            // push is given in a tick; nothing on the ground speeds it up so).
-            self.leapt = climb - self.climb > TAKE_OFF;
+            // push is given in a tick; nothing on the ground speeds it up so). Rising: landing
+            // stops a fall as suddenly, and read as a leap it hung in the air for 0.15 s more.
+            self.leapt = climb.min(climb - self.climb) > TAKE_OFF;
             let sinking = (self.climb - climb) / span;
             self.sinking += (sinking - self.sinking) * (FOLLOW * span).min(1.0);
             self.climb = climb;
@@ -150,7 +151,17 @@ impl State {
         if fresh {
             // Down from the air or water on both feet: a stride begins anew.
             (self.stepping, self.stopping) = (false, false);
+            if self.mode == Mode::Airborne {
+                // Or from a stride's flight, goes on.
+                let gait = gait::at(speed);
+                let lands = self.leap.strides(&spots, &level, &gait, (along, forward));
+                if let Some((feet, phase)) = lands {
+                    (self.feet, self.phase, self.stepping) = (Some(feet), phase, true);
+                }
+                self.leap.lands();
+            }
         }
+        let gave = self.leap.gives(dt);
         let feet = self
             .feet
             .get_or_insert_with(|| rest.map(|(g, n)| Foot::planted(g, n, forward)));
@@ -203,10 +214,11 @@ impl State {
         };
         let gait = gait::at(pace.max(SHUFFLE));
         self.carriage += (gait.running - self.carriage) * (dt / CARRIAGE).min(1.0);
-        let lean = upper::lean(self.carriage, self.ahead);
+        let lean = upper::lean(self.carriage, self.ahead) + self.leap.bends();
         // (The way it is posed this frame: told as standing the frame its last foot lands, the
         // change to standing the next went unsmoothed, a runner's arms dropped at 100 rad/s.)
         let strides = pace > 0.0;
+        let facing = aim.normalize_or(forward).dot(forward);
         if strides {
             if !self.stepping {
                 // Setting off: a foot lifts at once (half a stride on, the other planted), or
@@ -235,8 +247,9 @@ impl State {
                 let into = (self.phase - 0.5 * side as f64).rem_euclid(1.0);
                 // (Braking, feet land short on purpose: the stride does not hurry for them.)
                 if f.down && into < f.duty && aim != DVec3::ZERO && self.ahead > -BRAKING {
-                    // Steady, a planted foot goes from half its stance ahead of its spot to half behind.
-                    let steady = pace * stride_time * (into - 0.5 * f.duty);
+                    // Steady, a planted foot goes from half its stance ahead of its spot to half behind (nearly: `passed`).
+                    let steady =
+                        pace * stride_time * (into - feet::passed(f.duty, gait.running, facing));
                     let behind = (*s - f.plant).dot(aim) / pace.max(1e-9);
                     late = late.max(behind - steady - 0.03);
                 }
@@ -266,7 +279,8 @@ impl State {
             };
             let hurry = (hurry * self.haste).min(HURRY).max(last);
             self.phase = (self.phase + dt * hurry * gait.cadence / 2.0).fract();
-            upper::moving(&mut turns, &gait, speed, self.carriage, self.phase, lean);
+            let pace = (speed, self.carriage);
+            upper::moving(&mut turns, pace, self.phase, lean, self.twist[0]);
         } else {
             upper::standing(&mut turns, lean);
         }
@@ -308,7 +322,7 @@ impl State {
             } else {
                 -along_stride * stride
             };
-            let left = to_land + 0.5 * gait.duty * stride;
+            let left = to_land + feet::passed(gait.duty, gait.running, facing) * stride;
             let spot = base.position + turned_on * (spots[side] - base.position);
             // The last step lands where the foot will stand, not where the stride would have it.
             let on = halt.filter(|on| (*on - travel(to_land.max(0.0))).length() < stop::WAITS);
@@ -352,19 +366,19 @@ impl State {
             ahead: self.ahead,
         };
         let stepping = pace > 0.0 && self.stepping;
-        let needed = hips::needed(&root, &going, &reached, stepping).max(0.0);
+        let sunk = if stepping {
+            hips::sunk(self.phase, &gait, facing)
+        } else {
+            0.0
+        };
+        let needed = hips::needed(&root, &going, &reached, stepping).max(sunk);
         self.lower_hips(needed, fresh, dt);
         // Stooping to what is held low (`holding.rs`).
         let (stoop, squat, back) = self.stoop(&mut turns, up, forward, dt);
         // (Both follow as springs: together never lower than folded legs hold the hips.)
-        let down = (self.drop + squat).min(self.drop.max(super::holding::deepest()));
+        let down = (self.drop + squat + gave).min(self.drop.max(super::holding::deepest()));
         root.position -= up * down + forward * back;
-        // The trunk leans about the hips, so the legs keep their reach.
-        let hips = 0.5 * (joints[skeleton::HIP[0]].2 + joints[skeleton::HIP[1]].2);
-        let at = root.transform_point(hips);
-        let tilt = DQuat::from_axis_angle(up.cross(forward).normalize_or(DVec3::X), lean + stoop);
-        root.rotation = (tilt * root.rotation).normalize();
-        root.position = at - root.rotation * hips;
+        let root = tilted(root, lean + stoop, up, forward);
         let mode = if strides {
             Mode::Stepping
         } else {

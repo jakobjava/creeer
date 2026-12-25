@@ -96,32 +96,59 @@ fn fallen(at: DVec3) -> Vec<Frame64> {
     bones::fallen_bones(&poses)
 }
 
-/// Renders eight frames of one stride of the engineer going at `speed` (m/s: walking at 1.4,
-/// running at 3.5), seen from his side, as one sheet.
+/// A way of going on the sheet: how fast (m/s), seen from ahead, and jumping.
+pub type Way = (f64, bool, bool);
+/// The ways on the sheet, one under the other: walking, running, and jumping from standing,
+/// running and walking.
+pub const WAYS: [Way; 8] = [
+    (1.4, false, false),
+    (1.4, true, false),
+    (3.5, false, false),
+    (3.5, true, false),
+    (0.0, false, true),
+    (0.0, true, true),
+    (3.5, false, true),
+    (1.4, false, true),
+];
+
+/// Renders eight frames of the engineer going at `speed` (m/s: walking at 1.4, running at 3.5),
+/// seen from his side, or from `ahead` of him, as one sheet: one stride, or a jump from pushing
+/// off to standing (or running) again.
 pub fn walk_sheet(
     renderer: &mut Renderer,
     people: &People,
     (sky, lighting): (&Sky, &Lighting),
     board: &Scene,
-    speed: f64,
+    (speed, ahead, jumps): Way,
 ) -> Image {
-    const FRAMES: usize = 8;
-    let stride = 2.0 / gait::at(speed).cadence;
+    const FRAMES: u32 = 8;
     let dt = 1.0 / 120.0;
+    // Three seconds first, into his stride; and the time from frame to frame.
+    let start: f64 = 3.0;
+    let between = if jumps {
+        0.11
+    } else {
+        2.0 / gait::at(speed).cadence / f64::from(FRAMES)
+    };
     let mut animator = Animator::default();
     let look = look(&bones::STARTING_OUTFIT);
     let mut t = 0.0;
     let mut images = Vec::new();
-    // Three seconds first, into his stride.
-    let mut next = 3.0;
-    while images.len() < FRAMES {
-        // Across the board's slab, beside its crates.
-        let centre = DVec3::new(4.5, character::heights().0, speed * t - 3.5);
+    while images.len() < FRAMES as usize {
+        // Across the board's slab, beside its crates; jumping, as a body thrown up falls.
+        let flies = (t - start).max(0.0);
+        let high = character::JUMP_SPEED * flies - 0.5 * 9.806_65 * flies * flies;
+        let high = if jumps { high.max(0.0) } else { 0.0 };
+        let centre = DVec3::new(4.5, character::heights().0 + high, speed * t - 3.5);
         let bones = animator.bones(1, &Body::Standing(centre, DQuat::IDENTITY), dt, &Flat);
-        if t >= next {
-            next += stride / f64::from(u32::try_from(FRAMES).unwrap_or(8));
+        #[allow(clippy::cast_precision_loss)] // eight at most
+        if t >= start + 0.03 + between * images.len() as f64 {
             let mut camera = Camera::new(DVec3::new(centre.x + 3.2, 1.0, centre.z));
             camera.yaw = std::f64::consts::FRAC_PI_2;
+            if ahead {
+                camera.position = DVec3::new(centre.x, 1.0, centre.z + 3.2);
+                camera.yaw = 0.0;
+            }
             let mut scene = board.clone();
             scene.characters.clear();
             let drawn: Character = people.character(&look, &bones);
@@ -263,6 +290,15 @@ pub(crate) fn side_by_side(images: &[Image]) -> Image {
         width: w * count,
         height: h,
         rgba,
+    }
+}
+
+/// Sheets of one size, one under the other.
+pub(crate) fn stacked(sheets: &[Image]) -> Image {
+    Image {
+        width: sheets[0].width,
+        height: sheets.iter().map(|s| s.height).sum(),
+        rgba: sheets.iter().flat_map(|s| s.rgba.iter().copied()).collect(),
     }
 }
 

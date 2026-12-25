@@ -7,8 +7,27 @@ use super::gait::Gait;
 use creeer_math::det;
 use creeer_math::glam::DVec3;
 
-/// How high a foot lifts at the top of its swing, walking and running (m).
-const LIFT: (f64, f64) = (0.09, 0.16);
+/// How high a foot lifts at the top of its swing over the straight way from its toe-off to its
+/// heel's landing, walking and running (m). (0.09 walking carried the toe 12 cm up and the thigh
+/// to 48°, marching; people's toes clear the ground by a few centimetres, thigh to about 30°.)
+const LIFT: (f64, f64) = (0.03, 0.16);
+/// How much of a foot's way ahead it goes as if already going as it leaves its toe.
+const GOING: f64 = 0.3;
+/// How far through its time on the ground the body passes over a foot, walking and running:
+/// before half, as the foot lands nearer under the body than it leaves it behind.
+const PASSED: (f64, f64) = (0.45, 0.39);
+/// And going backward, where the foot lands behind: a hip reaches less far back than ahead.
+const BACKWARD: f64 = 0.38;
+/// How far through the stride after landing the body passes over a foot standing `duty` of it,
+/// going `ahead` (1 the way it faces, 0 aside, -1 backward).
+pub fn passed(duty: f64, running: f64, ahead: f64) -> f64 {
+    let at = if ahead < 0.0 {
+        BACKWARD
+    } else {
+        PASSED.0 + (PASSED.1 - PASSED.0) * running
+    };
+    (0.5 + (at - 0.5) * ahead.abs()) * duty
+}
 /// How fast a swinging foot's aim follows the place ahead of it, per swing (a thirtieth of
 /// a swing behind it at mid-swing).
 const SETTLING: f64 = 30.0;
@@ -87,6 +106,26 @@ impl Foot {
         }
     }
 
+    /// A foot of `gait` in the air, half-way through its stride: lifted `lift_at` through it
+    /// from one place on the ground (and the normal there), aimed at another.
+    pub fn swinging(
+        lifted: (DVec3, DVec3),
+        aimed: (DVec3, DVec3),
+        facing: DVec3,
+        gait: &Gait,
+        lift_at: f64,
+    ) -> Self {
+        Self {
+            aimed,
+            down: false,
+            duty: gait.duty,
+            lift_at,
+            lift: LIFT.0 + (LIFT.1 - LIFT.0) * gait.running,
+            swung: (0.5 - lift_at) / (1.0 - lift_at),
+            ..Self::planted(lifted.0, lifted.1, facing)
+        }
+    }
+
     /// The foot staying where it stands for `dt`, rolling flat from its heel or its toe: its
     /// place and normal, and where through its stance.
     pub fn stays(&mut self, dt: f64) -> ((DVec3, DVec3), Through) {
@@ -146,8 +185,11 @@ impl Foot {
         );
         self.swung = s;
         let landing = self.aimed;
-        let eased = s * s * (3.0 - 2.0 * s);
-        // Off its toe a foot is already rising; lifted from standing, it rises from rest.
+        // Off its toe a foot is already rising and going ahead (starting still, it trailed and the
+        // knee straightened again just after the toe left the ground); lifted from standing, it
+        // does both from rest.
+        let going = if self.from_rest { 0.0 } else { GOING };
+        let eased = (1.0 - going) * s * s * (3.0 - 2.0 * s) + going * s * (2.0 - s);
         let arc = det::sin(std::f64::consts::PI * s);
         let rise = if self.from_rest { arc * arc } else { arc };
         let at = self.lifted.lerp(landing.0, eased) + up * self.lift * rise;
@@ -225,7 +267,7 @@ pub fn rolled(
         pitched(ahead_from, 0.0, 0.0)
     } else {
         let x = (u - 0.5) / 0.5;
-        pitched(ahead_from, -TOE_OFF * x * x, TOE_EDGE)
+        pitched(ahead_from, -TOE_OFF * x * x * x, TOE_EDGE)
     };
     (ankle, normal, ahead_from)
 }
