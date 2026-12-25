@@ -236,14 +236,23 @@ impl At {
         let step =
             ((push.to - self.lie.on) * (FOLLOWS * dt).min(1.0)).clamp_length_max(PUSHED * dt);
         let ready = !pressed || (push.settled && turn.abs() < 0.3);
-        if ready {
-            self.lie.on += step;
-        }
+        // (Along itself it goes with the hand at once. It waited for a push to say which way: held
+        // and moved along the blade it stood still, and jumped as it was let go; the user,
+        // 2026-12-25: "the game freezes", "only during the click".)
+        self.lie.on += if ready {
+            step
+        } else {
+            step.project_onto(self.lie.along)
+        };
         if let Some(on) = self.lie.face(c, self.lie.on) {
             push.to += on - self.lie.on;
             self.lie.on = on;
         }
         let on = self.lie.on;
+        if !push.settled {
+            // (What it slid before the push is none of it.)
+            push.from = None;
+        }
         let from = *push.from.get_or_insert(on);
         let swept = (on - from).reject_from(self.lie.into);
         let forward = swept.dot(push.way(&self.lie));

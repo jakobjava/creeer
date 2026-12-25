@@ -59,11 +59,8 @@ impl Player {
     }
 }
 
-/// Led along the bench by taking the saw up at its other end, they saw from beside the bench and
-/// not from in it: neither it nor the board on it is pushed off. (The board went 0.4 m and the
-/// bench over.)
-#[test]
-fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
+/// They stand before the bench, joined.
+fn joined() -> Player {
     let (mut view, site, _) = crate::board_site::view().expect("the board");
     view.walking = true;
     let mut player = Player {
@@ -78,6 +75,15 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
         player.view.session.update(0.01, still);
         std::thread::sleep(Duration::from_millis(10));
     }
+    player
+}
+
+/// Led along the bench by taking the saw up at its other end, they saw from beside the bench and
+/// not from in it: neither it nor the board on it is pushed off. (The board went 0.4 m and the
+/// bench over.)
+#[test]
+fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
+    let mut player = joined();
     player.looks(SAW, 0.8);
     player.view.grab_or_drop(&player.camera(SAW));
     player.looks(SAW, 2.0);
@@ -130,4 +136,40 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
     let sawn = whole - kg(&player);
     println!("{:.2} g off early, {:.2} g sawn", 1e3 * early, 1e3 * sawn);
     assert!(early.abs() < 1e-6 && sawn > 5e-4);
+}
+
+/// Where the knife lies (m from the bench's middle).
+const KNIFE: [f64; 3] = [-0.065, 0.912, -0.115];
+
+/// Held and moved along itself, a knife goes with the hand, and it does not jump as it is let go.
+/// (It stood still for as long as the button was held, 33 mm behind; the user, 2026-12-25: "the
+/// game freezes", "only during the click".)
+#[test]
+fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
+    let mut player = joined();
+    player.looks(KNIFE, 0.6);
+    player.view.grab_or_drop(&player.camera(KNIFE));
+    player.looks(KNIFE, 1.8);
+    assert!(player.view.has_blade(), "the knife is not in hand");
+    player.goes = Some([0.35, 0.0, -0.75]);
+    player.looks(BOARD, 1.2);
+    let camera = player.camera(BOARD);
+    assert!(player.view.begin_work(&camera));
+    player.view.work.press(true);
+    player.looks(BOARD, 1.2);
+    let lie = |p: &Player| p.view.work.at.as_ref().expect("at work").lie;
+    let at = player.view.work.at.as_ref().expect("at work");
+    let (was, along) = (at.lie, at.lie.along);
+    let by = (along.dot(at.right()) * 150.0, -along.dot(at.facing) * 150.0);
+    (player.view.work).mouse(by, &player.view.session.connection);
+    player.looks(BOARD, 0.5);
+    let held = lie(&player).on - was.on;
+    player.view.work.press(false);
+    player.looks(BOARD, 0.4);
+    let jump = (lie(&player).on - was.on - held).length();
+    println!(
+        "{:.4} m along itself, held; {jump:.4} m let go",
+        held.dot(along)
+    );
+    assert!(held.dot(along) > 0.02 && jump < 0.003);
 }

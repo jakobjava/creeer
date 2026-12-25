@@ -637,6 +637,7 @@ diameter range. Until then hazel stays out of the pack.
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
 | **The sleeve tears open at the shoulder** where the arm goes far across | The jacket's cloth is not carried over the shoulder that far (ADR-0144): seen as an orange patch. |
+| **The left hand sinks into the board as it leaves it** | Pushed far along itself, the knife leaves the hand no clear place on the wood; it goes to its place out of sight straight through it, and part of it stays seen (2026-12-25). It should lift off and go round. |
 | **Knees cover what lies close before the feet** | They go down for it with the shins over it (ADR-0144). |
 | **Others see a tool taken by another place in its usual grip** while it is in the hand | Only what lies tells its grip (ADR-0144). |
 | **A step of a few centimetres is a wall to what is put down** | Aimed at its side, a thing is laid at its foot, not on it (ADR-0143). |

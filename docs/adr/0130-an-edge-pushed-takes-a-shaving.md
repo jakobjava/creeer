@@ -48,3 +48,7 @@
 ## Left open
 
 Nothing. **What lies on a bench strained the solve**, and is mended in [ADR-0131](0131-what-lies-on-a-bench-is-solved-with-it.md). The cause guessed here (a joint's turns missing from the matrix) was the smaller half: half of every face's push was missing too. The step in which a layer comes off now takes under 5 ms.
+
+## Amended 2026-12-25: held, it goes with the hand along itself too
+
+The user: "if i click with the knife in my hand to cut the board the game freezes", "only during the click". The game ran on; the knife stood still. Held, it waited for the first 2.5 mm across itself, which say which way it is pushed. Moved along its own length it had 0.0 mm of the hand's way, and jumped 33 mm as the button was let go (from 5 of 6 places round the bench). Now it slides along itself at once, and only the way across waits; what it slid before a push is no part of the shaving. Test: `a_knife_held_down_goes_with_the_hand_along_itself_too`.
