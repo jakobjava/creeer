@@ -23,6 +23,7 @@ mod holding;
 mod inertial;
 mod laying;
 mod pose;
+mod resting;
 pub mod skeleton;
 mod stand;
 mod steady;

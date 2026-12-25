@@ -5,11 +5,12 @@
 use super::arms::{Bent, Reached};
 use super::hands::Hold;
 use super::holding::blend_arm;
+use super::resting::Resting;
 use super::skeleton::{BACK, SHOULDER, then};
 use super::wrist::within_range;
 use super::{Animator, State};
 use creeer_math::Frame64;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
 
 /// Leaning in, the shoulders come along with the eyes: how far under them and behind them the
@@ -83,10 +84,8 @@ pub(super) struct Working {
     eased: DVec3,
     /// How the trunk is bent after it (about the hips).
     bows: DQuat,
-    /// How far the left hand has come to the wood, and where it is.
-    rested: f64,
-    left: Option<Frame64>,
-    bent: [Option<Bent>; 2],
+    pub(super) resting: Resting,
+    bent: Option<Bent>,
     /// How far round the handle from where it was asked to the right hand has it (rad).
     settled: f64,
     /// Where it is easiest, as far as tried, and the place last tried.
@@ -250,7 +249,7 @@ impl State {
                 up,
                 forward,
             };
-            let swivel = w.bent[0].map_or(0.0, |b| b.swivel);
+            let swivel = w.bent.map_or(0.0, |b| b.swivel);
             let mut to = bent_after(&at, hips, swivel).rotation;
             // The body goes over with the arm, not after it when it has run out.
             if let Some((held, share)) = work.bound {
@@ -288,11 +287,13 @@ impl State {
                 (DQuat::from_scaled_axis(w.eased) * work.grip.rotation).normalize();
             w.turned = Some(work.grip.rotation);
             let held = work.grip * Frame64::new(DVec3::ZERO, turn);
-            w.bent[0] = w.bent[0].map(|was| super::laying::giving(&Reached { held, ..at }, was));
+            w.bent = w
+                .bent
+                .map(|was| super::laying::giving(&Reached { held, ..at }, was));
         }
-        let reach = |side: usize, rest: Frame64, held: Frame64, was: Option<Bent>| {
+        let reach = |held: Frame64, was: Option<Bent>| {
             Reached {
-                side,
+                side: 0,
                 torso: &torso,
                 rest,
                 held,
@@ -327,7 +328,7 @@ impl State {
             // (Between fingertips it lies as it lies, the hand on its side on the wood.)
             let turns = work.pinched.map_or(SETTLES.0, |_| PINCHED);
             // (All at first, then one place round it a frame: they change slowly.)
-            let first = w.bent[0].is_none();
+            let first = w.bent.is_none();
             w.tried = (w.tried + 1) % (2 * turns + 1);
             let now = f64::from(w.tried - turns) * SETTLES.1;
             w.best = (-turns..=turns)
@@ -339,44 +340,21 @@ impl State {
                 })
                 .1;
         }
-        let most = if w.bent[0].is_some() {
+        let most = if w.bent.is_some() {
             SETTLING * dt
         } else {
             f64::MAX
         };
         w.settled += (w.best - w.settled).clamp(-most, most);
-        let arm = reach(0, rest, held(w.settled), w.bent[0]);
-        w.bent[0] = Some(arm.at);
+        let arm = reach(held(w.settled), w.bent);
+        w.bent = Some(arm.at);
         blend_arm(&mut bones, 0, &arm.bones, smooth(w.came));
         if work.leans.is_some() {
             within_range(&mut bones, 0, rest);
         }
-        // The left, flat on the wood, sliding along with the work.
-        let lies = work.rests.map(|(at, normal, fingers)| {
-            let z = fingers.reject_from(normal).normalize_or(forward);
-            let x = normal * -self.hands[1].palm_sign();
-            let turn = DQuat::from_mat3(&DMat3::from_cols(x, z.cross(x), z));
-            Frame64::new(at, turn)
-        });
-        let on = w.on && lies.is_some();
-        w.rested = (w.rested + if on { step } else { -step }).clamp(0.0, 1.0);
-        if let Some(to) = lies {
-            let share = (8.0 * dt).min(1.0);
-            w.left = Some(w.left.map_or(to, |from| {
-                Frame64::new(
-                    from.position.lerp(to.position, share),
-                    from.rotation.slerp(to.rotation, share).normalize(),
-                )
-            }));
-        }
-        if let Some(left) = w.left.filter(|_| w.rested > 0.0) {
-            let arm = reach(1, self.hands[1].rest(Hold::Open), left, w.bent[1]);
-            w.bent[1] = Some(arm.at);
-            blend_arm(&mut bones, 1, &arm.bones, smooth(w.rested));
-            if w.rested > 0.5 {
-                self.holds[1] = Hold::Open;
-            }
-        }
+        let rests = work.rests.filter(|_| w.on);
+        let leant = work.leans.map(|(_, share)| share);
+        self.rest_left(&mut bones, &torso, (rests, leant), (up, forward, dt));
         bones
     }
 }

@@ -3,12 +3,7 @@
 use super::*;
 
 fn gone(way: impl Iterator<Item = DVec3>) -> Vec<Gone> {
-    way.map(|at| Gone {
-        at,
-        told: f64::INFINITY,
-        wood: true,
-    })
-    .collect()
+    way.map(|at| Gone { at, wood: true }).collect()
 }
 
 /// The parts told of `line`: where each ends.

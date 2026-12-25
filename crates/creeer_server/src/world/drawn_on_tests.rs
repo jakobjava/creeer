@@ -175,3 +175,26 @@ fn tick_budget_a_line_drawn_on_the_bench() {
     within_budget("drawing", steps);
     within_budget("after drawing", rest);
 }
+
+/// However much is drawn on a board, what is told of a new line is that line, not the board.
+#[test]
+fn only_the_new_line_is_told() {
+    let (mut w, ada, cog, board) = with_scribe();
+    let mut most = 0;
+    for k in 0..30 {
+        let (x, side) = (ACROSS_AT + 0.004 * f64::from(k), f64::from(k % 2));
+        let z = MIDDLE.1 - 0.02 + 0.01 * side;
+        draw(&mut w, ada, (&cog, board), &[(x, z), (x + 0.003, z + 0.02)]);
+        let (whole, told) = (w.take_changed(), w.take_marked());
+        // (The first makes the board a thing that can be drawn on: told whole.)
+        if k == 0 {
+            continue;
+        }
+        assert!(!whole.contains(&board), "the whole board told at line {k}");
+        assert_eq!(told.len(), 1);
+        assert_eq!((told[0].0, told[0].1.entity), (board, board));
+        most = most.max(told[0].1.marks.len());
+    }
+    assert!(marks(&w, board).len() >= 30);
+    assert!(most <= 2 * 49 + 4, "{most} bytes");
+}

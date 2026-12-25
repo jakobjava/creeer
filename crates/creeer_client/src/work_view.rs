@@ -11,7 +11,6 @@
 use crate::animate::Work;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
-use creeer_net::entity::EntityId;
 use creeer_net::message::DrawnEdge;
 use creeer_server::Connection;
 use creeer_sim::reach;

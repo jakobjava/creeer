@@ -1,6 +1,6 @@
 # The body's movement: what is unnatural, and how each is mended
 
-**Status: plan, 2026-12-25.** The user, 2026-12-24, after the knife's grip ("pretty good"): "there remains the rest "yankness" to the entire movement of the player [...] robot like (for example how the arms swing when walking), unnatural and just unhuman", and: "walking is not completely bad (it has been a lot worse before), i do not think the system is fundamentally flawed". Putting things down is done (ADR-0139).
+**Status: plan, 2026-12-25.** The user, 2026-12-24, after the knife's grip ("pretty good"): "there remains the rest "yankness" to the entire movement of the player [...] robot like (for example how the arms swing when walking), unnatural and just unhuman", and: "walking is not completely bad (it has been a lot worse before), i do not think the system is fundamentally flawed". Putting things down is done (ADR-0139) and approved by the user, 2026-12-25: "wow, 10x better. picking up does not have an animation, can we just use a similar system to putting down (i guess jus in reverse)".
 
 ## Fix it ourselves, or take recorded movement?
 
@@ -16,13 +16,14 @@ Both, each where it is better.
 | [100STYLE](https://zenodo.org/record/8127870) | CC BY 4.0 (free, the authors named) | walking, running, starting, stopping; recorded from a person |
 | LAFAN1, AMASS | no commercial use | not taken |
 
-Nothing is downloaded before the user has said yes.
+The Quaternius library was downloaded with the user's yes, 2026-12-25 (Standard, 15.9 MB, SHA-256 `cc73fc4e…d537724`; its own licence file says CC0). Looked at as stick figures: walk, jog, sprint and landing are good; the jump's arms go straight out sideways as a hero's, so its rhythm and split legs are taken and its arms kept low; there is no running jump in it.
 
 ## In this order
 
 | | Seen | Cause | Mended by | Seen to be right when |
 |---|---|---|---|---|
 | 1 | The left hand flies through the face to the board | it goes straight from the hip to the board as the head comes down (`working.rs`, `blend_arm`) | led by the hand, low over the bench from the left, begun when the head is nearly there; it stays away where the right hand can do alone | never within 25 cm of the eyes, never in the middle of the view |
+| 1b | Picking up has no movement: the thing is at once on its way to the hand | the hold begins at the click | the same system in reverse: the hand reaches, closes on the handle where it lies, then lifts it | the thing lies still until the hand is on it |
 | 2 | The wrist bent oddly at the knife | bent forward and sideways at once, each inside its own range | the two ranges joined as the ellipse they are in people; the forearm behind the tool | bend and sideways together inside the ellipse in every stroke |
 | 3 | Jump very bad, sprint jump weird | no crouch before, both legs tucked alike, no give on landing; standing and sprinting the same (`aloft.rs`) | recorded: crouch and arm swing, stretch, landing in the knees; sprinting, one leg leads and one pushes off | films beside the recording; the jump comes as soon as the key is pressed |
 | 4 | Arms swing like a robot's | one plane, both sides alike, the trunk never turns against the hips (`upper.rs`) | recorded: trunk against hips, arms a little across the body, the elbow late, the wrist loose | films beside the recording; the range-of-motion test |

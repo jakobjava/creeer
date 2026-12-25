@@ -1,0 +1,115 @@
+//! The left hand laid flat on what the right works at, holding it down: how it comes there and
+//! goes back. It is led by the hand, up from the side, in over the bench from the left and down
+//! on the wood, as a person's, so it is seen to come and never crosses the face. (Blended from
+//! hanging to lying while the head came down, the sleeve went through the eyes; the user,
+//! 2026-12-24: "why does it fly through my face".)
+
+use super::State;
+use super::arms::{Bent, Reached};
+use super::hands::Hold;
+use super::holding::blend_arm;
+use super::wrist::within_range;
+use creeer_math::Frame64;
+use creeer_math::glam::{DMat3, DQuat, DVec3};
+
+/// The free hand, and its segment.
+const LEFT: usize = 1;
+const HAND: usize = 11;
+/// How long it takes to come and to go back (s), once the eyes have leant in so far (of 1).
+const COMES: f64 = 0.55;
+const LEAVES: f64 = 0.4;
+const LEANT: f64 = 0.35;
+/// The way there: past a point this far over where it lies, out to the left and back (m).
+const PAST: DVec3 = DVec3::new(0.10, 0.20, 0.08);
+/// The share of the way in which the arm takes over from how it hung.
+const TAKES: f64 = 0.35;
+/// How soon it slides along with the work (1/s).
+const SLIDES: f64 = 8.0;
+
+/// Where the left hand is with the work.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Resting {
+    /// How far it has come (0 to 1), and where it lies when it has.
+    came: f64,
+    lies: Option<Frame64>,
+    bent: Option<Bent>,
+}
+
+/// Least jerk: how far a hand is on its way a share `t` of the time in.
+fn led(t: f64) -> f64 {
+    t * t * t * (10.0 - 15.0 * t + 6.0 * t * t)
+}
+
+impl State {
+    /// The left arm of `bones` (its shoulder with `torso`) on its way to where it `rests` (a
+    /// point, the surface's normal, the way its fingers point), lying there, or going back; the
+    /// eyes leant in `leant` of the way.
+    pub(super) fn rest_left(
+        &mut self,
+        bones: &mut [Frame64],
+        torso: &Frame64,
+        (rests, leant): (Option<(DVec3, DVec3, DVec3)>, Option<f64>),
+        (up, forward, dt): (DVec3, DVec3, f64),
+    ) {
+        let r = &mut self.working.resting;
+        let lies = rests.map(|(at, normal, fingers)| {
+            let z = fingers.reject_from(normal).normalize_or(forward);
+            let x = normal * -self.hands[LEFT].palm_sign();
+            let turn = DQuat::from_mat3(&DMat3::from_cols(x, z.cross(x), z));
+            Frame64::new(at, turn)
+        });
+        let comes = lies.is_some() && leant.is_none_or(|share| share > LEANT);
+        r.came = (r.came + if comes { dt / COMES } else { -dt / LEAVES }).clamp(0.0, 1.0);
+        if let Some(to) = lies {
+            let share = (SLIDES * dt).min(1.0);
+            let from = r.lies.filter(|_| r.came > 0.0).unwrap_or(to);
+            r.lies = Some(Frame64::new(
+                from.position.lerp(to.position, share),
+                from.rotation.slerp(to.rotation, share).normalize(),
+            ));
+        }
+        let Some(lies) = r.lies.filter(|_| r.came > 0.0) else {
+            r.bent = None;
+            return;
+        };
+        let rest = self.hands[LEFT].rest(Hold::Open);
+        let hangs = bones[HAND] * rest;
+        let gone = led(r.came);
+        let past = lies.position + up * PAST.x + up.cross(forward) * PAST.y - forward * PAST.z;
+        let (a, b) = (
+            hangs.position.lerp(past, gone),
+            past.lerp(lies.position, gone),
+        );
+        let held = Frame64::new(
+            a.lerp(b, gone),
+            hangs.rotation.slerp(lies.rotation, gone).normalize(),
+        );
+        // (Its shoulder comes along with it: hung from one and lying from the other, the two
+        // mixed threw the hand up at 20 m/s.)
+        let torso = Frame64::new(
+            bones[1].position.lerp(torso.position, gone),
+            bones[1].rotation.slerp(torso.rotation, gone).normalize(),
+        );
+        let at = Reached {
+            side: LEFT,
+            torso: &torso,
+            rest,
+            held,
+            up,
+            forward,
+        };
+        let arm = at.arm(r.bent, dt);
+        r.bent = Some(arm.at);
+        blend_arm(bones, LEFT, &arm.bones, led((r.came / TAKES).min(1.0)));
+        if leant.is_some() {
+            within_range(bones, LEFT, rest);
+        }
+        if r.came > 0.5 {
+            self.holds[LEFT] = Hold::Open;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "resting_tests.rs"]
+mod tests;

@@ -228,6 +228,7 @@ impl Server {
         let changed = self.world.take_changed();
         let aged = self.world.take_aged();
         let cut_notes = self.world.take_cut_notes();
+        let marked = self.world.take_marked();
         let near: std::collections::HashSet<creeer_net::entity::EntityId> =
             self.sessions.values().flat_map(|s| s.held_ids()).collect();
         self.world.drop_far_solid_caches(&near); // rule d: far caches drop
@@ -252,6 +253,9 @@ impl Server {
             for (id, revision, cut) in &cut_notes {
                 // rule e, commit order
                 session.solid_cut(*id, *revision, cut.clone());
+            }
+            for (root, marks) in &marked {
+                session.marks(*root, marks);
             }
             session.update_view(world, &grid, &mut self.shapes, self.net_tick);
             for (id, _) in &aged {

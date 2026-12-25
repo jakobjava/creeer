@@ -1,6 +1,6 @@
 # ADR-0134: The mouse draws the line
 
-- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Status:** Built, 2026-12-24. Played 2026-12-25: "the thing you scribe (the line) disappears and then reappears", mended the same day (below).
 - **Context:** a board is to be marked, then sawn along the mark. The scribe was still worked by turning the head (`app/drag_stream.rs`): no hand to be seen, the line where the look went. It is to go as the saw and the knife do (ADR-0129, 0130).
 
 ## Prior work
@@ -24,6 +24,19 @@
 9. **What shows the place before leaning in, for the saw and the knife too, is worked out from where the eyes are in the picture** (`app/planet.rs`). It was worked out before the head had them: a cross lay a hand's breadth under the crosshair, on the board, while the bench was aimed at.
 
 TO ADD A TOOL: a row in `data/tools.ron` with `mark` 0 or 2 and its head at the haft's end. Nothing here names one.
+
+## Amended, 2026-12-25: a line never vanishes
+
+Every part drawn was told with the whole board, within a budget of 32 kB a second. The more was on the board, the later a line came back: 3 ticks with 5 lines, 16 with 200, and on. The client drew its own for 20 ticks only, then nothing until the board came. It also let go of its own at the next line's beginning.
+
+1. **Only the new marks are told** (`ServerMessage::Marks`, protocol 71), from the first new one on, for a shape revision; what does not follow is asked for whole. A line on a piece of something built comes too: it was never told before.
+2. **What is told stays drawn until the wood has all of it** (`work_sent.rs`), and gives up only after 5 s, when it was refused.
+
+| 640 parts drawn in 22 s, up to 216 lines on the board | Before | Now |
+|---|---|---|
+| A part is on the wood after | 3 to 16 ticks, rising with the lines | 2 to 7 ticks, however many |
+| Bytes for one part | the board, 49 more for every line | about 120 at most |
+| Told / on the wood | | 1219 / 1209 mm (corners under half a millimetre joined) |
 
 ## Measured
 

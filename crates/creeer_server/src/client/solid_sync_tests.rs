@@ -6,7 +6,7 @@ use creeer_math::codec::Writer;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{Carried, EntityId, Kind, Look, Matter, SolidEntity};
 use creeer_net::link::memory;
-use creeer_net::message::ServerMessage;
+use creeer_net::message::{Marks, ServerMessage};
 use creeer_net::quant::BodyState;
 use creeer_net::snapshot::Sender;
 use creeer_sim::solid::{FaceSurface, SolidBase, SolidBody, SolidCut};
@@ -246,4 +246,52 @@ fn a_severed_solid_never_flashes_between_parent_and_pieces() {
     conn.apply_drawn();
     assert!(!conn.kinds.contains_key(&parent), "the parent despawned");
     assert!(conn.kinds.contains_key(&r1) && conn.kinds.contains_key(&r2));
+}
+
+/// Told only what is new of the lines on it, a client's solid is as the server's; what does not
+/// follow on what it has is not put on it (it asks for the whole).
+#[test]
+fn lines_newly_drawn_go_on_after_those_it_has() {
+    let mut conn = Connection::memory(memory().0, "ada", 0);
+    let id = EntityId(7);
+    conn.handle(ServerMessage::Spawn(
+        id,
+        solid_kind(DVec3::new(0.4, 0.05, 0.05)),
+    ));
+    let mut server = conn.solids[&id].clone();
+    let at = |k: u32| DVec3::new(0.01 * f64::from(k), 0.05, 0.002 * f64::from(k * k));
+    for k in 0..6 {
+        let from = server.marks.len().saturating_sub(1);
+        assert!(server.lay_mark(at(k), at(k + 1), creeer_sim::solid::MARK_LINE));
+        let mut w = Writer::new();
+        w.put(&server.marks[from..].to_vec());
+        let marks = w.finish();
+        assert!(marks.len() < 120, "{} bytes for one line", marks.len());
+        let told = Marks {
+            entity: id,
+            revision: server.revision,
+            from: u16::try_from(from).expect("few"),
+            marks,
+        };
+        // (One lost on the way, a later one would leave a gap.)
+        if k == 5 {
+            let gap = Marks {
+                from: told.from + 1,
+                ..told.clone()
+            };
+            let had = conn.solids[&id].marks.clone();
+            conn.solids.get_mut(&id).expect("it").marks.pop();
+            conn.handle(ServerMessage::Marks(gap));
+            assert_eq!(conn.solids[&id].marks.len() + 1, had.len());
+            conn.solids.get_mut(&id).expect("it").marks = had;
+        }
+        conn.handle(ServerMessage::Marks(told));
+        assert_eq!(conn.solids[&id].marks, server.marks);
+    }
+    let Some(Kind::Solid(s)) = conn.kinds.get(&id) else {
+        panic!("expected solid kind");
+    };
+    let mut w = Writer::new();
+    w.put(&server.spec());
+    assert_eq!(s.spec, w.finish(), "what is drawn has them too");
 }

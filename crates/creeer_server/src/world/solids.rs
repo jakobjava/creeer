@@ -131,6 +131,8 @@ pub(super) struct Solids {
     pub(super) pending: BTreeMap<EntityId, (SolidBody, DQuat)>,
     /// Per-cut messages to tell (rule e): (entity, revision, encoded cut).
     pub(super) cut_notes: Vec<(EntityId, u32, Vec<u8>)>,
+    /// Solids drawn on since the last send round, and from which of their marks on.
+    pub(super) marked: BTreeMap<EntityId, usize>,
     /// Each player's working stance at a measured surface (the bench view,
     /// ADR 00XX): transient, per player, changing no physics state.
     pub(super) stances:

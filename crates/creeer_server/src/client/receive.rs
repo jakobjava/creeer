@@ -146,7 +146,8 @@ impl Connection {
             | ServerMessage::Taken(_)
             | ServerMessage::Laid(_)
             | ServerMessage::Trees(_)
-            | ServerMessage::SolidCut { .. }) => self.hold(m),
+            | ServerMessage::SolidCut { .. }
+            | ServerMessage::Marks(_)) => self.hold(m),
             ServerMessage::Age(id, age) => {
                 self.ages.insert(id, age);
             }

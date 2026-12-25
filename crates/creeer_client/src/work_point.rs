@@ -19,11 +19,8 @@ const ENDED: f64 = 0.3e-3;
 /// a line's own width.
 const KEPT: f64 = 0.2e-3;
 const OFF_WAY: f64 = 0.12e-3;
-/// How often a part of the line is told (server's ticks), and when one told is not waited for.
+/// How often a part of the line is told (server's ticks).
 const TELLS: f64 = 2.0;
-const WAITS: f64 = 20.0;
-/// How near the end of a line on the wood is this one's (m).
-const THERE: f64 = 0.3e-3;
 /// How high the handle stands off the wood (sine, cosine: 48 degrees), and the way it leans
 /// over it (to the hand's side, and toward the player).
 const STANDS_UP: (f64, f64) = (0.743, 0.669);
@@ -40,18 +37,17 @@ pub(crate) const STILL: f64 = 0.05;
 const ARM: f64 = 0.006;
 const GAP: f64 = 0.0012;
 const COLOUR: [f32; 4] = [1.0, 0.03, 0.01, 1.0];
-/// Its line until the wood has it, as dark as that is drawn, and this wide each side (m).
-const INK: [f32; 4] = [0.020, 0.012, 0.008, 1.0];
-const WIDE: f64 = 0.3e-3;
 
-/// A place the point went over: in the wood's own frame, when it was told (never yet: infinite),
-/// and whether there was wood under it.
+/// A place the point went over: in the wood's own frame, and whether there was wood under it.
 #[derive(Clone, Copy, Debug)]
-struct Gone {
-    at: DVec3,
-    told: f64,
-    wood: bool,
+pub(super) struct Gone {
+    pub at: DVec3,
+    pub wood: bool,
 }
+
+#[path = "work_sent.rs"]
+mod sent;
+use sent::Sent;
 
 /// How the point is held and where it goes.
 #[derive(Clone, Debug)]
@@ -64,9 +60,9 @@ pub(super) struct Point {
     later: DVec3,
     /// Whether it is on the wood.
     down: bool,
-    /// Its line as far as the wood does not have it, and how much of that has been told.
+    /// Its line from where it was last told, and the parts told that the wood does not have yet.
     line: Vec<Gone>,
-    told: usize,
+    sent: Vec<Sent>,
 }
 
 /// How far `p` is from the way from `a` to `b` (m).
@@ -99,7 +95,30 @@ impl Point {
             later: DVec3::ZERO,
             down: false,
             line: Vec::new(),
-            told: 0,
+            sent: Vec::new(),
+        }
+    }
+
+    /// The next straight part of its line, if any is yet to be told: from where to where.
+    fn next_part(&mut self, now: f64) -> Option<(DVec3, DVec3)> {
+        if self.line.len() < 2 {
+            return None;
+        }
+        let to = straight(&self.line, 0);
+        let part = Sent::new(self.line[..=to].to_vec(), now);
+        let ends = (self.line[0].at, self.line[to].at);
+        self.line.drain(..to);
+        self.sent.push(part);
+        Some(ends)
+    }
+
+    /// Its line as far as the wood does not have it yet.
+    pub fn draw(&self, lines: &mut DebugLines, c: &Connection, lie: &Lie) {
+        let Some(pose) = c.poses().get(&lie.body).copied() else {
+            return;
+        };
+        for part in (self.sent.iter().map(Sent::line)).chain([&self.line[..]]) {
+            sent::draw(lines, part, &pose, lie.into);
         }
     }
 
@@ -167,19 +186,12 @@ impl At {
         let on_it = pressed && over < DOWN;
         if on_it && !p.down {
             // Set down: what is left of the line before is told at once, and a new one begun.
-            while p.told + 1 < p.line.len() {
-                let to = straight(&p.line, p.told);
-                tell(p.line[p.told].at, p.line[to].at);
-                p.told = to;
+            while let Some((from, to)) = p.next_part(now) {
+                tell(from, to);
             }
             let at = own * (self.lie.on - pose.position);
             let wood = self.lie.has(c, self.lie.on);
-            p.line = vec![Gone {
-                at,
-                told: now,
-                wood,
-            }];
-            (p.told, p.down) = (0, true);
+            (p.line, p.down) = (vec![Gone { at, wood }], true);
             if wood {
                 tell(at, at);
             }
@@ -199,61 +211,23 @@ impl At {
         if p.down {
             let gone = p.line.last().map_or(0.0, |g| (g.at - at).length());
             if gone > KEPT || (ends && gone > 0.0) {
-                p.line.push(Gone {
-                    at,
-                    told: f64::INFINITY,
-                    wood: face.is_some(),
-                });
+                let wood = face.is_some();
+                p.line.push(Gone { at, wood });
             }
         }
         if ends {
             p.down = false;
         }
-        if p.told + 1 < p.line.len() && now >= self.told + TELLS {
-            let to = straight(&p.line, p.told);
-            tell(p.line[p.told].at, p.line[to].at);
-            (p.told, self.told) = (to, now);
-            p.line[to].told = now;
+        if now >= self.told + TELLS
+            && let Some((from, to)) = p.next_part(now)
+        {
+            tell(from, to);
+            self.told = now;
         }
-        p.forget(c, body, now);
+        if let Some(solid) = c.solids.get(&body) {
+            sent::forget(&mut p.sent, &solid.marks, own * into, now);
+        }
         strokes
-    }
-}
-
-impl Point {
-    /// What of its line the wood has now is no longer drawn from here.
-    fn forget(&mut self, c: &Connection, body: EntityId, now: f64) {
-        let Some(solid) = c.solids.get(&body) else {
-            return;
-        };
-        let there = |g: &Gone| {
-            let near = |m: &creeer_sim::solid::Mark| (m.b - g.at).length() < THERE;
-            now > g.told + WAITS || solid.marks.iter().rev().take(16).any(near)
-        };
-        let Some(had) = (1..=self.told.min(self.line.len().saturating_sub(1)))
-            .rev()
-            .find(|k| there(&self.line[*k]))
-        else {
-            return;
-        };
-        self.line.drain(..had);
-        self.told -= had;
-    }
-
-    /// Its line as far as the wood does not have it yet.
-    pub fn draw(&self, lines: &mut DebugLines, c: &Connection, lie: &Lie) {
-        let Some(pose) = c.poses().get(&lie.body).copied() else {
-            return;
-        };
-        let at = |g: &Gone| pose.position + pose.orientation * g.at - lie.into * 0.0004;
-        for two in self.line.windows(2).filter(|w| w[0].wood && w[1].wood) {
-            let (a, b) = (at(&two[0]), at(&two[1]));
-            let aside = (b - a).cross(lie.into).normalize_or_zero() * WIDE;
-            for k in -1..=1 {
-                let off = aside * f64::from(k);
-                lines.line(a + off, b + off, INK);
-            }
-        }
     }
 }
 

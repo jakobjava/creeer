@@ -4,8 +4,9 @@
 
 use super::pare::{FLAT, went};
 use super::*;
+use creeer_math::codec::Writer;
 use creeer_math::glam::DVec3;
-use creeer_net::message::Stroke;
+use creeer_net::message::{Marks, Stroke};
 
 /// Two parts of a line this near are one (in halves of it): the wood between is one piece's
 /// cells side by side.
@@ -46,12 +47,38 @@ impl ServerWorld {
             return;
         }
         if let Some(kept) = self.solids.bodies.get_mut(&piece) {
-            // (Only how its face looks is new: told as a cut it would wake the bench, ADR-0130.)
+            // (Only how its face looks is new: told as a cut it would wake the bench, ADR-0130.
+            // The last mark may have grown.)
+            let from = kept.marks.len().saturating_sub(1);
             *kept = solid;
-            self.changed.push(piece);
+            if self.is_rooted_root(self.compound_root_of(piece)) {
+                self.changed.push(piece);
+            } else {
+                let first = self.solids.marked.entry(piece).or_insert(from);
+                *first = from.min(*first);
+            }
         } else {
             self.commit_solid(piece, solid, None);
         }
+    }
+
+    /// What is new of the lines on each solid since the last send round, and of what body.
+    pub fn take_marked(&mut self) -> Vec<(EntityId, Marks)> {
+        let marked = std::mem::take(&mut self.solids.marked);
+        let told = |(id, from): (EntityId, usize)| {
+            let solid = self.solids.bodies.get(&id)?;
+            let new = solid.marks.get(from..).unwrap_or_default().to_vec();
+            let mut w = Writer::new();
+            w.put(&new);
+            let marks = Marks {
+                entity: id,
+                revision: solid.revision,
+                from: u16::try_from(from.min(solid.marks.len())).ok()?,
+                marks: w.finish(),
+            };
+            Some((self.compound_root_of(id), marks))
+        };
+        marked.into_iter().filter_map(told).collect()
     }
 }
 

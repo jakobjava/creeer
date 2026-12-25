@@ -1,6 +1,6 @@
 # ADR-0139: A thing is laid down by the hand that holds it
 
-- **Status:** Built, 2026-12-24. Not yet played by the user.
+- **Status:** Built, 2026-12-24. Played and approved, 2026-12-25: "wow, 10x better".
 - **Context:** the user on putting tools down: "the player moves the arm there but wrist turns by like 90 degrees", "if i place the saw on the table it kinda float there (with my hand almost like guiding it but not actually holding it)", "twists his hand and dislocates a shoulder".
 
 ## What was wrong
