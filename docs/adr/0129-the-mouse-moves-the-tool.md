@@ -17,7 +17,7 @@
 
 1. **The edge is the item's.** `items/assembly.rs::drawn_edge` finds the straight cutting edge of whatever is held and `ItemLook::edge` tells the client. No tool is named anywhere.
 2. **Lean in.** A click on a solid with such a thing in hand: the body steps up, the eyes go close, the edge is laid on the wood (`work_view.rs`). The mouse says where, the wheel turns it, a walking key steps back.
-3. **The line** is where the edge will go in, drawn on the wood, gone while cutting.
+3. **The line** is where the edge will go in, drawn on the wood, gone while cutting. (Amended by ADR-0146: with the button up it is there again.)
 4. **A stroke is told, not guessed.** `Command::Stroke` (protocol 69) carries the edge's direction and how far it was drawn. The server caps the travel at a hand's speed (3 m/s) and pays the cut with 100 N along it (`carry::DRAWN_FORCE`; 100 W at 1 m/s), into the band of ADR-0126. The kerf then guides the blade.
 5. **Taking and laying down.** A thing is taken anywhere within its outline (the hole of a bow saw too); a bench is never taken by mistake. A tool lying as high as the hip is lifted off before it is drawn to the side (`Carry.lift`) and laid flat where aimed by a hand's path: up, over, down (`client/laying.rs`), pressing with at most 40 N beyond its weight (`carry::LAID_WITH`).
 6. **Nothing breaks on the solver's error** (`group.rs`, `plastic.rs`). In a step that ran out of iterations nothing yields or breaks. In one whose search ended over 100 tolerances short of the minimum (`STALLED`) brittle members, which can only break, are left alone; what can flow still flows. The motion is as before; what is truly overloaded breaks in the next step that is finished.

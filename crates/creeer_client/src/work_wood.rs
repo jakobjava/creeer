@@ -9,7 +9,7 @@ use creeer_server::Connection;
 /// Over and under the blade its wood is looked for (m).
 const LOOKED: f64 = 0.25;
 /// Places along the blade the wood under it is felt at, each side of its middle.
-const FELT: i32 = 12;
+const FELT: i32 = 20;
 /// Solids farther than this from the blade are not under it (m, beyond their own size).
 const NEAR: f64 = 0.8;
 /// The cut line: its dashes and their gaps (m), how far off the wood it is drawn (m), and its
@@ -25,6 +25,8 @@ const PAST: f64 = 0.03;
 /// How finely a pushed edge feels for the wood (m), and how many dashes ahead of it are drawn.
 const STEP: f64 = 0.001;
 const AHEAD: i32 = 8;
+/// Other wood no farther below the highest than this is cut as soon, and has the line too (m).
+const LEVEL: f64 = 0.003;
 
 /// Where a blade lies: on `body` at `on`, pressed `into` it, running `along` (the world).
 #[derive(Clone, Copy, Debug)]
@@ -157,6 +159,13 @@ impl Lie {
         self.was = Some((pose.position, pose.orientation, revision));
     }
 
+    /// It lies on `body` from now on.
+    pub fn rests_on(&mut self, body: EntityId) {
+        if self.body != body {
+            (self.body, self.was) = (body, None);
+        }
+    }
+
     /// Its own wood's face at `at`, if it is there (not another face beside it).
     pub fn face(&self, c: &Connection, at: DVec3) -> Option<DVec3> {
         let (id, p, n) = hit_from_above(c, at, self.into)?;
@@ -196,16 +205,20 @@ fn draw(lines: &mut DebugLines, a: DVec3, b: DVec3, lie: &Lie) {
     }
 }
 
-/// The dashed line a blade `length` long lying so will cut: over the wood, and down its near and
-/// far faces.
-pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64) {
+/// The dashed line a blade `length` long lying so will cut: over the wood (over its `kerf`, if it
+/// is in one), and down its near and far faces.
+pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf: bool) {
+    let deep = |p: DVec3| (p - lie.on).dot(lie.into);
     #[allow(clippy::cast_possible_truncation)] // some hundred dashes
     let many = (0.5 * length / DASH) as i32;
     let at = |k: i32| {
         let from = lie.on + lie.along * (DASH * f64::from(k));
         hit_from_above(c, from, lie.into)
-            .filter(|(id, ..)| *id == lie.body)
-            .map(|(_, p, n)| p + n * OFF)
+            .filter(|(id, p, _)| *id == lie.body || deep(*p).abs() < LEVEL)
+            .map(|(_, p, n)| {
+                let up = if kerf { deep(p).max(0.0) } else { 0.0 };
+                p + n * OFF - lie.into * up
+            })
     };
     let mut ends: Option<[DVec3; 2]> = None;
     for k in -many..many {

@@ -23,6 +23,9 @@ mod frame;
 #[path = "work_push.rs"]
 mod push;
 use push::Push;
+#[path = "work_kerf.rs"]
+mod kerf;
+use kerf::Kerf;
 #[path = "work_point.rs"]
 mod point;
 use point::Point;
@@ -40,11 +43,11 @@ const NOTCH: f64 = 0.035;
 /// weight and its teeth in the wood.
 const FASTEST: f64 = 1.6;
 const FOLLOWS: f64 = 16.0;
+/// How fast the hand comes back to the middle of its stroke once it is let go (m/s).
+const COMES_BACK: f64 = 0.7;
 /// How much of the blade is kept off the work at its ends (m).
 const ENDS: (f64, f64) = (0.10, 0.05);
-/// How far the hand goes sideways before the blade leaves its kerf (m), and how deep a kerf
-/// holds it (m).
-const LIFTS: f64 = 0.012;
+/// How deep a kerf holds the blade (m).
 const HOLDS: f64 = 1.0e-3;
 /// The least told of a stroke at once (m), and how often (server's ticks).
 const TOLD: f64 = 2.0e-3;
@@ -110,8 +113,8 @@ struct At {
     /// Drawn since last told (m), and when that was.
     drawn: f64,
     told: f64,
-    /// How far sideways the hand has gone with the blade in its kerf (m).
-    aside: f64,
+    /// The kerf that holds it while the button is up.
+    kerf: Kerf,
     /// How a blade that is pushed lies and goes (a saw is drawn along itself: none).
     push: Option<Push>,
     /// How a point is held and where it goes, if it is one.
@@ -269,7 +272,8 @@ impl WorkView {
 
     /// Whether the blade is in a kerf of its own.
     pub fn cutting(&self) -> bool {
-        (self.at.as_ref()).is_some_and(|a| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS))
+        let deep = |a: &At| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS);
+        (self.at.as_ref()).is_some_and(|a| if a.held { deep(a) } else { a.kerf.holds })
     }
 
     /// Whether it is a point that draws lines.
@@ -295,7 +299,6 @@ impl WorkView {
         if let Some(at) = &mut self.at {
             at.held = held && !self.leaving;
             at.meant = at.place;
-            at.aside = 0.0;
             at.press_push();
             at.press_point();
         }
@@ -319,7 +322,6 @@ impl WorkView {
 
     /// The mouse moved (pixels at the player's sensitivity; down is positive).
     pub fn mouse(&mut self, (x, y): (f64, f64), c: &Connection) {
-        let cutting = self.cutting();
         let Some(at) = &mut self.at else {
             return;
         };
@@ -337,25 +339,8 @@ impl WorkView {
             at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
             return;
         }
-        let right = at.right();
-        let by = (right * x - at.facing * y) * LAYING;
-        if cutting {
-            at.aside += by.dot(at.lie.along.cross(at.lie.into));
-            if at.aside.abs() < LIFTS {
-                return;
-            }
-            at.aside = 0.0;
-        }
-        let to = at.lie.on + by;
-        let up = at.centre.normalize();
-        let found = hit_from_above(c, to, at.lie.into);
-        let was = hit_from_above(c, at.lie.on, at.lie.into);
-        if (found.is_some() || was.is_none()) && reach::within(at.centre, up, to) {
-            at.lie.on = to;
-            if let Some((_, point, _)) = found.filter(|f| (f.1 - to).length() < 0.03) {
-                at.lie.on = point;
-            }
-        }
+        let by = (at.right() * x - at.facing * y) * LAYING;
+        at.lays(by, c);
     }
 
     /// Where the own body's hands work, for its animation.

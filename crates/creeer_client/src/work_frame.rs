@@ -56,7 +56,7 @@ impl PlanetView {
             deep: Some(0.0),
             drawn: 0.0,
             told: 0.0,
-            aside: 0.0,
+            kerf: Kerf::default(),
             steadied: None,
             watched: lie.on,
             over: 2.0 * OVER,
@@ -125,12 +125,16 @@ impl PlanetView {
             // The wood under the whole blade: it rests on the highest of it.
             let under = at.lie.under(c, at.blade.edge.length);
             at.deep = under.map(|(_, d)| d.max(0.0));
+            let saw = !at.close();
+            if saw && !at.held {
+                at.settles(under, c);
+            }
             let sinks = at.deep.unwrap_or(0.0);
             at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
             let (over, soon) = match &at.point {
                 Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
                 Some(_) => (point::OVER_POINT, 14.0),
-                None if at.held || sinks > HOLDS => (0.0, 14.0),
+                None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
                 None => (OVER, 14.0),
             };
             at.over += (over - at.over) * (soon * dt).min(1.0);
@@ -138,7 +142,8 @@ impl PlanetView {
                 // (On the way there no hand is at the work yet.)
                 at.meant = at.place;
             }
-            let speed = ((at.meant - at.place) * FOLLOWS).clamp(-FASTEST, FASTEST);
+            let most = if at.held { FASTEST } else { COMES_BACK };
+            let speed = ((at.meant - at.place) * FOLLOWS).clamp(-most, most);
             let step = speed * dt;
             at.place += step;
             if at.point.is_some() {
@@ -227,9 +232,12 @@ impl PlanetView {
             let far = blade.edge.length;
             (*lie, far, push.map(|p| p.way(lie)))
         };
+        // (In its kerf it shows where it goes on, but for as long as it is drawn.)
+        let kerf = (self.work.at.as_ref()).is_some_and(|a| a.kerf.holds && !a.held);
         let at = match &self.work.at {
             Some(at) if at.push.is_some() && at.held => return,
-            Some(at) if self.work.leaving || self.work.cutting() || at.deep.is_none() => return,
+            Some(at) if self.work.leaving || at.deep.is_none() => return,
+            Some(_) if self.work.cutting() && !kerf => return,
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
             None if self.walking => self.would_lay(camera).map(|(b, l)| {
                 let centre = c.avatar().map_or(l.on, |a| a.position);
@@ -240,7 +248,7 @@ impl PlanetView {
         match at {
             Some((lie, length, Some(way))) => band(lines, c, &lie, length, way),
             Some((lie, length, None)) if length <= 0.0 => point::cross(lines, c, &lie),
-            Some((lie, length, None)) => line(lines, c, &lie, length),
+            Some((lie, length, None)) => line(lines, c, &lie, length, kerf),
             None => {}
         }
     }

@@ -212,3 +212,106 @@ fn a_knife_stays_with_a_quick_hand() {
     println!("{worst:.4} m behind at most, {fastest:.2} m/s, {off:.4} m off in the end");
     assert!(worst < 0.03 && off < 0.002, "{worst} m behind, {off} m off");
 }
+
+/// They stand at the board with the saw on it, leant in.
+fn sawing() -> Player {
+    let mut player = joined();
+    player.looks(SAW, 0.8);
+    player.view.grab_or_drop(&player.camera(SAW));
+    player.looks(SAW, 2.0);
+    assert!(player.view.has_blade(), "the saw is not in hand");
+    player.looks(BOARD, 0.6);
+    let camera = player.camera(BOARD);
+    assert!(player.view.begin_work(&camera));
+    player.looks(BOARD, 2.6);
+    player
+}
+
+impl Player {
+    /// The mouse goes so far to the right (pixels), a few at a time.
+    fn aside(&mut self, pixels: i32) {
+        for _ in 0..pixels.abs() / 5 {
+            let by = (f64::from(5 * pixels.signum()), 0.0);
+            (self.view.work).mouse(by, &self.view.session.connection);
+            self.looks(BOARD, 0.01);
+        }
+    }
+
+    /// Draws the blade to and fro so many times, the button held.
+    fn draws(&mut self, times: usize) {
+        self.view.work.press(true);
+        for k in 0..2 * times {
+            let y = if k % 2 == 0 { 900.0 } else { -900.0 };
+            (self.view.work).mouse((0.0, y), &self.view.session.connection);
+            self.looks(BOARD, 0.5);
+        }
+        self.view.work.press(false);
+        self.looks(BOARD, 0.5);
+    }
+
+    /// How much of the line is drawn, and where the blade is (m to the right).
+    fn line(&self) -> (usize, f64) {
+        let mut lines = creeer_render::DebugLines::default();
+        self.view.draw_cut_line(&mut lines, &self.camera(BOARD));
+        let at = self.view.work.at.as_ref().expect("at work");
+        (lines.len(), at.touches().dot(at.right()))
+    }
+
+    fn sawn(&self) -> f64 {
+        let solids = &self.view.session.connection.solids;
+        solids.values().map(|s| s.mass()).sum()
+    }
+}
+
+/// A cut begun and let go of: its line is there again, the blade goes where the hand goes, back
+/// into its kerf too, and the hand is back from the end of its stroke. (The user, 2026-12-25:
+/// "after you saw once the red dashed line disappears and the hand gets weirdly stuck".)
+#[test]
+fn a_saw_let_go_of_goes_with_the_hand_and_shows_its_line() {
+    let mut player = sawing();
+    let (whole, _) = player.line();
+    player.draws(2);
+    let (kept, from) = player.line();
+    println!("{whole} strokes of the line before, {kept} in the kerf");
+    assert!(2 * kept > whole, "no line in the kerf");
+    for (by, to) in [(50, 0.011), (50, 0.022), (-100, 0.0), (-100, -0.022)] {
+        player.aside(by);
+        player.looks(BOARD, 0.3);
+        let (seen, on) = player.line();
+        let at = player.view.work.at.as_ref().expect("at work");
+        let off = on - from - to;
+        println!(
+            "{by}: {seen} seen, {off:.4} m off, hand {:.3} m on",
+            at.place
+        );
+        assert!(off.abs() < 0.002, "{off:.4} m from the hand");
+        assert!(2 * seen > whole, "no line beside the kerf");
+        assert!(to == 0.0 || at.place.abs() < 0.02, "the hand stayed");
+    }
+}
+
+/// The board sawn through: what is left of it has the line, and is sawn again. (The line was the
+/// whole board's, which is no more.)
+#[test]
+fn what_is_left_of_a_board_sawn_through_is_sawn_again() {
+    let mut player = sawing();
+    let (whole, _) = player.line();
+    let board = |p: &Player| p.view.work.at.as_ref().expect("at work").lie.body;
+    let old = board(&player);
+    for _ in 0..12 {
+        if player.view.session.connection.solids.contains_key(&old) {
+            player.draws(1);
+        }
+    }
+    assert!(!(player.view.session.connection.solids).contains_key(&old));
+    player.aside(150);
+    player.looks(BOARD, 0.4);
+    let (seen, _) = player.line();
+    println!("{whole} strokes of the line before, {seen} after");
+    assert!(2 * seen > whole, "no line on what is left");
+    let before = player.sawn();
+    player.draws(2);
+    let off = before - player.sawn();
+    println!("{:.2} g sawn", 1e3 * off);
+    assert!(off > 1e-4, "it is not sawn");
+}
