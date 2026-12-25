@@ -198,9 +198,12 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
         body.solver.reset_history(&body.structure);
         come
     };
+    // (Whoever cranks it stands by: a player who is told nothing falls down limp, and fell on the
+    // board, pushing it 6 cm into the blade.)
+    let step = |w: &mut ServerWorld| super::building_tests::wait(w, ada, 1);
     for _ in 0..90 {
         guide(&mut w, 0.0);
-        w.step();
+        step(&mut w);
     }
     let speed = w
         .mech_view()
@@ -220,7 +223,7 @@ fn a_powered_blow_on_a_built_member_works_the_same_matter() {
     for _ in 0..12_000 {
         ticks += 1;
         come = guide(&mut w, 60.0);
-        w.step();
+        step(&mut w);
         // Severed when the saw has laid dust and the board has parted:
         // its record split, or a piece has come apart under a new id
         // carrying its part solid (the apart step can consume the
