@@ -44,6 +44,9 @@ impl Predicted {
             return;
         }
         self.reconciled = Some(tick);
+        self.world.statics.truncate(self.trunks.len());
+        let built = super::built::near(snapshot, kinds, state.position());
+        self.world.statics.extend(built);
         // The bodies it could touch before the next correction (ADR-0025, amended G2.10).
         let replayed = (self.log.pending())
             .filter(|i| i.seq > snapshot.last_input)

@@ -385,3 +385,7 @@ felt in play (the report lists what to try).
   replicated with the snapshot) is recorded in `docs/future-improvements.md`.
 - The pelvis's turn while walking a tight corner is bounded by the stepping feet (¾ hip twist
   a step); the head and trunk lead into the corner meanwhile, as people do.
+
+## Amended 2026-12-25: before what stands in the way
+
+The legs brake before what the body would run into, lean on it gently, and the arms catch what the legs cannot stop; a fallen person rises once the trunk has lain still for 3 s ([ADR-0145](0145-they-slow-down-before-what-they-run-at.md)).

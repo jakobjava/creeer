@@ -153,22 +153,6 @@ impl Intent {
     }
 }
 
-/// Up at `at` as a plumb line hangs: against gravity with the planet's centrifugal pull (the
-/// world's frame turns with it), not along the radius. Level ground is level by this up (the
-/// terrain's datum is the same field's equipotential); by the radius, a person standing at
-/// latitude 42° was pushed 0.021 m/s² sideways and crept 5 mm/s (G1.3i). Without a planet,
-/// the radius.
-pub fn plumb(world: &World, at: DVec3) -> DVec3 {
-    world.planet.as_ref().map_or_else(
-        || at.normalize(),
-        |g| {
-            (-g.acceleration(at))
-                .try_normalize()
-                .unwrap_or(at.normalize())
-        },
-    )
-}
-
 /// How a character stands after [`steer`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Footing {
@@ -187,7 +171,7 @@ pub fn steer(
     pressed: f64,
     reactions: &mut Vec<Reaction>,
 ) -> Footing {
-    let (walk, jump) = (intent.walk, intent.jump);
+    let (mut intent, jump) = (intent, intent.jump);
     let (x, q, v, w) = {
         let s = &world.bodies[index].structure;
         (
@@ -197,6 +181,10 @@ pub fn steer(
             s.angular_velocity[0],
         )
     };
+    if brace::against(world, index, (x, v, up)) {
+        (intent.walk, intent.stopping) = (DVec3::ZERO, true);
+    }
+    let (walk, slows, leans) = brace::before(world, index, (x, up), intent.walk);
     let hip = x + up * hip();
     // The ground where the feet are (`footprint.rs`): along the way walked, else as it faces.
     let way = (walk - up * walk.dot(up)).try_normalize();
@@ -273,13 +261,15 @@ pub fn steer(
         let n = hit.normal;
         let along = |u: DVec3| u - up * u.dot(up);
         let (wanted, going) = (legs::most(along(walk), MOST_SPEED), along(v - ground_v));
-        let stop = usize::from(intent.stopping && wanted == DVec3::ZERO);
+        let stop = usize::from(slows || intent.stopping && wanted == DVec3::ZERO);
         let still = wanted == DVec3::ZERO && !intent.stopping && !jump;
         let stance_c = stance::stance_c((
             world, index, up, still, v, ground_v, going, legs, mass, q, pressed,
         ));
         let c = stance_c.unwrap_or(MASS / [RESPONSE.0, RESPONSE.1][stop]);
-        let stride = legs::most((wanted - going) * c, STRIDE_MOST);
+        let most = if slows { brace::BRAKES } else { STRIDE_MOST };
+        let stride = legs::most((wanted - going) * c, most);
+        let stride = leans.map_or(stride, |out| brace::pushing(stride, along(out)));
         // The foot's force within the friction cone of the ground under it.
         let mu = BOOTS.min(
             hit.body
@@ -370,6 +360,7 @@ mod tests;
 
 /// The ragdoll's bones as a table for the art scripts.
 pub mod bones;
+mod brace;
 #[cfg(test)]
 mod drawn_tests;
 #[cfg(test)]
@@ -387,6 +378,7 @@ mod jetpack;
 mod legs;
 mod mass;
 mod stance;
+pub use stance::plumb;
 mod swim;
 use jetpack::jetpack;
 pub use mass::{gas, refill, set_load};

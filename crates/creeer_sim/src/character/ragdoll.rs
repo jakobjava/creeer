@@ -257,7 +257,7 @@ pub fn fall(world: &mut World, index: usize) -> Vec<usize> {
 /// The arms: each side's upper arm, forearm and hand.
 const ARMS: [usize; 6] = [3, 4, 5, 9, 10, 11];
 /// The pelvis, the torso and the head.
-const CORE: [usize; 3] = [0, 1, HEAD];
+pub const CORE: [usize; 3] = [0, 1, HEAD];
 
 /// Lets a ragdoll's segments (`parts`, the pelvis first) pass through each other but for the
 /// arms against the pelvis, torso and head: so an arm cannot pass through the chest, while

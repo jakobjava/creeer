@@ -22,6 +22,10 @@ pub const HEALING: f64 = 1.0 / 600.0;
 /// is still.
 const STILL_SPEED: f64 = 0.1;
 const STILL_SPIN: f64 = 0.3;
+/// Its pelvis, torso and head moving slower than this (m/s) for this many ticks, it gets up
+/// whatever its limbs do (3 s): lying over broken boards they rocked on, and it never did.
+const LIES: f64 = 0.4;
+const RISES_ANYHOW: u32 = 180;
 
 /// A player's character as a person.
 #[derive(Clone, Debug)]
@@ -34,8 +38,9 @@ pub struct Person {
     strikes: Strikes,
     /// Fallen: its segments' entities, the avatar (the pelvis) first; standing: none.
     pub parts: Vec<EntityId>,
-    /// Ticks it has lain still, and been dead.
+    /// Ticks it has lain still, its trunk has, and it has been dead.
     still: u32,
+    lain: u32,
     dead_for: u32,
     /// Knocked down, its strike not yet over.
     struck: bool,
@@ -51,6 +56,7 @@ impl Default for Person {
             strikes: Strikes::default(),
             parts: Vec::new(),
             still: 0,
+            lain: 0,
             dead_for: 0,
             struck: false,
             before: Vec::new(),
@@ -195,6 +201,9 @@ impl ServerWorld {
             s.velocity[0].length() < STILL_SPEED && s.angular_velocity[0].length() < STILL_SPIN
         });
         p.still = if still { p.still + 1 } else { 0 };
+        let lies = (ragdoll::CORE.iter().filter_map(|&k| parts.get(k)))
+            .all(|&b| self.world.bodies[b].structure.velocity[0].length() < LIES);
+        p.lain = if lies { p.lain + 1 } else { 0 };
         if p.health <= 0.0 {
             p.dead_for = if alive { 0 } else { p.dead_for + 1 };
             if p.dead_for >= RESPAWNS_AFTER {
@@ -205,7 +214,7 @@ impl ServerWorld {
                 p.hurt = [0.0; 4];
                 self.respawned(id, lay);
             }
-        } else if p.still >= RISES_AFTER {
+        } else if p.still >= RISES_AFTER || p.lain >= RISES_ANYHOW {
             self.rise(id, p, None);
         }
     }
@@ -226,7 +235,7 @@ impl ServerWorld {
             self.players.push(None);
             p.parts.push(part);
         }
-        (p.still, p.dead_for) = (0, 0);
+        (p.still, p.lain, p.dead_for) = (0, 0, 0);
         self.changed.push(id);
     }
 
@@ -249,7 +258,7 @@ impl ServerWorld {
             self.lift_clear(i);
         }
         p.parts.clear();
-        (p.still, p.dead_for) = (0, 0);
+        (p.still, p.lain, p.dead_for) = (0, 0, 0);
         p.strikes = Strikes::default();
         self.changed.push(id);
     }

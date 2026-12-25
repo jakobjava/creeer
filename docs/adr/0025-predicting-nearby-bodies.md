@@ -129,3 +129,7 @@ The prediction world has the terrain, the trunks and the bodies near: not the st
 **Measured.** The bridge site's play-through (`--build-play site-load`), the test weight 3 s after it was set: drawn where the server's snapshot has it (below). Test: `a_body_resting_on_a_structure_is_not_predicted` (a test weight on a deck board and one on top of it left out, one 2 m beside them predicted).
 
 **Limit.** The player's own avatar standing on a structure is predicted without it, corrected at every snapshot (read from the code, not measured: the bridge site's ticks were fast while the player walked the deck). Putting the structures near the avatar into the prediction world as fixed boxes (as the trunks are) would carry both; its cost is to measure first (`docs/future-improvements.md`).
+
+## Amended 2026-12-25: what is built is in the prediction
+
+The limit left in G2.11 Q is lifted for the player's own avatar: the members within 3.5 m are fixed shapes in the prediction world (ADR-0145). Bodies that rest on a structure are still drawn from the snapshots.

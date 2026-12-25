@@ -144,6 +144,19 @@ impl World {
         self.touching_probes(&probes, margin, Some(index), None)
     }
 
+    /// The bodies and the fixed geometry that shape at `at` touches or comes nearer than
+    /// `margin` to, the ground left out (within a wide margin its patches alone cost more than
+    /// all else): body `except` skipped.
+    pub fn things_near(
+        &self,
+        at: Pose,
+        shape: &Shape,
+        margin: f64,
+        except: Option<usize>,
+    ) -> Vec<Touch> {
+        self.probed(&[(at, shape)], margin, (except, None), false)
+    }
+
     /// What shapes at given poses touch or nearly touch (a gap below `margin`) as things
     /// are now: the ground, fixed geometry, other bodies (body `except` skipped, for a
     /// shape held against the world it is already in, e.g. a client's carried load
@@ -182,6 +195,16 @@ impl World {
         except: Option<usize>,
         only: Option<usize>,
     ) -> Vec<Touch> {
+        self.probed(probes, margin, (except, only), true)
+    }
+
+    fn probed(
+        &self,
+        probes: &[(Pose, &Shape)],
+        margin: f64,
+        (except, only): (Option<usize>, Option<usize>),
+        grounded: bool,
+    ) -> Vec<Touch> {
         let gap = |c: &RawContact| {
             (c.point_a - c.point_b).dot(c.normal) - c.radius_a - c.radius_b - c.inset
         };
@@ -218,7 +241,7 @@ impl World {
         };
         for &(at, shape) in probes {
             if only.is_none() {
-                if let Some(ground) = &self.ground {
+                if let Some(ground) = self.ground.as_ref().filter(|_| grounded) {
                     for c in ground::contacts(ground.as_ref(), at, shape, margin) {
                         keep(c, None);
                     }

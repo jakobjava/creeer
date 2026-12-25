@@ -87,6 +87,29 @@ fn a_character_dropped_from_high_falls_hurt_and_stands_up_again() {
     assert!((height - standing).abs() < 0.05, "her centre {height} m up");
 }
 
+/// Down among things that keep a limb of hers moving, she gets up all the same, once her trunk
+/// lies (ADR-0145: she lay for as long as a broken board rocked under her).
+#[test]
+fn one_whose_foot_is_rocked_gets_up_all_the_same() {
+    let (mut w, ada) = dropped(5.0);
+    assert!(run(&mut w, ada, 120), "a 5 m fall left her standing");
+    let mut ticks = 0;
+    while w.person(ada).unwrap().fallen() {
+        // Every half second it is lifted a little: never as still as she waits to be, 2 s long.
+        let foot = *w.person(ada).unwrap().parts.last().unwrap();
+        let i = w.index(foot).unwrap();
+        if ticks % 30 == 0 {
+            let up = w.world.bodies[i].structure.position[0].normalize();
+            w.world.bodies[i].wake();
+            w.world.bodies[i].structure.velocity[0] = up;
+        }
+        run(&mut w, ada, 1);
+        ticks += 1;
+        assert!(ticks < 600, "down for 10 s");
+    }
+    println!("up after {ticks} ticks");
+}
+
 #[test]
 fn one_killed_stands_whole_at_the_spawn_point() {
     let (mut w, ada) = dropped(40.0);

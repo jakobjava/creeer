@@ -8,6 +8,9 @@
 //! further off, another player's push) shows as a correction, which the drawn bodies slide
 //! through.
 
+mod built;
+#[cfg(test)]
+mod built_tests;
 mod nearby;
 #[cfg(test)]
 mod probe_tests;
@@ -35,6 +38,8 @@ use std::sync::Arc;
 pub struct Predicted {
     /// Body 0 the avatar, then the bodies near it (`nearby`, in order).
     world: World,
+    /// The trunks about it; with what is built near it they are the world's fixed shapes.
+    trunks: Vec<creeer_physics::world::shape::StaticShape>,
     /// The planet's air and sea on it (as on the server's).
     around: Option<Surroundings>,
     log: InputLog,
@@ -142,6 +147,7 @@ impl Predicted {
         world.ground = Some(Arc::new(TerrainGround(terrain)));
         Self {
             world,
+            trunks: Vec::new(),
             around,
             log: InputLog::default(),
             smoothing: Smoothing::default(),
@@ -202,7 +208,10 @@ impl Predicted {
 
     /// The fixed shapes it meets (G1.7: trunks), in place of the last.
     pub fn set_statics(&mut self, statics: Vec<creeer_physics::world::shape::StaticShape>) {
-        self.world.statics = statics;
+        // (What is built comes again with the next snapshot.)
+        let built = self.world.statics.split_off(self.trunks.len());
+        self.world.statics = statics.iter().cloned().chain(built).collect();
+        self.trunks = statics;
     }
 
     /// Time elapsed since the last predicted tick (s), clamped to one tick for render interpolation.

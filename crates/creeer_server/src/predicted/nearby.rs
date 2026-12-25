@@ -300,10 +300,13 @@ const CLEAR_OF_STRUCTURES: f64 = 0.05;
 
 /// A structure as the snapshot places it: its node 0's place and turn, its frame, and the box
 /// about its nodes in its own axes (widened by its thickest member).
-type Placed<'a> = (DVec3, DQuat, &'a Frame, (DVec3, DVec3));
+pub(super) type Placed<'a> = (DVec3, DQuat, &'a Frame, (DVec3, DVec3));
 
 /// The structures in `snapshot` (`kinds`' frames at their node 0's pose).
-fn structures<'a>(snapshot: &Snapshot, kinds: &'a BTreeMap<EntityId, Kind>) -> Vec<Placed<'a>> {
+pub(super) fn structures<'a>(
+    snapshot: &Snapshot,
+    kinds: &'a BTreeMap<EntityId, Kind>,
+) -> Vec<Placed<'a>> {
     (kinds.iter())
         .filter_map(|(id, kind)| {
             let Kind::Structure(frame) = kind else {
