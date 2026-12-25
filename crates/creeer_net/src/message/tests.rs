@@ -37,6 +37,7 @@ fn client_messages_read_back() {
         thrust: DVec3::new(0.0, if seq % 3 == 0 { 0.5 } else { 0.0 }, -0.25),
         stopping: false,
         hold: None,
+        facing: DVec3::ZERO,
     };
     back(&ClientMessage::Hello {
         protocol: crate::PROTOCOL_VERSION,
@@ -346,6 +347,7 @@ fn inputs_cost_a_byte_or_two_each() {
                 thrust: DVec3::ZERO,
                 stopping: false,
                 hold: None,
+                facing: DVec3::ZERO,
             }
             .quantised()
         })

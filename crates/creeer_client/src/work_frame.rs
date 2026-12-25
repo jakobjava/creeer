@@ -3,6 +3,7 @@
 
 use super::wood::{band, facing, laid_on, line};
 use super::*;
+use crate::holding::taking::Then;
 use crate::planet_view::PlanetView;
 use creeer_net::message::{Command, Stroke, Target};
 use creeer_render::{Camera, DebugLines};
@@ -29,6 +30,9 @@ impl PlanetView {
     pub fn begin_work(&mut self, camera: &Camera) -> bool {
         if !self.walking || self.work.is_active() || self.session.connection.fallen {
             return false;
+        }
+        if self.holding.takes_click() {
+            return true;
         }
         let Some((blade, lie)) = self.would_lay(camera) else {
             // (A point taps what it draws no line on, a blade is not swung.)
@@ -80,7 +84,19 @@ impl PlanetView {
     }
 
     /// A frame of the work: the blade drawn as the hand draws it, its strokes told.
-    pub fn work_frame(&mut self, dt: f64) {
+    pub fn work_frame(&mut self, dt: f64, camera: &Camera) {
+        match self.holding.now_due() {
+            Some(Then::Works) => {
+                self.begin_work(camera);
+            }
+            Some(Then::Lays { held }) => {
+                self.grab_or_drop(camera);
+                if !held {
+                    self.holding.release_placing();
+                }
+            }
+            None => {}
+        }
         let mut work = std::mem::take(&mut self.work);
         let c = &self.session.connection;
         let mut strokes = Vec::new();

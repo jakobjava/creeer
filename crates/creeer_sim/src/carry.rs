@@ -12,7 +12,7 @@
 //! only 2.4 in speed). Its energy A was 94–179 J, 128 J on average.
 
 use crate::character::{self, bones};
-use creeer_math::glam::{DQuat, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 mod directly;
 pub use directly::{SteeredOut, SteeredPlan, SupportHit, directly, steered_alpha, steered_torque};
@@ -212,6 +212,20 @@ pub fn at_side(centre: DVec3, up: DVec3, facing: DVec3) -> DVec3 {
     // forward).
     let hand = bones::centres()[5] - DVec3::Y * character::heights().0;
     centre + x * hand.x + y * hand.y + z * hand.z
+}
+
+/// The frame of a body facing `facing` (horizontal) about `up`: z the way it faces, y up.
+pub fn facing_frame(facing: DVec3, up: DVec3) -> DQuat {
+    let z = facing
+        .reject_from(up)
+        .normalize_or(up.any_orthonormal_vector());
+    let x = up.cross(z).normalize();
+    DQuat::from_mat3(&DMat3::from_cols(x, up.normalize(), z)).normalize()
+}
+
+/// How a tool carried at the side is turned from the way the body faces: its haft, its x, ahead.
+pub fn tool_ahead() -> DQuat {
+    DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2)
 }
 
 /// How far before the body's axis the hands hold a load at least (m): a forearm.

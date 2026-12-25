@@ -135,8 +135,11 @@ impl Holding {
         begun
     }
 
-    /// Where the hand is on a tool it puts down, for its arm.
+    /// Where the hand is on a tool it puts down or takes up, for its arm.
     pub(crate) fn putting_down(&self, c: &Connection) -> Option<crate::animate::Work> {
+        if self.taking.is_some() {
+            return self.taking_up(c);
+        }
         let id = self.load.filter(|_| self.placing.is_some())?;
         let look = c.items.get(&id)?;
         let (pose, grip) = (c.poses().get(&id).copied()?, look.grip?);
@@ -155,13 +158,15 @@ impl Holding {
         })
     }
 
-    /// Turns a tool just begun to be put down the way the arm lays it easiest, once.
+    /// Turns a tool just begun to be put down the way the arm lays it easiest, once; and has the
+    /// hand come to one just begun to be taken up as it does easiest.
     pub(crate) fn lay_easily(
         &mut self,
         camera: &Camera,
         c: &Connection,
         animator: &crate::animate::Animator,
     ) {
+        self.take_easily(camera, c, animator);
         let begun = (self.placing.as_ref())
             .is_some_and(|p| p.laying.is_some() && p.rolled.is_none() && !p.done);
         let (Some(id), true) = (self.load, begun) else {
@@ -219,6 +224,7 @@ impl Holding {
 
     /// G let go: it is put down where it was last aimed.
     pub(crate) fn release_placing(&mut self) {
+        self.lets_g_go();
         if let Some(p) = &mut self.placing
             && p.aiming
         {

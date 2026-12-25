@@ -356,6 +356,7 @@ fn forge_e2e_hinged_bellows_boosts_hearth_temp_and_melts_crucible() {
                     turn: r * q0,
                     steady: false,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

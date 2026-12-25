@@ -89,6 +89,9 @@ pub struct Holding {
     turned: bool,
     /// Being put down where it is aimed (`placing.rs`).
     placing: Option<placing::Placing>,
+    /// A tool being taken up (`taking.rs`), and what was asked for meanwhile, now due.
+    taking: Option<taking::Taking>,
+    due: Option<taking::Then>,
 }
 
 impl Default for Holding {
@@ -113,6 +116,8 @@ impl Default for Holding {
             pending_stand_or_lay: false,
             turned: false,
             placing: None,
+            taking: None,
+            due: None,
         }
     }
 }
@@ -174,6 +179,13 @@ impl Holding {
         mut draft: Option<&mut crate::draft_site::Drafting>,
     ) {
         let view = camera.rotation();
+        let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
+        let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
+        connection.set_facing(level_forward);
+        if let Some(lifted) = self.take(connection, level_forward) {
+            connection.set_hold(Some(lifted));
+            return;
+        }
         // Made tools ride at the right side (`carry::at_side`), steered only as they are put down.
         let tool_word = connection
             .inventory
@@ -188,8 +200,6 @@ impl Holding {
                     .get(id)
                     .map_or(!tool_word, |l| l.grip.is_none() && l.parts.is_empty())
         });
-        let up = connection.hold_origin().map_or(camera.up(), |(_, u)| u);
-        let level_forward = (view * DVec3::NEG_Z).reject_from(up).normalize_or_zero();
 
         if load != self.load {
             self.load = load;
@@ -372,6 +382,8 @@ impl Holding {
 mod input;
 #[path = "placing.rs"]
 pub(crate) mod placing;
+#[path = "taking.rs"]
+pub(crate) mod taking;
 
 #[cfg(test)]
 #[path = "placing_tests.rs"]

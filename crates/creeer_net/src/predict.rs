@@ -50,6 +50,7 @@ impl AvatarInput {
             thrust: Quantised::new(self.thrust, crate::message::THRUST_SCALE)
                 .value(crate::message::THRUST_SCALE),
             hold: crate::message::as_read(self.hold),
+            facing: crate::message::faced(&self),
             ..self
         }
     }
@@ -67,12 +68,19 @@ pub struct InputLog {
     walked: Option<u32>,
     /// What the hands are steered to, for the inputs from now on.
     hold: Option<crate::message::Hold>,
+    /// The way the body faces, for the same.
+    facing: DVec3,
 }
 
 impl InputLog {
     /// Steers the hands to `hold` in the inputs from now on (G2.10; none: as they hold it).
     pub fn set_hold(&mut self, hold: Option<crate::message::Hold>) {
         self.hold = hold;
+    }
+
+    /// The body faces `facing` in the inputs from now on (zero: not told).
+    pub fn set_facing(&mut self, facing: DVec3) {
+        self.facing = facing;
     }
 
     /// A new input: walk at `walk` (m/s), jump or not. Numbered, quantised and kept.
@@ -88,6 +96,7 @@ impl InputLog {
             thrust,
             stopping: walk == DVec3::ZERO && self.walked.is_some_and(|w| self.next - w <= STOPPING),
             hold: self.hold,
+            facing: self.facing,
         }
         .quantised();
         self.inputs.push_back(input);

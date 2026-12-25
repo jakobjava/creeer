@@ -97,7 +97,7 @@ pub struct People {
     pub working: Option<Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
-    /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_camera::Eyes`).
+    /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_eyes::Eyes`).
     eye: Option<DVec3>,
     /// The own body's bones and how its hands hold, as last drawn (`people_measure.rs`).
     own_drawn: Option<(Vec<Frame64>, [Hold; 2])>,
@@ -272,13 +272,13 @@ impl People {
             };
             if let (Some((parts, grip, hold)), Some(hands)) = (made, &self.hands) {
                 let mut frame = bones[5] * hands.shapes()[0].rest(hold);
-                // (At work the blade is where it is: the hand is on it.)
                 if let Some(work) = work {
-                    let s = self.animator.at_work(p.key);
-                    frame = Frame64::new(
-                        frame.position.lerp(work.grip.position, s),
-                        frame.rotation.slerp(self.animator.turned(p.key, &work), s),
+                    let (s, on) = (
+                        self.animator.at_work(p.key),
+                        self.animator.turned(p.key, &work),
                     );
+                    let turn = frame.rotation.slerp(on.rotation, s);
+                    frame = Frame64::new(frame.position.lerp(on.position, s), turn);
                 }
                 in_hands.extend(in_hand(parts, grip, frame));
             }

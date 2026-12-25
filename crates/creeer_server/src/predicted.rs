@@ -216,6 +216,11 @@ impl Predicted {
         self.log.set_hold(hold);
     }
 
+    /// The body faces `facing` from the next input on (zero: not told).
+    pub fn set_facing(&mut self, facing: DVec3) {
+        self.log.set_facing(facing);
+    }
+
     pub fn input(&mut self, walk: DVec3, jump: bool, thrust: DVec3) -> AvatarInput {
         let input = self.log.push(walk, jump, thrust);
         if !self.fallen && !self.world.bodies.is_empty() {

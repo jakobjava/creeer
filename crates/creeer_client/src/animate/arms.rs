@@ -11,7 +11,7 @@
 
 use super::skeleton::{Chain, ELBOW, SHOULDER, about, bend_and_turn, limb, then};
 use super::winding::Shoulder;
-use super::wrist::{SIDEWAYS, TURN, WRIST, Wrist, eased};
+use super::wrist::{SIDEWAYS, TURN, WRIST, Wrist};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -26,9 +26,9 @@ const ARM_TURN: f64 = 1.40;
 /// Before the chest from the shoulder (m, the trunk's frame): where a hand always comes.
 const BEFORE: DVec3 = DVec3::new(0.0, -0.25, 0.35);
 /// How far the elbow swings in (to the trunk) and out from where it hangs (rad).
-const SWIVEL: (f64, f64) = (-0.7, 1.5);
+pub(super) const SWIVEL: (f64, f64) = (-0.7, 1.5);
 /// How fast it swings there (rad/s).
-const SWINGING: f64 = 6.0;
+pub(super) const SWINGING: f64 = 6.0;
 /// How fast each of the wrist's and forearm's joints turns at most (rad/s), and how soon a hand
 /// that stopped short of a hold comes all the way to it (1/s).
 const FLICKING: f64 = 10.0;
@@ -36,7 +36,7 @@ const COMING: f64 = 4.0;
 /// How fast an arm goes from one way of holding to another at most (rad/s, any of its bones).
 const RUSHING: f64 = 20.0;
 /// The places on its circle tried.
-const TRIED: u32 = 23;
+pub(super) const TRIED: u32 = 23;
 /// The forearm's share of the hand's turn.
 pub(super) const FOREARM: f64 = 0.5;
 /// The trunk's half breadth and depth with a jacket on and half a sleeve beside it (m).
@@ -62,6 +62,8 @@ pub struct Bent {
     pub swivel: f64,
     wrist: Wrist,
     came: f64,
+    /// Where it held, in the trunk.
+    pub(super) held: DVec3,
     /// The upper arm in the trunk, the forearm on it and the hand on that.
     turns: [DQuat; 3],
 }
@@ -105,7 +107,7 @@ impl Reached<'_> {
 
     /// As [`Self::limb`], with the forearm's end at `w` at rest (a hand held rigid on it) at
     /// `wrist`.
-    fn limb_to(&self, w: DVec3, wrist: DVec3, swivel: f64) -> ([Frame64; 2], DVec3) {
+    pub(super) fn limb_to(&self, w: DVec3, wrist: DVec3, swivel: f64) -> ([Frame64; 2], DVec3) {
         let [s, e, _] = self.joints();
         let shoulder = self.torso.transform_point(s);
         let chain = Chain::new(s, e, w);
@@ -152,7 +154,7 @@ impl Reached<'_> {
     }
 
     /// At rest: along the forearm, across the palm (the wrist bends about it) and out of it.
-    fn axes(&self) -> (DVec3, DVec3, DVec3) {
+    pub(super) fn axes(&self) -> (DVec3, DVec3, DVec3) {
         let [_, e, w] = self.joints();
         let along = (w - e).normalize();
         // (The hand's own, whatever it holds and how; the way the hold's lies.)
@@ -192,6 +194,12 @@ impl Reached<'_> {
         let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
         let ([upper, _], _) = self.limb(self.wrist_at(turn), swivel);
         Shoulder::of(self.side, self.torso.rotation, upper.rotation).past() <= 0.0
+    }
+
+    /// How uneasy it is with the elbow `swivel` out.
+    pub(super) fn uneasy(&self, swivel: f64) -> f64 {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        self.strain(self.wrist_at(turn), turn, swivel)
     }
 
     /// The wrist's place with the hand turned `turn`.
@@ -238,6 +246,11 @@ impl Reached<'_> {
         let swivel = was.map_or(best, |was| {
             was.swivel + (best - was.swivel).clamp(-SWINGING * dt, SWINGING * dt)
         });
+        self.with_elbow(swivel, was, dt)
+    }
+
+    /// The same with its elbow `swivel` out.
+    pub(super) fn with_elbow(&self, swivel: f64, was: Option<Bent>, dt: f64) -> Arm {
         let wrist = was.map(|was| (was.wrist, FLICKING * dt));
         let easy = self.torso.transform_point(self.joints()[0]) + self.torso.rotation * BEFORE;
         let placed = |t: f64| {
@@ -245,6 +258,7 @@ impl Reached<'_> {
             let mut arm = Self { held, ..*self }.placed(swivel, wrist);
             arm.short += (self.held.position - held.position).length();
             arm.at.came = t;
+            arm.at.held = self.torso.inverse().transform_point(self.held.position);
             arm
         };
         let past =
@@ -329,49 +343,9 @@ impl Reached<'_> {
                 swivel,
                 wrist,
                 came: 1.0,
+                held: DVec3::ZERO,
                 turns: [DQuat::IDENTITY; 3],
             },
-        }
-    }
-}
-
-impl Reached<'_> {
-    /// The arm swinging what its hand holds: where it holds at `held`'s place, the hand in line
-    /// with the forearm but bent back `cock` (rad), the palm turned towards `to` as far as the
-    /// forearm turns it (`held`'s own turn is not looked at).
-    pub fn swung(&self, to: DVec3, cock: f64, swivel: f64) -> Arm {
-        let [_, e, w] = self.joints();
-        let (along, _, palm) = self.axes();
-        let (mut turn, mut out) = (0.0, None);
-        for _ in 0..5 {
-            let wrist = Wrist {
-                bend: cock,
-                side: 0.0,
-                turn,
-            };
-            let off = self.turned(&Frame64::IDENTITY, wrist);
-            let end = w + off * (self.rest.position - w);
-            let ([upper, fore], reached) = self.limb_to(end, self.held.position, swivel);
-            out = Some((upper, fore, off, (self.held.position - reached).length()));
-            // Turned about the forearm until the palm looks that way.
-            let to = (fore.rotation.inverse() * to).reject_from(along);
-            let about = palm.cross(to).dot(along);
-            let want = creeer_math::det::atan2(about, palm.dot(to));
-            turn = eased(want, 0.9 * TURN);
-        }
-        let (upper, fore, off, short) = out.expect("solved");
-        let hand = (fore.rotation * off).normalize();
-        let wrist = fore.transform_point(w);
-        let own = DQuat::from_axis_angle(along, FOREARM * turn);
-        Arm {
-            bones: [
-                upper,
-                then(&fore, &about(e, own)),
-                Frame64::new(wrist - hand * w, hand),
-            ],
-            short,
-            strain: 0.0,
-            at: Bent::default(),
         }
     }
 }

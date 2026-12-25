@@ -275,6 +275,7 @@ fn shaft_chamber_forms_from_crank_matter_and_routes() {
                     turn,
                     steady: false,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

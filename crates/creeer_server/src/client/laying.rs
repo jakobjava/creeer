@@ -48,6 +48,11 @@ impl Laying {
         along(self.time / self.whole(spot, flat, up).0, (0.0, SETS.1))
     }
 
+    /// How long it takes from beginning to end (s).
+    pub fn lasts(&self, spot: DVec3, flat: DQuat, up: DVec3) -> f64 {
+        self.whole(spot, flat, up).0
+    }
+
     /// How long it takes (s), how high its middle goes, and from where to where the hand goes on
     /// the level (m).
     fn whole(&self, spot: DVec3, flat: DQuat, up: DVec3) -> (f64, f64, [DVec3; 2]) {

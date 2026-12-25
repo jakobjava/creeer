@@ -8,11 +8,11 @@
 //! straight at the blow, as knappers strike (Williams and others 2010; Macchi and others 2021).
 
 use super::State;
-use super::arms::{Reached, arm_reach};
+use super::arms::{Arm, Bent, FOREARM, Reached, arm_reach};
 use super::grasp::{Load, Shape};
 use super::holding::blend_arm;
-use super::skeleton::{SHOULDER, trunk_turn};
-use super::wrist::within_range;
+use super::skeleton::{SHOULDER, about, then, trunk_turn};
+use super::wrist::{TURN, Wrist, eased, within_range};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -242,5 +242,46 @@ impl State {
         );
         self.wield.drawn = Some((load.id, frame));
         bones
+    }
+}
+
+impl Reached<'_> {
+    /// The arm swinging what its hand holds: where it holds at `held`'s place, the hand in line
+    /// with the forearm but bent back `cock` (rad), the palm turned towards `to` as far as the
+    /// forearm turns it (`held`'s own turn is not looked at).
+    pub fn swung(&self, to: DVec3, cock: f64, swivel: f64) -> Arm {
+        let [_, e, w] = self.joints();
+        let (along, _, palm) = self.axes();
+        let (mut turn, mut out) = (0.0, None);
+        for _ in 0..5 {
+            let wrist = Wrist {
+                bend: cock,
+                side: 0.0,
+                turn,
+            };
+            let off = self.turned(&Frame64::IDENTITY, wrist);
+            let end = w + off * (self.rest.position - w);
+            let ([upper, fore], reached) = self.limb_to(end, self.held.position, swivel);
+            out = Some((upper, fore, off, (self.held.position - reached).length()));
+            // Turned about the forearm until the palm looks that way.
+            let to = (fore.rotation.inverse() * to).reject_from(along);
+            let about = palm.cross(to).dot(along);
+            let want = creeer_math::det::atan2(about, palm.dot(to));
+            turn = eased(want, 0.9 * TURN);
+        }
+        let (upper, fore, off, short) = out.expect("solved");
+        let hand = (fore.rotation * off).normalize();
+        let wrist = fore.transform_point(w);
+        let own = DQuat::from_axis_angle(along, FOREARM * turn);
+        Arm {
+            bones: [
+                upper,
+                then(&fore, &about(e, own)),
+                Frame64::new(wrist - hand * w, hand),
+            ],
+            short,
+            strain: 0.0,
+            at: Bent::default(),
+        }
     }
 }

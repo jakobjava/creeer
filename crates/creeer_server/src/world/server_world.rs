@@ -92,6 +92,7 @@ impl ServerWorld {
         // Where the player steers what the hands hold (G2.10).
         if let Some(c) = self.carrying.get_mut(&id) {
             c.input = input.hold;
+            c.faces = input.facing;
         }
         if let Some(i) = self.index(id) {
             let at = self.world.bodies[i].structure.position[0];

@@ -11,11 +11,12 @@
 //! drops. (G1.4f's soft arms, 445 N/m applied as the step's load, rang a 15 kg box at 0.87 Hz:
 //! the user saw what they held float, lag, spin and pass through them.)
 
-use super::carry::{Carry, TURNING, WRIST, facing_frame};
+use super::carry::{Carry, WRIST};
 use super::*;
 use creeer_math::glam::{DMat3, DQuat};
 use creeer_physics::world::grip::Grip;
 use creeer_physics::world::joint::ARM;
+use creeer_sim::carry::facing_frame;
 use creeer_sim::{carry, reach};
 
 #[path = "hands_plan.rs"]
@@ -28,8 +29,6 @@ mod plan;
 /// away from it, or it was pulled away) for how many ticks (half a second) before it drops.
 const OUT_OF_REACH: f64 = 0.35;
 const TORN: u32 = 30;
-/// How fast the body turns the way it goes, at most (rad/s): as the drawn body turns.
-const TURN: f64 = 8.0;
 /// A slender load (`carry::SLENDER`) held at its end and too long to follow the hands is moved
 /// along hand over hand at this speed (m/s).
 const HAND_OVER_HAND: f64 = 0.5;
@@ -92,17 +91,7 @@ impl ServerWorld {
         let busy = self.building.under_way.contains_key(&by);
         let pinned = self.building.pinned.contains(&by);
         let c = self.carrying.get_mut(&by).expect("a carrier");
-        // Aimed, a thing is held at its balance point (its node's centre: the hands find it, as a
-        // beam is carried by its middle), so it sits steady where it is aimed, never drooping
-        // (the user, 2026-10-30: "only limit what you can lift"); a tool too, which is aimed only
-        // to be put down: by its haft a saw swung about for a second on its way. By
-        // themselves the hands hold it where it was taken (a pole raised by its end).
-        // (Its plan moved with the grip, to where the hands now hold: else it lurched by the
-        // shift.)
-        if c.input.is_some() && c.grip != DVec3::ZERO {
-            c.plan.at -= c.plan.turn * c.grip;
-            c.grip = DVec3::ZERO;
-        }
+        c.grips();
         // Aimed, long timbers (>= 1.5 m) and heavier loads (>= 3 kg) use both hands for leverage;
         // light sticks, branches, and stones stay naturally in the right hand.
         let radius = (self.world.bodies[b].shapes.iter())
@@ -112,14 +101,7 @@ impl ServerWorld {
         if c.input.is_some() && !c.tool && two_hands {
             c.one_hand = false;
         }
-        // The body turns the way it goes, no faster than it is drawn turning.
-        let going = v.reject_from(up);
-        if going.length() > TURNING {
-            let want = going.normalize();
-            let angle = c.facing.angle_between(want) * up.dot(c.facing.cross(want)).signum();
-            let step = angle.clamp(-TURN * DT, TURN * DT);
-            c.facing = (DQuat::from_axis_angle(up, step) * c.facing).normalize();
-        }
+        c.turns(v, up);
         let l = &self.world.bodies[b].structure;
         let held = l.position[c.node] + l.orientation[c.node] * c.grip;
         let steered = c.input.is_some();
@@ -266,8 +248,17 @@ impl ServerWorld {
             // lifted 4 cm off them and the nail found nothing to fasten (G2.10).
             _ if still => *c.steady.get_or_insert((held, held_turn)),
             // (The player steers the load's own place and turn; the hands hold it at the grip.)
-            Some(h) => (centre + h.offset + h.turn * c.grip, h.turn),
+            Some(h) => {
+                // (Led away by whoever took it, it is lifted already.)
+                (c.waits, c.lift) = (0, None);
+                (centre + h.offset + h.turn * c.grip, h.turn)
+            }
+            None if c.waits > 0 => {
+                c.waits -= 1;
+                return *c.steady.get_or_insert((held, held_turn));
+            }
             None => {
+                c.steady = None;
                 let at = if c.tool {
                     let side = carry::at_side(centre, up, c.facing);
                     if let Some(first) = Self::taken_up(c, (centre, up), side, (held, held_turn)) {

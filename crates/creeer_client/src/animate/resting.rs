@@ -36,7 +36,7 @@ pub(super) struct Resting {
 }
 
 /// Least jerk: how far a hand is on its way a share `t` of the time in.
-fn led(t: f64) -> f64 {
+pub(super) fn led(t: f64) -> f64 {
     t * t * t * (10.0 - 15.0 * t + 6.0 * t * t)
 }
 

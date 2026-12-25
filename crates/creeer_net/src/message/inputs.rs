@@ -25,6 +25,18 @@ const STOPPING: u8 = 16;
 const HOLDING: u8 = 32;
 const SAME_HOLD: u8 = 64;
 const STEADY: u8 = 128;
+/// Without a hold, that flag says that the way faced has changed and follows.
+const FACES: u8 = SAME_HOLD;
+/// Steps of the way faced (half a degree).
+const FACING_SCALE: f64 = 100.0;
+
+/// The way faced as the server reads it: only without a hold.
+pub(crate) fn faced(input: &AvatarInput) -> DVec3 {
+    match input.hold {
+        Some(_) => DVec3::ZERO,
+        None => Quantised::new(input.facing, FACING_SCALE).value(FACING_SCALE),
+    }
+}
 
 /// A turn as its rotation vector (axis times angle, the angle within π).
 fn vector_of(q: DQuat) -> DVec3 {
@@ -74,12 +86,15 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
     w.varint(inputs.len() as u64);
     let (mut seq, mut walk, mut thrust) = (0u32, Quantised::default(), Quantised::default());
     let mut held = (Quantised::default(), Quantised::default());
+    let mut faces = Quantised::default();
     for input in inputs {
         let now = Quantised::new(input.walk, WALK_SCALE);
         let push = Quantised::new(input.thrust, THRUST_SCALE);
         let hold = quantised(input.hold);
         let next = seq != 0 && input.seq == seq.wrapping_add(1);
         let same_hold = hold.is_some_and(|(o, t, _)| (o, t) == held);
+        let faced = Quantised::new(input.facing, FACING_SCALE);
+        let turned = hold.is_none() && faced != faces;
         let flags = if input.jump { JUMP } else { 0 }
             | if now == walk { SAME_WALK } else { 0 }
             | if next { NEXT } else { 0 }
@@ -87,6 +102,7 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
             | if input.stopping { STOPPING } else { 0 }
             | if hold.is_some() { HOLDING } else { 0 }
             | if same_hold { SAME_HOLD } else { 0 }
+            | if turned { FACES } else { 0 }
             | if hold.is_some_and(|h| h.2) { STEADY } else { 0 };
         w.u8(flags);
         if !next {
@@ -105,6 +121,10 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
             turn.write(w, held.1);
             held = (offset, turn);
         }
+        if turned {
+            faced.write(w, faces);
+            faces = faced;
+        }
         (seq, walk, thrust) = (input.seq, now, push);
     }
 }
@@ -112,6 +132,7 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
 pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, DecodeError> {
     let (mut seq, mut walk, mut thrust) = (0u32, Quantised::default(), Quantised::default());
     let mut held = (Quantised::default(), Quantised::default());
+    let mut faces = Quantised::default();
     let n = r.count(1)?;
     // As `Vec::decode` in the codec: the count bounds how many inputs there
     // are, never how much memory the decode may ask for first. The initial
@@ -139,11 +160,14 @@ pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, Decode
             thrust = Quantised::read(r, thrust)?;
         }
         let holding = flags & HOLDING != 0;
-        if flags & (SAME_HOLD | STEADY) != 0 && !holding {
+        if flags & STEADY != 0 && !holding {
             return Err(r.error("a hold's flags without a hold"));
         }
         if holding && flags & SAME_HOLD == 0 {
             held = (Quantised::read(r, held.0)?, Quantised::read(r, held.1)?);
+        }
+        if !holding && flags & FACES != 0 {
+            faces = Quantised::read(r, faces)?;
         }
         let hold = holding.then(|| Hold {
             offset: held.0.value(OFFSET_SCALE),
@@ -157,6 +181,11 @@ pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, Decode
             thrust: thrust.value(THRUST_SCALE),
             stopping: flags & STOPPING != 0,
             hold,
+            facing: if holding {
+                DVec3::ZERO
+            } else {
+                faces.value(FACING_SCALE)
+            },
         });
     }
     Ok(inputs)
@@ -180,6 +209,43 @@ impl Decode for AvatarInput {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The way faced reads back as the log keeps it, is not told while something is steered, and
+    /// costs nothing while it stays the same.
+    #[test]
+    fn the_way_faced_reads_back_and_costs_nothing_unchanged() {
+        let faces = |seq, facing: DVec3| AvatarInput {
+            seq,
+            facing: facing.normalize(),
+            ..AvatarInput::default()
+        };
+        let one = faces(1, DVec3::new(0.3, -0.2, 0.9));
+        let steers = AvatarInput {
+            hold: Some(Hold {
+                offset: DVec3::X,
+                turn: DQuat::IDENTITY,
+                steady: false,
+            }),
+            ..faces(3, DVec3::X)
+        };
+        let inputs = [one, faces(2, one.facing), steers, faces(4, one.facing)];
+        let mut w = Writer::default();
+        write_inputs(&mut w, &inputs);
+        let bytes = w.finish();
+        let read = read_inputs(&mut Reader::new(&bytes)).unwrap();
+        for (sent, got) in inputs.iter().zip(&read) {
+            assert_eq!(got.facing, sent.quantised().facing);
+        }
+        assert!(read[0].facing.angle_between(one.facing) < 0.01);
+        assert_eq!(read[2].facing, DVec3::ZERO);
+        assert_eq!(read[3].facing, read[0].facing);
+        let mut w = Writer::default();
+        write_inputs(&mut w, &inputs[..1]);
+        let once = w.finish().len();
+        let mut w = Writer::default();
+        write_inputs(&mut w, &inputs[..2]);
+        assert_eq!(w.finish().len(), once + 1);
+    }
 
     /// A hold reads back within its quantisation, its turn's rotation vector exact both ways.
     #[test]

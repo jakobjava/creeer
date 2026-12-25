@@ -289,6 +289,9 @@ impl PlanetView {
     /// preview alike, 2026-12-10.)
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
+        if self.holding.takes_g() {
+            return;
+        }
         if self.carrying() {
             // (Seated in a staked outline, it is let go there.)
             if self.draft.engaged.is_none()
@@ -320,6 +323,10 @@ impl PlanetView {
             return;
         };
         let a = target.aimed;
+        // (A tool is taken by its handle: the hand goes there first.)
+        if (self.holding).begin_taking(id, a.point, &self.session.connection) {
+            return;
+        }
         self.holding.predict_grab(Some(id), None);
         let tgt = Target {
             body: a.body,

@@ -235,7 +235,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // In first person the eyes where the drawn head's are, as the game puts them (A4).
     let mut camera = camera;
     if people.first_person.is_some() {
-        let mut eyes = crate::planet_camera::Eyes::default();
+        let mut eyes = crate::planet_eyes::Eyes::default();
         camera.position = eyes.follow(camera.position, people.eye(), 10.0);
     }
     let mut overlay = (hud.as_ref()).map(|h| crate::hud_shot::overlay(h, &mut view, &camera));

@@ -137,7 +137,7 @@ impl Running {
             self.fly.look(&mut self.camera);
             let speed = if self.fly.running() { RUN } else { WALK };
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
-            let walk = planet.work.walk().unwrap_or(walk);
+            let walk = (planet.work.walk()).unwrap_or_else(|| planet.holding.steps_up(walk));
             let thrust = planet.thrust(walk, self.fly.thrusting());
             // Direct spatial hold and mechanical cranking (G3.1).
             planet
@@ -159,7 +159,7 @@ impl Running {
             planet
                 .session
                 .update(dt, (walk, self.fly.jumping(), thrust));
-            planet.work_frame(dt);
+            planet.work_frame(dt, &self.camera);
             hide_own = planet.follow(&mut self.camera, dt);
         } else {
             // Flying speed follows the height above the ground, and the stake
@@ -249,7 +249,10 @@ impl Running {
             planet.work.head = people.eye();
             let close = planet.bench.is_active() || planet.work.is_active();
             if people.first_person.is_some() && !hide_own && !close {
-                (planet.eyes).watch(&mut self.camera, people.steadied(), people.eye(), dt);
+                let taken = planet.holding.takes_from(&planet.session.connection);
+                planet.eyes.steps |= taken.is_some();
+                let on = people.steadied().or(taken);
+                (planet.eyes).watch(&mut self.camera, on, people.eye(), dt);
                 planet.session.connection.eyes = Some(self.camera.position);
             } else {
                 planet.session.connection.eyes = None;

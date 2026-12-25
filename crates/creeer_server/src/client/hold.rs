@@ -16,6 +16,19 @@ impl Connection {
         }
     }
 
+    /// The player's body faces `facing` (level): told while its hands hold something by themselves,
+    /// so that the server has it at the side the body is drawn with (ADR-0140).
+    pub fn set_facing(&mut self, facing: DVec3) {
+        let told = if self.own_load().is_some() {
+            facing
+        } else {
+            DVec3::ZERO
+        };
+        if let Some(p) = &mut self.predicted {
+            p.set_facing(told);
+        }
+    }
+
     /// The thing the player's own avatar carries, if any (as the server last told it).
     pub fn own_load(&self) -> Option<EntityId> {
         self.own_carried().map(|c| c.load)

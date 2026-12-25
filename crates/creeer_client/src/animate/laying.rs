@@ -4,7 +4,7 @@
 //! shoulder". People choose the grip and the turn for how the hand ends up: Rosenbaum et al.
 //! 1990, "end-state comfort".)
 
-use super::arms::{Bent, Reached};
+use super::arms::{Bent, Reached, SWINGING, SWIVEL, TRIED};
 use super::hands::Hold;
 use super::skeleton::trunk_turn;
 use super::working::bent_after;
@@ -31,8 +31,13 @@ const UNDER: f64 = 3.0;
 /// The most the hand turns what it lays off the straight way there, halfway (rad: 80 degrees); how
 /// fast (rad/s); and how uneasy that is itself (a radian, squared).
 const EASED: f64 = 1.4;
-const EASING: f64 = 9.0;
+const EASING: f64 = 14.0;
 const OFF: f64 = 0.5;
+/// Giving way, the elbow goes by such parts of the way to where it is easiest.
+const GIVES: u32 = 16;
+/// It is swung for where the hand will be so soon (s), at a hand's pace at most (m/s).
+const LOOKS: f64 = 0.15;
+const PACE: f64 = 2.2;
 
 /// How far off the way from carried to laid (`at`, `gone` of it; a turn, rad) the hand turns, a
 /// moment `dt` after it was `off`: as the arm has it easier. (Straight from the one to the other,
@@ -55,18 +60,28 @@ pub(super) fn eased(at: &Reached, off: DVec3, gone: f64, dt: f64) -> DVec3 {
     if uneasy(to) < uneasy(off) { to } else { off }
 }
 
-/// The arm as it `was`, its elbow swung out or in as far as the shoulder has to have it for the
-/// hand to be `at` its hold: with a load in the hand the elbow gives way, not the hand. (A few
-/// degrees behind, the hand came 11 cm off the scribe it was laying down.)
-pub(super) fn giving(at: &Reached, mut was: Bent) -> Bent {
-    let best = at.easiest(4 * ELBOWS).1;
+/// The elbow's place for the hand to be `at` its hold, a moment `dt` after the arm was as it `was`:
+/// on its way to where it is easiest now and a moment on, and there as soon as the shoulder has to
+/// have it; with a load in the hand the elbow gives way, not the hand. (A few degrees behind, the
+/// hand came 11 cm off the scribe it was laying down; and chosen for now alone, it stood behind the
+/// trunk when the hand had come up beside it and there was no way through between: 7 cm.)
+pub(super) fn giving(at: &Reached, was: Bent, dt: f64) -> f64 {
+    let went = at.held.position - at.torso.transform_point(was.held);
+    let on = went.clamp_length_max(1.5 * PACE * dt) * (LOOKS / dt.max(1e-3));
+    let held = Frame64::new(at.held.position + on, at.held.rotation);
+    let ahead = Reached { held, ..*at };
+    let best = (0..TRIED)
+        .map(|k| SWIVEL.0 + (SWIVEL.1 - SWIVEL.0) * f64::from(k) / f64::from(TRIED - 1))
+        .map(|s| (at.uneasy(s) + ahead.uneasy(s), s))
+        .fold((f64::MAX, was.swivel), |a, b| if b.0 < a.0 { b } else { a })
+        .1;
     let way = best - was.swivel;
-    was.swivel += [0.0, 0.25, 0.5, 0.75, 1.0]
-        .map(|share| share * way)
-        .into_iter()
-        .find(|more| at.goes(was.swivel + more))
-        .unwrap_or(0.0);
-    was
+    let swings = way.clamp(-SWINGING * dt, SWINGING * dt);
+    // (By no more than it has to: far at once, the whole arm was late, and the hand with it.)
+    (0..=GIVES)
+        .map(|k| was.swivel + swings + (way - swings) * f64::from(k) / f64::from(GIVES))
+        .find(|s| at.goes(*s))
+        .unwrap_or(was.swivel + swings)
 }
 
 /// How a tool is laid: turned so, its handle rolled so far in the hand (rad), and how far the hand
@@ -78,7 +93,56 @@ pub struct Lain {
     pub short: f64,
 }
 
+/// Round a handle that lies as it does, the hand tries so many ways; and how uneasy a turn of it in
+/// the fingers is once it is carried (rad, squared).
+const ROUND: i32 = 24;
+const REGRIPS: f64 = 0.12;
+
 impl Animator {
+    /// How far round the handle of a tool that lies as `work` says (rad) the right hand of a body
+    /// standing at `centre` comes to it easiest, of `rolls` (none: all round), and how far short
+    /// of it the hand is then (m).
+    pub fn takes(
+        &self,
+        (centre, up, forward): (DVec3, DVec3, DVec3),
+        work: &Work,
+        only: Option<f64>,
+    ) -> (f64, f64) {
+        let Some(hands) = &self.hands else {
+            return (0.0, 0.0);
+        };
+        let rest = hands.shapes()[0].rest(Hold::Grip(work.radius));
+        let standing = Frame64::new(centre - up * heights().0, trunk_turn(up, forward, 0.0));
+        let hips = standing.transform_point(bones::joints()[super::skeleton::BACK].2);
+        let uneasy = |roll: f64| {
+            let held = work.grip * Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(roll));
+            let mut hold = Reached {
+                side: 0,
+                torso: &standing,
+                rest,
+                held,
+                up,
+                forward,
+            };
+            let leant = super::skeleton::then(&bent_after(&hold, hips, 0.0), &standing);
+            hold.torso = &leant;
+            let (strain, swivel) = hold.easiest(ELBOWS);
+            // (The back of the hand down, its fingers would be under what the tool lies on.)
+            let palm = ((held.rotation * rest.rotation.inverse()) * DVec3::X)
+                .dot(up)
+                .max(0.0);
+            let short = hold.forearm(swivel).1;
+            let cost = strain + SHORT * short + UNDER * palm + REGRIPS * roll * roll;
+            (cost, roll, short)
+        };
+        let all = -ROUND / 2..ROUND / 2;
+        let best = only.map(uneasy).or_else(|| {
+            all.map(|k| uneasy(f64::from(k) * TAU / f64::from(ROUND)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+        });
+        best.map_or((0.0, 0.0), |b| (b.1, b.2))
+    }
+
     /// For what a body standing at `centre` (its up `up`) puts down ahead, `forward`: how it is to
     /// be turned, and how far its handle rolls in the hand (rad), for the arm to have it easiest.
     /// It can lie as any of `flats`, turned about `up`; the hand has it as `work` says for a turn.

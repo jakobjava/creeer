@@ -8,8 +8,8 @@
 
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::{DQuat, DVec3};
-pub(crate) use inputs::as_read;
 pub use inputs::{OFFSET_SCALE, THRUST_SCALE, TURN_SCALE, WALK_SCALE};
+pub(crate) use inputs::{as_read, faced};
 use inputs::{read_inputs, write_inputs};
 
 /// What an avatar's player asks of it for one tick.
@@ -31,6 +31,9 @@ pub struct AvatarInput {
     /// Where the hands mean what they hold (G2.10), if the player steers it; none: as they
     /// hold it by themselves (a script's, a tool by the side).
     pub hold: Option<Hold>,
+    /// The way the player's body faces (world), told only while its hands hold something by
+    /// themselves (else zero): a tool hangs at that body's side (ADR-0140).
+    pub facing: DVec3,
 }
 
 /// Where the hands mean what they hold, as the player steers it with the view, the wheel and

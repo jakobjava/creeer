@@ -129,10 +129,10 @@ impl Player {
         self.people.draw(&drawn, settle, &ground, &mut scratch);
         (self.people).draw_with(&drawn, 0.0, &ground, &mut scene, &self.meshes);
         // In first person the eyes where the drawn head's are, as the game puts them (G2.11 A4,
-        // `planet_camera::Eyes`; a frame is long after the last: followed all the way).
+        // `planet_eyes::Eyes`; a frame is long after the last: followed all the way).
         let mut camera = camera;
         if !own {
-            let mut eyes = crate::planet_camera::Eyes::default();
+            let mut eyes = crate::planet_eyes::Eyes::default();
             camera.position = eyes.follow(camera.position, self.people.eye(), 10.0);
         }
         // The game's screen over it, as the player sees it (the site), first person only.

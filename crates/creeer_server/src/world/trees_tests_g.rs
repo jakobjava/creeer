@@ -236,12 +236,11 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     // rest before EVERY round (GS-9): drag decay across rounds otherwise
     // drops the junction stress below break before the 30-tick sustained
     // window completes (measured peak over-ticks 28/30, GS-9 probe).
-    let bonds_before: Vec<(EntityId, f64)> = w
-        .solids
-        .bonds
-        .iter()
-        .map(|b| (b.branch, b.foliage_kg))
+    let bonds_before: Vec<(EntityId, EntityId, f64)> = (w.solids.bonds.iter())
+        .map(|b| (b.stem, b.branch, b.foliage_kg))
         .collect();
+    let standing_before: Vec<(u64, EntityId)> =
+        w.trees.rooted.iter().map(|(t, r)| (*t, *r)).collect();
     for _round in 0..20 {
         if let Some(i) = w.index(bond.stem) {
             let body = &mut w.world.bodies[i];
@@ -266,10 +265,21 @@ fn a_branch_bond_holds_under_load_and_severs_above_its_strength() {
     let laid_kg = laid_mass(&w) - laid_before;
     // The 200x load tears through the stem: a neighbour bond may go with the
     // target. The ledger must close: every severed bond lays exactly its foliage.
+    // (The crown gone from beside them, untouched trees that stand there go back to the forest's
+    // record, foliage and all: `dematerialise_tree`. Those alone, whole and not down, tore no bond.)
+    let to_forest = |stem: &EntityId| {
+        (standing_before.iter()).any(|(tree, root)| {
+            root == stem
+                && !w.trees.rooted.contains_key(tree)
+                && !w.trees.down.contains_key(tree)
+                && !w.solids.bodies.contains_key(root)
+        })
+    };
     let severed_kg: f64 = bonds_before
         .iter()
-        .filter(|(branch, _)| !w.solids.bonds.iter().any(|b| b.branch == *branch))
-        .map(|(_, kg)| *kg)
+        .filter(|(_, branch, _)| !w.solids.bonds.iter().any(|b| b.branch == *branch))
+        .filter(|(stem, ..)| !to_forest(stem))
+        .map(|(.., kg)| *kg)
         .sum();
     assert!(
         (laid_kg - severed_kg).abs() < 1e-9 * severed_kg.max(1.0),

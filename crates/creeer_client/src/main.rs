@@ -151,6 +151,7 @@ mod physics_view;
 mod physics_view_tests;
 mod planet_aim;
 mod planet_camera;
+mod planet_eyes;
 mod planet_net;
 mod planet_shot;
 mod planet_shot_bridge;

@@ -94,4 +94,4 @@ pub use renet;
 /// 70 (save v40): `SolidSpec` trails the shavings taken off its faces; `Stroke::swept` and
 /// `DrawnEdge::pushed`, an edge pushed over the work (ADR-0130).
 /// 71 (save v40 unchanged): `ServerMessage::Marks` (tag 25), what is new of the lines on a solid.
-pub const PROTOCOL_VERSION: u32 = 71;
+pub const PROTOCOL_VERSION: u32 = 72;
