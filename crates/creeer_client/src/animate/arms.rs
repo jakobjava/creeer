@@ -11,7 +11,7 @@
 
 use super::skeleton::{Chain, ELBOW, SHOULDER, about, bend_and_turn, limb, then};
 use super::winding::Shoulder;
-use super::wrist::{SIDEWAYS, TURN, WRIST, Wrist};
+use super::wrist::{TURN, Wrist};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -180,8 +180,7 @@ impl Reached<'_> {
             .map(|t| in_trunk(self.torso, elbow.lerp(reached, t)))
             .into_iter()
             .fold(0.0, f64::max);
-        share(w.bend, WRIST)
-            + share(w.side, SIDEWAYS)
+        share(w.share(), 1.0)
             + share(w.turn, TURN)
             + share((arm.abs() - 0.7 * ARM_TURN).max(0.0), 0.3 * ARM_TURN)
             + 0.35 * swivel * swivel

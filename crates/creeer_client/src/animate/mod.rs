@@ -30,6 +30,7 @@ pub mod skeleton;
 mod stand;
 mod steady;
 mod stop;
+mod trunk;
 mod upper;
 mod wield;
 mod winding;

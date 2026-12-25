@@ -43,28 +43,32 @@ impl PlanetView {
         };
         let (facing, push) = held(&blade, &lie, camera, avatar.position);
         self.leave_bench_now(camera);
+        let mut at = At {
+            blade,
+            lie,
+            facing,
+            push,
+            point: (blade.is_point()).then(|| Point::new(&blade, lie.on)),
+            place: 0.0,
+            meant: 0.0,
+            held: false,
+            sunk: 0.0,
+            deep: Some(0.0),
+            drawn: 0.0,
+            told: 0.0,
+            aside: 0.0,
+            steadied: None,
+            watched: lie.on,
+            over: 2.0 * OVER,
+            stepping: STEPPING,
+            stood_to: lie.on,
+            stance: None,
+            way: DVec3::ZERO,
+            centre: avatar.position,
+        };
+        at.chooses_stance(&self.session.connection);
         self.work = WorkView {
-            at: Some(At {
-                blade,
-                lie,
-                facing,
-                push,
-                point: (blade.is_point()).then(|| Point::new(&blade, lie.on)),
-                place: 0.0,
-                meant: 0.0,
-                held: false,
-                sunk: 0.0,
-                deep: Some(0.0),
-                drawn: 0.0,
-                told: 0.0,
-                aside: 0.0,
-                steadied: None,
-                watched: lie.on,
-                over: 2.0 * OVER,
-                stepping: STEPPING,
-                stood_to: lie.on,
-                centre: avatar.position,
-            }),
+            at: Some(at),
             from: Some(camera.forward()),
             head: self.work.head,
             ..WorkView::default()
@@ -104,7 +108,7 @@ impl PlanetView {
             if let Some(a) = c.avatar().filter(|_| at.stepping > 0.0) {
                 at.centre = a.position;
             }
-            at.steps(dt);
+            at.steps(dt, c);
             let gone = blade_in_hand(c).is_none()
                 || c.fallen
                 || !self.walking
@@ -246,7 +250,7 @@ fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Opt
 
 impl At {
     /// Whether the feet still step to the work; and again when it has gone along the wood.
-    pub(super) fn steps(&mut self, dt: f64) {
+    pub(super) fn steps(&mut self, dt: f64, c: &Connection) {
         self.stepping = (self.stepping - dt).max(0.0);
         if (self.stands() - self.centre).length() < 0.02 {
             self.stepping = 0.0;
@@ -254,6 +258,10 @@ impl At {
         let gone = (self.lie.on - self.stood_to).dot(self.right()).abs();
         if self.stepping <= 0.0 && !self.held && gone > AGAIN {
             (self.stood_to, self.stepping) = (self.lie.on, STEPPING);
+            self.chooses_stance(c);
+        }
+        if self.stepping > 0.0 {
+            self.way = self.steps_towards(c);
         }
     }
 }

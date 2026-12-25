@@ -131,6 +131,49 @@ fn the_sleeves_leave_the_cut_in_sight() {
     assert!(stood > 0.15, "{stood:.2}");
 }
 
+/// With nothing by the blade for the left hand to lie on, that arm hangs from the shoulders that
+/// lean in, out of sight. (Left where the body stood, the eyes came down into its sleeve.)
+#[test]
+fn an_arm_with_nowhere_to_lie_stays_out_of_sight() {
+    // (Where it was seen: the board's end to the left, the eyes over the left arm.)
+    let aside = DVec3::new(0.22, WORK.y + EYES.y, -0.06) - (WORK + EYES);
+    for round in ways() {
+        let mut work = work(round, true);
+        work.grip.position += aside;
+        work.leans = work.leans.map(|(eyes, share)| (eyes + aside, share));
+        work.rests = None;
+        let mut bones = at_work(work);
+        for bone in &mut bones {
+            bone.position -= aside;
+        }
+        let [near, all] = [0.25, 0.7].map(|w| hidden(&bones, (WORK, WORK + EYES), w));
+        println!("handle {round:.2}: hidden near {near:.2}, in all {all:.2}");
+        assert!(near < 0.05, "handle {round}: {near:.2} of the cut");
+        assert!(all < 0.17, "handle {round}: {all:.2} of the view");
+    }
+}
+
+/// However the knife lies the wrist is bent as little as the arm can have it, a shoulder drawn
+/// back for a handle that points to the right or nearer (square to the work: 65 degrees at the
+/// most, 23 on the whole).
+#[test]
+fn the_wrist_is_not_wrung_to_the_knife() {
+    let bends: Vec<f64> = ways()
+        .map(|round| {
+            let bones = at_work(work(round, true));
+            let all = readings(&bones);
+            let wrist = |r: &&super::anatomy::Reading| r.side == Some(0) && r.joint == "wrist bent";
+            let bent = all.iter().find(wrist).expect("a wrist").angle;
+            bent.abs().to_degrees()
+        })
+        .collect();
+    let most = bends.iter().copied().fold(0.0, f64::max);
+    let mean = bends.iter().sum::<f64>() / f64::from(u32::try_from(bends.len()).expect("few"));
+    println!("bent {most:.0} deg at the most, {mean:.0} on the whole: {bends:.0?}");
+    assert!(most < 57.0, "bent {most:.0} deg");
+    assert!(mean < 20.0, "bent {mean:.0} deg on the whole");
+}
+
 #[test]
 fn leaning_in_no_joint_of_an_arm_goes_past_a_persons() {
     let mut faults = Vec::new();

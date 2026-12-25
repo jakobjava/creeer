@@ -8,13 +8,16 @@ use super::State;
 use super::arms::{Bent, Reached};
 use super::hands::Hold;
 use super::holding::blend_arm;
+use super::skeleton::SHOULDER;
 use super::wrist::within_range;
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_sim::character::bones;
 
 /// The free hand, and its segment.
 const LEFT: usize = 1;
 const HAND: usize = 11;
+const ARM: [usize; 3] = [9, 10, HAND];
 /// How long it takes to come and to go back (s), once the eyes have leant in so far (of 1).
 const COMES: f64 = 0.55;
 const LEAVES: f64 = 0.4;
@@ -41,16 +44,31 @@ pub(super) fn led(t: f64) -> f64 {
 }
 
 impl State {
-    /// The left arm of `bones` (its shoulder with `torso`) on its way to where it `rests` (a
+    /// The left arm `drawn` (its shoulder with `torso`) on its way to where it `rests` (a
     /// point, the surface's normal, the way its fingers point), lying there, or going back; the
     /// eyes leant in `leant` of the way.
     pub(super) fn rest_left(
         &mut self,
-        bones: &mut [Frame64],
+        drawn: &mut [Frame64],
         torso: &Frame64,
         (rests, leant): (Option<(DVec3, DVec3, DVec3)>, Option<f64>),
         (up, forward, dt): (DVec3, DVec3, f64),
     ) {
+        // It hangs down from the shoulders that lean in. (Left hanging where the body stood
+        // while the head came down past it, with nowhere for the hand to lie the eyes were in its
+        // sleeve; seen 2026-12-25 at the end of a board.)
+        let share = leant.map_or(0.0, |_| led(self.working.came));
+        let torso = &Frame64::new(
+            drawn[1].position.lerp(torso.position, share),
+            drawn[1].rotation.slerp(torso.rotation, share).normalize(),
+        );
+        if leant.is_some() {
+            let shoulder = bones::joints()[SHOULDER[LEFT]].2;
+            let gone = torso.transform_point(shoulder) - drawn[1].transform_point(shoulder);
+            for k in ARM {
+                drawn[k].position += gone;
+            }
+        }
         let r = &mut self.working.resting;
         let lies = rests.map(|(at, normal, fingers)| {
             let z = fingers.reject_from(normal).normalize_or(forward);
@@ -73,7 +91,7 @@ impl State {
             return;
         };
         let rest = self.hands[LEFT].rest(Hold::Open);
-        let hangs = bones[HAND] * rest;
+        let hangs = drawn[HAND] * rest;
         let gone = led(r.came);
         let past = lies.position + up * PAST.x + up.cross(forward) * PAST.y - forward * PAST.z;
         let (a, b) = (
@@ -84,15 +102,9 @@ impl State {
             a.lerp(b, gone),
             hangs.rotation.slerp(lies.rotation, gone).normalize(),
         );
-        // (Its shoulder comes along with it: hung from one and lying from the other, the two
-        // mixed threw the hand up at 20 m/s.)
-        let torso = Frame64::new(
-            bones[1].position.lerp(torso.position, gone),
-            bones[1].rotation.slerp(torso.rotation, gone).normalize(),
-        );
         let at = Reached {
             side: LEFT,
-            torso: &torso,
+            torso,
             rest,
             held,
             up,
@@ -100,9 +112,12 @@ impl State {
         };
         let arm = at.arm(r.bent, dt);
         r.bent = Some(arm.at);
-        blend_arm(bones, LEFT, &arm.bones, led((r.came / TAKES).min(1.0)));
+        // (Between the two it hangs from the same shoulder.)
+        let stands = std::mem::replace(&mut drawn[1], *torso);
+        blend_arm(drawn, LEFT, &arm.bones, led((r.came / TAKES).min(1.0)));
+        drawn[1] = stands;
         if leant.is_some() {
-            within_range(bones, LEFT, rest);
+            within_range(drawn, LEFT, rest);
         }
         if r.came > 0.5 {
             self.holds[LEFT] = Hold::Open;

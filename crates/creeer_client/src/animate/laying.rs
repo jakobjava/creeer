@@ -7,7 +7,7 @@
 use super::arms::{Bent, Reached, SWINGING, SWIVEL, TRIED};
 use super::hands::Hold;
 use super::skeleton::trunk_turn;
-use super::working::bent_after;
+use super::trunk::bent_after;
 use super::{Animator, Work};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};

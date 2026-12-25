@@ -1,0 +1,101 @@
+//! Where a player stands to saw, through the whole client and server, at the bench of `--board`.
+
+use crate::planet_view::PlanetView;
+use creeer_math::glam::{DQuat, DVec3};
+use creeer_net::entity::EntityId;
+use creeer_render::Camera;
+use creeer_server::play::cog::CogSite;
+use creeer_sim::reach;
+use std::time::{Duration, Instant};
+
+/// The bow saw and the board as they lie (`board_site.rs`), and the board's far end (m).
+const SAW: [f64; 3] = [-0.45, 0.95, 0.02];
+const BOARD: [f64; 3] = [0.62, 0.925, -0.16];
+
+/// Where taking the saw up leaves them (m from the bench's middle: along it, and before it).
+const BY_THE_SAW: [f64; 3] = [-0.6, 0.0, -0.62];
+
+struct Player {
+    view: PlanetView,
+    site: CogSite,
+    /// Where they walk to, if the work does not say.
+    goes: Option<[f64; 3]>,
+}
+
+impl Player {
+    fn me(&self) -> DVec3 {
+        let me = self.view.session.connection.avatar();
+        me.expect("avatar").position
+    }
+
+    fn camera(&self, at: [f64; 3]) -> Camera {
+        let eye = reach::eye(self.me(), self.me().normalize());
+        let at = self.site.at(at[0], at[1], at[2]);
+        crate::planet_view::place(eye, (at - eye).normalize())
+    }
+
+    /// Looks at `at` for `secs` by the clock, as the game's frames go.
+    fn looks(&mut self, at: [f64; 3], secs: f64) {
+        let (began, mut was) = (Instant::now(), Instant::now());
+        while began.elapsed().as_secs_f64() < secs {
+            std::thread::sleep(Duration::from_millis(10));
+            let now = Instant::now();
+            let dt = (now - std::mem::replace(&mut was, now)).as_secs_f64();
+            let camera = self.camera(at);
+            (self.view.holding).update(&camera, &mut self.view.session.connection);
+            let goes = self.goes.map_or(DVec3::ZERO, |to| {
+                let to = self.site.at(to[0], to[1], to[2]) - self.me();
+                (to.reject_from(self.site.up()) * 5.0).clamp_length_max(1.4)
+            });
+            let walk = (self.view.work.walk()).unwrap_or_else(|| self.view.holding.steps_up(goes));
+            (self.view.session).update(dt, (walk, false, DVec3::ZERO));
+            self.view.work_frame(dt, &camera);
+        }
+    }
+
+    fn lies(&self, id: EntityId) -> (DVec3, DQuat) {
+        let pose = self.view.session.connection.poses()[&id];
+        (pose.position, pose.orientation)
+    }
+}
+
+/// Led along the bench by taking the saw up at its other end, they saw from beside the bench and
+/// not from in it: neither it nor the board on it is pushed off. (The board went 0.4 m and the
+/// bench over.)
+#[test]
+fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
+    let (mut view, site, _) = crate::board_site::view().expect("the board");
+    view.walking = true;
+    let mut player = Player {
+        view,
+        site,
+        goes: None,
+    };
+    let began = Instant::now();
+    while player.view.session.connection.avatar().is_none() {
+        assert!(began.elapsed().as_secs() < 15, "never joined");
+        let still = (DVec3::ZERO, false, DVec3::ZERO);
+        player.view.session.update(0.01, still);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    player.looks(SAW, 0.8);
+    player.view.grab_or_drop(&player.camera(SAW));
+    player.looks(SAW, 2.0);
+    assert!(player.view.has_blade(), "the saw is not in hand");
+    player.goes = Some(BY_THE_SAW);
+    player.looks(BOARD, 1.5);
+    let camera = player.camera(BOARD);
+    let board = (player.view.aimed_now(&camera))
+        .and_then(|t| t.aimed.body)
+        .expect("the board");
+    let (from, lay) = (player.me(), player.lies(board));
+    assert!(player.view.begin_work(&camera));
+    player.looks(BOARD, 2.0);
+    let now = player.lies(board);
+    let (moved, turned) = ((now.0 - lay.0).length(), now.1.angle_between(lay.1));
+    let gone = (player.me() - from).length();
+    println!("stepped {gone:.2} m; the board moved {moved:.4} m, turned {turned:.4} rad");
+    assert!(gone > 0.3, "they stepped {gone:.2} m to it");
+    assert!(moved < 0.02 && turned < 0.05, "{moved} m, {turned} rad");
+    assert!(!player.view.session.connection.fallen);
+}

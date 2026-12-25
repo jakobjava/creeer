@@ -637,6 +637,8 @@ diameter range. Until then hazel stays out of the pack.
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
 | **The player cannot choose which way round a thing is laid** | It is laid as the arm has it easiest (ADR-0139): the wheel, while G is held, could turn it. |
+| **The wrist at a knife whose handle points 30 to 50° nearer than right** | Still bent 45 to 54° (ADR-0142): a grip has one slant; people lay such a handle nearly along the forearm. |
+| **The saw at the side touches the bench** | Turning round close to it nudges it a few millimetres (ADR-0142). |
 | **What has no handle is taken up without a reach** | A board or a stone still comes to the hands by itself (ADR-0140 is for what has a handle). |
 | **A pole notched where it lies slantwise gets too many hulls** | Eight blows take it from 4 to 4, 6, 10 or 11 by how it lies; `repeated_blows_do_not_grow_the_struck_members_hulls` tries one way only (seen 2026-12-25). The half's stale hulls are not all retired where a notch's cells cross the middle. |
 | **A fist over the board goes into it** when a blade is laid flat there | The handle cannot lie that low with fingers under it (ADR-0138): raise the handle with the blade's tip on the wood, or keep the hand beside the edge. |

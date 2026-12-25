@@ -6,19 +6,13 @@ use super::arms::{Bent, Reached};
 use super::hands::Hold;
 use super::holding::blend_arm;
 use super::resting::{Resting, led};
-use super::skeleton::{BACK, SHOULDER, then};
+use super::skeleton::{BACK, then};
+use super::trunk::{bent_after, leant, shoulder_back};
 use super::wrist::within_range;
 use super::{Animator, State};
-use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
+use creeer_math::{Frame64, det};
 use creeer_sim::character::bones;
-
-/// Leaning in, the shoulders come along with the eyes: how far under them and behind them the
-/// middle of the shoulders is (m), and how far the trunk is bent over (rad). (Lower the wrists
-/// bend to their limit and the elbows are in the bench; higher the sleeves are before the eyes.)
-const UNDER: f64 = 0.12;
-const BEHIND: f64 = 0.19;
-const BENT_OVER: f64 = 0.7;
 
 /// The places round a handle a hand tries: how many each way and how far apart (rad); how many
 /// places of the elbow for each, and how fast it settles there (rad/s).
@@ -32,16 +26,10 @@ const BETTER: f64 = 0.1;
 /// How uneasy it is with the elbow over the hand (a metre).
 const OVER: f64 = 12.0;
 
-/// The most the trunk bends from the hips after what the arm alone does not reach (rad: 34
-/// degrees to a side, 60 forward, as over a table), and the places tried.
-const BENDS: f64 = 0.6;
-const BOWS: f64 = 1.05;
-const BENT_IN: u32 = 12;
-/// How much nearer (m) it has to come for that, if it does not reach; and how fast it goes (rad/s).
-const NEARER: f64 = 0.02;
+/// How fast the trunk bends after what the arm does not reach (rad/s).
 const BENDING: f64 = 4.0;
-/// So near the hips on the level (m) it is at the player's side, not before them.
-const BESIDE: f64 = 0.4;
+/// How soon it turns a shoulder back (1/s).
+const FACES: f64 = 6.0;
 
 /// The bones that go with the trunk: itself, the head and both arms (`bones::SEGMENT_NAMES`).
 const TRUNK: [usize; 8] = [1, 2, 3, 4, 5, 9, 10, 11];
@@ -86,7 +74,7 @@ pub(super) struct Working {
     /// What it works at (still told: on), as the arms go there and back.
     at: Option<Work>,
     on: bool,
-    came: f64,
+    pub(super) came: f64,
     /// How the hand had it, carried, in the trunk; and how the tool is turned in it by now.
     carried: Option<DQuat>,
     turned: Option<DQuat>,
@@ -94,6 +82,8 @@ pub(super) struct Working {
     eased: DVec3,
     /// How the trunk is bent after it (about the hips).
     bows: DQuat,
+    /// How far it has turned its shoulder back (rad).
+    faced: f64,
     pub(super) resting: Resting,
     bent: Option<Bent>,
     /// How far round the handle from where it was asked to the right hand has it (rad).
@@ -117,72 +107,6 @@ impl Work {
     pub fn close(&self) -> bool {
         self.leans.is_some_and(|(_, share)| share > 0.5)
     }
-}
-
-/// `torso` as it is with the eyes leant over to `eyes`, a `share` of the way there.
-fn leant(torso: Frame64, eyes: DVec3, share: f64, (up, forward): (DVec3, DVec3)) -> Frame64 {
-    let joints = bones::joints();
-    let middle = 0.5 * (joints[SHOULDER[0]].2 + joints[SHOULDER[1]].2);
-    let over = DQuat::from_axis_angle(up.cross(forward).normalize_or(DVec3::X), BENT_OVER);
-    let turn = (over * torso.rotation).normalize();
-    let to = eyes - up * UNDER - forward * BEHIND - turn * middle;
-    Frame64::new(
-        torso.position.lerp(to, share),
-        torso.rotation.slerp(turn, share).normalize(),
-    )
-}
-
-/// How far from the hips the trunk of `bones` bends over towards what its right hand holds (`at`,
-/// the elbow `swivel` out) for the arm to reach it: the turn about the hips, none if it does.
-pub(super) fn bent_after(at: &Reached, hips: DVec3, swivel: f64) -> Frame64 {
-    let way = (at.held.position - hips).reject_from(at.up);
-    let axis = at.up.cross(way).normalize_or(DVec3::X);
-    let bent = |angle: f64| {
-        let turn = DQuat::from_axis_angle(axis, angle);
-        Frame64::new(hips - turn * hips, turn)
-    };
-    let reaches = |angle: f64| {
-        let torso = then(&bent(angle), at.torso);
-        let leaning = Reached {
-            torso: &torso,
-            ..*at
-        };
-        leaning.reaches(swivel)
-    };
-    if way.length() < BESIDE || reaches(0.0) {
-        return Frame64::IDENTITY;
-    }
-    let ahead = way.normalize_or_zero().dot(at.forward).max(0.0);
-    let most = BENDS + (BOWS - BENDS) * ahead;
-    if !reaches(most) {
-        // As near as it comes; and not at all for a little (it comes no nearer).
-        let short = |angle: f64| {
-            let torso = then(&bent(angle), at.torso);
-            let leaning = Reached {
-                torso: &torso,
-                ..*at
-            };
-            leaning.forearm(swivel).1
-        };
-        let nearest = (1..=4)
-            .map(|k| most * 0.25 * f64::from(k))
-            .map(|angle| (short(angle), angle))
-            .fold(
-                (short(0.0) - NEARER, 0.0),
-                |a, b| if b.0 < a.0 { b } else { a },
-            );
-        return bent(nearest.1);
-    }
-    let (mut lo, mut hi) = (0.0, most);
-    for _ in 0..BENT_IN {
-        let mid = 0.5 * (lo + hi);
-        if reaches(mid) {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
-    }
-    bent(hi)
 }
 
 /// Where the hand is, `gone` of its way from where it hangs to a handle that lies `there`: up and
@@ -305,8 +229,10 @@ impl State {
                 bones[k] = then(&bend, &bones[k]);
             }
         }
-        let torso = work.leans.map_or(bones[1], |(eyes, share)| {
-            leant(bones[1], eyes, share, (up, forward))
+        let torso = work.leans.map_or(bones[1], |leans| {
+            let round = shoulder_back(&work, (up, forward));
+            w.faced += (round - w.faced) * (1.0 - det::exp(-FACES * dt));
+            leant(bones[1], leans, w.faced, (up, forward))
         });
         let mut gives = None;
         if let Some((_, gone)) = work.bound {

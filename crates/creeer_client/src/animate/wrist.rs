@@ -21,6 +21,12 @@ pub struct Wrist {
 }
 
 impl Wrist {
+    /// How far to the end of its range it is bent, both ways together (1 there): how far round a
+    /// wrist goes at ease is an oval, bent all the way it does not go sideways too.
+    pub fn share(&self) -> f64 {
+        creeer_math::glam::DVec2::new(self.bend / WRIST, self.side / SIDEWAYS).length()
+    }
+
     /// As far this way as its joints go.
     pub fn within(self) -> Self {
         Self {
@@ -33,11 +39,13 @@ impl Wrist {
     /// On the way to `to`, each joint moved at most `most` (rad): between two places within its
     /// range it stays within it.
     pub fn towards(self, to: Self, most: f64) -> Self {
-        let step = |a: f64, b: f64| a + (b - a).clamp(-most, most);
+        let off = (to.bend - self.bend, to.side - self.side);
+        let far = off.0.abs().max(off.1.abs());
+        let part = if far > most { most / far } else { 1.0 };
         Self {
-            bend: step(self.bend, to.bend),
-            side: step(self.side, to.side),
-            turn: step(self.turn, to.turn),
+            bend: self.bend + part * off.0,
+            side: self.side + part * off.1,
+            turn: self.turn + (to.turn - self.turn).clamp(-most, most),
         }
     }
 }

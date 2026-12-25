@@ -26,6 +26,8 @@ use push::Push;
 #[path = "work_point.rs"]
 mod point;
 use point::Point;
+#[path = "work_stance.rs"]
+mod stance;
 #[cfg(test)]
 pub(crate) use point::{EYES_POINT, STILL, point_turn, round_in_hand};
 
@@ -120,6 +122,10 @@ struct At {
     /// Stepping to where it is worked from: how long yet (s), and where the work was then.
     stepping: f64,
     stood_to: DVec3,
+    /// How far round it from straight back they stand (rad) and how much farther from it (m;
+    /// none: nowhere, they stay), and the step there now (m/s).
+    stance: Option<(f64, f64)>,
+    way: DVec3,
     centre: DVec3,
 }
 
@@ -211,18 +217,6 @@ impl At {
         self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
     }
 
-    /// Where the body's middle would be to work there, level with it now.
-    fn stands(&self) -> DVec3 {
-        let up = self.centre.normalize();
-        // Back from it, or before a face that stands upright.
-        let back = (-self.lie.into - self.facing)
-            .reject_from(up)
-            .normalize_or(-self.facing);
-        let (far, left) = if self.close() { STANDS_PUSHED } else { STANDS };
-        let to = self.stood_to + back * far - self.right() * left;
-        self.centre + (to - self.centre).reject_from(up)
-    }
-
     /// The tool where the blade is: its frame's turn and its grip's place.
     fn tool(&self) -> (DQuat, DVec3) {
         let e = &self.blade.edge;
@@ -247,9 +241,8 @@ impl WorkView {
     /// The steps to where the work is done from (m/s), while the hands are at it.
     pub fn walk(&self) -> Option<DVec3> {
         let at = self.at.as_ref().filter(|_| !self.leaving)?;
-        let to = at.stands() - at.centre;
         Some(if at.stepping > 0.0 {
-            (to * 5.0).clamp_length_max(STEPS)
+            at.way
         } else {
             DVec3::ZERO
         })
