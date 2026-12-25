@@ -141,11 +141,8 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
 /// Where the knife lies (m from the bench's middle).
 const KNIFE: [f64; 3] = [-0.065, 0.912, -0.115];
 
-/// Held and moved along itself, a knife goes with the hand, and it does not jump as it is let go.
-/// (It stood still for as long as the button was held, 33 mm behind; the user, 2026-12-25: "the
-/// game freezes", "only during the click".)
-#[test]
-fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
+/// They stand at the board with the knife on it, leant in.
+fn at_the_board() -> Player {
     let mut player = joined();
     player.looks(KNIFE, 0.6);
     player.view.grab_or_drop(&player.camera(KNIFE));
@@ -155,8 +152,17 @@ fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
     player.looks(BOARD, 1.2);
     let camera = player.camera(BOARD);
     assert!(player.view.begin_work(&camera));
-    player.view.work.press(true);
     player.looks(BOARD, 1.2);
+    player
+}
+
+/// Held and moved along itself, a knife goes with the hand, and it does not jump as it is let go.
+/// (It stood still for as long as the button was held, 33 mm behind; the user, 2026-12-25: "the
+/// game freezes", "only during the click".)
+#[test]
+fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
+    let mut player = at_the_board();
+    player.view.work.press(true);
     let lie = |p: &Player| p.view.work.at.as_ref().expect("at work").lie;
     let at = player.view.work.at.as_ref().expect("at work");
     let (was, along) = (at.lie, at.lie.along);
@@ -172,4 +178,37 @@ fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
         held.dot(along)
     );
     assert!(held.dot(along) > 0.02 && jump < 0.003);
+}
+
+/// Quick cuts, the button let go and the hand back at once: the knife is with the hand all the
+/// time, and every cut is told. (It ended the last cut first, dropped the way back or made up
+/// for it 24 mm in a frame, and was 300 mm off after eight; the user, 2026-12-25: "very jittery
+/// if you do quick cuts, it almost feels like the hand is lagging".)
+#[test]
+fn a_knife_stays_with_a_quick_hand() {
+    let mut player = at_the_board();
+    let on = |p: &Player| p.view.work.at.as_ref().expect("at work").lie.on;
+    let at = player.view.work.at.as_ref().expect("at work");
+    let (from, right) = (at.lie.on, at.right());
+    let (mut hand, mut worst, mut fastest) = (0.0, 0.0f64, 0.0f64);
+    for _ in 0..4 {
+        for (held, way) in [(true, -1.0), (false, 1.0)] {
+            player.view.work.press(held);
+            for _ in 0..12 {
+                let was = on(&player);
+                let by = (way * 20.0, 0.0);
+                (player.view.work).mouse(by, &player.view.session.connection);
+                hand += way * 20.0 * 0.22e-3;
+                let began = Instant::now();
+                player.looks(BOARD, 0.01);
+                let took = began.elapsed().as_secs_f64();
+                worst = worst.max(((on(&player) - from).dot(right) - hand).abs());
+                fastest = fastest.max((on(&player) - was).length() / took.max(0.01));
+            }
+        }
+    }
+    player.looks(BOARD, 0.3);
+    let off = ((on(&player) - from).dot(right) - hand).abs();
+    println!("{worst:.4} m behind at most, {fastest:.2} m/s, {off:.4} m off in the end");
+    assert!(worst < 0.03 && off < 0.002, "{worst} m behind, {off} m off");
 }

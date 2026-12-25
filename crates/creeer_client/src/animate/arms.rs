@@ -218,17 +218,34 @@ impl Reached<'_> {
         self.held.position + turn * (self.joints()[2] - self.rest.position)
     }
 
-    /// The least strain it can be held with, and the elbow's place for it, `tried` places tried.
+    /// The least strain it can be held with, and the elbow's place for it, `tried` places tried,
+    /// and between them where the strain about the best is least. (From one place to the next
+    /// alone, the elbow of a hand moving went in jerks of 0.1 rad.)
     pub fn easiest(&self, tried: u32) -> (f64, f64) {
         let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
         let wrist = self.wrist_at(turn);
         let step = (SWIVEL.1 - SWIVEL.0) / f64::from(tried - 1);
-        (0..tried)
-            .map(|k| {
-                let s = SWIVEL.0 + step * f64::from(k);
-                (self.strain(wrist, turn, s), s)
-            })
-            .fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a })
+        let at = |k: u32| SWIVEL.0 + step * f64::from(k);
+        let strain = |k: u32| self.strain(wrist, turn, at(k));
+        let (mut best, mut before, mut sides) = ((f64::MAX, 0), f64::MAX, [f64::MAX; 2]);
+        for k in 0..tried {
+            let now = strain(k);
+            if k == best.1 + 1 {
+                sides[1] = now;
+            }
+            if now < best.0 {
+                (best, sides) = ((now, k), [before, f64::MAX]);
+            }
+            before = now;
+        }
+        let (least, k) = best;
+        let (down, up) = (sides[0] - least, sides[1] - least);
+        let off = if sides[0] < f64::MAX && sides[1] < f64::MAX && down + up > 0.0 {
+            0.5 * (down - up) / (down + up)
+        } else {
+            0.0
+        };
+        (least, at(k) + step * off)
     }
 
     /// The forearm's ends (elbow, wrist) with the elbow `swivel` out, and how far short of where

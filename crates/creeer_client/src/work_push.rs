@@ -8,13 +8,13 @@ use creeer_net::message::{Stroke, Target};
 
 /// How far the blade is raised off the face behind its edge (rad: twelve degrees).
 const RAISED: f64 = 0.21;
-/// How fast it is pushed at most (m/s), and turned over in the hand (rad/s).
-const PUSHED: f64 = 0.7;
-const TURNS_OVER: f64 = 14.0;
+/// How closely it follows the hand (1/s) and how fast at most (m/s), as a point does: a light
+/// thing in the hand; and how fast it is turned over in it (rad/s).
+const FOLLOWS_HAND: f64 = 35.0;
+const PUSHED: f64 = 1.5;
+const TURNS_OVER: f64 = 30.0;
 /// The first of a push that says which way it goes (m).
 const SAYS: f64 = 2.5e-3;
-/// A push has ended this near to where the hand meant it to (m).
-const ENDED: f64 = 1.0e-3;
 /// The least told of the last of a push (m).
 const LAST: f64 = 0.4e-3;
 /// A wheel notch turns it so far (rad: six degrees).
@@ -58,14 +58,15 @@ pub(super) struct Push {
     /// turned it (rad about its length, from facing -1's way to +1's).
     pub side: f64,
     round: f64,
-    /// Where the hand means the edge.
+    /// Where the hand is with it, whatever the blade has yet to go.
     to: DVec3,
+    /// Where the hand and the blade were as the button was pressed.
+    pressed: (DVec3, DVec3),
     /// Where the push was last told to, while there is one; and whether its way is settled.
-    from: Option<DVec3>,
+    from: DVec3,
     settled: bool,
-    /// Where the hand has gone meanwhile, the button let go before the blade was where the push
-    /// was to end: it ends there first.
-    later: DVec3,
+    /// Where the hand let go of the push: told to there at once.
+    ends: Option<DVec3>,
     /// How far it has yet to go to be the other way round in the hand (rad).
     pub taken: f64,
 }
@@ -82,16 +83,12 @@ impl Push {
             side,
             round: Self::full(side),
             to: lie.on,
-            from: None,
+            pressed: (lie.on, lie.on),
+            from: lie.on,
             settled: false,
-            later: DVec3::ZERO,
+            ends: None,
             taken: 0.0,
         }
-    }
-
-    /// Whether the blade, at `on`, has yet to end the push it is in.
-    fn ends(&self, on: DVec3) -> bool {
-        self.settled && (self.to - on).length() > ENDED
     }
 
     fn full(side: f64) -> f64 {
@@ -197,11 +194,12 @@ impl At {
 
     /// The button pressed or let go on a blade that is pushed.
     pub(super) fn press_push(&mut self) {
-        let on = self.lie.on;
-        if let Some(push) = &mut self.push
-            && self.held
-        {
-            (push.to, push.settled, push.later) = (on, false, DVec3::ZERO);
+        let (on, held) = (self.lie.on, self.held);
+        let Some(push) = &mut self.push else { return };
+        if held {
+            (push.pressed, push.settled) = ((push.to, on), false);
+        } else if push.settled {
+            push.ends = Some(push.to);
         }
     }
 
@@ -210,63 +208,55 @@ impl At {
         let (up, right) = (self.centre.normalize(), self.right());
         let (lie, held) = (self.lie, self.held);
         let Some(push) = &mut self.push else { return };
-        if !held && push.ends(lie.on) {
-            push.later += by;
-            return;
-        }
-        let to = push.to + by + std::mem::take(&mut push.later);
+        let to = push.to + by;
         if !lie.near(c, to, (right, self.facing)) || !reach::within(self.centre, up, to) {
             return;
         }
         push.to = to;
         // The start of a push says which way: the hand turns the edge to face it.
-        let gone = (to - lie.on).dot(lie.along.cross(lie.into));
+        let across = lie.along.cross(lie.into);
+        let gone = (to - push.pressed.0).dot(across);
         if held && !push.settled && gone.abs() > SAYS {
             (push.side, push.settled) = (gone.signum(), true);
+            // (From where it was pressed on; what it slid along itself is none of it.)
+            let way = across * push.side;
+            let since = (lie.on - push.pressed.1).dot(way).max(0.0);
+            push.from = lie.on - way * since;
         }
     }
 
-    /// A frame of it: it follows the hand, no faster than one pushes; and what is to be told.
+    /// A frame of it: it follows the hand, and what is to be told. (It never waits for the hand
+    /// nor makes up for it later: it did, while the push told no way yet, while the edge turned
+    /// over and until the last push was done, and jumped up to 24 mm in a frame; the user,
+    /// 2026-12-25: "very jittery if you do quick cuts".)
     pub(super) fn pushes(&mut self, dt: f64, c: &Connection) -> Option<Stroke> {
         let push = self.push.as_mut()?;
-        let pressed = self.held || push.ends(self.lie.on);
         push.taken *= (1.0 - TAKEN_ROUND * dt).max(0.0);
         let turn = Push::full(push.side) - push.round;
         push.round += turn.clamp(-TURNS_OVER * dt, TURNS_OVER * dt);
-        let step =
-            ((push.to - self.lie.on) * (FOLLOWS * dt).min(1.0)).clamp_length_max(PUSHED * dt);
-        let ready = !pressed || (push.settled && turn.abs() < 0.3);
-        // (Along itself it goes with the hand at once. It waited for a push to say which way: held
-        // and moved along the blade it stood still, and jumped as it was let go; the user,
-        // 2026-12-25: "the game freezes", "only during the click".)
-        self.lie.on += if ready {
-            step
-        } else {
-            step.project_onto(self.lie.along)
-        };
+        let step = (push.to - self.lie.on) * (FOLLOWS_HAND * dt).min(1.0);
+        self.lie.on += step.clamp_length_max(PUSHED * dt);
         if let Some(on) = self.lie.face(c, self.lie.on) {
             push.to += on - self.lie.on;
             self.lie.on = on;
         }
-        let on = self.lie.on;
         if !push.settled {
-            // (What it slid before the push is none of it.)
-            push.from = None;
+            return None;
         }
-        let from = *push.from.get_or_insert(on);
-        let swept = (on - from).reject_from(self.lie.into);
+        // (Let go, the rest of it is told at once: the hand may be on its way back.)
+        let ends = push.ends.take();
+        let on = ends.unwrap_or(self.lie.on);
+        let swept = (on - push.from).reject_from(self.lie.into);
         let forward = swept.dot(push.way(&self.lie));
         let now = c.drawn_at();
-        let due = if pressed {
-            forward > TOLD && now >= self.told + EVERY
-        } else {
-            forward > LAST && push.settled
-        };
-        if !pressed || forward < 0.0 || due {
-            push.from = pressed.then_some(on);
-        }
-        if !pressed {
+        let due = if ends.is_some() {
             push.settled = false;
+            forward > LAST
+        } else {
+            forward > TOLD && now >= self.told + EVERY
+        };
+        if forward < 0.0 || due {
+            push.from = on;
         }
         if !due {
             return None;
@@ -352,16 +342,5 @@ mod tests {
             (Push::full(push.side) - push.round).abs() < 1e-12,
             "settled"
         );
-    }
-
-    /// Let go in the middle of a push, it still goes where the hand had gone.
-    #[test]
-    fn a_push_ends_where_the_hand_went() {
-        let l = lie(DVec3::Y, DVec3::Z);
-        let mut push = Push::new(&l, -DVec3::X);
-        assert!(!push.ends(DVec3::ZERO), "only laid there");
-        (push.to, push.settled) = (DVec3::X * 0.012, true);
-        assert!(push.ends(DVec3::ZERO));
-        assert!(!push.ends(DVec3::X * 0.0115));
     }
 }

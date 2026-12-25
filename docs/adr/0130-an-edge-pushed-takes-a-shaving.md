@@ -52,3 +52,9 @@ Nothing. **What lies on a bench strained the solve**, and is mended in [ADR-0131
 ## Amended 2026-12-25: held, it goes with the hand along itself too
 
 The user: "if i click with the knife in my hand to cut the board the game freezes", "only during the click". The game ran on; the knife stood still. Held, it waited for the first 2.5 mm across itself, which say which way it is pushed. Moved along its own length it had 0.0 mm of the hand's way, and jumped 33 mm as the button was let go (from 5 of 6 places round the bench). Now it slides along itself at once, and only the way across waits; what it slid before a push is no part of the shaving. Test: `a_knife_held_down_goes_with_the_hand_along_itself_too`.
+
+## Amended 2026-12-25: the blade is always with the hand
+
+The user: "sometimes the knife and the hand moves very jittery if you do quick cuts, it almost feels like the hand is lagging". Letting go, the blade first finished its stroke while the hand's way back waited, or was thrown away; then it was made up for in one jump of 24 mm. After eight quick cuts it was 300 mm off. Now the blade follows the hand at every moment, pressed or not. As the button is let go, the rest of the stroke is told to the server at once, up to where the hand let go. The elbow no longer steps by 0.1 rad: the least strain between two places is found by a parabola (`animate/arms.rs`).
+
+Measured over quick cuts of 55 mm: at most 8 mm behind the hand, 0 mm off at the end. Test: `a_knife_stays_with_a_quick_hand`.
