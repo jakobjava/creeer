@@ -49,4 +49,4 @@ Eight places on the bench top struck with the scribe, the board and tools lying 
 
 ## Left open
 
-**The tick of a blow takes 19 to 35 ms (budget 5)**: the things on the bench rattle, and each of the four solves runs to its 25 rounds. Its test is there, ignored (`tick_budget_a_bench_struck_with_things_on_it`). To try: the rattling things solved apart from the bench in the step of the blow.
+**Closed by ADR-0135**: 4 ms. As it was then: **The tick of a blow takes 19 to 35 ms (budget 5)**: the things on the bench rattle, and each of the four solves runs to its 25 rounds. Its test is there, ignored (`tick_budget_a_bench_struck_with_things_on_it`). To try: the rattling things solved apart from the bench in the step of the blow.

@@ -634,8 +634,11 @@ diameter range. Until then hazel stays out of the pack.
 | Limit | Why, and what would lift it |
 |---|---|
 | **Saw and knife** work this way; the scribe does not yet | The user tries the knife first (ADR-0130, 0132). |
-| **An end cut off that lands against the bench's leg** rattles for half a second: about twenty steps over the budget of 5 ms, one of 17 (23 before ADR-0131; sawing and paring themselves are within it) | It joins the bench's group, and the worst step is solved four times: it turned too far and is done again in shorter steps. To try: tell the turn during the first solve. Its test is there, ignored (ADR-0131). |
-| **A blow on a bench with things on it** takes about 35 ms in its tick (budget 5; 80 before ADR-0133) | The loose things rattle and every solve runs to its 25 rounds. To try: solve them apart from the bench in the step of the blow. Its test is there, ignored (ADR-0133). |
+| **A blow on a laden bench, and an end cut off landing on its leg, take about 4 ms** in their worst tick (budget 5; 22 and 16 before ADR-0135) | The margin is thin: while others compile, about one run in six reads over 5. Left to win: the refused step after a blow and the guard's answer (1.7 ms). |
+| **Many ticks at rest on a bench are solved twice** | BDF2 gains a little energy there, and backward Euler takes the step again. To try: tell beforehand which will be thrown away (ADR-0135). |
+| **A thing flung at 300 m/s or more into the bench makes energy from nothing** (up to 6 GJ) | Older than ADR-0135, found there. Nothing by hand comes near it; to be mended before cannons. |
+| **The bench's hold is tested in one tick**: near 25 or near 140 N pushed up, by how the jam settled | A small change to the solver may tip `bench_holding_tests` without a fault. With friction solved to the end, the blank holds 100 N up in 12 of 48 pushes and 75 N south in 14: the bars ask for more than the model gives. To try: measure the hold over the whole push, from several settlings (ADR-0135). |
+| **A joint letting go, or a person stepping on loose planks, takes 8 to 54 ms in one step** | The structures' matrices do not know how far their members have turned within the step. To try: make them again at the turned state (ADR-0135). |
 | **"It only bruised the bark"** is said of a planed bench too | One sentence for every blunt blow on wood (`work/sizing.rs`), pinned by several tests. |
 | **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
 | **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
