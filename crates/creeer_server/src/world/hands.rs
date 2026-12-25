@@ -253,7 +253,8 @@ impl ServerWorld {
                 (c.waits, c.lift) = (0, None);
                 (centre + h.offset + h.turn * c.grip, h.turn)
             }
-            None if c.waits > 0 => {
+            // (Only who says which way they face leads a tool: a client's player.)
+            None if c.waits > 0 && c.faces != DVec3::ZERO => {
                 c.waits -= 1;
                 return *c.steady.get_or_insert((held, held_turn));
             }

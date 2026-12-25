@@ -638,6 +638,7 @@ diameter range. Until then hazel stays out of the pack.
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
 | **The player cannot choose which way round a thing is laid** | It is laid as the arm has it easiest (ADR-0139): the wheel, while G is held, could turn it. |
 | **What has no handle is taken up without a reach** | A board or a stone still comes to the hands by itself (ADR-0140 is for what has a handle). |
+| **A pole notched where it lies slantwise gets too many hulls** | Eight blows take it from 4 to 4, 6, 10 or 11 by how it lies; `repeated_blows_do_not_grow_the_struck_members_hulls` tries one way only (seen 2026-12-25). The half's stale hulls are not all retired where a notch's cells cross the middle. |
 | **A fist over the board goes into it** when a blade is laid flat there | The handle cannot lie that low with fingers under it (ADR-0138): raise the handle with the blade's tip on the wood, or keep the hand beside the edge. |
 | **A blow on a laden bench, and an end cut off landing on its leg, take about 4 ms** in their worst tick (budget 5; 22 and 16 before ADR-0135) | The margin is thin: while others compile, about one run in six reads over 5. Left to win: the refused step after a blow and the guard's answer (1.7 ms). |
 | **Many ticks at rest on a bench are solved twice** | BDF2 gains a little energy there, and backward Euler takes the step again. To try: tell beforehand which will be thrown away (ADR-0135). |

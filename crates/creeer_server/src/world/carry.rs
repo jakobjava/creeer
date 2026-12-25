@@ -63,7 +63,8 @@ pub(super) struct Carry {
     /// A tool on its way to the side is lifted off what it lay on first: how high (m, over the
     /// body's middle), and for how many ticks yet at most (`hands.rs`).
     pub(super) lift: Option<(f64, u32)>,
-    /// For how many ticks yet it is held where it was taken, a tool, until it is steered.
+    /// For how many ticks yet it is held where it was taken, a tool, until it is steered (by a
+    /// player who says which way they face).
     pub(super) waits: u32,
     /// Where the player steers it this tick, if they do.
     pub(super) input: Option<Hold>,
