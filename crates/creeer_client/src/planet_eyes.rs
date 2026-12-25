@@ -24,6 +24,12 @@ pub struct Eyes {
     /// Whether they stay where the player aims what they put down as the head leans out over it, but
     /// go with the body as it walks (`placing_round.rs`, ADR-0143).
     pub leans: bool,
+    /// Whether the body steps up to that by itself meanwhile; and whether they stay as they are,
+    /// the player moving nothing but the wheel (ADR-0144).
+    pub goes: bool,
+    pub stays: bool,
+    /// For how long the head has been still by now, nothing there to stay on (s).
+    quiet: f64,
     /// Where they were off the standing eyes as it began to be aimed, while it is.
     from: Option<DVec3>,
     /// The same as the head leant, how far the view has tipped since to stay on it (rad), and how
@@ -35,6 +41,9 @@ pub struct Eyes {
 const WATCHES: f64 = 0.6;
 /// The head as good as still (m a second): it is up again.
 const STILL_HEAD: f64 = 0.01;
+/// Still for so long (s), it is up again: what it leant over has just been let go of before. (Taken
+/// for up then, the view swung 40 cm off the place as the head rose.)
+const QUIET: f64 = 0.6;
 /// And no farther aside of where it was than this (m).
 const UPRIGHT: f64 = 0.01;
 
@@ -84,7 +93,7 @@ fn leaning(standing: DVec3, drawn: Option<DVec3>) -> DVec3 {
 impl crate::planet_view::PlanetView {
     /// From where the player aims what they put down, before it is held there this frame.
     pub(crate) fn aims_from(&mut self, camera: &Camera) {
-        (self.eyes).aiming(self.holding.turning_down().is_some_and(|t| t.0));
+        (self.eyes).aiming(self.holding.turning_down() == Some(true));
         self.holding.aims = self.eyes.aims(camera);
     }
 
@@ -92,6 +101,11 @@ impl crate::planet_view::PlanetView {
     pub(crate) fn stays_on(&mut self) -> Option<DVec3> {
         let taken = self.holding.takes_from(&self.session.connection);
         let aimed = self.holding.aims_at();
+        let goes = self.holding.steps_to_lay();
+        self.eyes.goes = goes.is_some();
+        self.eyes.stays = self.holding.hovers();
+        // (Let go of already, they go to its place as to what they take.)
+        let taken = taken.or(goes.filter(|_| aimed.is_none()));
         self.eyes.steps |= taken.is_some();
         self.eyes.leans |= aimed.is_some();
         taken.or(aimed)
@@ -141,7 +155,8 @@ impl Eyes {
     ) {
         let (standing, was) = (camera.position, self.off);
         let stood = std::mem::replace(&mut self.stood, standing);
-        camera.position = self.follow(standing, drawn, dt);
+        let follows = if self.stays { 0.0 } else { dt };
+        camera.position = self.follow(standing, drawn, follows);
         if thing.is_some() {
             self.watched = thing;
         }
@@ -150,7 +165,8 @@ impl Eyes {
         };
         let mut beside = 0.0;
         if self.leans && !self.steps {
-            let level = |eye: DVec3| camera.frame.inverse() * (at - eye);
+            let frame = camera.frame;
+            let level = |eye: DVec3| frame.inverse() * (at - eye);
             let began = (
                 self.from.unwrap_or(was),
                 0.0,
@@ -158,6 +174,13 @@ impl Eyes {
             );
             let (off, had, late) = *self.leant.get_or_insert(began);
             let late = late * det::exp(-dt / EYES_FOLLOW);
+            if self.goes {
+                // (The crosshair stays on it as they step up to it.)
+                let look = |eye: DVec3| glance(level(eye), level(eye));
+                let (a, b) = (look(stood + off), look(standing + off));
+                camera.yaw += b.0.zip(a.0).map_or(0.0, |(b, a)| short_way(b - a));
+                camera.pitch += b.1 - a.1;
+            }
             // The head goes over towards it, not aside of it: so the view need not turn. (It swung
             // left and right as the trunk turned with what the hand turned.)
             let ahead = camera.forward().reject_from(camera.frame * DVec3::Y);
@@ -184,7 +207,12 @@ impl Eyes {
             // (Not while the trunk is turned still: the view swayed 6 degrees and back as what was
             // turned round was let go; 2026-12-25.)
             let still = (self.off - was).length() < STILL_HEAD * dt && beside < UPRIGHT;
-            if thing.is_none() && still {
+            self.quiet = if thing.is_none() && still {
+                self.quiet + dt
+            } else {
+                0.0
+            };
+            if self.quiet > if self.steps { 0.0 } else { QUIET } {
                 (self.watched, self.steps, self.leans) = (None, false, false);
                 self.leant = None;
             }

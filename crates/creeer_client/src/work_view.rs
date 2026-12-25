@@ -53,10 +53,13 @@ const EVERY: f64 = 3.0;
 const EYES: DVec3 = DVec3::new(0.34, 0.22, 0.19);
 /// Where the body stands to it (m: back from it, and to the left, the right shoulder behind the
 /// blade), how fast it steps there (m/s), for how long at most (s), and how far along the wood
-/// the work goes before it steps again (m).
+/// the work goes before it steps again (m). From farther than `AFAR` (m) it goes there first, for
+/// as long as that takes (`SLOWS`, s: setting off and halting), and lays the blade on then.
 const STANDS: (f64, f64) = (0.62, 0.18);
 const STEPS: f64 = 1.1;
 const STEPPING: f64 = 1.5;
+const AFAR: f64 = 0.6;
+const SLOWS: f64 = 0.5;
 const AGAIN: f64 = 0.15;
 /// The same with a blade that is pushed, its handle short: nearer, looking down on it, and more
 /// so on a face that stands upright. The eyes go there once the feet are as near as this (m).
@@ -125,6 +128,8 @@ struct At {
     /// How far round it from straight back they stand (rad) and how much farther from it (m;
     /// none: nowhere, they stay), and the step there now (m/s).
     stance: Option<(f64, f64)>,
+    /// They step up to it first, then lean over it.
+    first: bool,
     way: DVec3,
     centre: DVec3,
 }
@@ -171,6 +176,9 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         bound: None,
         comes: None,
         hangs: None,
+        down: 0.0,
+        taken: None,
+        shifts: None,
         leans: None,
         rests: None,
     }
@@ -355,7 +363,7 @@ impl WorkView {
         let at = self.at.as_ref().filter(|_| !self.leaving)?;
         let (turn, grip) = at.tool();
         let right = at.right();
-        if at.close() && self.leant <= 0.0 {
+        if at.first && self.leant <= 0.0 {
             return None;
         }
         let arm = at.arm(grip);

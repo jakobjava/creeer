@@ -65,9 +65,8 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
-    /// If it is being put down: whether it is aimed yet, G held, and whether no arm turns it
-    /// farther round.
-    pub placing: Option<(bool, bool)>,
+    /// If it is being put down: whether it is aimed yet, G held.
+    pub placing: Option<bool>,
     /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
     /// is on is wood to lay it on.
     pub blade: bool,
@@ -124,12 +123,8 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
-    if let Some((aiming, stuck)) = seen.placing {
+    if let Some(aiming) = seen.placing {
         // (Nothing else is told of what it is put on: it is not worked on now.)
-        if stuck {
-            out.state
-                .push("your arm turns it no farther: walk round".to_owned());
-        }
         if aiming {
             out.hands.push(prompt(Action::Take, "Let go: put it down"));
             out.hands.push(prompt(Action::Slide, "Turn it round"));

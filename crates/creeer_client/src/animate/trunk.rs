@@ -31,6 +31,9 @@ const BENT_IN: u32 = 12;
 const NEARER: f64 = 0.02;
 /// So near the hips on the level (m) it is at the player's side, not before them.
 const BESIDE: f64 = 0.4;
+/// Unless it is so far under them (m), lower than a hand hangs: then only so near (m). (A saw on the
+/// ground was in the hand at 0.41 m and 26 cm out of it at 0.37 m.)
+const UNDER_HIPS: (f64, f64) = (0.36, 0.15);
 
 /// How far the trunk is turned for the hand on `work`'s handle (rad about up).
 pub(super) fn shoulder_back(work: &Work, (up, forward): (DVec3, DVec3)) -> f64 {
@@ -88,7 +91,9 @@ pub(super) fn bent_after(at: &Reached, hips: DVec3, swivel: f64) -> Frame64 {
         };
         leaning.reaches(swivel)
     };
-    if way.length() < BESIDE || reaches(0.0) {
+    let low = (hips - at.held.position).dot(at.up) > UNDER_HIPS.0;
+    let beside = if low { UNDER_HIPS.1 } else { BESIDE };
+    if way.length() < beside || reaches(0.0) {
         return Frame64::IDENTITY;
     }
     let ahead = way.normalize_or_zero().dot(at.forward).max(0.0);

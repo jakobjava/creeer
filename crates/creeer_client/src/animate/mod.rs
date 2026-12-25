@@ -25,6 +25,7 @@ mod laying;
 mod leap;
 mod pose;
 mod recorded;
+mod regrip;
 mod resting;
 pub mod skeleton;
 mod stand;
@@ -36,17 +37,17 @@ mod wield;
 mod winding;
 mod working;
 mod wrist;
-pub use working::Work;
-
-pub use winding::Upper;
-
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use feet::{Foot, Ground};
-use hands::{HandShape, Hands, Hold};
+pub use hands::Hold;
+use hands::{HandShape, Hands};
+pub use laying::Lain;
 use pose::{Mode, Smoother};
 use std::collections::HashMap;
 use std::rc::Rc;
+pub use winding::Upper;
+pub use working::Work;
 
 /// Standing up from the ragdoll takes this long (s).
 const RISE: f64 = 0.8;

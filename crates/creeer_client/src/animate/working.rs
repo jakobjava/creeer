@@ -65,6 +65,13 @@ pub struct Work {
     /// Brought to the side: the end of its way there, and how far on that it is brought to where the
     /// hand just hangs instead (0 to 1).
     pub hangs: Option<(DVec3, f64)>,
+    /// How far the body goes down for it by when it is there (m).
+    pub down: f64,
+    /// Where the hand has it, if not by its handle: how far off that and turned how from it (the
+    /// thing's frame); and while it goes there from another place, it at rest: the hand's place
+    /// there, and how far it has gone (0 to 1, of the time).
+    pub taken: Option<(DVec3, DQuat)>,
+    pub shifts: Option<(Frame64, f64)>,
     /// Where the eyes lean in to, and how far they have (0 to 1). Close by, the arms alone are
     /// drawn, from shoulders that have come along.
     pub leans: Option<(DVec3, f64)>,
@@ -74,8 +81,8 @@ pub struct Work {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Working {
     /// What it works at (still told: on), as the arms go there and back.
-    at: Option<Work>,
-    on: bool,
+    pub(super) at: Option<Work>,
+    pub(super) on: bool,
     pub(super) came: f64,
     /// How the hand had it, carried, in the trunk; and how the tool is turned in it by now.
     carried: Option<DQuat>,
@@ -102,7 +109,7 @@ const AGAIN: f64 = 0.5;
 
 impl Work {
     /// How the right hand holds the handle.
-    fn hold(&self) -> Hold {
+    pub(super) fn hold(&self) -> Hold {
         match self.pinched {
             Some(_) => Hold::Pinch(self.radius),
             None if self.slant => Hold::Slant(self.radius),
@@ -142,19 +149,22 @@ impl Animator {
     pub fn grips(&self, key: u32, carried: Hold) -> Hold {
         (self.states.get(&key))
             .and_then(|s| s.working.at.filter(|_| s.working.came > 0.5))
-            .filter(|w| w.pinched.is_some())
-            .map_or(carried, |w| w.hold())
+            .and_then(|w| w.holds_anew())
+            .unwrap_or(carried)
     }
 
-    /// Where character `key`'s right hand has what it has at `work`, and how turned: as the hand
-    /// turns it, on its way down, and brings it to its side.
+    /// Where the handle is of what character `key`'s right hand has at `work`, and how turned: as
+    /// the hand turns it, on its way down, and brings it to its side.
     pub fn turned(&self, key: u32, work: &Work) -> Frame64 {
+        if work.shifts.is_some() {
+            return work.own_handle(work.grip);
+        }
         let has = self.states.get(&key).map(|s| &s.working);
         let brought = has.and_then(|w| w.brought.filter(|_| work.bound.is_some()));
-        Frame64::new(
+        work.own_handle(Frame64::new(
             brought.unwrap_or(work.grip.position),
             has.and_then(|w| w.turned).unwrap_or(work.grip.rotation),
-        )
+        ))
     }
 
     /// How far its arms have come to that work (0 to 1).
@@ -192,7 +202,14 @@ impl State {
             let open = OPENS * (1.0 - smooth(((t - 0.6) / 0.35).clamp(0.0, 1.0)));
             self.holds[0] = Hold::Grip(work.radius + open * smooth((4.0 * t).min(1.0)));
         }
+        // (By another place than it is carried by, it is there already, and is so turned.)
+        let anew = work.taken.is_some() || work.shifts.is_some();
+        work.grip = work.shifted(up);
         w.turned = work.bound.map(|(there, gone)| {
+            if anew {
+                (w.carried, w.gone) = (None, gone);
+                return work.grip.rotation;
+            }
             // From how it is carried to how it is laid, both as an arm has it easy, the tool
             // staying in the fist. (Turned as its body hung, off the fist, the wrist was wrung
             // half round to it at the hip; the user, 2026-12-24: "twists his hand".)
@@ -227,8 +244,16 @@ impl State {
             };
             let swivel = w.bent.map_or(0.0, |b| b.swivel);
             let turned = |share: f64| twisted(work.twist * share, (hips, up));
+            // (As it is rolled in the hand: without, the trunk was bent for another wrist than the
+            // hand had been chosen by, and that stopped 5 cm short.)
+            let rolled = Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(work.round));
+            let rolls = if work.bound.is_some() {
+                rolled
+            } else {
+                Frame64::IDENTITY
+            };
             let bent = |held: Frame64, share: f64| {
-                let twist = turned(share);
+                let (held, twist) = (held * rolls, turned(share));
                 let torso = &then(&twist, &bones[1]);
                 let at = Reached { torso, held, ..at };
                 bent_after(&at, hips, swivel).rotation * twist.rotation
@@ -268,7 +293,8 @@ impl State {
                 up,
                 forward,
             };
-            w.eased = super::laying::eased(&at, w.eased, gone, dt);
+            let eased = super::laying::eased(&at, w.eased, gone, dt);
+            w.eased = if anew { DVec3::ZERO } else { eased };
             work.grip.rotation =
                 (DQuat::from_scaled_axis(w.eased) * work.grip.rotation).normalize();
             w.turned = Some(work.grip.rotation);

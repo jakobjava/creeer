@@ -85,7 +85,7 @@ impl State {
             None => (0.0, 0.0),
         };
         let to = self.stoop_to_steady(up, forward);
-        let (lean, drop) = (lean.max(to[0]), drop.max(to[1]));
+        let (lean, drop) = (lean.max(to[0]), drop.max(to[1]).max(self.working.sinks()));
         // Each followed critically damped, stepped exactly (as `hips.rs`).
         for (k, want) in [lean, drop, to[2], to[3]].into_iter().enumerate() {
             let (e, v) = (self.stoop[2 * k] - want, self.stoop[2 * k + 1]);

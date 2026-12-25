@@ -69,9 +69,15 @@ pub fn facing(normal: DVec3, (way, up): (DVec3, DVec3)) -> Option<DVec3> {
     on.reject_from(normal).try_normalize()
 }
 
+/// A way of the wood so many times as far as across it is its length, and a saw is laid along that
+/// only for someone who looks along it within 15 degrees (its tangent). (Clicked from the bench's
+/// other end, before they stepped up to it, it lay along a board and rubbed 40 cm of it.)
+const LONG: f64 = 1.5;
+const LENGTHWISE: f64 = 0.27;
+
 /// A blade laid on `body` at `point` by someone looking `way` with `up` over them: flat on its
 /// surface, along whichever of the wood's own ways goes most nearly from them, as a hand feels
-/// its edge; a `pushed` one across the face's narrow way, its handle toward them.
+/// its edge, across a long one; a `pushed` one across the face's narrow way, its handle toward them.
 pub fn laid_on(
     c: &Connection,
     body: EntityId,
@@ -87,17 +93,27 @@ pub fn laid_on(
         .into_iter()
         .filter_map(|axis| Some(((turn * axis).reject_from(normal).try_normalize()?, axis)))
         .map(|(a, axis)| (if a.dot(facing) < 0.0 { -a } else { a }, axis));
+    let size = hi - lo;
+    let flat = |axis: DVec3| (turn * axis).dot(normal).abs() < 0.5;
+    let narrow = (ways.clone().filter(|w| flat(w.1))).fold(f64::MAX, |n, w| n.min(size.dot(w.1)));
     let along = if pushed {
         let (along, _) = ways
-            .filter(|(_, axis)| (turn * *axis).dot(normal).abs() < 0.5)
-            .min_by(|a, b| (hi - lo).dot(a.1).total_cmp(&(hi - lo).dot(b.1)))?;
+            .filter(|(_, axis)| flat(*axis))
+            .min_by(|a, b| size.dot(a.1).total_cmp(&size.dot(b.1)))?;
         // The handle toward the hand: this side of a face lain flat, below an upright one, else to
         // the right.
         let hand = facing - facing.cross(normal) * 0.1;
         if along.dot(hand) < 0.0 { -along } else { along }
     } else {
-        ways.max_by(|a, b| a.0.dot(facing).total_cmp(&b.0.dot(facing)))?
-            .0
+        let fits = |(a, axis): &(DVec3, DVec3)| {
+            a.dot(facing)
+                * if size.dot(*axis) > LONG * narrow {
+                    LENGTHWISE
+                } else {
+                    1.0
+                }
+        };
+        ways.max_by(|a, b| fits(a).total_cmp(&fits(b)))?.0
     };
     Some(Lie {
         body,

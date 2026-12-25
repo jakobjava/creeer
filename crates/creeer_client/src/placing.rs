@@ -1,9 +1,12 @@
 //! Putting down (ADR-0036, amended 2026-12-21): G brings what is held to where the crosshair
 //! is and lets it go there. Tapped, it goes to where was aimed then; held, it follows the
 //! crosshair until G is let go, a little over its place, and the wheel turns the way it is to lie
-//! (`placing_round.rs`, ADR-0143). With nothing to put it on within reach, it is let go at once.
+//! (`placing_round.rs`, ADR-0143). Farther than the arm goes, the player steps up to there; with
+//! nothing within reach where they look, it is laid on the ground before them (ADR-0144).
 
 use super::Holding;
+use super::stepping_up::{StepsUp, down_to};
+use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{Command, Hold};
 use creeer_render::Camera;
@@ -29,6 +32,9 @@ const MOST: Duration = Duration::from_millis(1800);
 /// at once, a board leapt a quarter second on and struck the hook off the bench (2026-12-25).
 const HITCH: f64 = 0.05;
 
+/// Stepping up to its place they hold it out so far on its way there (of its time).
+const HELD_OUT: f64 = 0.2;
+
 /// Not let go by the server after this, it is still held.
 const REFUSED: Duration = Duration::from_millis(2000);
 
@@ -48,6 +54,14 @@ pub(crate) struct Placing {
     /// A tool's way there from where it hangs, or that of anything else hanging lower than it goes.
     laying: Option<Laying>,
     tool: bool,
+    /// The places a hand takes a tool by, its own handle first.
+    grasps: Vec<round::Grasp>,
+    /// How the player steps up to its place, and whether they are to before it is chosen how it lies.
+    pub(super) steps: StepsUp,
+    far: bool,
+    looked: Instant,
+    /// Let go of as soon as it is turned as the wheel had it.
+    lets_go: bool,
     /// How far a tool's handle is to roll in the hand to lie so (rad), once that is chosen.
     rolled: Option<f64>,
     /// How the player turns it.
@@ -77,8 +91,13 @@ impl Holding {
             self.face(way, up);
         }
         let sides = connection.resting_sides();
-        let (eye, way) = (camera.position, camera.forward());
+        let eye = camera.position;
         let so = (self.orientation, self.turned);
+        let Some(way) = round::aimed(connection, (eye, camera.forward()))
+            .or_else(|| round::before_them(connection, (eye, camera.forward())))
+        else {
+            return false;
+        };
         let Some((spot, turn)) = connection.resting_spot(eye, way, so, &sides) else {
             return false;
         };
@@ -92,6 +111,11 @@ impl Holding {
             sides,
             laying: None,
             tool: false,
+            grasps: Vec::new(),
+            steps: StepsUp::default(),
+            far: false,
+            looked: now,
+            lets_go: false,
             rolled: None,
             round: round::Round::new(turn, camera.forward()),
             since: now,
@@ -162,6 +186,9 @@ impl Holding {
         let begun = self.begin_placing(camera, connection);
         if let (Some(p), Some(avatar)) = (&mut self.placing, connection.avatar()) {
             p.tool = true;
+            p.grasps = look
+                .and_then(|l| Some(round::Grasp::of(&l.parts, l.grip?)))
+                .unwrap_or_default();
             p.laying = Some(Laying {
                 from: pose.position - avatar.position,
                 hung: pose.orientation,
@@ -182,22 +209,37 @@ impl Holding {
             return self.taking_up(c);
         }
         let id = self.load.filter(|_| self.placing.is_some())?;
-        let look = c.items.get(&id)?;
-        let (pose, grip) = (c.poses().get(&id).copied()?, look.grip?);
-        let at = pose.position + pose.orientation * grip;
-        let radius = crate::people_held::haft(&look.parts, grip);
+        let pose = c.poses().get(&id).copied()?;
         let p = self.placing.as_ref()?;
         let body = c.avatar()?.position;
-        let bound = p.laying.map(|l| {
-            let turn = p.round.turn;
-            let there = crate::work_view::gripped(p.spot + turn * grip, turn, radius);
-            (there.grip, l.over(p.spot - body, turn, body.normalize()))
-        });
+        let (r, at) = (&p.round, (pose.position, pose.orientation));
+        let by = |k: usize, (spot, turn): (DVec3, DQuat)| Some(p.grasps.get(k)?.on(spot, turn));
+        // (Taken by another place: the hand goes from the one to the other.)
+        let regrip = r.regrip.filter(|g| g.gone > 0.0);
+        let (now, roll) = regrip.map_or((r.grasp, r.rolled), |g| (g.to, g.roll()));
+        let there = by(now, (p.spot, r.turn))?;
+        let gone = p
+            .laying
+            .map_or(1.0, |l| l.over(p.spot - body, r.turn, body.normalize()));
+        let rolled = |k: usize, roll: f64| {
+            let grip = by(k, at)?.grip;
+            let turn = DQuat::from_rotation_y(roll);
+            Some(Frame64::new(
+                grip.position,
+                (grip.rotation * turn).normalize(),
+            ))
+        };
+        let shifts = match regrip {
+            Some(g) => Some((rolled(r.grasp, r.rolled)?, g.gone)),
+            None => None,
+        };
         Some(crate::animate::Work {
-            round: p.round.rolled,
-            twist: p.round.twist,
-            bound,
-            ..crate::work_view::gripped(at, pose.orientation, radius)
+            round: roll,
+            twist: r.twist,
+            bound: Some((there.grip, gone)),
+            down: down_to(body, p.spot),
+            shifts,
+            ..by(now, at)?
         })
     }
 
@@ -207,9 +249,15 @@ impl Holding {
         if let Some(p) = &mut self.placing
             && p.aiming
         {
+            if p.is_turning() {
+                p.lets_go = true; // (Turned as they had it first.)
+                return;
+            }
             (p.aiming, p.since) = (false, Instant::now());
-            // (Chosen again for where it is let go: it followed the crosshair till then.)
-            p.rolled = None;
+            // (On its way still, chosen again for where it is let go: it followed the crosshair.)
+            if p.laying.is_some() {
+                p.rolled = None;
+            }
         }
     }
 
@@ -225,8 +273,9 @@ impl Holding {
     /// The hold that brings it to its place, once a frame; lets it go when it is there.
     pub(super) fn place(&mut self, camera: &Camera, connection: &mut Connection) -> Option<Hold> {
         let mut p = self.placing.clone()?;
-        if p.aiming {
-            p.aim = (self.aims).unwrap_or((camera.position, camera.forward()));
+        if p.aiming && !p.lets_go {
+            let (eye, way) = (self.aims).unwrap_or((camera.position, camera.forward()));
+            p.aims((eye, way), connection);
         }
         let avatar = connection.avatar()?.position;
         let pose = *connection.poses().get(&self.load?)?;
@@ -245,7 +294,12 @@ impl Holding {
             .as_secs_f64()
             .min(HITCH);
         let up = avatar.normalize();
-        p.follows(dt, connection, (self.orientation, self.turned));
+        let lies = p.follows(dt, connection, (self.orientation, self.turned), at);
+        if lies && !p.tool && p.aiming {
+            // (And is turned on from how it lies: carried on its edge, a board has two sides as
+            // near to lie on, and was thrown over by a notch of the wheel.)
+            self.orientation = p.turn;
+        }
         p.turns(dt, avatar, up);
         let there = (at - p.spot).length() < THERE && turned.angle_between(p.turn) < SQUARE;
         let spot = p.over_way();
@@ -256,11 +310,16 @@ impl Holding {
         let over_it = over_it + up * p.round.over;
         let mut to = (spot + over_it - avatar, p.round.turn);
         let mut tried = tried;
-        let mut arrived = !p.round.moves;
+        let mut arrived = !p.round.moves && !p.is_turning() && p.steps.way == DVec3::ZERO;
         if let Some(laying) = &mut p.laying {
             // (Begun before it was drawn so, it leapt 20 cm when it was; 2026-12-24.)
             if connection.steers() || laying.time > 0.0 || tried > TRY {
                 laying.time += dt * p.round.pace;
+            }
+            if p.far {
+                // (Held out a little while they step up to there.)
+                let whole = laying.lasts(spot - avatar, p.round.turn, up);
+                laying.time = laying.time.min(HELD_OUT * whole);
             }
             let (offset, turn, there) = laying.now(spot - avatar, p.round.turn, up);
             to = (offset, turn);
@@ -280,7 +339,8 @@ impl Holding {
                 return None;
             }
         } else if !p.aiming
-            && ((still && (there || tried > TRY) && arrived && told()) || tried > MOST)
+            && ((still && (there || tried > TRY) && arrived && told())
+                || (tried > MOST && p.steps.way == DVec3::ZERO))
         {
             (p.done, p.since) = (true, now);
             self.predict_drop();
@@ -299,6 +359,12 @@ impl Holding {
     #[cfg(test)]
     pub(crate) fn puts_at(&self) -> Option<(DVec3, DQuat)> {
         self.placing.as_ref().map(|p| (p.spot, p.turn))
+    }
+
+    /// Whether the wheel is not followed yet.
+    #[cfg(test)]
+    pub(crate) fn still_turns(&self) -> bool {
+        self.placing.as_ref().is_some_and(Placing::is_turning)
     }
 
     /// Whether it is being put down.

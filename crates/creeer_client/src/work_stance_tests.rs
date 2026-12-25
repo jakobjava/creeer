@@ -90,7 +90,28 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
         .expect("the board");
     let (from, lay) = (player.me(), player.lies(board));
     assert!(player.view.begin_work(&camera));
-    player.looks(BOARD, 2.0);
+    // Clicked from the bench's other end, it is laid across the board all the same, and is not
+    // drawn before they are there.
+    let kg = |p: &Player| {
+        let solids = &p.view.session.connection.solids;
+        (solids.values().map(|s| s.mass())).sum::<f64>()
+    };
+    let whole = kg(&player);
+    player.view.work.press(true);
+    for y in [-450.0, 900.0] {
+        (player.view.work).mouse((0.0, y), &player.view.session.connection);
+        player.looks(BOARD, 0.2);
+    }
+    let early = whole - kg(&player);
+    player.view.work.press(false);
+    player.looks(BOARD, 2.6);
+    let at = player.view.work.at.as_ref().expect("at work");
+    let (off, along) = ((at.stands() - at.centre).length(), at.lie.along);
+    let long = player.site.at(1.0, 0.0, 0.0) - player.site.at(0.0, 0.0, 0.0);
+    println!(
+        "{off:.3} m from where they saw; along the board {:.2}",
+        along.dot(long)
+    );
     let now = player.lies(board);
     let (moved, turned) = ((now.0 - lay.0).length(), now.1.angle_between(lay.1));
     let gone = (player.me() - from).length();
@@ -98,4 +119,15 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
     assert!(gone > 0.3, "they stepped {gone:.2} m to it");
     assert!(moved < 0.02 && turned < 0.05, "{moved} m, {turned} rad");
     assert!(!player.view.session.connection.fallen);
+    assert!(off < 0.1 && along.dot(long).abs() < 0.3);
+    player.view.work.press(true);
+    for y in [-450.0, 900.0, -900.0, 900.0, -900.0] {
+        (player.view.work).mouse((0.0, y), &player.view.session.connection);
+        player.looks(BOARD, 0.6);
+    }
+    player.view.work.press(false);
+    player.looks(BOARD, 0.5);
+    let sawn = whole - kg(&player);
+    println!("{:.2} g off early, {:.2} g sawn", 1e3 * early, 1e3 * sawn);
+    assert!(early.abs() < 1e-6 && sawn > 5e-4);
 }

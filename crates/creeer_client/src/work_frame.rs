@@ -63,10 +63,14 @@ impl PlanetView {
             stepping: STEPPING,
             stood_to: lie.on,
             stance: None,
+            first: false,
             way: DVec3::ZERO,
             centre: avatar.position,
         };
         at.chooses_stance(&self.session.connection);
+        let far = (at.stands() - at.centre).length();
+        at.first = at.close() || far > AFAR;
+        at.stepping = STEPPING.max(far / STEPS + SLOWS);
         self.work = WorkView {
             at: Some(at),
             from: Some(camera.forward()),
@@ -130,6 +134,10 @@ impl PlanetView {
                 None => (OVER, 14.0),
             };
             at.over += (over - at.over) * (soon * dt).min(1.0);
+            if at.first && work.leant <= 0.0 {
+                // (On the way there no hand is at the work yet.)
+                at.meant = at.place;
+            }
             let speed = ((at.meant - at.place) * FOLLOWS).clamp(-FASTEST, FASTEST);
             let step = speed * dt;
             at.place += step;
@@ -161,8 +169,8 @@ impl PlanetView {
             let gone = at.lie.on - at.watched;
             let on = gone - gone.clamp_length_max(still);
             at.watched += on * (LOOKS_ALONG * dt).min(1.0);
-            // (With a short tool they step up to it first, then lean over it.)
-            let far = at.close()
+            // (With a short tool, or from afar, they step up to it first, then lean over it.)
+            let far = at.first
                 && work.leant <= 0.0
                 && at.stepping > 0.0
                 && (at.stands() - at.centre).length() > BY_IT;
@@ -189,8 +197,9 @@ impl PlanetView {
         };
         let eyes = at.eyes();
         let s = smooth(self.work.leant);
-        // (Straight again, the eyes stay on what was done.)
-        let way = if self.work.leaving {
+        // (Straight again, the eyes stay on what was done; and on the way there on what is to be,
+        // which was under the crosshair when it was clicked.)
+        let way = if self.work.leaving || at.first {
             (at.watched - standing).normalize_or(way)
         } else {
             way

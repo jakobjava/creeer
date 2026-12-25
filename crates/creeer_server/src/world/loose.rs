@@ -102,7 +102,8 @@ impl ServerWorld {
     /// `item` made a body where it lay (`centre`, turned `turn`), at rest: its index, and how far
     /// its top is above its centre.
     fn rouse(&mut self, item: Item, centre: DVec3, turn: DQuat, deadwood: bool) -> (usize, f64) {
-        let body = self.add_item(item, centre, false);
+        let at = centre - turn * super::laid::off_middle(&item);
+        let body = self.add_item(item, at, false);
         if deadwood {
             self.items.deadwood.insert(body);
         }

@@ -31,6 +31,16 @@ pub(super) fn half(item: &Item) -> DVec3 {
     }
 }
 
+/// How far the middle of its box, that it lies by, is off the middle that `item` is a body about
+/// (its own frame, m). (Taken for the same, a knife hopped as it came to rest and as it was taken.)
+pub(super) fn off_middle(item: &Item) -> DVec3 {
+    let Item::Made(a) = item else {
+        return DVec3::ZERO;
+    };
+    let (lo, hi) = a.bounds();
+    (lo + hi) * 0.5 - super::item_bodies::made_hull(a).1
+}
+
 impl ServerWorld {
     /// Lays `item` on the ground under `near`, turned by `turn`: its id.
     pub(crate) fn lay(&mut self, item: Item, near: DVec3, turn: DQuat) -> u64 {
@@ -55,7 +65,8 @@ impl ServerWorld {
         let (at, turn) = (s.position[0], s.orientation[0]);
         let was_deadwood = self.items.deadwood.remove(&id);
         if let Some(item) = self.remove_item(id) {
-            let laid_id = self.lay(item, at, turn);
+            let middle = at + turn * off_middle(&item);
+            let laid_id = self.lay(item, middle, turn);
             if was_deadwood {
                 self.items.deadwood_laid.insert(laid_id);
             }
@@ -145,6 +156,13 @@ impl ServerWorld {
                             super::item_bodies::parts(a, (lo + hi) * 0.5, |m| d?.colour(m))
                         }
                         _ => Vec::new(),
+                    },
+                    grip: match item {
+                        Item::Made(a) => {
+                            let (lo, hi) = a.bounds();
+                            Some(a.grip_offset() - (lo + hi) * 0.5)
+                        }
+                        _ => None,
                     },
                 })
             })

@@ -25,17 +25,8 @@ const EYE_AHEAD: f64 = 0.11;
 const LOOK_DOWN_AHEAD: f64 = 0.16;
 const LOOK_DOWN_LIFT: f64 = 0.04;
 
-/// Parts kept on the player's own first-person body (head/face/hair/neck/headgear omitted).
-fn shown_first_person(part: &creeer_art::model_skin::Part) -> bool {
-    !matches!(part.region.as_str(), "head" | "face" | "hair" | "neck")
-}
-
-/// And with the eyes down at the hands' work: the arms alone, or the chest hides it.
-fn shown_at_work(part: &creeer_art::model_skin::Part) -> bool {
-    ["hand.", "forearm.", "upper_arm."]
-        .iter()
-        .any(|r| part.region.starts_with(r))
-}
+/// The own eyes held still, this far off the drawn head's (m) the trunk is before them.
+const LEANT_BY: f64 = 0.1;
 
 /// The grey the player's colour is laid on at half strength (`art-style.md` §3.3, FFF-218;
 /// `art/engineer/outfit.py`).
@@ -84,8 +75,9 @@ pub struct People {
     bone_of: Vec<Source>,
     /// The fingers at rest, if the model has them.
     hands: Option<Hands>,
-    /// Each outfit's meshes: whole, headless (first person), and the arms alone.
-    outfits: HashMap<Vec<String>, [OutfitId; 3]>,
+    /// Each outfit's meshes: whole, headless (first person), the arms alone, and
+    /// headless without the trunk.
+    outfits: HashMap<Vec<String>, [OutfitId; 4]>,
     /// Their animation (G1.3g).
     pub(crate) animator: Animator,
     /// The local player's own avatar key (faces `looking` while holding/wielding in third person).
@@ -97,11 +89,16 @@ pub struct People {
     pub working: Option<Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
+    /// Where their eyes stay, however the body leans under them (ADR-0144).
+    pub stays: Option<DVec3>,
     /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_eyes::Eyes`).
     eye: Option<DVec3>,
     /// The own body's bones and how its hands hold, as last drawn (`people_measure.rs`).
     own_drawn: Option<(Vec<Frame64>, [Hold; 2])>,
 }
+
+#[path = "people_shown.rs"]
+mod shown;
 
 #[path = "people_skin.rs"]
 mod skin;
@@ -168,6 +165,7 @@ impl People {
             animator,
             own: None,
             first_person: None,
+            stays: None,
             looking: None,
             working: None,
             eye: None,
@@ -186,17 +184,22 @@ impl People {
         if !self.outfits.contains_key(&names) {
             let parts = visible(&self.model, &self.wearables, worn);
             let full = renderer.add_outfit(self.id, &parts);
-            let [headless, hands] = [shown_first_person, shown_at_work].map(|shown| {
+            let [headless, hands, leant] = shown::FROM_WITHIN.map(|shown| {
                 let kept: Vec<_> = parts.iter().copied().filter(|p| shown(p)).collect();
                 renderer.add_outfit(self.id, &kept)
             });
-            self.outfits.insert(names, [full, headless, hands]);
+            self.outfits.insert(names, [full, headless, hands, leant]);
         }
     }
 
     /// The eyes of the person seen from within ([`Self::first_person`]) as last drawn, standing.
     pub fn eye(&self) -> Option<DVec3> {
         self.eye
+    }
+
+    /// Whether the trunk leans in under eyes that stay: they would look into its collar.
+    fn leant(&self) -> bool {
+        (self.stays.zip(self.eye)).is_some_and(|(a, b)| a.distance(b) > LEANT_BY)
     }
 
     /// Person `key`'s feet as last drawn (their footsteps' sound: `sounds.rs`).
@@ -287,6 +290,7 @@ impl People {
             }
             let seen = match work.filter(Work::close) {
                 Some(_) if headless => 2,
+                _ if headless && self.leant() => 3,
                 _ => usize::from(headless),
             };
             scene
@@ -354,47 +358,5 @@ impl People {
             narrow(pick(&self.palette.skin, look.skin)),
             narrow(pick(&self.palette.hair, look.hair)),
         ]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use creeer_art::model_skin::Part;
-
-    fn part(piece: &str, region: &str) -> Part {
-        Part {
-            piece: piece.into(),
-            region: region.into(),
-            level: 0,
-            first: 0,
-            count: 3,
-        }
-    }
-
-    #[test]
-    fn first_person_hides_head_neck_and_headgear_but_keeps_body() {
-        for (piece, region) in [
-            ("body", "head"),
-            ("body", "face"),
-            ("body", "hair"),
-            ("body", "neck"),
-            ("goggles", "head"),
-            ("jacket", "neck"),
-        ] {
-            assert!(
-                !shown_first_person(&part(piece, region)),
-                "{piece}:{region}"
-            );
-        }
-        for (piece, region) in [
-            ("jacket", "torso"),
-            ("jacket", "forearm.R"),
-            ("gloves", "hand.R"),
-            ("boots", "foot.L"),
-            ("base_layer", "torso"),
-        ] {
-            assert!(shown_first_person(&part(piece, region)), "{piece}:{region}");
-        }
     }
 }

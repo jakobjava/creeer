@@ -636,11 +636,13 @@ diameter range. Until then hazel stays out of the pack.
 | **Saw, knife and scribe** work this way; an awl, dividers and an auger do not yet | They prick, step and turn: each needs its own motion of the hand (ADR-0134). |
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
-| **A handle turns by the wheel only 75 to 120° before the body** | An arm's range (ADR-0143). Taken from its other end as well, it would go nearly all the way round. |
+| **The sleeve tears open at the shoulder** where the arm goes far across | The jacket's cloth is not carried over the shoulder that far (ADR-0144): seen as an orange patch. |
+| **Knees cover what lies close before the feet** | They go down for it with the shins over it (ADR-0144). |
+| **Others see a tool taken by another place in its usual grip** while it is in the hand | Only what lies tells its grip (ADR-0144). |
 | **A step of a few centimetres is a wall to what is put down** | Aimed at its side, a thing is laid at its foot, not on it (ADR-0143). |
 | **The wrist at a knife whose handle points 30 to 50° nearer than right** | Still bent 45 to 54° (ADR-0142): a grip has one slant; people lay such a handle nearly along the forearm. |
 | **The saw at the side touches the bench** | Turning round close to it nudges it a few millimetres (ADR-0142). |
-| **What has no handle is taken up without a reach** | A board or a stone still comes to the hands by itself (ADR-0140 is for what has a handle); once a board's end broke the bench hook on the way (ADR-0143). |
+| **What has no handle is taken up without a reach** | A board or a stone still comes to the hands by itself (ADR-0140 is for what has a handle); since ADR-0144 it is lifted clear first and breaks nothing. |
 | **A pole notched where it lies slantwise gets too many hulls** | Eight blows take it from 4 to 4, 6, 10 or 11 by how it lies; `repeated_blows_do_not_grow_the_struck_members_hulls` tries one way only (seen 2026-12-25). The half's stale hulls are not all retired where a notch's cells cross the middle. |
 | **A fist over the board goes into it** when a blade is laid flat there | The handle cannot lie that low with fingers under it (ADR-0138): raise the handle with the blade's tip on the wood, or keep the hand beside the edge. |
 | **A blow on a laden bench, and an end cut off landing on its leg, take about 4 ms** in their worst tick (budget 5; 22 and 16 before ADR-0135) | The margin is thin: while others compile, about one run in six reads over 5. Left to win: the refused step after a blow and the guard's answer (1.7 ms). |

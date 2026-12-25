@@ -296,16 +296,15 @@ fn with_a_blade_it_is_told_whether_a_click_leans_in_and_why_not() {
 
 #[test]
 fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
-    let seen = |stuck| Seen {
+    let seen = Seen {
         hands: Some("bow saw".into()),
         tool: true,
         blade: true,
-        placing: Some((true, stuck)),
+        placing: Some(true),
         aimed: Some(pole(true, 1.0)),
         ..walking()
     };
-    let p = prompts(&seen(false));
+    let p = prompts(&seen);
     assert_eq!(actions(&p.hands), [Action::Take, Action::Slide]);
     assert!(p.state.is_empty() && p.aimed.is_empty());
-    assert_eq!(prompts(&seen(true)).state.len(), 1);
 }

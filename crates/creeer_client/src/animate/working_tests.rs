@@ -43,6 +43,9 @@ fn work(round: f64, leans: bool) -> Work {
         bound: None,
         comes: None,
         hangs: None,
+        down: 0.0,
+        taken: None,
+        shifts: None,
         leans: leans.then_some((eyes, 1.0)),
         rests: Some((
             WORK + DVec3::new(0.15, 0.0, -0.02),

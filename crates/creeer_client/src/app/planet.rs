@@ -231,6 +231,7 @@ impl Running {
             people.own = own.filter(|_| planet.walking);
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
+            people.stays = planet.session.connection.eyes.filter(|_| planet.eyes.stays);
             let c = &planet.session.connection;
             (planet.holding).lay_easily(&self.camera, c, &people.animator);
             people.working = (planet.work.hands(c)).or_else(|| planet.holding.putting_down(c));

@@ -50,6 +50,7 @@ fn item_messages_read_back_as_written() {
         }],
         mass: 0.2,
         material: "granite".into(),
+        grip: Some(DVec3::X * 0.05),
     }]));
     back(&ServerMessage::Note("a flake came off".into()));
     back(&ServerMessage::Item(

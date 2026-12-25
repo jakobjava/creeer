@@ -210,3 +210,7 @@ failed only in the parallel full-suite run and passes alone).
 | Ignore supports from small item bodies (debris-on-debris lays) | bench test fails at 15 N, bodies 6 | laying mid-pile during the settle collapses the leaning stack onto the jam before handover |
 | `gap <= 0.0` exactly | bench 90 N, pad green | float jitter at exact zero; 1e-4 m keeps solver slack inside rest tolerance |
 | Remove the staging load lump after settle (scratch E2) | slipped 25 N | unloading after the settle-out weakens the jam below the bar; the settle-out lay by `lay_resting` is the old flow and holds 90 N |
+
+## Amended 2026-12-25 (ADR-0144): what lies tells its grip
+
+A laid thing keeps its own middle and tells how it was gripped (`Laid::grip`, protocol 73), so a hand can go down to it, close on it where it lies, and only then make it a body.

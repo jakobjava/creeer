@@ -136,6 +136,43 @@ fn a_head_leant_over_what_is_put_down_keeps_the_view_on_its_place() {
     assert_eq!((eyes.watched, eyes.leans, eyes.leant), (None, false, None));
 }
 
+/// Nothing but the wheel moved, the view holds still, however the head goes as the body turns the
+/// thing round (it swayed with it: "the camera moves even without any input from me"). The mouse
+/// turns it as ever.
+#[test]
+fn the_view_holds_still_while_only_the_wheel_turns() {
+    let standing = DVec3::new(0.0, 1.65, 0.0);
+    let at = DVec3::new(0.0, 0.0, -0.9);
+    let mut eyes = Eyes::default();
+    let mut camera = Camera::new(standing);
+    camera.pitch = det::asin((at - standing).normalize().y);
+    let mut held: Option<(DVec3, f64, f64)> = None;
+    for k in 0..900 {
+        camera.position = standing;
+        eyes.leans = true;
+        eyes.stays = k >= 300;
+        // Down to it, then round and round with what it turns.
+        let turn = 0.02 * f64::from((k - 300).max(0));
+        let goes = DVec3::new(
+            det::sin(turn),
+            0.5 * det::sin(2.0 * turn),
+            1.0 - det::cos(turn),
+        );
+        let drawn = standing + DVec3::new(0.0, -0.5, -0.3) + goes * 0.1;
+        eyes.watch(&mut camera, Some(at), Some(drawn), 1.0 / 144.0);
+        if k >= 300 {
+            let now = (camera.position, camera.yaw, camera.pitch);
+            let was = *held.get_or_insert(now);
+            let off = (now.0 - was.0).length() + (now.1 - was.1).abs() + (now.2 - was.2).abs();
+            assert!(off < 1e-3, "frame {k}: moved {off} by itself");
+        }
+    }
+    let yaw = camera.yaw;
+    (camera.position, camera.yaw) = (standing, yaw + 0.3);
+    eyes.watch(&mut camera, Some(at), Some(standing), 1.0 / 144.0);
+    assert!((camera.yaw - yaw - 0.3).abs() < 1e-3, "the mouse's");
+}
+
 /// The head gone low already as it is found to be held: aimed as from where it was all along,
 /// and the view comes round to the place with no jump.
 #[test]

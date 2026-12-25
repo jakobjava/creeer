@@ -98,7 +98,8 @@ fn what_is_put_down_lies_as_the_wheel_turned_it() {
         let lies = player.lies(id, DQuat::IDENTITY).1 - player.site.at(0.0, TOP_HEIGHT, 0.0);
         let deep = -lies.dot(player.site.up());
         below = below.max(deep);
-        if lies.dot(north).abs() < 0.2 {
+        // (Within the thickness of its top: on the ground a little under its edge it may lie.)
+        if lies.dot(north).abs() < 0.27 && deep < 0.12 {
             inside = inside.max(deep);
         }
     }
@@ -120,7 +121,16 @@ fn a_board_put_down_lies_as_the_wheel_turned_it() {
     let at = c.poses()[&id].position;
     let camera = player.camera(at);
     player.view.grab_or_drop(&camera);
-    player.looks(at, 1.5);
+    // (It leapt 17 cm from one frame to the next, and swept the hook off the bench.)
+    let (mut was, mut leapt) = (player.lies(id, DQuat::IDENTITY).1, 0.0);
+    let begun = std::time::Instant::now();
+    while begun.elapsed().as_secs_f64() < 1.5 {
+        player.looks(at, 0.02);
+        let now = player.lies(id, DQuat::IDENTITY).1;
+        leapt = f64::max(leapt, (now - std::mem::replace(&mut was, now)).length());
+    }
+    println!("board: picked up, {leapt:.3} m at most in 20 ms");
+    assert!(leapt < 0.12, "leapt {leapt:.3} m");
     assert_eq!(player.view.session.connection.own_load(), Some(id));
     let to = player.site.at(0.2, TOP_HEIGHT + 0.03, 0.0);
     // Aimed at a gap between the bench's boards, on the side of one, it lies over it: not at the
@@ -189,7 +199,9 @@ fn an_arm_turns_what_it_puts_down_a_good_way_round() {
         let able = |k: i32, was: f64| {
             let turn = DQuat::from_rotation_y((f64::from(k) * 15.0 - 90.0).to_radians());
             let work = crate::work_view::gripped(at, turn, 0.014);
-            let lain = animator.lays_so(body, (turn, &work), was).expect("hands");
+            let lain = animator
+                .lays_so(body, (turn, &work), Some(was))
+                .expect("hands");
             (lain.able && lain.short < 0.02).then_some(lain.roll)
         };
         let round: String = (0..24)

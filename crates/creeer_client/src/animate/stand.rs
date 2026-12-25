@@ -223,7 +223,7 @@ impl State {
             if !self.stepping {
                 // Setting off: a foot lifts at once (half a stride on, the other planted), or
                 // it stays behind as the body goes on: the right; into place, the furthest off.
-                let off = |s: usize| (feet[s].plant - rest[s].0).length();
+                let off = |s: usize| stop::astray(&feet[s], rest[s].0, forward, up);
                 let first = if moving {
                     0
                 } else {

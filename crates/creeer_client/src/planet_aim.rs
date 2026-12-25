@@ -4,6 +4,7 @@
 //! he cannot: third-person games trace from the camera and then from the character). In reach
 //! within 2.5 m of his hands (`creeer_sim::reach`), as the server will judge it.
 
+use crate::holding::taking::Of;
 use crate::planet_view::PlanetView;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{Kind, Shape};
@@ -312,6 +313,10 @@ impl PlanetView {
             return;
         };
         if let Some(loose) = target.loose {
+            let c = &self.session.connection;
+            if (self.holding).begin_taking(Of::Lying(loose), target.aimed.point, c) {
+                return;
+            }
             self.holding.predict_grab(None, Some(loose));
             self.send(Command::Pick {
                 loose,
@@ -324,7 +329,7 @@ impl PlanetView {
         };
         let a = target.aimed;
         // (A tool is taken by its handle: the hand goes there first.)
-        if (self.holding).begin_taking(id, a.point, &self.session.connection) {
+        if (self.holding).begin_taking(Of::Body(id), a.point, &self.session.connection) {
             return;
         }
         self.holding.predict_grab(Some(id), None);

@@ -21,6 +21,8 @@ pub struct Laid {
     /// Its matter's name in the packs (empty for loose matter): what a blow on it
     /// sounds on, never its word.
     pub material: String,
+    /// A made tool: where a hand holds it, about its centre (as `ItemLook::grip`).
+    pub grip: Option<DVec3>,
 }
 
 /// A piece of a made thing as drawn: where it sits in the thing's frame (about its centre), how
@@ -70,6 +72,7 @@ impl Encode for Laid {
         w.put(&self.parts);
         w.f64(self.mass);
         text(w, &self.material);
+        w.put(&self.grip);
     }
 }
 
@@ -87,6 +90,7 @@ impl Decode for Laid {
             parts: r.get()?,
             mass: r.finite()?,
             material: read_text(r)?,
+            grip: r.get()?,
         })
     }
 }

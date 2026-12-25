@@ -66,6 +66,8 @@ pub(crate) struct Steered {
     /// The steering of what was last let go: drawn on by it until the server's own letting go
     /// is what is shown (`steered/drawn.rs`).
     let_go: Option<Box<Steered>>,
+    /// The tick drawn when the law was started ([`Connection::steered_start`]).
+    begun: f64,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
 }
@@ -342,6 +344,7 @@ impl Connection {
         let grip = self.steered.grip;
         let one_hand = self.steered.one_hand;
         let avatar = p_avatar(self).unwrap_or((DVec3::ZERO, DVec3::ZERO, DVec3::Y));
+        let begun = self.drawn_at;
         let s = &mut self.steered;
         while s.pending.get(1).is_some_and(|p| f64::from(p.0) <= applied) {
             s.pending.pop_front();
@@ -350,6 +353,7 @@ impl Connection {
             return;
         };
         s.follows.push_back((seq, start));
+        s.begun = begun;
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
             let supports = match self.predicted.as_ref() {

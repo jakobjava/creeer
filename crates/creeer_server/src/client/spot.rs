@@ -31,6 +31,9 @@ const NEAR: f64 = 0.25;
 const APART: f64 = 0.06;
 const LOW: f64 = 0.06;
 const CLOSE: f64 = 0.025;
+/// Carried, it is held so far over what is under it, and so much higher for that at most (m).
+const OVER: f64 = 0.03;
+const HIGHER: f64 = 0.25;
 /// At most so many of them along it; and sides whose normals are nearer than this (their cosine:
 /// 60°) are alike to a hand laying it down.
 const MOST: f64 = 40.0;
@@ -235,6 +238,24 @@ impl Connection {
         let off = at.point + out * (support(&corners, turn, -out) + OFF_WALL);
         let floor = meets(off, -up, DOWN).map_or(off, |f| f.point);
         Some((floor + up * below, turn))
+    }
+
+    /// How far higher than at `offset` from the player, turned `turn`, what the hands hold of such
+    /// `sides` has to be to be clear of all that is under it (m; [`HIGHER`] at most).
+    pub fn clears(&self, (offset, turn): (DVec3, DQuat), sides: &Rests) -> f64 {
+        let (Some(load), Some(me)) = (self.own_load(), self.avatar()) else {
+            return 0.0;
+        };
+        let up = me.position.normalize();
+        let at = me.position + offset;
+        (sides.underside(turn, up, APART).iter())
+            .filter_map(|p| {
+                let from = at + *p + up * HIGHER;
+                let hit = self.aim_skipping(from, -up, HIGHER + OVER, Some(load))?;
+                Some(HIGHER + OVER - (from - hit.point).dot(up))
+            })
+            .fold(0.0, f64::max)
+            .min(HIGHER)
     }
 
     /// Where it stops, brought along `way` from `eye` to `to` turned `turn`: on whatever is under

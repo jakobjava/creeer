@@ -2,7 +2,6 @@
 //! them all the way, and they lie on the bench (ADR-0139).
 
 use super::super::arms::tests::{KEY, engineer};
-use super::super::hands::Hold;
 use super::super::{Animator, Body};
 use crate::planet_view::PlanetView;
 use creeer_building::bench::TOP_HEIGHT;
@@ -122,7 +121,7 @@ impl Player {
                 }
             }
             if let Some(work) = work.filter(|_| came > 0.25) {
-                let rest = engineer().shapes()[0].rest(Hold::Grip(work.radius));
+                let rest = engineer().shapes()[0].rest(work.hold());
                 off = off.max(((bones[5] * rest).position - work.grip.position).length());
             }
         }
@@ -315,7 +314,7 @@ impl Player {
                 took.side = t;
                 break;
             };
-            let rest = engineer().shapes()[0].rest(Hold::Grip(work.radius));
+            let rest = engineer().shapes()[0].rest(work.hold());
             let at = (bones[5] * rest).position;
             let c = &self.view.session.connection;
             let pose = c.poses()[&id];
@@ -392,5 +391,7 @@ fn a_tool_is_taken_up_by_the_hand_that_has_gone_to_it() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
+#[path = "laying_ground_tests.rs"]
+mod ground;
 #[path = "laying_round_tests.rs"]
 mod round;

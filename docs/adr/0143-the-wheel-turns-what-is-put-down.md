@@ -1,6 +1,6 @@
 # ADR-0143: The wheel turns what is put down
 
-- **Status:** Built, 2026-12-25. Not yet played by the user.
+- **Status:** Built, 2026-12-25. Played by the user the same day and found unusable: "i cant seem to rotate it at all (it says i have to move)". Decision 2 (it stops where the arm does) is replaced by [ADR-0144](0144-a-tool-turns-all-the-way-round.md); the rest stands.
 - **Context:** the user, 2026-12-24, on putting things down: they want to choose "how to put something down (in which orientation)". ADR-0139 left it open: a thing was laid as the arm has it easiest.
 
 ## Prior work
@@ -47,7 +47,7 @@ Tests, each seen to fail without its part: `what_is_put_down_lies_as_the_wheel_t
 
 ## Left open
 
-- **Taking a board up** still pulls it straight to the hip: in one play of about fifty its end broke the bench hook on the way. Reaching for boards and stones by hand (next) replaces that.
+- **Taking a board up** pulled it straight to the hip: in one play of about fifty its end broke the bench hook on the way. Mended (ADR-0144).
 - A blade turned against something light pushes it: the knife moved the board 7 cm once.
 - A step of a few centimetres is still a wall: aimed at its side, a thing is laid at its foot.
 - A hand could take a handle from its other end, which would add the ways round now missing.

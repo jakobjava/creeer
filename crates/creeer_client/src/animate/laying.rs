@@ -5,7 +5,6 @@
 //! 1990, "end-state comfort".)
 
 use super::arms::{Bent, Reached, SWINGING, SWIVEL, TRIED};
-use super::hands::Hold;
 use super::skeleton::trunk_turn;
 use super::trunk::{bent_after, twisted};
 use super::{Animator, Work};
@@ -34,8 +33,13 @@ const PALM: f64 = 0.3;
 const EASED: f64 = 1.4;
 const EASING: f64 = 14.0;
 const OFF: f64 = 0.5;
-/// Giving way, the elbow goes by such parts of the way to where it is easiest.
-const GIVES: u32 = 16;
+/// Giving way, the elbow goes to the nearest place either way that the shoulder has, looked for so
+/// far apart (rad), and so many.
+const GIVES: (u32, f64) = (24, 0.06);
+/// How uneasy it is to go over to another place for it, a radian off (squared). (Two as easy, over
+/// and under the hand, it went to and fro between them from frame to frame, till it stood where
+/// there was no way on: the hand 20 cm off.)
+const STAYS: f64 = 0.6;
 /// It is swung for where the hand will be so soon (s), at a hand's pace at most (m/s).
 const LOOKS: f64 = 0.15;
 const PACE: f64 = 2.2;
@@ -73,14 +77,21 @@ pub(super) fn giving(at: &Reached, was: Bent, dt: f64) -> f64 {
     let ahead = Reached { held, ..*at };
     let best = (0..TRIED)
         .map(|k| SWIVEL.0 + (SWIVEL.1 - SWIVEL.0) * f64::from(k) / f64::from(TRIED - 1))
-        .map(|s| (at.uneasy(s) + ahead.uneasy(s), s))
+        .map(|s| {
+            let over = s - was.swivel;
+            (at.uneasy(s) + ahead.uneasy(s) + STAYS * over * over, s)
+        })
         .fold((f64::MAX, was.swivel), |a, b| if b.0 < a.0 { b } else { a })
         .1;
     let way = best - was.swivel;
     let swings = way.clamp(-SWINGING * dt, SWINGING * dt);
-    // (By no more than it has to: far at once, the whole arm was late, and the hand with it.)
-    (0..=GIVES)
-        .map(|k| was.swivel + swings + (way - swings) * f64::from(k) / f64::from(GIVES))
+    // (By no more than it has to: far at once, over to the other side of the hand, the whole arm was
+    // late, and the hand with it.)
+    let on = if way < 0.0 { -GIVES.1 } else { GIVES.1 };
+    (0..=2 * GIVES.0)
+        .map(|k| f64::from(k.div_ceil(2)) * if k % 2 == 1 { on } else { -on })
+        .map(|off| was.swivel + swings + off)
+        .filter(|s| (SWIVEL.0..=SWIVEL.1).contains(s))
         .find(|s| at.goes(*s))
         .unwrap_or(was.swivel + swings)
 }
@@ -94,19 +105,25 @@ pub struct Lain {
     pub short: f64,
     /// How far the trunk turns with it (rad about up).
     pub twist: f64,
-    /// Whether an arm has it so with no joint past its range.
+    /// Whether an arm has it so with no joint past its range; and how uneasy it is.
     pub able: bool,
+    pub uneasy: f64,
 }
 
 /// Turned as the player wants it, the handle rolls in the fingers by such steps, so many either
 /// way.
-const ROLLS: (i32, f64) = (6, TAU / 12.0);
-/// And the trunk turns by so much either way (rad: 17 and 34 degrees; a person's goes 45), and how
+const ROLLS: (i32, f64) = (4, TAU / 24.0);
+/// Taken by another place, it comes to that any way round.
+const ANY: (i32, f64) = (6, TAU / 12.0);
+/// And the trunk turns by so much either way (rad: up to 45 degrees, as a person's goes), and how
 /// uneasy that is (a radian, squared).
-const TWISTS: [f64; 5] = [0.0, -0.3, 0.3, -0.6, 0.6];
+const TWISTS: [f64; 4] = [-0.3, 0.3, -0.78, 0.78];
+const SIDEWAYS: f64 = 0.55;
 const TWISTED: f64 = 2.0;
-/// And with a joint past its range.
+/// And with a joint past its range; and with the hand farther than so much (m) short of it, which is
+/// worse. (Else an easy arm 9 cm beside the saw was better than a strained one on it.)
 const PAST: f64 = 50.0;
+const OFF_IT: (f64, f64) = (0.02, 100.0);
 
 /// Round a handle that lies as it does, the hand tries so many ways; and how uneasy a turn of it in
 /// the fingers is once it is carried (rad, squared).
@@ -126,7 +143,7 @@ impl Animator {
         let Some(hands) = &self.hands else {
             return (0.0, 0.0);
         };
-        let rest = hands.shapes()[0].rest(Hold::Grip(work.radius));
+        let rest = hands.shapes()[0].rest(work.hold());
         let standing = Frame64::new(centre - up * heights().0, trunk_turn(up, forward, 0.0));
         let hips = standing.transform_point(bones::joints()[super::skeleton::BACK].2);
         let uneasy = |roll: f64| {
@@ -174,7 +191,7 @@ impl Animator {
         // far short of it the hand is.
         let easiest = |flat: DQuat, round: f64, rolls: [f64; 3]| {
             let held = work((DQuat::from_axis_angle(up, round) * flat).normalize());
-            let rest = hand.rest(Hold::Grip(held.radius));
+            let rest = hand.rest(held.hold());
             let mut hold = Reached {
                 side: 0,
                 torso: &standing,
@@ -227,6 +244,7 @@ impl Animator {
             short: best.2,
             twist: 0.0,
             able: true,
+            uneasy: best.0,
         })
     }
 
@@ -241,7 +259,7 @@ impl Animator {
         let mut hold = Reached {
             side: 0,
             torso: &torso,
-            rest: hands.shapes()[0].rest(Hold::Grip(held.radius)),
+            rest: hands.shapes()[0].rest(held.hold()),
             held: held.grip * Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(held.round)),
             up,
             forward,
@@ -252,14 +270,14 @@ impl Animator {
     }
 
     /// As [`Self::lays`], for what the player has turned so themself: the hand has it as `held`
-    /// says, its handle rolled `was` by now.
+    /// says, its handle rolled `was` by now; or, none, the hand has yet to come to it there.
     pub fn lays_so(
         &self,
         (centre, up, forward): (DVec3, DVec3, DVec3),
         (turn, held): (DQuat, &Work),
-        was: f64,
+        was: Option<f64>,
     ) -> Option<Lain> {
-        let rest = self.hands.as_ref()?.shapes()[0].rest(Hold::Grip(held.radius));
+        let rest = self.hands.as_ref()?.shapes()[0].rest(held.hold());
         let standing = Frame64::new(centre - up * heights().0, trunk_turn(up, forward, 0.0));
         let hips = standing.transform_point(bones::joints()[super::skeleton::BACK].2);
         let of = |twist: f64, roll: f64| {
@@ -278,10 +296,11 @@ impl Animator {
             let palm = palm.dot(up).max(0.0);
             let (strain, swivel) = hold.easiest(ELBOWS);
             let short = hold.forearm(swivel).1;
-            let off = roll - was;
+            let off = was.map_or(0.0, |was| roll - was);
             let settled = UNDER * palm + REGRIPS * off * off + TWISTED * twist * twist;
             let able = palm < PALM && hold.able(swivel);
             let past = if able { 0.0 } else { PAST };
+            let past = past + if short < OFF_IT.0 { 0.0 } else { OFF_IT.1 };
             let cost = strain + SHORT * short + settled + past;
             let lain = Lain {
                 turn,
@@ -289,12 +308,18 @@ impl Animator {
                 short,
                 twist,
                 able,
+                uneasy: cost,
             };
             (cost, lain)
         };
-        (-ROLLS.0..=ROLLS.0)
-            .map(|k| was + f64::from(k) * ROLLS.1)
-            .flat_map(|roll| TWISTS.map(|twist| of(twist, roll)))
+        let (rolls, step) = if was.is_some() { ROLLS } else { ANY };
+        let best = (-rolls..=rolls)
+            .map(|k| was.unwrap_or(0.0) + f64::from(k) * step)
+            .flat_map(|roll| [0.0, -SIDEWAYS, SIDEWAYS].map(|twist| of(twist, roll)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        // (And then the trunk turned as is best for that.)
+        (TWISTS.map(|twist| of(twist, best.1.roll)).into_iter())
+            .chain([best])
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|b| b.1)
     }

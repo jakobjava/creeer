@@ -66,13 +66,11 @@ pub struct Holding {
     out: bool,
     /// Hold distance along the view ray from the upper-chest hold origin (m).
     distance: f64,
-    /// Maximum scroll distance for the current load (arm reach for sticks/stones, placing reach
-    /// for long timbers).
+    /// Maximum scroll distance for the load (sticks, stones: arm reach; timbers: placing reach).
     max_distance: f64,
     /// Manually braced still in world space (`H` toggle).
     manual_brace: bool,
-    /// Set when `J` starts fastening what is held (auto-braces until `G`/`H` or server refusal,
-    /// without clearing a manual `H` brace if `J` is refused).
+    /// Set when `J` starts fastening what is held (braced till `G`/`H` or the server's refusal).
     nailed: Option<Instant>,
     /// Re-sync pose from the server on the next frame (after unbracing with H).
     resync: bool,
@@ -93,6 +91,8 @@ pub struct Holding {
     pub aims: Option<(DVec3, DVec3)>,
     /// A tool being taken up (`taking.rs`), and what was asked for meanwhile, now due.
     taking: Option<taking::Taking>,
+    /// What was picked up, on its way up from where it lay (`lifting.rs`).
+    lift: Option<lifting::Lift>,
     due: Option<taking::Then>,
 }
 
@@ -120,6 +120,7 @@ impl Default for Holding {
             placing: None,
             aims: None,
             taking: None,
+            lift: None,
             due: None,
         }
     }
@@ -206,7 +207,7 @@ impl Holding {
         });
 
         if load != self.load {
-            self.load = load;
+            (self.load, self.lift) = (load, None);
             self.intent.set(None);
             // A new part (or none): any jig engagement was for the old one.
             if let Some(draft) = &mut draft {
@@ -225,8 +226,7 @@ impl Holding {
             connection.set_hold(None);
             return;
         }
-        // If `J` auto-braced the part and the server refused the fastening, release only the
-        // automatic brace (preserving any manual `H` brace the player set).
+        // The server refused what `J` was to fasten: only its own brace is released, not `H`'s.
         if let Some(when) = self.nailed
             && connection.refused.as_ref().is_some_and(|(_, t)| *t >= when)
         {
@@ -237,15 +237,13 @@ impl Holding {
         }
         if !self.initialized || self.resync {
             let Some((mut orient, dist)) = connection.initial_hold() else {
-                // Pose for a freshly spawned loose item hasn't entered `poses()` yet: wait one
-                // frame instead of sending an uninitialized identity/fallback hold.
+                // (Freshly spawned, it has no pose yet: wait a frame.)
                 return;
             };
             let max_dist = connection.hold_max_distance().unwrap_or(reach::PLACING);
             let one_hand = connection.own_carried().is_some_and(|c| c.one_hand);
-            // One-hand only (`!hold_two_handed`) and compact (`max_dist`): a light stick rides
-            // diagonally from the right hip. Two-hand parts lying end-on are turned across both
-            // hands in `Connection::initial_hold` (`place.rs`) and must not be re-tilted here.
+            // One-hand only and compact: a light stick rides diagonally from the right hip.
+            // (Two-hand parts end-on are turned across in `Connection::initial_hold`.)
             if !self.initialized
                 && one_hand
                 && !connection.hold_two_handed()
@@ -313,6 +311,7 @@ impl Holding {
         } else {
             connection.borne_hold(trunk, self.orientation, camera.forward())
         };
+        self.lifts(&mut hold, (out || braced, up), connection);
         // Being put down, it goes where it is aimed instead.
         if let Some(to) = self.place(camera, connection) {
             hold = Some(to);
@@ -384,8 +383,12 @@ impl Holding {
 
 #[path = "holding_input.rs"]
 mod input;
+#[path = "lifting.rs"]
+mod lifting;
 #[path = "placing.rs"]
 pub(crate) mod placing;
+#[path = "stepping_up.rs"]
+pub(crate) mod stepping_up;
 #[path = "taking.rs"]
 pub(crate) mod taking;
 
