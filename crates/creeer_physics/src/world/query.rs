@@ -83,7 +83,7 @@ impl World {
             s.angular_velocity[node] += inertia.inverse() * torque * s.free_rotation[node];
         }
         body.solver.reset_history(&body.structure);
-        body.solver.struck = true;
+        (body.solver.struck, body.solver.fresh) = (true, true);
     }
 
     /// The mass node `node` of body `index` has against an impulse along unit `direction` at

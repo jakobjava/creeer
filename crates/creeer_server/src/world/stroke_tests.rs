@@ -181,8 +181,8 @@ fn tick_budget_a_board_sawn_through_on_the_bench() {
     within_budget("sawing", ticks);
 }
 
+/// The end cut off lands against the bench's leg and rattles there (17 ms at worst before ADR-0135).
 #[test]
-#[ignore = "the end cut off rattles against the bench's leg for half a second: 17 ms (ADR-0131)"]
 fn tick_budget_an_end_cut_off_falls_beside_the_bench() {
     let (mut w, ada, _) = sawn_through();
     let mut ticks = Vec::new();

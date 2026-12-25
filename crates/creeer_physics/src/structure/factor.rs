@@ -3,13 +3,25 @@
 //! far from it, or the contacts changed it materially.
 
 use super::Structure;
-use super::solver::ImplicitSolver;
+use super::solver::{ImplicitSolver, Scheme};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// 3×3 blocks of the matrix by block (translations 0..n, rotations n..2n).
 type Blocks = Vec<(usize, DMat3)>;
 
 impl ImplicitSolver {
+    pub(super) fn beta(&self) -> f64 {
+        self.beta_for(self.scheme)
+    }
+
+    pub(super) fn beta_for(&self, scheme: Scheme) -> f64 {
+        match scheme {
+            Scheme::BackwardEuler => self.h,
+            Scheme::Bdf2 => 2.0 * self.h / 3.0,
+            Scheme::Newmark => 0.5 * self.h,
+        }
+    }
+
     /// Takes the stiffness that contacts add at nodes into the factorised matrix, if it changed
     /// materially since the last factorisation: other nodes touched, or a node's block changed
     /// by more than half. Without it a structure resting on contacts converges slowly (the
@@ -17,12 +29,14 @@ impl ImplicitSolver {
     /// Nodes in `exempt` are left out of that judgement: a joint solve (`coupled.rs`) takes
     /// their contacts' stiffness as it is now, exactly, whatever the factorisation holds (a
     /// block landing on a bridge refactorised it in 23 of a tick's 34 impact substeps for its
-    /// deck joints alone). Returns whether it refactorised.
+    /// deck joints alone). `scheme`: the scheme whose β the matrix is to be built with; built with
+    /// another's it is built again. Returns whether it refactorised.
     pub(super) fn use_contact_stiffness(
         &mut self,
-        structure: &Structure,
+        structure: &mut Structure,
         (contacts, air): (Blocks, Blocks),
         exempt: &[usize],
+        scheme: Scheme,
     ) -> bool {
         // A block of a node held fast is masked out of the matrix (`factor_inner`): it changes
         // nothing, and changing, it refactorised a 20,000-beam tower standing on its clamped
@@ -89,19 +103,62 @@ impl ImplicitSolver {
                     || (change - of_air <= 0.5 * norm(ha).max(norm(hb)) && of_air <= inertial(k))
             })
         };
-        if same {
+        if same && self.factor_scheme == scheme {
+            self.refactor_due(structure);
             return false;
         }
+        self.factor_scheme = scheme;
         self.contact_blocks = all;
         self.air_blocks = air;
         self.refactor(structure);
         true
     }
 
+    /// Takes over the matrix `from` made for the same structure, with all it was made from.
+    pub(super) fn take_matrix(&mut self, from: Self) {
+        self.factor_scheme = from.factor_scheme;
+        self.factor_orientation = from.factor_orientation;
+        self.factor_current = from.factor_current;
+        self.factor_position = from.factor_position;
+        self.factor_broken = from.factor_broken;
+        self.factor_due = from.factor_due;
+        self.contact_blocks = from.contact_blocks;
+        self.air_blocks = from.air_blocks;
+        self.chol = from.chol;
+        self.unit_columns = from.unit_columns;
+    }
+
     /// Rebuilds the matrix at the structure's current shape, e.g. after member properties
     /// changed.
     pub fn refactor(&mut self, structure: &Structure) {
         self.factor(structure, true);
+    }
+
+    /// As [`Self::refactor`], but made only once a step asks for it: changing the time step for a
+    /// blow's substeps and back made a bench's matrix twice, and each time the blow's contacts had
+    /// it made anew (a twentieth of its tick, ADR-0135).
+    pub(super) fn refactor_later(&mut self, structure: &Structure) {
+        if structure.elements.is_empty() {
+            self.refactor(structure);
+            return;
+        }
+        self.note(structure, true);
+        self.factor_due = true;
+    }
+
+    /// Makes the matrix [`Self::refactor_later`] left, at the shape there was then.
+    pub(super) fn refactor_due(&mut self, structure: &mut Structure) {
+        if !self.factor_due {
+            return;
+        }
+        let swap = |v: &mut Self, s: &mut Structure| {
+            std::mem::swap(&mut s.position, &mut v.factor_position);
+            std::mem::swap(&mut s.orientation, &mut v.factor_orientation);
+        };
+        swap(self, structure);
+        let made = self.make(structure, true);
+        swap(self, structure);
+        assert!(made, "matrix cannot be made positive definite");
     }
 
     /// Builds and factorises the matrix at the rest shape or the `current` one.
@@ -126,6 +183,12 @@ impl ImplicitSolver {
     }
 
     fn factor_inner(&mut self, structure: &Structure, current: bool) -> bool {
+        self.note(structure, current);
+        self.make(structure, current)
+    }
+
+    /// Notes what the matrix is made from.
+    fn note(&mut self, structure: &Structure, current: bool) {
         self.factorisations += 1;
         self.unit_columns.clear();
         if current {
@@ -142,7 +205,11 @@ impl ImplicitSolver {
         self.factor_broken.clear();
         self.factor_broken
             .extend(structure.elements.iter().map(|e| e.broken));
-        let beta = self.beta();
+    }
+
+    fn make(&mut self, structure: &Structure, current: bool) -> bool {
+        self.factor_due = false;
+        let beta = self.beta_for(self.factor_scheme);
         let blocks = 2 * structure.node_count();
         let mut diag = vec![DMat3::ZERO; blocks];
         let mut off = vec![DMat3::ZERO; structure.off_block_count()];
@@ -180,38 +247,33 @@ impl ImplicitSolver {
 }
 
 impl ImplicitSolver {
-    /// The preconditioner applied to the three units of `block` (a node's translations, or its
-    /// turns: `n` + node), as
-    /// [`Self::precondition`] gives them: R·A₀⁻¹·Rᵀ·e_k with each node's turn R since the
-    /// factorisation. A₀⁻¹ of the unit vectors is solved once per factorisation and node;
-    /// only the turns are applied anew (the same columns but for rounding, at a fraction of a
-    /// solve: a block landing on a bridge rebuilt 27 of them in each of its 34 impact
+    /// Solves the factorised matrix for the units of each of `blocks` (a node's moves, or its turns:
+    /// `n` + node) not solved since the last factorisation, for [`Self::response`].
+    pub(super) fn solve_units(&mut self, blocks: impl Iterator<Item = usize>) {
+        debug_assert!(!self.factor_due, "the matrix is still to be made");
+        let new: Vec<usize> = blocks
+            .filter(|b| self.unit_columns.iter().all(|c| c.0 != *b))
+            .collect();
+        let solved = self.chol.solve_units(&new);
+        self.unit_columns.extend(new.into_iter().zip(solved));
+    }
+
+    /// How each of `blocks` answers a push on `pushed` (one of [`Self::solve_units`]' blocks), as
+    /// [`Self::precondition`] has it: R·A₀⁻¹·Rᵀ between the two with each node's turn R since the
+    /// factorisation. A₀⁻¹ of the units is solved once per factorisation and node; only the turns
+    /// are applied anew (a block landing on a bridge asked for 27 of them in each of its 34 impact
     /// substeps a tick).
-    pub(super) fn unit_columns(&mut self, s: &Structure, block: usize) -> [Vec<DVec3>; 3] {
-        let n = s.node_count();
-        let at = match self.unit_columns.iter().position(|c| c.0 == block) {
-            Some(at) => at,
-            None => {
-                let solved = std::array::from_fn(|j| {
-                    let mut column = vec![DVec3::ZERO; 2 * n];
-                    column[block][j] = 1.0;
-                    self.chol.solve(&mut column);
-                    column
-                });
-                self.unit_columns.push((block, solved));
-                self.unit_columns.len() - 1
-            }
+    pub(super) fn response(&self, blocks: &[usize], pushed: usize) -> Vec<DMat3> {
+        let n = self.turns.len();
+        let columns = &(self.unit_columns.iter())
+            .find(|c| c.0 == pushed)
+            .expect("a block solved for")
+            .1;
+        let back = self.turns[pushed % n].transpose();
+        let answer = |&block: &usize| {
+            let [x, y, z] = columns.each_ref().map(|c| c[block]);
+            self.turns[block % n] * DMat3::from_cols(x, y, z) * back
         };
-        let (turns, columns) = (&self.turns, &self.unit_columns[at].1);
-        let back = turns[block % n].transpose();
-        std::array::from_fn(|k| {
-            // Rᵀ·e_k is column k of Rᵀ.
-            let w = back.col(k);
-            (0..2 * n)
-                .map(|b| {
-                    turns[b % n] * (columns[0][b] * w.x + columns[1][b] * w.y + columns[2][b] * w.z)
-                })
-                .collect()
-        })
+        blocks.iter().map(answer).collect()
     }
 }

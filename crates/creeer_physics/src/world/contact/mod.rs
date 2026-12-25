@@ -27,6 +27,7 @@
 //!   u is measured from an anchor point on B, and f₀ is |u| smoothed below 0.1 mm: sticking
 //!   is a stiff spring that never creeps, sliding is Coulomb friction μ·λ exactly.
 
+mod bending;
 pub mod cap;
 mod coupling;
 mod dashpot;
@@ -34,6 +35,7 @@ mod geometry;
 mod integrals;
 pub mod law;
 mod layer;
+mod local;
 mod matrix;
 mod measure;
 mod nodes;
@@ -43,13 +45,13 @@ pub mod patch;
 mod patch_tests;
 #[cfg(test)]
 mod reuse_tests;
+#[cfg(test)]
+mod slope_tests;
 pub mod turning;
 mod twist;
 
-use super::friction::Carried;
-use super::ground::Ground;
-use super::shape::Shape;
-use crate::structure::group::MemberState;
+use super::{friction::Carried, ground::Ground, shape::Shape};
+use crate::structure::group::{MemberState, NodeCoupling};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use law::Hertz;
 use normal::Memo;
@@ -160,6 +162,11 @@ pub struct Contact {
     /// start alone, a tumbling rock's blocks were off by up to a tenth as its normals turned.
     arm_a: DVec3,
     arm_b: DVec3,
+    /// The arms its normal force turns A and B at: its arms, and what its turning normal adds
+    /// (`turning.rs`).
+    push: [DVec3; 2],
+    /// The arm friction turns B at: its anchor's.
+    rub: DVec3,
     lever: DVec3,
     /// How its normal turns within the step (`turning.rs`).
     pub turning: turning::Turning,
@@ -201,6 +208,8 @@ impl Contact {
             radius_b: 0.0,
             arm_a: DVec3::ZERO,
             arm_b: DVec3::ZERO,
+            push: [DVec3::ZERO; 2],
+            rub: DVec3::ZERO,
             lever: DVec3::ZERO,
             turning: turning::Turning::Frozen,
         }
@@ -274,11 +283,15 @@ pub struct Contacts {
     pairs: Vec<Option<[[f64; 4]; 4]>>,
     /// The rigid bodies' 6×6 blocks for the step's matrices, by member (`matrix.rs`).
     rigid: Vec<[[f64; 6]; 6]>,
+    /// The blocks of the contacts' forces as the bodies turn (`bending.rs`), once relinearised.
+    bent: Vec<NodeCoupling>,
     smoothing: f64,
     /// The last result of each patch's law (`normal.rs`).
     memo: Memo,
     /// The geometry at the last state measured (`geometry.rs`).
     kept: geometry::Kept,
+    /// Where the places here are taken from (`local.rs`).
+    origin: DVec3,
     /// The most any contact carries at rest (N; `Self::set_weight`).
     weight: f64,
     /// The elastic energy the last step left in these contacts, if known (`Self::set_left`).
@@ -317,10 +330,12 @@ impl Contacts {
             tolerance: f64::INFINITY,
             pairs: Vec::new(),
             rigid: Vec::new(),
+            bent: Vec::new(),
             beta: 1.0,
             smoothing: 1.0,
             memo: Memo::default(),
             kept: geometry::Kept::default(),
+            origin: DVec3::ZERO,
             weight: 0.0,
             left: None,
             born: Vec::new(),

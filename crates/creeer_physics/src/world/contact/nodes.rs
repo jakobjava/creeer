@@ -4,6 +4,7 @@
 use super::matrix::{add_block, add_outer, add_turns, node};
 use super::{Contacts, Law, Side};
 use crate::structure::group::NodeCoupling;
+use creeer_math::glam::DVec3;
 
 /// The block between nodes `a` and `b` of a member, made if it is not there.
 fn at(out: &mut Vec<NodeCoupling>, a: (usize, usize), b: (usize, usize)) -> &mut [[f64; 6]; 6] {
@@ -74,4 +75,16 @@ impl Contacts {
         }
         out
     }
+}
+
+/// Adds the gradient `g` at `arm` from a member's node.
+pub(super) fn push(
+    gradient: &mut [Vec<DVec3>],
+    (member, node): (usize, usize),
+    g: DVec3,
+    arm: DVec3,
+) {
+    let half = gradient[member].len() / 2;
+    gradient[member][node] += g;
+    gradient[member][half + node] += arm.cross(g);
 }

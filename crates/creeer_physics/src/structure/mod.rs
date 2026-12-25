@@ -10,6 +10,7 @@ use rayon::prelude::*;
 
 mod added;
 mod assemble;
+mod blocks;
 mod booked;
 #[cfg(test)]
 mod brittle_tests;
@@ -23,7 +24,8 @@ mod coupling;
 mod dashpot;
 #[cfg(test)]
 mod dashpot_tests;
-mod dense;
+mod direction;
+mod draft;
 #[cfg(test)]
 mod dynamics_tests;
 mod element;
@@ -38,6 +40,7 @@ pub mod group;
 mod grow;
 #[cfg(test)]
 mod grow_tests;
+mod guard;
 #[cfg(test)]
 mod hardening_tests;
 mod heat;
@@ -49,6 +52,8 @@ pub mod history;
 #[cfg(feature = "profile")]
 mod joint_check;
 mod lbfgs;
+mod line_search;
+mod local;
 #[cfg(test)]
 mod ltb_tests;
 mod mass;
