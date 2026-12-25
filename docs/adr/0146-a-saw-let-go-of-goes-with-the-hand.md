@@ -1,6 +1,6 @@
 # ADR-0146: A saw let go of goes with the hand
 
-- **Status:** Built 2026-12-25; the user has yet to play it. Amends ADR-0129 (its line "gone while cutting", its kerf that "guides the blade").
+- **Status:** Built 2026-12-25; **played and approved by the user 2026-12-26** ("feels right"). Amends ADR-0129 (its line "gone while cutting", its kerf that "guides the blade").
 - **Context:** the user, 2026-12-25: "after you saw once the red dashed line disappears and the hand gets weirdly stuck". Two causes, both seen in the real game:
   1. **Sawn through**, a board is two new solids. The line was that of the old one, which was no more: it never came back, wherever the saw was held.
   2. **Sawn in part**, the kerf held the blade with the button up too: along the kerf the mouse did nothing, across it nothing for 12 mm, and then those 12 mm were lost. No line was drawn. The hand stayed at the far end of its stroke, over the board.
