@@ -71,6 +71,10 @@ pub struct Seen {
     /// is on is wood to lay it on.
     pub blade: bool,
     pub to_lay: bool,
+    /// What the hands hold is a sheet: laid down, not built with.
+    pub sheet: bool,
+    /// The hands are empty, and what the crosshair is on is a drawing to rub down.
+    pub rubs: bool,
     /// That blade is a point, which draws lines.
     pub point: bool,
     /// The aimed body and the held working end accept a continuous stroke.
@@ -157,6 +161,13 @@ pub fn prompts(seen: &Seen) -> Prompts {
             }
             return out;
         }
+        if seen.sheet {
+            add(
+                Action::Take,
+                "Lay it down where you aim (hold: aim and turn it)",
+            );
+            return out;
+        }
         if seen.pinned {
             add(Action::Take, "Let go: the nails hold it");
             add(Action::Brace, "Unbrace (move again)");
@@ -203,7 +214,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let fasten = format!("Fasten ({fastener})");
     // (A part to build with is laid and fastened, not swung: G2.11 Q, a stringer carried to the
     // gully offered to dig the ground with it.)
-    let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part);
+    let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part && !seen.sheet);
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
@@ -236,6 +247,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             );
         }
         What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
+        What::Thing if seen.rubs => add(Action::Use, "Rub it down onto what is under it"),
         What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),
         _ => {}
     }

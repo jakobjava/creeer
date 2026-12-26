@@ -4,6 +4,7 @@
 //! changes only the notch. No cut-line is previewed (law 8, ADR-0053).
 
 use crate::planet_view::PlanetView;
+use crate::solid_marks::Look;
 use crate::solid_meshes::{
     CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_meshes, trunk_height_mode,
 };
@@ -32,6 +33,7 @@ pub(crate) struct CachedSolid {
     pub(crate) marks: Option<MeshId>,
     /// Chalk marks on its faces (pale ribbons), when any were laid.
     pub(crate) chalk_marks: Option<MeshId>,
+    pub(crate) smudges: Option<MeshId>,
     /// Where an edge has been (`solid_shaved.rs`).
     pub(crate) fresh: Option<MeshId>,
     /// Canonical (grain-up) frame back to the solid's: composed into every instance frame.
@@ -131,6 +133,7 @@ pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene
     // chalk), never the face's: plain vertices take the instance material.
     let mark_material = Material::dielectric([0.16, 0.11, 0.08], 1.0);
     let chalk_material = Material::dielectric([0.92, 0.91, 0.87], 1.0);
+    let smudge_material = Material::dielectric([0.62, 0.60, 0.57], 1.0);
     // Fresh wood where an edge has just been: the same wood and grain, a little paler.
     let fresh_material = paint.fresh();
     for (mesh, material, heat) in [
@@ -139,6 +142,7 @@ pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene
         (natural, paint.natural_material, paint.natural_heat),
         (cached.marks, mark_material, paint.cut_heat),
         (cached.chalk_marks, chalk_material, paint.cut_heat),
+        (cached.smudges, smudge_material, paint.cut_heat),
         (cached.fresh, fresh_material, paint.cut_heat),
     ] {
         if let Some(mesh) = mesh {
@@ -168,8 +172,9 @@ pub(crate) fn build_cached(
     let (bark_data, cut_data, natural_data, fresh_data, to_mesh) = solid_meshes(&solid, &paint);
     // Marks ride the same rebuild (the spec hash already changes when a
     // mark is laid): dark scribe/prick ribbons and pale chalk, batched.
-    let marks_data = crate::solid_marks::marks_to_mesh(&solid, &paint, false);
-    let chalk_data = crate::solid_marks::marks_to_mesh(&solid, &paint, true);
+    let marks_data = crate::solid_marks::marks_to_mesh(&solid, &paint, Look::Dark);
+    let chalk_data = crate::solid_marks::marks_to_mesh(&solid, &paint, Look::Chalk);
+    let smudge_data = crate::solid_marks::marks_to_mesh(&solid, &paint, Look::Smudge);
     CachedSolid {
         hash,
         paint,
@@ -178,6 +183,7 @@ pub(crate) fn build_cached(
         natural: put_mesh(arena, old.and_then(|o| o.natural), &natural_data),
         marks: put_mesh(arena, old.and_then(|o| o.marks), &marks_data),
         chalk_marks: put_mesh(arena, old.and_then(|o| o.chalk_marks), &chalk_data),
+        smudges: put_mesh(arena, old.and_then(|o| o.smudges), &smudge_data),
         fresh: put_mesh(arena, old.and_then(|o| o.fresh), &fresh_data),
         to_mesh,
         to_mesh_offset: solid.grain_origin,

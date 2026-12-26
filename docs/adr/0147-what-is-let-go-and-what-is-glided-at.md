@@ -1,6 +1,6 @@
 # ADR-0147: They brake for what they glide at, and what is let go inside the body is not thrown out
 
-- **Status:** Built, 2026-12-26. Not yet played by the user.
+- **Status:** Built, 2026-12-26. Played by the user the same day: "it feels 10x better than before but isnt perfect yet. i would like to move on for now".
 - **Context:** in about one film in eight the strip along the bench's front edge (the bench hook's batten) came off as a saw was taken up or put down: "a bench hook batten broke when struck". The user chose to have it mended.
 
 ## What was wrong

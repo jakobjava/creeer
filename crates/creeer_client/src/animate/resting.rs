@@ -11,7 +11,7 @@ use super::holding::blend_arm;
 use super::skeleton::SHOULDER;
 use super::wrist::within_range;
 use creeer_math::Frame64;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::DVec3;
 use creeer_sim::character::bones;
 
 /// The free hand, and its segment.
@@ -70,12 +70,7 @@ impl State {
             }
         }
         let r = &mut self.working.resting;
-        let lies = rests.map(|(at, normal, fingers)| {
-            let z = fingers.reject_from(normal).normalize_or(forward);
-            let x = normal * -self.hands[LEFT].palm_sign();
-            let turn = DQuat::from_mat3(&DMat3::from_cols(x, z.cross(x), z));
-            Frame64::new(at, turn)
-        });
+        let lies = rests.map(|(at, normal, fingers)| self.hands[LEFT].flat_on(at, normal, fingers));
         let comes = lies.is_some() && leant.is_none_or(|share| share > LEANT);
         r.came = (r.came + if comes { dt / COMES } else { -dt / LEAVES }).clamp(0.0, 1.0);
         if let Some(to) = lies {

@@ -62,5 +62,11 @@ In this order, each played by the user before the next:
    a drawing in the world exist but are frozen since the reset, and nobody has checked them with the
    new way of using tools. Wanted: draw the cog, have its outline on the blank, and cut it out with
    the new saw and knife. First look at what of that works today.
+   - The user, 2026-12-26, on the bench: "it feels 10x better than before but isnt perfect yet. i
+     would like to move on for now". So this comes before point 1 is finished.
+   - **a. From the pad onto the wood** (ADR-0148, `--drawing`): built, not yet played by the user.
+   - b. Cutting it out: the gaps between the teeth with the saw at the blank's edge, the rest with
+     the knife. To look at first: the bow saw on an upright face, the blank out over the bench.
+   - c. Its hole bored, and the cog put on a shaft (ADR-0100).
 3. **Forge and sawmill unfrozen** and brought to the same feel.
 4. **All three previews played**, what is found mended, and the complete `cargo xtask ci`.

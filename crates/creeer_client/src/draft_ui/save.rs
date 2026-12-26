@@ -1,10 +1,20 @@
 //! Saving folios to `drawings/` (split from the pad module for the file-length limit).
 
+use super::tools::DraftTool;
 use super::{DRAWINGS_DIR, DraftPad};
 use creeer_building::draft::Folio;
 use std::path::{Path, PathBuf};
 
 impl DraftPad {
+    /// An empty page with the pen for parts in hand: what a drawing is begun on at a bench.
+    pub(crate) fn turn_to_part(&mut self) {
+        self.folio = Folio::blank("Parts");
+        self.folio.sheets[0].name = "Page 1".to_owned();
+        self.select_sheet(0);
+        self.select_tool(DraftTool::Carve);
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     pub(super) fn save_folio(&mut self) {
         match self.save_folio_to(Path::new(DRAWINGS_DIR)) {
             Ok(path) => {

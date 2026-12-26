@@ -15,7 +15,7 @@ pub(crate) enum Start {
     Bridge,
     Mech,
     Cog,
-    Board,
+    Board(bool), // with a blank for a drawn part, not a board
     Forge,
     Sawmill,
     Woodworking,
@@ -47,7 +47,7 @@ impl Running {
             Start::Mech => crate::bridge_site::mech_view()
                 .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
             Start::Cog => self.enter_cog(),
-            Start::Board => crate::board_site::view().map(|(v, site, camera)| {
+            Start::Board(drawing) => crate::board_site::view(drawing).map(|(v, site, camera)| {
                 self.enter_site(v, camera, "Creëer: one board");
                 if let Some(script) = &mut self.script {
                     script.site = Some(site);

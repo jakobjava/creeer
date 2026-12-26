@@ -32,7 +32,7 @@ const TRIES: usize = 4;
 
 impl Player {
     fn new() -> Self {
-        let (mut view, site, _) = crate::board_site::view().expect("the board");
+        let (mut view, site, _) = crate::board_site::view(false).expect("the board");
         view.walking = true;
         let mut animator = Animator::default();
         animator.set_hands(engineer());

@@ -1,6 +1,7 @@
 //! One board (docs/milestones/one-board-plan.md): the settled bench cleared of everything but a
 //! spruce board, its end out past the bench's, a saw, a marking point and a knife beside it, for
-//! `creeer_client --board`. Staging only, as `woodworking.rs`: ordinary matter, nothing held.
+//! `creeer_client --board`; or a wide blank to cut a drawn part from, for `--drawing` (ADR-0148).
+//! Staging only, as `woodworking.rs`: ordinary matter, nothing held.
 
 use super::cog::{CogSite, cog_world};
 use crate::ServerWorld;
@@ -16,6 +17,10 @@ use std::sync::Arc;
 pub const BOARD: DVec3 = DVec3::new(0.70, 0.022, 0.12);
 pub const MIDDLE: (f64, f64) = (0.47, -0.16);
 
+/// The blank's size, sawn off a wide plank, and its middle.
+pub const BLANK: DVec3 = DVec3::new(0.32, 0.022, 0.32);
+pub const BLANK_MIDDLE: (f64, f64) = (0.28, -0.08);
+
 /// Where the things are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoardSite {
@@ -26,6 +31,16 @@ pub struct BoardSite {
 
 /// The bench with one board on it, settled.
 pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
+    bench_with(terrain, BOARD, MIDDLE)
+}
+
+/// The bench with a blank to cut a part from on it, settled.
+pub fn blank_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
+    bench_with(terrain, BLANK, BLANK_MIDDLE)
+}
+
+/// The bench with a piece of spruce of `size` on it, its middle at `middle`, and the tools.
+fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (ServerWorld, BoardSite) {
     let (mut w, cog) = cog_world(terrain);
     let up = cog.up();
     // What the cog bench is worked with goes: the blank, its holdfast, the stones.
@@ -42,9 +57,9 @@ pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
         }
     }
     let turn = frame_quat(cog.east, up, cog.north);
-    let centre = cog.at(MIDDLE.0, TOP_HEIGHT + 0.5 * BOARD.y + 0.001, MIDDLE.1);
+    let centre = cog.at(middle.0, TOP_HEIGHT + 0.5 * size.y + 0.001, middle.1);
     let cut = FaceSurface::CutWood;
-    let board = solid_box(&mut w, BOARD, "spruce_c24", cut, centre, turn, false);
+    let board = solid_box(&mut w, size, "spruce_c24", cut, centre, turn, false);
     let flat = frame_quat(cog.north, cog.east, up);
     let along = frame_quat(cog.east, -cog.north, up);
     let tools = [
@@ -71,7 +86,12 @@ mod tests {
     /// Everything lies where it was put and stays there, on a whole bench.
     #[test]
     fn the_board_and_its_tools_lie_still_on_the_bench() {
-        let (mut w, site) = board_world(terrain());
+        for stage in [board_world, blank_world] {
+            lies_still(stage(terrain()));
+        }
+    }
+
+    fn lies_still((mut w, site): (ServerWorld, BoardSite)) {
         let things: Vec<EntityId> = site.tools.iter().copied().chain([site.board]).collect();
         let at = |w: &ServerWorld, id: EntityId| {
             let i = w.index(id).expect("still there");

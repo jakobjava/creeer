@@ -200,7 +200,8 @@ pub fn struck_member(view: &PlanetView, point: DVec3) -> Option<creeer_net::mess
     }
 }
 
-/// A word for worked matter by what shows on it: timber by its grain, else a block.
+/// A word for worked matter by what shows on it: a sheet, a drawing if there are lines on it;
+/// timber by its grain, else a block.
 pub(crate) fn solid_word(
     connection: &creeer_server::Connection,
     id: creeer_net::entity::EntityId,
@@ -208,7 +209,10 @@ pub(crate) fn solid_word(
     let grained = |s: &creeer_sim::solid::SolidBody| {
         s.grain.is_some() && !crate::solid_paint::own_look(&s.material)
     };
-    if connection.solids.get(&id).is_some_and(|s| !grained(s)) {
+    let solid = connection.solids.get(&id);
+    if let Some(sheet) = solid.filter(|s| s.is_sheet()) {
+        ["drawing", "sheet"][usize::from(sheet.marks.is_empty())]
+    } else if solid.is_some_and(|s| !grained(s)) {
         "block"
     } else {
         "worked timber"

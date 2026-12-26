@@ -343,9 +343,15 @@ impl ServerWorld {
         self.index(by).ok_or("no such avatar")?;
         let at = self.hands_point(by);
         let id = self.add_item(item, at, false);
-        let load = self.index(id).expect("just added");
+        self.hold_just_made(by, id)
+    }
+
+    /// Avatar `by` holds body `id`, made just now where the hands hold a load.
+    pub(super) fn hold_just_made(&mut self, by: EntityId, id: EntityId) -> Result<(), String> {
+        let load = self.index(id).ok_or("no such body")?;
         // Gripped on its top, as a hand takes it (not at its centre: no lever to turn it by).
         let body = &self.world.bodies[load];
+        let at = body.structure.position[0];
         let up = character::plumb(&self.world, at);
         let top = (body.shapes.iter())
             .map(|(_, s)| s.extent(body.structure.orientation[0], up))

@@ -6,7 +6,8 @@
 //! One step a line: `wait 0.5`; `mouse 120 -40 0.3` (pixels, over seconds); `face 0.1 0.9 0`
 //! (the mouse turns the view to that point of the bench: east, up, north); `down Use`, `up Use`,
 //! `tap Take` (actions by their names in the settings file); `wheel -2`; `shot name`;
-//! `film name 2 6` (for seconds, every so many frames); `tell` (what the game says now).
+//! `film name 2 6` (for seconds, every so many frames); `tell` (what the game says now);
+//! `click 400 300` (on a window that is open, where a picture shows the place).
 
 use super::*;
 use crate::bindings::{Input, TABLE};
@@ -29,6 +30,7 @@ enum Step {
     Shot(String),
     Film(String, f64, u32),
     Tell,
+    Click(f64, f64, bool),
 }
 
 /// A script being played.
@@ -85,6 +87,15 @@ fn parse(line: &str) -> Result<Option<Vec<Step>>, String> {
         "shot" => vec![Step::Shot(name()?)],
         "film" => vec![Step::Film(name()?, number(1)?, number(2)? as u32)],
         "tell" => vec![Step::Tell],
+        "click" => {
+            let (x, y) = (number(0)?, number(1)?);
+            vec![
+                Step::Click(x, y, true),
+                Step::Wait(0.08),
+                Step::Click(x, y, false),
+                Step::Wait(0.08),
+            ]
+        }
         _ => return Err(format!("`{line}`: no such step")),
     }))
 }
@@ -211,6 +222,7 @@ impl Running {
                 Step::Film(name, s, every) => {
                     script.film = Some((name, (s / FRAME) as u32, every.max(1), 0));
                 }
+                Step::Click(x, y, pressed) => self.click(x, y, pressed),
                 Step::Tell => {
                     let (n, worst, all) = std::mem::take(&mut script.frames);
                     println!(
@@ -230,6 +242,21 @@ impl Running {
                 return;
             }
         }
+    }
+
+    /// The mouse's button on a window that is open, at a picture's place (pixels).
+    fn click(&mut self, x: f64, y: f64, pressed: bool) {
+        use creeer_ui::egui::{Event, Modifiers, PointerButton, pos2};
+        #[allow(clippy::cast_possible_truncation)] // a place on the screen
+        let pos = pos2(x as f32, y as f32) / self.egui_ctx.pixels_per_point();
+        let events = &mut self.egui_state.egui_input_mut().events;
+        events.push(Event::PointerMoved(pos));
+        events.push(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        });
     }
 
     /// What the game shows and says now, on the console.
@@ -282,6 +309,7 @@ mod tests {
             Some(vec![Step::Mouse(10.0, -4.0, 0.5)])
         );
         assert_eq!(parse("tap take").unwrap().unwrap().len(), 3);
+        assert_eq!(parse("click 10 20").unwrap().unwrap().len(), 4);
         assert!(parse("dance").is_err() && parse("down nothing").is_err());
     }
 }

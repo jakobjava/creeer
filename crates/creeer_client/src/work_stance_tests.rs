@@ -61,7 +61,7 @@ impl Player {
 
 /// They stand before the bench, joined.
 fn joined() -> Player {
-    let (mut view, site, _) = crate::board_site::view().expect("the board");
+    let (mut view, site, _) = crate::board_site::view(false).expect("the board");
     view.walking = true;
     let mut player = Player {
         view,

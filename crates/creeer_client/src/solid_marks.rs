@@ -24,6 +24,11 @@ const LINE_HALF_M: f64 = 0.0004;
 const PRICK_HALF_M: f64 = 0.0005;
 /// Half-width of a chalk ribbon (m): chalk rubs a few mm wide.
 const CHALK_HALF_M: f64 = 0.0015;
+/// Half-width of a charcoal line, a soft stick's, and of the smudge about it once rubbed (m).
+const COAL_HALF_M: f64 = 0.0008;
+const SMUDGE_HALF_M: f64 = 0.0032;
+/// How much higher than its smudge a charcoal line is drawn (m).
+const OVER_SMUDGE_M: f64 = 0.0002;
 
 /// How a solid's own frame is turned to the one its meshes are built in (grain up).
 pub(crate) fn to_drawn(solid: &SolidBody, paint: &SolidPaint) -> DQuat {
@@ -33,17 +38,36 @@ pub(crate) fn to_drawn(solid: &SolidBody, paint: &SolidPaint) -> DQuat {
         .map_or(DQuat::IDENTITY, grain_to_up)
 }
 
-/// The mesh of `solid`'s marks of one class (`chalk` true: style 2 only;
-/// false: scribe lines and pricks), in the same canonical (grain-up)
+/// How marks are drawn: which mesh, in which colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Look {
+    /// Scribed lines, pricks and charcoal.
+    Dark,
+    Chalk,
+    /// Rubbed charcoal.
+    Smudge,
+}
+
+impl Look {
+    fn of(style: u8) -> Self {
+        match style {
+            creeer_sim::solid::MARK_CHALK => Self::Chalk,
+            creeer_sim::solid::MARK_SMUDGE => Self::Smudge,
+            _ => Self::Dark,
+        }
+    }
+}
+
+/// The mesh of `solid`'s marks of one `look`, in the same canonical (grain-up)
 /// frame [`crate::solid_meshes::solid_to_meshes`] builds, so one instance
 /// frame draws all of a solid's meshes. Empty when the solid carries no
 /// mark of the class.
-pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, chalk: bool) -> MeshData {
+pub(crate) fn marks_to_mesh(solid: &SolidBody, paint: &SolidPaint, look: Look) -> MeshData {
     let turn = to_drawn(solid, paint);
     let cells = solid.cells();
     let mut mesh = MeshData::default();
     for mark in &solid.marks {
-        if (mark.style == creeer_sim::solid::MARK_CHALK) != chalk {
+        if Look::of(mark.style) != look {
             continue;
         }
         push_mark(
@@ -70,6 +94,12 @@ fn push_mark(
     let mid = (mark.a + mark.b) * 0.5;
     let normal = nearest_face_normal(cells, mid);
     let lift = -normal * crate::solid_shaved::lies(shaved, normal, mark.a, mark.b);
+    let over = if mark.style == creeer_sim::solid::MARK_COAL {
+        OVER_SMUDGE_M
+    } else {
+        0.0
+    };
+    let lift = lift + normal * over;
     let a = mark.a + lift;
     let b = mark.b + lift;
     let n = (turn * normal).normalize_or(DVec3::Z);
@@ -87,6 +117,8 @@ fn push_mark(
     let half = match mark.style {
         creeer_sim::solid::MARK_PRICK => PRICK_HALF_M,
         creeer_sim::solid::MARK_CHALK => CHALK_HALF_M,
+        creeer_sim::solid::MARK_COAL => COAL_HALF_M,
+        creeer_sim::solid::MARK_SMUDGE => SMUDGE_HALF_M,
         _ => LINE_HALF_M,
     };
     // A segment's ribbon runs corner to corner across its width; a dot
@@ -177,8 +209,8 @@ mod tests {
         assert!(solid.lay_mark(top(0.0, 0.05), top(0.0, 0.05), MARK_PRICK));
         assert!(solid.lay_mark(top(-0.1, -0.05), top(0.1, -0.05), MARK_CHALK));
         let paint = paint();
-        let dark = marks_to_mesh(&solid, &paint, false);
-        let chalk = marks_to_mesh(&solid, &paint, true);
+        let dark = marks_to_mesh(&solid, &paint, Look::Dark);
+        let chalk = marks_to_mesh(&solid, &paint, Look::Chalk);
         println!(
             "marks render: {} dark segments, {} chalk segments",
             dark.indices.len() / 6,
@@ -205,6 +237,6 @@ mod tests {
             800.0,
             Some(DVec3::X),
         );
-        assert!(marks_to_mesh(&bare, &paint, false).indices.is_empty());
+        assert!(marks_to_mesh(&bare, &paint, Look::Dark).indices.is_empty());
     }
 }

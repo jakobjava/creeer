@@ -10,7 +10,7 @@ fn gone(way: impl Iterator<Item = DVec3>) -> Vec<Gone> {
 fn told(line: &[Gone]) -> Vec<usize> {
     let mut ends = vec![0];
     while ends[ends.len() - 1] + 1 < line.len() {
-        ends.push(straight(line, ends[ends.len() - 1]));
+        ends.push(straight(line, ends[ends.len() - 1], OFF_WAY));
     }
     ends
 }

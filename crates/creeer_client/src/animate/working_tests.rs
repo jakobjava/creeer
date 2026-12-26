@@ -6,7 +6,7 @@ use super::arms::tests::{DT, Flat, KEY, centre, engineer};
 use super::hands::Hold;
 use super::skeleton::{ELBOW, SHOULDER};
 use super::{Animator, Body, Work};
-use crate::work_view::{EYES_POINT, STILL, gripped, point_turn, round_in_hand};
+use crate::work_view::{EYES_PALM, EYES_POINT, STILL, gripped, point_turn, round_in_hand, rubbing};
 use creeer_math::Frame64;
 use creeer_math::det::{atan2, sin_cos};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
@@ -47,6 +47,7 @@ fn work(round: f64, leans: bool) -> Work {
         taken: None,
         shifts: None,
         leans: leans.then_some((eyes, 1.0)),
+        flat: None,
         rests: Some((
             WORK + DVec3::new(0.15, 0.0, -0.02),
             DVec3::Y,
@@ -283,4 +284,31 @@ fn drawing_a_line_no_joint_of_an_arm_goes_past_a_persons() {
         }
     }
     assert!(faults.is_empty(), "{faults:#?}");
+}
+
+/// An open hand laid on something as the game does lies there with its palm, wherever over the
+/// work it is, its wrist bent no further than one bends.
+#[test]
+fn an_empty_hand_lies_flat_on_what_it_rubs() {
+    for at in tips() {
+        let watched = at - (at - WORK).clamp_length_max(STILL);
+        let (facing, right) = (DVec3::Z, DVec3::NEG_X);
+        let eyes = watched + DVec3::Y * EYES_PALM.x - facing * EYES_PALM.y - right * EYES_PALM.z;
+        let work = Work {
+            leans: Some((eyes, 1.0)),
+            ..rubbing(at, DVec3::Y, (at - (eyes + right * 0.25), facing))
+        };
+        let bones = at_work(work);
+        let shape = engineer().shapes()[0];
+        let palm = bones[5] * shape.rest(Hold::Open);
+        let faces = bones[5].rotation * shape.palm;
+        let off = (palm.position - work.grip.position).length();
+        println!(
+            "{:.2}: {:.1} mm off, faces {faces:.2}",
+            at - WORK,
+            off * 1e3
+        );
+        assert!(off < 0.01, "{off} m off");
+        assert!(faces.dot(DVec3::NEG_Y) > 0.99, "the palm faces {faces}");
+    }
 }

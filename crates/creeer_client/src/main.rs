@@ -53,7 +53,8 @@
 //! (`sawmill_site.rs`): anchored timber frame, shafts, meshed gears, belt drive, crank, steel
 //! circular saw, spruce stock, granite block, and hand framing tools.
 //!
-//! `creeer_client --board` starts before a bench with one board on it (`board_site.rs`).
+//! `creeer_client --board` starts before a bench with one board on it, `--drawing` before one
+//! with a blank to cut a drawn part from (`board_site.rs`).
 //!
 //! `creeer_client --woodworking-preview` starts at the same bench as `--cog`, with hand tools
 //! and raw spruce lying beside it (`woodworking_site.rs`).
@@ -344,7 +345,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some((server, name)) => app::Start::Connect(server, name),
         None if args.iter().any(|a| a == "--bridge") => app::Start::Bridge,
         None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
-        None if args.iter().any(|a| a == "--board") => app::Start::Board,
+        None if args.iter().any(|a| a == "--board") => app::Start::Board(false),
+        None if args.iter().any(|a| a == "--drawing") => app::Start::Board(true),
         None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
         None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
         None if args.iter().any(|a| a == "--sawmill-preview") => app::Start::Sawmill,

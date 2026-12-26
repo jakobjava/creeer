@@ -19,6 +19,12 @@ impl PlanetView {
         blade_in_hand(&self.session.connection).is_some_and(|b| b.is_point())
     }
 
+    /// Whether empty hands can rub that drawing down.
+    pub(crate) fn may_rub(&self, on: &crate::planet_aim::Target) -> bool {
+        let sheet = on.aimed.body.filter(|_| on.in_reach);
+        sheet.is_some_and(|id| palm::over(&self.session.connection, id).is_some())
+    }
+
     /// Whether that is wood to lay it on.
     pub(crate) fn may_lay(&self, on: &crate::planet_aim::Target) -> bool {
         let solids = &self.session.connection.solids;
@@ -80,11 +86,11 @@ impl PlanetView {
         true
     }
 
-    /// Where the blade in hand would be laid where the crosshair is.
+    /// Where the blade in hand (or the hand, over a drawing) would be laid where the crosshair is.
     fn would_lay(&self, camera: &Camera) -> Option<(Blade, Lie)> {
         let c = &self.session.connection;
-        let blade = blade_in_hand(c)?;
         let target = self.aimed_now(camera).filter(|t| t.in_reach)?;
+        let blade = blade_in_hand(c).or_else(|| palm::over(c, target.aimed.body?))?;
         let look = (camera.forward(), c.avatar()?.position.normalize());
         let (body, on) = (target.aimed.body?, target.aimed.point);
         let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
@@ -113,7 +119,12 @@ impl PlanetView {
                 at.centre = a.position;
             }
             at.steps(dt, c);
-            let gone = blade_in_hand(c).is_none()
+            let has = if at.blade.palm {
+                palm::over(c, at.lie.body)
+            } else {
+                blade_in_hand(c)
+            };
+            let gone = has.is_none()
                 || c.fallen
                 || !self.walking
                 || (c.avatar()).is_none_or(|a| (a.position - at.centre).length() > 0.3);
@@ -133,6 +144,7 @@ impl PlanetView {
             at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
             let (over, soon) = match &at.point {
                 Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
+                Some(_) if at.blade.palm => (palm::OVER_PALM, 14.0),
                 Some(_) => (point::OVER_POINT, 14.0),
                 None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
                 None => (OVER, 14.0),
@@ -221,6 +233,9 @@ impl PlanetView {
     /// The line the blade will cut, before it does.
     pub fn draw_cut_line(&self, lines: &mut DebugLines, camera: &Camera) {
         let c = &self.session.connection;
+        if self.work.rubs() {
+            return;
+        }
         if let Some((at, p)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.point.as_ref()?))) {
             p.draw(lines, c, &at.lie);
             if !at.point_down() && !self.work.leaving {
@@ -239,10 +254,12 @@ impl PlanetView {
             Some(at) if self.work.leaving || at.deep.is_none() => return,
             Some(_) if self.work.cutting() && !kerf => return,
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
-            None if self.walking => self.would_lay(camera).map(|(b, l)| {
-                let centre = c.avatar().map_or(l.on, |a| a.position);
-                edge(&l, &b, held(&b, &l, camera, centre).1)
-            }),
+            None if self.walking => {
+                (self.would_lay(camera).filter(|(b, _)| !b.palm)).map(|(b, l)| {
+                    let centre = c.avatar().map_or(l.on, |a| a.position);
+                    edge(&l, &b, held(&b, &l, camera, centre).1)
+                })
+            }
             None => None,
         };
         match at {
@@ -257,10 +274,11 @@ impl PlanetView {
 /// How a blade laid at `lie` by someone at `centre` is held: what the mouse's up is on the
 /// wood, and, if it is pushed, which way it goes first.
 fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
+    let away = || facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
     if !blade.edge.pushed {
-        return (lie.along, None);
+        return (if blade.palm { away() } else { lie.along }, None);
     }
-    let facing = facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
+    let facing = away();
     let push = Push::new(lie, facing.cross(-lie.into));
     (facing, Some(push))
 }

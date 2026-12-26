@@ -7,6 +7,7 @@ use super::*;
 use creeer_math::codec::Writer;
 use creeer_math::glam::DVec3;
 use creeer_net::message::{Marks, Stroke};
+use creeer_sim::solid::SolidBody;
 
 /// Two parts of a line this near are one (in halves of it): the wood between is one piece's
 /// cells side by side.
@@ -43,13 +44,18 @@ impl ServerWorld {
                 solid.lay_mark(on + half * a, on + half * b, style) || laid
             })
         };
-        if !laid {
-            return;
+        if laid {
+            // (The last mark may have grown.)
+            let kept = self.solids.bodies.get(&piece);
+            let from = kept.map_or(0, |s| s.marks.len().saturating_sub(1));
+            self.marked_anew(piece, solid, from);
         }
+    }
+
+    /// `piece` is `solid` now, its marks new or grown from the `from`th on.
+    pub(super) fn marked_anew(&mut self, piece: EntityId, solid: SolidBody, from: usize) {
         if let Some(kept) = self.solids.bodies.get_mut(&piece) {
-            // (Only how its face looks is new: told as a cut it would wake the bench, ADR-0130.
-            // The last mark may have grown.)
-            let from = kept.marks.len().saturating_sub(1);
+            // (Only how its face looks is new: told as a cut it would wake the bench, ADR-0130.)
             *kept = solid;
             if self.is_rooted_root(self.compound_root_of(piece)) {
                 self.changed.push(piece);

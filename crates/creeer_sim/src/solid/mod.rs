@@ -47,6 +47,7 @@ mod tests;
 mod tests_contact;
 #[cfg(test)]
 mod tests_hulls;
+mod traced;
 pub mod work;
 
 pub use bonds::{BodyId, Bond, BondEnd, NodeId, SharedFace};
@@ -56,7 +57,7 @@ pub use bonds_load::{
 pub use bonds_tick::Severance;
 pub use cavity::cavity_is_open;
 pub use clip::{ConvexCell, ConvexFace, FaceSurface, MIN_CELL_VOL};
-pub use marks::{MARK_CHALK, MARK_LINE, MARK_PRICK, MAX_MARKS, Mark};
+pub use marks::{MARK_CHALK, MARK_COAL, MARK_LINE, MARK_PRICK, MARK_SMUDGE, MAX_MARKS, Mark};
 pub use ops::CutResult;
 pub use section::CrossSection;
 pub use shaved::{MAX_SHAVED, Shaved};

@@ -96,4 +96,7 @@ pub use renet;
 /// 71 (save v40 unchanged): `ServerMessage::Marks` (tag 25), what is new of the lines on a solid.
 /// 73 (save v40 unchanged): `Laid::grip`, where a hand holds a tool that lies on the ground
 /// (ADR-0144).
-pub const PROTOCOL_VERSION: u32 = 73;
+/// 74 (save v40 unchanged: older ones read as they were): marks of styles 3 and 4, charcoal and
+/// its smudge; `Command::Stroke` with nothing in hand rubs a drawn sheet down, and what
+/// `Command::PrintPattern` makes comes into the hands (ADR-0148).
+pub const PROTOCOL_VERSION: u32 = 74;

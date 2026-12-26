@@ -37,7 +37,7 @@ const UNDER_HIPS: (f64, f64) = (0.36, 0.15);
 
 /// How far the trunk is turned for the hand on `work`'s handle (rad about up).
 pub(super) fn shoulder_back(work: &Work, (up, forward): (DVec3, DVec3)) -> f64 {
-    if work.pinched.is_some() {
+    if work.pinched.is_some() || work.flat.is_some() {
         return 0.0;
     }
     let handle = work.grip.rotation * DVec3::NEG_Y;

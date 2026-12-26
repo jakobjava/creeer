@@ -4,8 +4,12 @@
 use super::*;
 use creeer_building::paper_sheet::paper_sheet;
 use creeer_building::radial_pattern::{PartKind, RadialPattern};
+use creeer_math::glam::DMat3;
 use creeer_net::message::PatternPrint;
-use creeer_sim::solid::{MARK_LINE, MARK_PRICK, SolidBase};
+use creeer_sim::solid::{MARK_COAL, MARK_PRICK, SolidBase};
+
+/// The sides a drawn hole's line has.
+const HOLE_SIDES: u32 = 32;
 
 impl ServerWorld {
     /// Prints a draft pattern as a paper sheet in the world (the pad's
@@ -15,6 +19,7 @@ impl ServerWorld {
     /// (density × blank volume), conserved whole thereafter — with the
     /// contour laid as marks on its top face and the centre pricked, so
     /// the player aligns the lay by the printed line itself.
+    /// It comes into the hands that drew it (ADR-0148).
     pub(in crate::world) fn print_pattern(
         &mut self,
         by: EntityId,
@@ -72,17 +77,39 @@ impl ServerWorld {
             solid.lay_mark(
                 DVec3::new(a[0], a[1], top),
                 DVec3::new(b[0], b[1], top),
-                MARK_LINE,
+                MARK_COAL,
             );
         }
-        let up = creeer_sim::character::plumb(&self.world, print.at);
-        let turn = DQuat::from_rotation_arc(DVec3::Z, up);
-        let pos = print.at + up * top;
+        // The hole in its middle, as it is drawn.
+        let round = |k: u32| {
+            let share = f64::from(k % HOLE_SIDES) / f64::from(HOLE_SIDES);
+            let (sin, cos) = creeer_math::det::sin_cos(std::f64::consts::TAU * share);
+            DVec3::new(cos * print.bore_radius, sin * print.bore_radius, top)
+        };
+        for k in (0..HOLE_SIDES).filter(|_| print.bore_radius > 0.0) {
+            solid.lay_mark(round(k), round(k + 1), MARK_COAL);
+        }
+        // Into empty hands; else it is laid where they point.
+        let free = self.carried(by).is_none();
+        let at = if free { self.hands_point(by) } else { print.at };
+        let up = creeer_sim::character::plumb(&self.world, at);
+        // Lying square to who drew it, its top away from them.
+        let away = (self.index(by)).map_or(DVec3::X, |i| {
+            self.world.bodies[i].structure.orientation[0] * DVec3::Z
+        });
+        let away = away
+            .reject_from(up)
+            .normalize_or(up.any_orthonormal_vector());
+        let turn = DQuat::from_mat3(&DMat3::from_cols(away.cross(up), away, up));
+        let pos = at + up * top;
         let body = super::super::solids::body_for_solid(&solid, pos, turn, Some(densities))
             .ok_or("the sheet cannot lie in the world")?;
         let id = self.add_body(body, None);
         self.solids.bodies.insert(id, solid);
-        self.note(by, "a sheet printed from the drawing".into());
+        // (Who cannot hold it now, fallen, lets it lie.)
+        if free && self.hold_just_made(by, id).is_err() {
+            self.note(by, "the drawing fell: your hands could not take it".into());
+        }
         Ok(())
     }
 }

@@ -60,6 +60,9 @@ pub(super) struct Point {
     later: DVec3,
     /// Whether it is on the wood.
     down: bool,
+    /// How far off its way a part told of it may be (m); and whether it leaves a line of its own.
+    off_way: f64,
+    inks: bool,
     /// Its line from where it was last told, and the parts told that the wood does not have yet.
     line: Vec<Gone>,
     sent: Vec<Sent>,
@@ -73,11 +76,11 @@ fn off(p: DVec3, a: DVec3, b: DVec3) -> f64 {
 }
 
 /// How far along `line` from `from` one straight part goes that is nowhere off it.
-fn straight(line: &[Gone], from: usize) -> usize {
+fn straight(line: &[Gone], from: usize, off_way: f64) -> usize {
     let mut to = from + 1;
     while to + 1 < line.len() {
         let (a, b) = (line[from].at, line[to + 1].at);
-        if (line[from + 1..=to].iter()).any(|g| off(g.at, a, b) > OFF_WAY) {
+        if (line[from + 1..=to].iter()).any(|g| off(g.at, a, b) > off_way) {
             break;
         }
         to += 1;
@@ -94,6 +97,8 @@ impl Point {
             to: on,
             later: DVec3::ZERO,
             down: false,
+            off_way: if blade.palm { palm::OFF_PALM } else { OFF_WAY },
+            inks: !blade.palm,
             line: Vec::new(),
             sent: Vec::new(),
         }
@@ -104,11 +109,13 @@ impl Point {
         if self.line.len() < 2 {
             return None;
         }
-        let to = straight(&self.line, 0);
+        let to = straight(&self.line, 0, self.off_way);
         let part = Sent::new(self.line[..=to].to_vec(), now);
         let ends = (self.line[0].at, self.line[to].at);
         self.line.drain(..to);
-        self.sent.push(part);
+        if self.inks {
+            self.sent.push(part);
+        }
         Some(ends)
     }
 

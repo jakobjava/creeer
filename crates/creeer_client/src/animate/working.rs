@@ -76,6 +76,9 @@ pub struct Work {
     /// drawn, from shoulders that have come along.
     pub leans: Option<(DVec3, f64)>,
     pub rests: Option<(DVec3, DVec3, DVec3)>,
+    /// If it holds nothing but lies flat there, its knuckles at the grip: the surface's normal
+    /// and the way its fingers point.
+    pub flat: Option<(DVec3, DVec3)>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -111,6 +114,7 @@ impl Work {
     /// How the right hand holds the handle.
     pub(super) fn hold(&self) -> Hold {
         match self.pinched {
+            _ if self.flat.is_some() => Hold::Open,
             Some(_) => Hold::Pinch(self.radius),
             None if self.slant => Hold::Slant(self.radius),
             None => Hold::Grip(self.radius),
@@ -187,6 +191,12 @@ impl State {
             self.working = Working::default();
             return bones;
         };
+        if let Some((normal, fingers)) = work.flat {
+            work.grip = self.hands[0].flat_on(work.grip.position, normal, fingers);
+            if w.came > 0.5 {
+                self.holds[0] = Hold::Open;
+            }
+        }
         let rest = self.hands[0].rest(work.hold());
         let hangs = (bones[5] * rest).position;
         if work.bound.is_some() {
@@ -336,7 +346,11 @@ impl State {
                 strain + 0.2 * more * more + OVER * over
             };
             // (Between fingertips it lies as it lies, the hand on its side on the wood.)
-            let turns = work.pinched.map_or(SETTLES.0, |_| PINCHED);
+            let turns = match work.pinched {
+                _ if work.flat.is_some() => 0,
+                Some(_) => PINCHED,
+                None => SETTLES.0,
+            };
             // (All at first, then one place round it a frame: they change slowly.)
             let first = w.bent.is_none();
             w.tried = (w.tried + 1) % (2 * turns + 1);

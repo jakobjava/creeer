@@ -248,6 +248,7 @@ mod rim_tests;
 #[cfg(test)]
 #[path = "world/rotary_drag_tests.rs"]
 mod rotary_drag_tests;
+mod rub;
 pub mod sawmill_preview;
 #[cfg(test)]
 mod sawmill_preview_tests;

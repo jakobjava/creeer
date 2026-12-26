@@ -18,6 +18,11 @@ pub const MARK_PRICK: u8 = 1;
 /// chalk material ships in the pack yet (see the ADR), so no made tool
 /// lays this style today; the spec carries it for when one does.
 pub const MARK_CHALK: u8 = 2;
+/// A line of soft charcoal, as a drawing's are (ADR-0148): style 3. Rubbed, it comes off onto
+/// what is under it.
+pub const MARK_COAL: u8 = 3;
+/// Where such a line has been rubbed over, smudged: style 4.
+pub const MARK_SMUDGE: u8 = 4;
 
 /// The most marks one solid carries: a scribbled-solid bound, sized like
 /// the cell caps (a face a player can reach holds at most a few hundred
@@ -33,7 +38,7 @@ const COALESCE_TOL_M: f64 = 0.0005;
 
 /// One mark on a face, body-local (m): the segment `a`→`b` the point
 /// travelled, or a dot when `a == b` (a prick). `style` is one of
-/// [`MARK_LINE`]/[`MARK_PRICK`]/[`MARK_CHALK`] — tool-piece data, never
+/// `MARK_LINE` to `MARK_SMUDGE` — tool-piece data, never
 /// a tool identity (LAWS 7).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
@@ -62,7 +67,7 @@ impl Decode for Mark {
         let a = r.get()?;
         let b = r.get()?;
         let style = r.u8()?;
-        if style > MARK_CHALK {
+        if style > MARK_SMUDGE {
             return Err(r.error("unknown mark style"));
         }
         Ok(Self { a, b, style })
@@ -83,7 +88,7 @@ impl SolidBody {
     /// [`MAX_MARKS`] that would append — all O(1) amortised (the last
     /// mark only).
     pub fn lay_mark(&mut self, a: DVec3, b: DVec3, style: u8) -> bool {
-        if !a.is_finite() || !b.is_finite() || style > MARK_CHALK {
+        if !a.is_finite() || !b.is_finite() || style > MARK_SMUDGE {
             return false;
         }
         if a == b {

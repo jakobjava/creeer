@@ -47,7 +47,7 @@ const TAKEN_ROUND: f64 = 12.0;
 /// How far `p` is from the line from `a` to `b` (m).
 fn off_line(p: DVec3, a: DVec3, b: DVec3) -> f64 {
     let long = b - a;
-    let share = ((p - a).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+    let share = ((p - a).dot(long) / long.length_squared().max(1e-18)).clamp(0.0, 1.0);
     (p - (a + long * share)).length()
 }
 

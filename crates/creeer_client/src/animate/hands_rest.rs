@@ -76,6 +76,14 @@ impl HandShape {
         Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, y, z)))
     }
 
+    /// The hold's frame of an open hand lying flat at `at` on a surface of `normal`, its fingers
+    /// pointing `fingers` way.
+    pub fn flat_on(&self, at: DVec3, normal: DVec3, fingers: DVec3) -> Frame64 {
+        let z = (fingers.reject_from(normal)).normalize_or(normal.any_orthonormal_vector());
+        let x = normal * -self.palm_sign();
+        Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, z.cross(x), z)))
+    }
+
     /// Which way the palm faces along the hold's frame's x: +1 or −1 (the left hand is the
     /// right's mirror).
     pub fn palm_sign(&self) -> f64 {

@@ -4,7 +4,7 @@
 //! dashed line shows where it will cut until it does. The server cuts (`Command::Stroke`), only
 //! where the blade is; here is where it is and how it feels.
 //!
-//! A point is a blade without length (`work_point.rs`): the mouse draws its line.
+//! A point is a blade without length (`work_point.rs`), so is an empty hand (`work_palm.rs`).
 //!
 //! TO ADD A TOOL: its item tells its blade (`ItemLook::edge`); nothing here names one.
 
@@ -29,8 +29,12 @@ use kerf::Kerf;
 #[path = "work_point.rs"]
 mod point;
 use point::Point;
+#[path = "work_palm.rs"]
+mod palm;
 #[path = "work_stance.rs"]
 mod stance;
+#[cfg(test)]
+pub(crate) use palm::{EYES_PALM, rubbing};
 #[cfg(test)]
 pub(crate) use point::{EYES_POINT, STILL, point_turn, round_in_hand};
 
@@ -86,6 +90,8 @@ struct Blade {
     radius: f64,
     /// How far beyond the grip its handle goes, toward what it works with (m).
     front: f64,
+    /// No tool, but the bare hand.
+    palm: bool,
 }
 
 impl Blade {
@@ -162,6 +168,7 @@ fn blade_in_hand(c: &Connection) -> Option<Blade> {
         grip,
         radius: crate::people_held::haft(&look.parts, grip),
         front: crate::people_held::front(&look.parts, grip),
+        palm: false,
     })
 }
 
@@ -184,6 +191,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         shifts: None,
         leans: None,
         rests: None,
+        flat: None,
     }
 }
 
@@ -222,6 +230,7 @@ impl At {
         let rise = self.facing.dot(up).max(0.0);
         let back = self.facing * (1.0 - rise) - up * rise;
         let from = match (&self.push, &self.point) {
+            _ if self.blade.palm => palm::EYES_PALM,
             (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
             (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
             _ => EYES,
@@ -279,6 +288,11 @@ impl WorkView {
     /// Whether it is a point that draws lines.
     pub fn draws(&self) -> bool {
         self.at.as_ref().is_some_and(|a| a.point.is_some())
+    }
+
+    /// Whether it is the bare hand.
+    pub fn rubs(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.blade.palm)
     }
 
     /// Whether the blade is pushed over the wood, not drawn along itself.
@@ -350,6 +364,9 @@ impl WorkView {
         let right = at.right();
         if at.first && self.leant <= 0.0 {
             return None;
+        }
+        if at.blade.palm {
+            return Some(at.palm(smooth(self.leant)));
         }
         let arm = at.arm(grip);
         let round = (at.push.map(|p| p.round_in_hand(&at.lie, arm))).or_else(|| {

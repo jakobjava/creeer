@@ -31,6 +31,7 @@ pub(crate) fn free_cached(arena: &mut MeshArena, cached: &CachedSolid) {
         cached.natural,
         cached.marks,
         cached.chalk_marks,
+        cached.smudges,
         cached.fresh,
     ]
     .into_iter()

@@ -130,6 +130,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         blade: view.has_blade(),
         point: view.has_point(),
         to_lay: target.is_some_and(|t| view.may_lay(t)),
+        sheet: held.is_some_and(|id| c.solids.get(&id).is_some_and(|s| s.is_sheet())),
+        rubs: target.is_some_and(|t| view.may_rub(t)),
         stroke: crate::app::drag_stream::streamable(c, target.and_then(|t| t.aimed.body)),
         swinging: c
             .welcome
@@ -199,7 +201,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
             }
         }
         if let Some(Kind::Solid(sol)) = kind {
-            aimed.part = true;
+            // (A sheet is nothing to nail or to take apart.)
+            aimed.part = !c.solids.get(&id).is_some_and(|s| s.is_sheet());
             aimed.mass = Some(sol.matter.mass);
             // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
             // and then the hands' panel names what is held.
@@ -232,6 +235,12 @@ pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
             let word = kit.map_or(word.as_str(), |k| k.name.as_str());
             Some(named(word, look(shape), (false, kit.is_some()), 0.0))
         }
+        Some(Kind::Solid(_)) => (c.own_load())
+            .filter(|id| c.solids.get(id).is_some_and(|s| s.is_sheet()))
+            .map_or_else(
+                || Some(word.clone()),
+                |id| Some(crate::planet_aim::solid_word(c, id).to_owned()),
+            ),
         _ => Some(word.clone()),
     }
 }
