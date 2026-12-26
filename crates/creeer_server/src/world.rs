@@ -74,6 +74,7 @@ pub struct ServerWorld {
     embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
     strokes: stroke::Seats,
+    pared: std::collections::BTreeMap<EntityId, pare::Pared>,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
 mod ageing;

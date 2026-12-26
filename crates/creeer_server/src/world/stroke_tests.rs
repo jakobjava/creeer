@@ -70,6 +70,23 @@ fn pieces(w: &ServerWorld, cog: &CogSite) -> Vec<(f64, f64, f64)> {
     all
 }
 
+/// Its middle 12 cm off the board and the rest of it on the wood, a blade cuts as well. (It showed
+/// its line and took nothing.)
+#[test]
+fn a_blade_cuts_with_its_middle_off_the_wood() {
+    let (mut w, ada, cog, board) = sawyer();
+    let before = w.solids.bodies[&board].mass();
+    for _ in 0..12 {
+        let mut stroke = laid(&w, &cog, board, 0.4, 0.3, 0.0);
+        stroke.target.at -= cog.north * 0.12;
+        w.stroke(ada, &stroke).expect("drawn");
+        wait(&mut w, ada, 30);
+    }
+    let gone = before - w.solids.bodies[&board].mass();
+    println!("{:.2} g sawn", 1e3 * gone);
+    assert!(gone > 5e-4);
+}
+
 #[test]
 fn a_board_is_sawn_square_through_where_the_blade_is_laid() {
     let (mut w, ada, cog, board) = sawyer();
@@ -98,8 +115,9 @@ fn a_board_is_sawn_square_through_where_the_blade_is_laid() {
     let cells: Vec<usize> = w.solids.bodies.values().map(|s| s.cells().len()).collect();
     let after = pieces(&w, &cog);
     assert_eq!(after.len(), 2, "sawn in two");
-    // A man saws through 12 cm of spruce board, 22 mm thick, in some 5 to 20 strokes of 40 cm.
-    assert!((2.0..8.0).contains(&told), "{told} m of strokes");
+    // A man saws through 12 cm of spruce board, 22 mm thick, in some 10 to 20 strokes of 40 cm out
+    // and as much back. (Under 4 m of them until ADR-0150: three seconds, "way too quick".)
+    assert!((8.0..16.0).contains(&told), "{told} m of strokes");
     // Only the kerf is gone, to its dust; and each side ends where the blade was.
     let gone = (whole[0].0 - after[0].0 - after[1].0) / (density * BOARD.y * BOARD.z);
     assert!((gone - KERF).abs() < 2e-4, "{} mm gone", gone * 1e3);
@@ -115,7 +133,7 @@ fn the_kerf_guides_the_blade_and_another_line_starts_another() {
     let (mut w, ada, cog, board) = sawyer();
     let mass = |w: &ServerWorld| w.solids.bodies[&board].mass();
     let whole = mass(&w);
-    for k in 0..24 {
+    for k in 0..60 {
         let shaken = 0.72 + 1.0e-3 * f64::from(k % 3 - 1);
         let stroke = laid(&w, &cog, board, shaken, 0.05, 0.01 * f64::from(k % 2));
         w.apply(&Command::Stroke(stroke), Some(ada)).expect("draws");
@@ -134,7 +152,7 @@ fn the_kerf_guides_the_blade_and_another_line_starts_another() {
     assert!(mass(&w) < whole);
     assert_eq!(bounds(&w), 0, "no slivers beside the kerf");
     let one = mass(&w);
-    for _ in 0..12 {
+    for _ in 0..30 {
         let stroke = laid(&w, &cog, board, 0.60, 0.05, 0.0);
         w.apply(&Command::Stroke(stroke), Some(ada)).expect("draws");
         wait(&mut w, ada, 3);
@@ -164,7 +182,7 @@ fn told_too_much_or_without_a_blade_it_does_not_cut_more() {
 fn sawn_through() -> (ServerWorld, EntityId, Vec<f64>) {
     let (mut w, ada, cog, board) = sawyer();
     let mut ticks = Vec::new();
-    for _ in 0..80 {
+    for _ in 0..300 {
         if w.solids.bodies.len() > 1 {
             break;
         }
@@ -172,6 +190,7 @@ fn sawn_through() -> (ServerWorld, EntityId, Vec<f64>) {
         w.apply(&Command::Stroke(stroke), Some(ada)).expect("draws");
         (0..3).for_each(|_| timed(&mut w, ada, &mut ticks));
     }
+    assert!(w.solids.bodies.len() > 1, "not sawn through");
     (w, ada, ticks)
 }
 

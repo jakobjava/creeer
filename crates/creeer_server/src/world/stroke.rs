@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 
 /// The least a cut goes deeper at once (m): the work of shorter strokes is kept until it pays
 /// for this much, and what is left thinner than this breaks away with the last of it.
-const BITE: f64 = 0.8e-3;
+const BITE: f64 = 0.4e-3;
 /// How near its line and how nearly along it a blade laid down again falls into its kerf (m;
 /// the sine of the angle between them).
 const FALLS_IN: f64 = 3e-3;
 const TURNED: f64 = 0.06;
-/// Places along the blade its height on the wood is felt at.
-const FELT: i32 = 6;
+/// Places along the blade the wood under it is felt at.
+const FELT: u32 = 24;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
 
@@ -47,34 +47,80 @@ pub(super) struct Seat {
 
 pub(super) type Seats = BTreeMap<EntityId, Seat>;
 
-/// The wood under a blade laid on `solid` through `on` along `along`: how deep into it (m along
-/// `into` from the origin) its highest place is, the lowest under it, and there across the
-/// blade's line its two ends (m along `along` from `on`).
-fn under(solid: &SolidBody, on: DVec3, into: DVec3, along: DVec3, length: f64) -> Option<[f64; 4]> {
-    let from = |k: i32| on + along * (0.5 * length * f64::from(k) / f64::from(FELT));
-    let (mut top, mut low) = (f64::MAX, f64::MIN);
-    for k in -FELT..=FELT {
-        let p = from(k);
+/// The wood under a blade, felt all along it.
+struct Under {
+    /// How deep it lies (m along `into` from the origin), the highest first; and how far apart the
+    /// places are (m).
+    tops: Vec<f64>,
+    apart: f64,
+    /// The lowest wood under it.
+    low: f64,
+    /// Where along the blade there is any (m along `along` from `on`), and half as long.
+    middle: f64,
+    half: f64,
+}
+
+/// The wood under a blade laid on `solid` through `on` along `along`.
+fn under(solid: &SolidBody, on: DVec3, into: DVec3, along: DVec3, length: f64) -> Option<Under> {
+    // (Nowhere but by the solid's own box: a blank is a thirtieth of the blade.)
+    let (lo, hi) = solid.bounds()?;
+    let (centre, size) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+    let middle = (centre - on).dot(along);
+    let half = size.dot(along.abs());
+    let (from, to) = (
+        (middle - half).max(-0.5 * length),
+        (middle + half).min(0.5 * length),
+    );
+    let apart = (to - from) / f64::from(FELT);
+    if apart <= 0.0 {
+        return None;
+    }
+    let (mut tops, mut low) = (Vec::new(), f64::MIN);
+    let (mut first, mut last) = (f64::MAX, f64::MIN);
+    for k in 0..FELT {
+        let off = from + apart * (f64::from(k) + 0.5);
+        let p = on + along * off;
         if let Some(hit) = solid.raycast(p - into * LOOKED, into, 2.0 * LOOKED) {
-            top = top.min(hit.point.dot(into));
+            tops.push(hit.point.dot(into));
+            (first, last) = (first.min(off), last.max(off));
             if let Some(under) = solid.raycast(p + into * LOOKED, -into, 2.0 * LOOKED) {
                 low = low.max(under.point.dot(into));
             }
         }
     }
-    if top > low {
-        return None;
+    tops.sort_by(f64::total_cmp);
+    (!tops.is_empty() && low > tops[0]).then_some(Under {
+        tops,
+        apart,
+        low,
+        middle: 0.5 * (first + last),
+        half: 0.5 * (last - first + apart),
+    })
+}
+
+impl Under {
+    /// How deep the blade goes below the highest wood for `area` of kerf (m2): what stands high is
+    /// sawn first, and every place it comes to costs from there on. (Priced as wide as the highest
+    /// was, a ridge under the blade let it drop through all that lay below.)
+    fn goes(&self, area: f64) -> f64 {
+        let (mut on, mut sum, mut level) = (0.0, 0.0, self.tops[0]);
+        for (k, top) in self.tops.iter().enumerate() {
+            if k > 0 && *top >= level {
+                break;
+            }
+            on += self.apart;
+            sum += self.apart * top;
+            level = (area + sum) / on;
+        }
+        level - self.tops[0]
     }
-    // Just under the highest place, from both sides.
-    let at = on + into * (top + 2e-4 - on.dot(into));
-    let ends = [1.0, -1.0].map(|s| {
-        let hit = solid.raycast(at + along * (s * 0.5 * length), -along * s, length);
-        hit.map(|h| (h.point - on).dot(along))
-    });
-    let [Some(a), Some(b)] = ends else {
-        return None;
-    };
-    Some([top, low, b, a])
+
+    /// The kerf's area down to `depth` below the highest wood (m2).
+    fn area(&self, depth: f64) -> f64 {
+        let level = self.tops[0] + depth;
+        let over = self.tops.iter().map(|t| (level - t).max(0.0));
+        over.sum::<f64>() * self.apart
+    }
 }
 
 impl ServerWorld {
@@ -125,7 +171,13 @@ impl ServerWorld {
             }
             _ => return Ok(()),
         };
-        let Some((solid, piece, pos, turn, _)) = self.aim_hit(body, at, into) else {
+        // (Its middle may be off the wood and the rest of it on.)
+        let mut places = (0..=FELT).flat_map(|k| {
+            let off = along * (0.5 * length * f64::from(k) / f64::from(FELT));
+            [at + off, at - off]
+        });
+        let Some((solid, piece, pos, turn, _)) = places.find_map(|p| self.aim_hit(body, p, into))
+        else {
             return Ok(());
         };
         let Some(law) = self.workpiece_law_solid(&solid) else {
@@ -183,25 +235,25 @@ impl ServerWorld {
         (kerf, pitch, length): (f64, f64, f64),
         law: &creeer_materials::MatterLaw,
     ) -> Result<(), String> {
-        let Some([top, low, a, b]) = under(solid, seat.on, seat.into, seat.along, length) else {
+        let Some(wood) = under(solid, seat.on, seat.into, seat.along, length) else {
             return Ok(());
         };
-        let per_metre = sawing_energy(solid, law, seat.into, pitch) * kerf * (b - a).max(kerf);
-        let left = low - top;
-        let depth = (seat.owed / per_metre).min(left);
+        let per_area = sawing_energy(solid, law, seat.into, pitch) * kerf;
+        let (top, left) = (wood.tops[0], wood.low - wood.tops[0]);
+        let depth = wood.goes(seat.owed / per_area).min(left);
         if depth < BITE.min(left) {
             self.strokes.insert(by, seat);
             return Ok(());
         }
         let through = left - depth < BITE;
+        let paid = (per_area * wood.area(depth)).min(seat.owed);
         let depth = if through { left + 1e-3 } else { depth };
-        let start =
-            seat.on + seat.along * (0.5 * (a + b)) + seat.into * (top - seat.on.dot(seat.into));
+        let start = seat.on + seat.along * wood.middle + seat.into * (top - seat.on.dot(seat.into));
         // (The blade goes on past the piece: what is built there stops it.)
         let teeth = pos + turn * (start + seat.into * (depth.min(left) - CLEAR));
         let past =
             self.in_vice(seat.piece) || (turn * seat.into).dot(pos.normalize()).abs() < UPRIGHT;
-        if past && self.in_the_way((by, seat.piece), teeth, turn * seat.along * (0.5 * (b - a))) {
+        if past && self.in_the_way((by, seat.piece), teeth, turn * seat.along * wood.half) {
             return Err("something is in the way of the blade beside the piece".into());
         }
         let bite = KerfBite {
@@ -209,23 +261,23 @@ impl ServerWorld {
             into: turn * seat.into,
             axis: turn * seat.along.cross(seat.into),
             depth,
-            half_length: 0.5 * (b - a) + 2e-3,
+            half_length: wood.half + 2e-3,
         };
         let Some(locked) = self.lock_head(by) else {
             return Ok(());
         };
-        let energy = std::mem::take(&mut seat.owed);
+        seat.owed -= paid;
         let done = self.work_entity_ray(
             None,
             body,
             bite.start,
             bite.into,
-            energy,
+            paid,
             carry::DRAWN_FORCE * DT,
             &locked,
             WorkRay::Drawn(bite),
             Some(turn * seat.along),
-            WorkLay::HeapAt(bite.start + turn * seat.along * (a - b)),
+            WorkLay::HeapAt(bite.start + turn * seat.along * (-2.0 * wood.half)),
         );
         if let Some(done) = done.filter(|d| d.pieces == 1) {
             seat.on -= done.recenter_shift;

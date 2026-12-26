@@ -99,3 +99,72 @@ fn a_kerf_gone_on_with_comes_over_whole() {
     let mut r = creeer_math::codec::Reader::new(&bytes);
     assert_eq!(r.get::<SolidCut>().expect("read"), cut);
 }
+
+/// Two cuts leant to each other part the wedge between them when they meet, not before: the bridge
+/// left under it is wood, however small. (Under 2 cm3 it went as dust: a gap's wedge came off with
+/// the saw 9 mm from through; the user, 2026-12-26: "like a teleportation".)
+#[test]
+fn a_wedge_comes_off_when_the_cuts_meet_not_before() {
+    for (leant, apart) in [(0.26, 0.02), (0.4, 0.03), (0.15, 0.012)] {
+        let block = SolidBase::Box {
+            half: DVec3::new(0.16, 0.011, 0.16),
+            surface: FaceSurface::CutWood,
+        };
+        let mut s = SolidBody::from_base(block, "spruce_c24", 430.0, Some(DVec3::X));
+        let (sin, cos) = det::sin_cos(leant);
+        // (Along the blade from the top to where the middles of the two cuts cross.)
+        let meet = apart / sin;
+        let past = meet + 0.004;
+        let mut deep = 0.0;
+        while deep < past {
+            s.apply(bite(-apart, leant, (deep, deep + 1e-3)));
+            deep += 1e-3;
+        }
+        let mut deep = 0.0;
+        while s.components_with_law(None).len() == 1 {
+            assert!(deep < past, "never came off");
+            s.apply(bite(apart, -leant, (deep, deep + 1e-3)));
+            deep += 1e-3;
+        }
+        // (The kerf's own width is met sooner.)
+        let early = (meet - deep) - 0.002 / sin * cos.max(0.5);
+        println!("leant {leant}: apart {:.1} mm before", 1e3 * (meet - deep));
+        assert!(early < 1.5e-3, "leant {leant}: {early:.4} m too early");
+    }
+}
+
+/// In a gap a finger wide the face pressed on is found, not the back of what stands across from it:
+/// looked for from farther off, the next tooth was met first, and a knife on a cog's tooth had no
+/// line, stuck and took nothing (ADR-0150).
+#[test]
+fn a_face_in_a_narrow_gap_is_found_from_within_it() {
+    let mut blank = SolidBody::from_base(
+        SolidBase::Box {
+            half: DVec3::new(0.16, 0.011, 0.16),
+            surface: FaceSurface::CutWood,
+        },
+        "spruce_c24",
+        420.0,
+        Some(DVec3::X),
+    );
+    for (x, leant) in [(-0.02, 0.3), (0.02, -0.3)] {
+        blank.apply(bite(x, leant, (0.0, 0.08)));
+    }
+    let mut parts = blank.components_with_law(None);
+    parts.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
+    assert_eq!(parts.len(), 2, "no wedge");
+    let rest = &parts[0];
+    let (s, c) = det::sin_cos(0.3);
+    let (down, into) = (DVec3::new(s, 0.0, -c), DVec3::new(-c, 0.0, -s));
+    for deep in [0.01, 0.03, 0.05, 0.06] {
+        let on = DVec3::new(-0.02, 0.0, 0.16) + down * deep + into * 0.001;
+        for off in [0.0, -3e-4, 2e-3] {
+            let hit = rest.face_at(on + into * off, into, 0.03).expect("the face");
+            assert!(hit.normal.dot(into) < -0.999, "{deep} deep: {hit:?}");
+            assert!(
+                (hit.point - on).dot(into).abs() < 3e-4,
+                "{deep} deep: {hit:?}"
+            );
+        }
+    }
+}

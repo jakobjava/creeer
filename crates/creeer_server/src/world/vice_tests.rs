@@ -167,9 +167,9 @@ fn two_cuts_take_a_wedge_out_and_the_rest_stays() {
     let id = all.1.board;
     let low = corner(&all.0, id);
     let many = all.0.solids.bodies.len();
-    saws(&mut all, (-0.02, 0.45), 150).expect("cuts");
+    saws(&mut all, (-0.02, 0.45), 600).expect("cuts");
     if all.0.solids.bodies.len() == many {
-        saws(&mut all, (0.02, -0.45), 400).expect("cuts");
+        saws(&mut all, (0.02, -0.45), 1600).expect("cuts");
     }
     let (w, _, ada) = &mut all;
     wait(w, *ada, 60);
@@ -204,7 +204,7 @@ fn what_is_sawn_in_it_is_told_cut_by_cut() {
     let mut all = sawyer();
     all.0.take_changed();
     all.0.take_cut_notes();
-    saws(&mut all, (0.0, 0.0), 60).expect("cuts");
+    saws(&mut all, (0.0, 0.0), 240).expect("cuts");
     let cuts = all.0.take_cut_notes().len();
     assert!(cuts > 10, "{cuts} cuts");
     assert!(!all.0.take_changed().contains(&site.board), "told whole");
@@ -217,7 +217,7 @@ fn what_is_sawn_in_it_is_told_cut_by_cut() {
 fn the_blade_stops_at_the_jaws() {
     for x in [-0.06, -0.02, 0.02, 0.06] {
         let mut all = sawyer();
-        let said = saws(&mut all, (x, 0.0), 1500);
+        let said = saws(&mut all, (x, 0.0), 6000);
         assert!(said.is_err_and(|e| e.contains("in the way")), "at {x}");
         let (w, site, ada) = &mut all;
         wait(w, *ada, 30);
@@ -232,7 +232,7 @@ fn the_blade_stops_at_the_jaws() {
 fn tick_budget_sawing_what_stands_in_the_vice() {
     let mut all = sawyer();
     let mut ticks = Vec::new();
-    for _ in 0..90 {
+    for _ in 0..360 {
         saws(&mut all, (0.0, 0.0), 1).expect("cuts");
         let (w, _, ada) = &mut all;
         timed(w, *ada, &mut ticks);

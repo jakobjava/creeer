@@ -100,4 +100,5 @@ pub use renet;
 /// its smudge; `Command::Stroke` with nothing in hand rubs a drawn sheet down, and what
 /// `Command::PrintPattern` makes comes into the hands (ADR-0148).
 /// 75 (save v40 unchanged): `ItemLook::jaws`, a vice's (ADR-0149).
-pub const PROTOCOL_VERSION: u32 = 75;
+/// 76 (save v40 unchanged): a cut leaves other cells, thin wood stays on (ADR-0150).
+pub const PROTOCOL_VERSION: u32 = 76;

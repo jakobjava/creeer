@@ -328,7 +328,7 @@ impl Decode for ConvexCell {
             .collect::<Result<Vec<_>, DecodeError>>()?;
         // Volume, centroid and bounds are derived: rebuilt exactly as the
         // clip built them, so stored cells round-trip bit-identically.
-        ConvexCell::from_mesh(vertices, faces).ok_or_else(|| r.error("degenerate cell"))
+        ConvexCell::of_mesh(vertices, faces).ok_or_else(|| r.error("degenerate cell"))
     }
 }
 

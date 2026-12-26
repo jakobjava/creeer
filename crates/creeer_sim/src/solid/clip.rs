@@ -5,8 +5,10 @@ use creeer_math::det;
 use creeer_math::glam::{DMat3, DVec3};
 use std::collections::BTreeMap;
 
-/// Minimum cell volume kept after clipping (m³): `0.5 cm³` (~8 mm cube), culling sliver dust.
+/// Minimum cell volume kept after clipping (m³): `0.5 cm³` (~8 mm cube), culling sliver dust; and
+/// after a cut that says where it goes to a hair, a hand's saw or knife (ADR-0150): 1 mm³.
 pub const MIN_CELL_VOL: f64 = 5e-7;
+pub(super) const CRUMB_VOL: f64 = 1e-9;
 /// Relative plane classification tolerance.
 const PLANE_EPS: f64 = 1e-9;
 
@@ -51,9 +53,13 @@ pub struct ConvexCell {
 }
 
 impl ConvexCell {
-    /// Computes exact volume, centroid, and AABB from `vertices` and `faces`. Returns `None` if
-    /// degenerate or below [`MIN_CELL_VOL`].
+    /// As [`Self::of_mesh`], and none below [`MIN_CELL_VOL`].
     pub fn from_mesh(vertices: Vec<DVec3>, faces: Vec<ConvexFace>) -> Option<Self> {
+        Self::of_mesh(vertices, faces).filter(|c| c.volume >= MIN_CELL_VOL)
+    }
+
+    /// Computes exact volume, centroid, and AABB from `vertices` and `faces`: none if degenerate.
+    pub(super) fn of_mesh(vertices: Vec<DVec3>, faces: Vec<ConvexFace>) -> Option<Self> {
         if vertices.len() < 4 || faces.len() < 4 {
             return None;
         }
@@ -72,7 +78,7 @@ impl ConvexCell {
                 moment += (p0 + p1 + p2) * (det / 24.0);
             }
         }
-        if !vol.is_finite() || vol < MIN_CELL_VOL {
+        if !vol.is_finite() || vol < CRUMB_VOL {
             return None;
         }
         let centroid = inner + moment / vol;
@@ -193,7 +199,8 @@ pub enum SplitHalf {
 /// Splits convex polyhedron `cell` by plane `normal · x = offset`.
 /// Returns `(neg, pos)` where `neg` satisfies `normal · x <= offset` and `pos` satisfies
 /// `normal · x >= offset`. New cap faces receive `cut_surface`.
-pub fn split_cell(
+/// Nothing but crumbs is culled.
+pub(super) fn split_fine(
     cell: &ConvexCell,
     normal: DVec3,
     offset: f64,
@@ -214,30 +221,31 @@ pub fn split_cell(
     if !any_neg {
         return (SplitHalf::Empty, SplitHalf::Cell(cell.clone()));
     }
-    let wrap = |half: Option<ConvexCell>| match half {
-        Some(c) => SplitHalf::Cell(c),
-        None => SplitHalf::Culled,
+    let half =
+        |n: DVec3, d: f64, neg: bool| match build_half(cell, &dists, eps, n, d, cut_surface, neg) {
+            Some(c) => SplitHalf::Cell(c),
+            None => SplitHalf::Culled,
+        };
+    (half(normal, offset, true), half(-normal, -offset, false))
+}
+
+/// As [`split_fine`], a half under [`MIN_CELL_VOL`] culled.
+pub fn split_cell(
+    cell: &ConvexCell,
+    normal: DVec3,
+    offset: f64,
+    cut_surface: FaceSurface,
+) -> (SplitHalf, SplitHalf) {
+    let whole = |h: &SplitHalf| matches!(h, SplitHalf::Empty);
+    let (neg, pos) = split_fine(cell, normal, offset, cut_surface);
+    if whole(&neg) || whole(&pos) {
+        return (neg, pos);
+    }
+    let cull = |h: SplitHalf| match h {
+        SplitHalf::Cell(c) if c.volume < MIN_CELL_VOL => SplitHalf::Culled,
+        h => h,
     };
-    (
-        wrap(build_half(
-            cell,
-            &dists,
-            eps,
-            normal,
-            offset,
-            cut_surface,
-            true,
-        )),
-        wrap(build_half(
-            cell,
-            &dists,
-            eps,
-            -normal,
-            -offset,
-            cut_surface,
-            false,
-        )),
-    )
+    (cull(neg), cull(pos))
 }
 
 /// Constructs one side (`keep_neg`: `d <= eps`, else `d >= -eps`) of a plane split.
@@ -341,7 +349,7 @@ fn build_half(
             });
         }
     }
-    ConvexCell::from_mesh(verts, faces)
+    ConvexCell::of_mesh(verts, faces)
 }
 
 fn push_unique(ring: &mut Vec<usize>, idx: usize) {

@@ -146,7 +146,7 @@ impl At {
     fn clear(&self, p: DVec3) -> bool {
         let grip = self.tool().1;
         let tip = self.lie.on + self.lie.along * (0.5 * self.blade.edge.length);
-        let shoulder = self.eyes() - self.right() * ASIDE;
+        let shoulder = self.eyes() - self.gone_round(self.right()) * ASIDE;
         let over = |v: DVec3| v.reject_from(self.lie.into);
         off_line(p, grip, tip) > CLEAR && off_line(over(grip), over(shoulder), over(p)) > CLEAR
     }

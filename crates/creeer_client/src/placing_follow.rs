@@ -156,10 +156,12 @@ fn open_above(c: &Connection, at: DVec3, (up, out): (DVec3, DVec3)) -> bool {
     })
 }
 
-/// What is met so far to either side of the crosshair (rad: 2 cm at a bench), so much nearer (m),
-/// has a gap there that nothing is put down through.
+/// What is met so far to either side of the crosshair (rad: 2 cm at a bench), so much higher (m),
+/// has a gap there that nothing is put down through. (With 10 cm nearer the side of a board in the gap to
+/// the next was none, but a place with something over it: it was drawn in to the full vice before
+/// the bench, and stayed in the hand; 2026-12-26.)
 const GAP: f64 = 0.02;
-const OVER: f64 = 0.1;
+const OVER: f64 = 0.003;
 
 /// The way from the eyes of `aim` to put something down along, if there is somewhere within reach
 /// there: no nearer to the feet than a hand turns it on the ground. Held `turn`ed so it may go in a
@@ -183,7 +185,6 @@ pub(in super::super) fn aimed(
     let at = meets(way)?;
     // (Through a gap between a bench's boards the ground under it is met: it lies on the bench, not
     // where the ground is free. A board was laid 36 cm beside, half over the bench's end, and fell.)
-    let far = (at - eye).length();
     let side = way.any_orthonormal_vector();
     let gap = [
         side,
@@ -194,10 +195,9 @@ pub(in super::super) fn aimed(
     .map(DVec3::normalize)
     .into_iter()
     .find_map(|s| {
-        let nearer = |s: DVec3| {
-            meets((way + s * GAP).normalize()).filter(|p| (p - eye).length() < far - OVER)
-        };
-        nearer(s).and(nearer(-s))
+        let higher =
+            |s: DVec3| meets((way + s * GAP).normalize()).filter(|p| (p - at).dot(up) > OVER);
+        higher(s).and(higher(-s))
     });
     if let Some(rim) = gap.filter(|p| reach::within(me, up, *p)) {
         let through = reach::within(me, up, at);
@@ -310,7 +310,14 @@ impl Holding {
         let Some(grasp) = p.grasps.get(p.round.grasp).copied() else {
             return;
         };
-        if !p.aiming || p.laying.is_some() || p.rolled.is_none() || p.is_turning() {
+        if p.rolled.is_none() {
+            return; // (How they step to there is `lay_easily`'s.)
+        }
+        // (A step begun is made and ended, G let go meanwhile or not. Ended by nobody, they walked
+        // on for ever with the saw bound to their hand.)
+        let stepping = p.steps.way != DVec3::ZERO;
+        if p.laying.is_some() || p.is_turning() || !(p.aiming || stepping) {
+            p.steps.way = DVec3::ZERO;
             return;
         }
         let forward = p.aim.1.reject_from(up).normalize_or(DVec3::X);
@@ -329,6 +336,9 @@ impl Holding {
             return;
         }
         p.round.steps = false;
+        if !p.aiming {
+            return;
+        }
         // (Turned on but not aimed anew, it stays where it is as long as the hand has it.)
         let least = if goes { 0.5 * SHORT } else { SHORT };
         // (Only if that helps: at a shoulder's end it was drawn back to the hip.)

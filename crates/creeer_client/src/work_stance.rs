@@ -34,21 +34,33 @@ fn has_room(c: &Connection, at: DVec3, up: DVec3) -> bool {
 }
 
 impl At {
+    /// The level way back from the work.
+    pub(super) fn back(&self) -> DVec3 {
+        let up = self.centre.normalize();
+        // Back from it, or before a face that stands upright.
+        (-self.lie.into - self.facing)
+            .reject_from(up)
+            .normalize_or(-self.facing)
+    }
+
     /// Where the body's middle would be to work there, level with it now: straight back from the
     /// work, or `round` it (rad about up) and `more` from it (m).
     fn stands_at(&self, (round, more): (f64, f64)) -> DVec3 {
         let up = self.centre.normalize();
-        // Back from it, or before a face that stands upright.
-        let back = (-self.lie.into - self.facing)
-            .reject_from(up)
-            .normalize_or(-self.facing);
+        let back = self.gone_round(self.back());
         let (back, (far, left)) = match () {
             () if self.close() => (back, STANDS_PUSHED),
             () if self.stands => (-self.facing, STANDS_BEFORE),
             () => (back, STANDS),
         };
-        let off = DQuat::from_axis_angle(up, round) * (back * (far + more) - self.right() * left);
+        let off = DQuat::from_axis_angle(up, round)
+            * (back * (far + more) - self.gone_round(self.right()) * left);
         self.centre + (self.stood_to + off - self.centre).reject_from(up)
+    }
+
+    /// Whether there is room straight back from the work.
+    pub(super) fn has_room_back(&self, c: &Connection) -> bool {
+        has_room(c, self.stands_at((0.0, 0.0)), self.centre.normalize())
     }
 
     /// Where it is worked from: there, or where they are if no place has room.

@@ -24,7 +24,7 @@ impl At {
     /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
     /// a little higher than they are, over the wood.
     pub(super) fn arm(&self, grip: DVec3) -> DVec3 {
-        grip - (self.eyes() + self.right() * ASIDE)
+        grip - (self.eyes() + self.gone_round(self.right()) * ASIDE)
     }
 
     /// Where the eyes look: at the work; over a point past it on the left, straight the way the
@@ -34,7 +34,7 @@ impl At {
             return self.looks_down();
         }
         let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
-        self.watched - self.right() * past
+        self.watched - self.gone_round(self.right()) * past
     }
 
     /// Where the eyes lean in to.
@@ -42,6 +42,11 @@ impl At {
         if self.stands {
             return self.eyes_before();
         }
+        self.watched + self.sees_from(self.eyes_off())
+    }
+
+    /// Their own place, off the work.
+    pub(super) fn eyes_off(&self) -> DVec3 {
         // (Never below the work: before an upright face, over it.)
         let up = self.centre.normalize();
         let rise = self.facing.dot(up).max(0.0);
@@ -52,7 +57,7 @@ impl At {
             (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
             _ => EYES,
         };
-        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
+        -self.lie.into * from.x - back * from.y - self.right() * from.z
     }
 
     /// The tool where the blade is: its frame's turn and its grip's place.

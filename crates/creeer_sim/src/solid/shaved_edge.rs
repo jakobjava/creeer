@@ -1,8 +1,8 @@
 //! What a straight edge laid on a face lies on (ADR-0137): the wood as it is now, shaved here and
 //! hollowed there; and what a push over it takes.
 
-use super::SolidBody;
 use super::shaved::Shaved;
+use super::{SolidBody, SolidHit};
 use creeer_math::glam::DVec3;
 
 /// How many places along the edge the wood is felt at.
@@ -21,14 +21,28 @@ pub struct Felt {
     pub lies: f64,
 }
 
+/// From how far over a place its face is looked for (m), the nearest free air first: in a gap the
+/// next tooth is a few millimetres off, and from farther a look met that one's back.
+const FROM: [f64; 4] = [0.5e-3, 2.0e-3, 6.0e-3, LOOKS];
+
 impl SolidBody {
+    /// The face pressed on along `into` at `at`, no farther than `within` (m) from there.
+    pub fn face_at(&self, at: DVec3, into: DVec3, within: f64) -> Option<SolidHit> {
+        let cells = self.cells();
+        let free = |p: DVec3| !super::marks::point_in_any_cell(&cells, p);
+        let from =
+            (FROM.into_iter().chain([within])).find(|f| *f <= within && free(at - into * *f));
+        let from = from.unwrap_or(within);
+        self.raycast(at - into * from, into, from + within)
+    }
+
     /// The wood under an edge laid on the face `normal` through `on`, `half` to each side, and how
     /// far apart its places are (m).
     pub fn felt(&self, normal: DVec3, on: DVec3, half: DVec3) -> (Vec<Felt>, f64) {
         let offset = on.dot(normal);
         let places = (0..PLACES).filter_map(|k| {
             let at = on + half * ((2.0 * f64::from(k) + 1.0) / f64::from(PLACES) - 1.0);
-            let hit = self.raycast(at + normal * LOOKS, -normal, 2.0 * LOOKS)?;
+            let hit = self.face_at(at, -normal, LOOKS)?;
             if hit.normal.dot(normal) < SQUARE {
                 return None;
             }

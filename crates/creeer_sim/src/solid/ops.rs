@@ -19,7 +19,7 @@ pub struct CutResult {
 
 /// Sliver threshold (m³): after a change, cells under 2 cm³ merge into a
 /// convex face-neighbour or leave as dust (rule g; `MIN_CELL_VOL` culls
-/// below this). Per-material pack data replaces it later. One-cell exempt.
+/// below this; `settle.rs`). Per-material pack data replaces it later.
 pub const SLIVER_VOL: f64 = 2e-6;
 
 impl SolidBody {
@@ -121,7 +121,11 @@ impl SolidBody {
         if cells.len() > MAX_VISUAL_CELLS {
             super::shapes::coalesce_cells(cells);
         }
-        settle_slivers(cells);
+        if matches!(cut, SolidCut::Kerf { .. }) {
+            super::settle::settle_fine(cells);
+        } else {
+            super::settle::settle_slivers(cells, rc);
+        }
         // Clipping renumbers cells: severed pairs no longer name faces.
         self.severed.clear();
         let after: f64 = cells.iter().map(|c| c.volume).sum();
@@ -269,34 +273,4 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
     }
     *cells = next;
     (changed, bark_area)
-}
-
-/// Rule (g): cells under [`SLIVER_VOL`] merge into a convex face-neighbour
-/// (first in index order, deterministic) or leave as dust. Dropped volume
-/// is inside the caller's removed accounting, so mass is conserved.
-pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>) {
-    if cells.len() <= 1 {
-        return;
-    }
-    let mut i = 0;
-    while i < cells.len() {
-        if cells[i].volume >= SLIVER_VOL {
-            i += 1;
-            continue;
-        }
-        let merged = (0..cells.len())
-            .find(|&j| j != i && super::shapes::try_merge_convex(&cells[i], &cells[j]).is_some());
-        match merged {
-            Some(j) => {
-                let (a, b) = if i < j { (i, j) } else { (j, i) };
-                let combined =
-                    super::shapes::try_merge_convex(&cells[a], &cells[b]).expect("just merged");
-                cells[a] = combined;
-                cells.remove(b);
-            }
-            None => {
-                cells.remove(i);
-            }
-        }
-    }
 }

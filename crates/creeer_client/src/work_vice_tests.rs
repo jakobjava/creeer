@@ -95,7 +95,10 @@ impl Player {
                 .mouse((0.0, y), &self.view.session.connection);
             self.looks(FACE, 0.45);
             if self.pieces().len() > 1 {
-                break; // (It is through: on and on, the loose wedge is sawn to dust.)
+                // (It is through: the hand has stopped by itself, the button still down.)
+                let at = self.view.work.at.as_ref().expect("at work");
+                assert!(!at.held, "it saws on into what is under the piece");
+                break;
             }
             y = if y > 0.0 { -1000.0 } else { 1000.0 };
         }
@@ -165,7 +168,7 @@ fn a_gap_is_sawn_out_of_what_is_clamped_by_hand() {
     let c = &p.view.session.connection;
     let (hand, ..) = at.holds_edge(c).expect("a hand on it");
     assert!((hand - on).length() > 0.11, "the hand is by the cut");
-    for (aside, lean, strokes) in [(130.0, -15.0, 9), (-330.0, 57.0, 14)] {
+    for (aside, lean, strokes) in [(130.0, -15.0, 32), (-330.0, 57.0, 44)] {
         (p.view.work).mouse((aside, 0.0), &p.view.session.connection);
         p.view.work.wheel(lean);
         p.looks(FACE, 0.8);

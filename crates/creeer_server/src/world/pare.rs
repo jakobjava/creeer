@@ -17,6 +17,18 @@ pub(super) const FLAT: f64 = 0.98;
 /// The least of the way it goes that is across the edge: under it, it slides along itself.
 const ACROSS: f64 = 0.2;
 
+/// The ticks without another part of it after which a push is over.
+const ENDS: u64 = 8;
+
+/// The face one last pushed an edge over (its normal in the piece), where to and when.
+#[derive(Clone, Debug)]
+pub(super) struct Pared {
+    piece: EntityId,
+    normal: DVec3,
+    at: DVec3,
+    tick: u64,
+}
+
 impl ServerWorld {
     /// Avatar `by` pushes the edge in hand over `body` as `stroke` tells, laid on `into` it and
     /// running `along`.
@@ -117,6 +129,36 @@ impl ServerWorld {
             self.solids.bodies.insert(piece, solid);
             self.changed.push(piece);
         }
+        let own = Pared {
+            piece,
+            normal,
+            at,
+            tick: self.tick,
+        };
+        self.pared.insert(by, own);
+    }
+
+    /// What a push took off a narrow face is gone once it is over.
+    pub(super) fn pares_off(&mut self) {
+        let over: Vec<EntityId> = (self.pared.iter())
+            .filter(|(_, p)| self.tick > p.tick + ENDS)
+            .map(|(by, _)| *by)
+            .collect();
+        for by in over {
+            let Some(p) = self.pared.remove(&by) else {
+                continue;
+            };
+            // (By its face, not by where it ended: that is mostly past the end of the wood.)
+            let Some(mut solid) = self.solids.bodies.get(&p.piece).cloned() else {
+                continue;
+            };
+            let gone = solid.pared(p.normal);
+            if gone > 0.0 {
+                let (composition, density) = (self.composition_of(&solid), solid.density);
+                self.lay_sawdust(&composition, density, gone * density, p.at);
+                self.commit_solid(p.piece, solid, None);
+            }
+        }
     }
 
     /// The face of `body` an edge or a point pressed `into` it went over, `swept` to `at`, found
@@ -128,9 +170,13 @@ impl ServerWorld {
         (at, swept): (DVec3, DVec3),
         into: DVec3,
     ) -> Option<(SolidBody, EntityId, DVec3, DQuat, SolidHit)> {
-        [0.02, 0.35, 0.7, 0.98]
-            .into_iter()
-            .find_map(|back| self.aim_hit(body, at - swept * back, into))
+        [0.02, 0.35, 0.7, 0.98].into_iter().find_map(|back| {
+            let on = at - swept * back;
+            let (solid, piece, pos, turn, _) = self.aim_hit(body, on, into)?;
+            let own = turn.conjugate();
+            let hit = solid.face_at(own * (on - pos), own * into, NEAR)?;
+            Some((solid, piece, pos, turn, hit))
+        })
     }
 }
 
@@ -140,9 +186,15 @@ pub(super) fn went(stroke: &Stroke, into: DVec3) -> DVec3 {
     (stroke.swept.reject_from(into)).clamp_length_max(carry::HAND_SPEED * DT * MOST_TICKS)
 }
 
+/// How far from where it is told a face is still the one meant (m).
+const NEAR: f64 = 0.03;
+
 /// The ticks one part of a stroke may tell of.
 const MOST_TICKS: f64 = 8.0;
 
+#[cfg(test)]
+#[path = "pare_side_tests.rs"]
+mod side_tests;
 #[cfg(test)]
 #[path = "pare_tests.rs"]
 mod tests;

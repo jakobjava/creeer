@@ -1,0 +1,142 @@
+//! What a cut leaves too small to be a cell of its own (rule g, ADR-0057, ADR-0150).
+
+use super::clip::ConvexCell;
+use super::ops::SLIVER_VOL;
+use super::{Shape, SolidBody};
+
+/// A film, its volume over its largest face less than this (m), is gone; and fuzz, thinner than that,
+/// if nothing hangs on it.
+const FILM: f64 = 1e-4;
+const FUZZ: f64 = 5e-4;
+
+impl SolidBody {
+    /// A built member is as strong all along as its thinnest place, so what a saw leaves of one
+    /// does not hang by less than a sliver, as after any other cut. Returns the volume gone (m³).
+    pub fn settle_member(&mut self) -> f64 {
+        let Shape::Cells(cells) = &self.shape else {
+            return 0.0;
+        };
+        let (before, mut cells) = (self.volume(), cells.to_vec());
+        settle_slivers(&mut cells, &[]);
+        self.shape = Shape::Cells(cells.into());
+        self.severed.clear();
+        self.prune_marks();
+        self.prune_shaved();
+        (before - self.volume()).max(0.0)
+    }
+}
+
+/// Rule (g): cells under [`SLIVER_VOL`] merge into a convex face-neighbour
+/// (first in index order, deterministic) or leave as dust, but for those that were there
+/// before the cut (`was`). Dropped volume is inside the caller's removed accounting, so
+/// mass is conserved.
+pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>, was: &[ConvexCell]) {
+    let mut i = 0;
+    while i < cells.len() && cells.len() > 1 {
+        if cells[i].volume >= SLIVER_VOL || was.contains(&cells[i]) {
+            i += 1;
+            continue;
+        }
+        let merged = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
+            let (a, b) = if i < j { (i, j) } else { (j, i) };
+            super::shapes::try_merge_convex(&cells[a], &cells[b]).map(|whole| (a, b, whole))
+        });
+        match merged {
+            Some((a, b, whole)) => {
+                cells[a] = whole;
+                cells.remove(b);
+            }
+            None => {
+                cells.remove(i);
+            }
+        }
+    }
+}
+
+/// The same after a hand's cut, which takes only what it went over: what cannot merge stays, however
+/// small, as long as it hangs on the rest; films and loose crumbs leave as chips. (The last that
+/// held a sawn wedge went as dust, and it fell with millimetres left to saw.)
+pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>) {
+    let mut i = 0;
+    while i < cells.len() && cells.len() > 1 {
+        if cells[i].volume >= SLIVER_VOL {
+            i += 1;
+            continue;
+        }
+        let merged = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
+            let (a, b) = if i < j { (i, j) } else { (j, i) };
+            super::shapes::try_merge_convex(&cells[a], &cells[b]).map(|whole| (a, b, whole))
+        });
+        if let Some((a, b, whole)) = merged {
+            cells[a] = whole;
+            cells.remove(b);
+        } else if thick(&cells[i]) < FILM {
+            cells.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    drop_crumbs(cells);
+}
+
+/// How thick a cell is, all over its largest face (m).
+fn thick(cell: &ConvexCell) -> f64 {
+    let widest = (0..cell.faces.len()).map(|f| cell.face_area(f));
+    cell.volume / widest.fold(f64::MIN_POSITIVE, f64::max)
+}
+
+/// Fuzz on which nothing hangs is gone, and small cells that hang on nothing but each other, less
+/// than a sliver all together.
+fn drop_crumbs(cells: &mut Vec<ConvexCell>) {
+    let small: Vec<bool> = cells.iter().map(|c| c.volume < SLIVER_VOL).collect();
+    if cells.len() <= 1 || !small.contains(&true) {
+        return;
+    }
+    let mut by: Vec<Vec<usize>> = vec![Vec::new(); cells.len()];
+    for a in 0..cells.len() {
+        for b in (a + 1)..cells.len() {
+            if super::bonds::shared_face(&cells[a], &cells[b]).is_some() {
+                by[a].push(b);
+                by[b].push(a);
+            }
+        }
+    }
+    let mut keep = vec![true; cells.len()];
+    // (All that hangs together with `from`, without `but`.)
+    let together = |from: usize, but: usize, keep: &[bool]| {
+        let (mut group, mut next) = (vec![from], 0);
+        while next < group.len() {
+            for &b in &by[group[next]] {
+                if b != but && keep[b] && !group.contains(&b) {
+                    group.push(b);
+                }
+            }
+            next += 1;
+        }
+        group
+    };
+    for k in 0..cells.len() {
+        if !small[k] || thick(&cells[k]) >= FUZZ {
+            continue;
+        }
+        let mut on: Vec<usize> = by[k].iter().copied().filter(|b| keep[*b]).collect();
+        if let Some(first) = on.pop() {
+            let rest = together(first, k, &keep);
+            keep[k] = !on.iter().all(|b| rest.contains(b));
+        }
+    }
+    for k in 0..cells.len() {
+        if keep[k] && small[k] {
+            let group = together(k, k, &keep);
+            let all: f64 = group.iter().map(|b| cells[*b].volume).sum();
+            if all < SLIVER_VOL {
+                group.iter().for_each(|b| keep[*b] = false);
+            }
+        }
+    }
+    let mut k = 0;
+    cells.retain(|_| {
+        k += 1;
+        keep[k - 1]
+    });
+}

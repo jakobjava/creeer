@@ -68,7 +68,7 @@ In this order, each played by the user before the next:
      ("great job, works perfectly").
    - No tool snaps to a drawn line (the user, 2026-12-26: "there shouldnt be any snapping to the
      paper lines, precision should come from the player"). Help comes only from things in the world.
-   - **b. Cutting it out** (ADR-0149, `--drawing`): built, not yet played by the user. The blank
+   - **b. Cutting it out** (ADR-0149, `--drawing`): played, "feels pretty good but"; saw, knife on a tooth's side and view mended (ADR-0150), not yet played. The blank
      stands in a bench vice, two saw cuts take each gap out, two notches of the wheel turn it to
      the next. The saw at a blank hanging out over the bench was rejected ("looks very unnatural").
      Left: the gaps' floors with the knife, looked at as closely as the saw was.

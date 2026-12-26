@@ -35,10 +35,11 @@ const BODY: f64 = 80.0;
 /// The hands' strength moves them too, so even a pebble is lifted no faster than an arm moves.
 pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 
-/// The force a hand draws a tool to and fro with, stroke after stroke (N), and the fastest it
-/// goes (m/s). An arm keeps up about 100 W for minutes, and sawing it goes about a metre a
-/// second (ADR-0129: far under [`STRENGTH`], which it has for one lift).
-pub const DRAWN_FORCE: f64 = 100.0;
+/// The force a hand draws a tool with, stroke after stroke, out and back taken together (N), and
+/// the fastest it goes (m/s). Sawing it pushes with 50 to 100 N, and the way back cuts nothing:
+/// a board of 12 cm takes some 15 s, as saws are timed at (ADR-0150; 100 N both ways went through
+/// it in three, "way too quick"). Far under [`STRENGTH`], which it has for one lift.
+pub const DRAWN_FORCE: f64 = 40.0;
 pub const HAND_SPEED: f64 = 3.0;
 /// The force a hand pushes a blade over the work with, the body behind it (N; ADR-0130): what
 /// a standing man pushes with one arm at elbow height, of the order of 200 N (an estimate, from

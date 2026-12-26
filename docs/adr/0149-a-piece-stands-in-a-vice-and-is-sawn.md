@@ -1,6 +1,6 @@
 # ADR-0149: A piece stands in a vice and is sawn there
 
-- **Status:** Built, 2026-12-26. Not yet played by the user.
+- **Status:** Built, 2026-12-26. Played the same day: "feels pretty good but the tool feels needs some work"; what was wrong is mended in ADR-0150.
 - **Context:** the user, 2026-12-26, on cutting the cog out: "there shouldnt be any snapping to the paper lines, precision should come from the player". And on the first picture of it, a bow saw hanging at the edge of a blank laid out over the bench: "the way teh saw is used in the pcuture looks very unnatural. do we need a workbench clamp and a tool?" Yes to the clamp; the bow saw there is does the cutting.
 
 ## Prior work

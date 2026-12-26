@@ -296,7 +296,7 @@ fn bond_strengths(
 /// The shared face of two cells: opposing faces on a common plane whose 2D
 /// polygons overlap with positive area, aggregated over all such face pairs
 /// (area-weighted centroid and normal). `None` when no area is shared.
-fn shared_face(a: &ConvexCell, b: &ConvexCell) -> Option<(f64, DVec3, DVec3)> {
+pub(super) fn shared_face(a: &ConvexCell, b: &ConvexCell) -> Option<(f64, DVec3, DVec3)> {
     if !a.overlaps_box(b.bounds.0, b.bounds.1, SEAM_EPS) {
         return None;
     }

@@ -3,7 +3,7 @@
 //! of one cell against a convex K, with dust-culled pieces told apart
 //! from genuinely disjoint ones.
 
-use super::clip::{ConvexCell, FaceSurface, SplitHalf, split_cell};
+use super::clip::{ConvexCell, FaceSurface, SplitHalf, split_cell, split_fine};
 use creeer_math::glam::DVec3;
 
 pub(super) type Plane = (DVec3, f64);
@@ -93,6 +93,16 @@ pub(super) fn subtract_k(
     planes: &[Plane],
     cut_surface: FaceSurface,
 ) -> Subtraction {
+    subtract_by(split_cell, cell, planes, cut_surface)
+}
+
+/// The same, each split by `split`.
+fn subtract_by(
+    split: impl Fn(&ConvexCell, DVec3, f64, FaceSurface) -> (SplitHalf, SplitHalf),
+    cell: ConvexCell,
+    planes: &[Plane],
+    cut_surface: FaceSurface,
+) -> Subtraction {
     if is_disjoint(&cell, planes) {
         return Subtraction {
             kept: vec![cell],
@@ -106,7 +116,7 @@ pub(super) fn subtract_k(
     let mut disjoint = false;
     for &(normal, offset) in planes {
         let Some(cur) = inside.take() else { break };
-        let (in_half, out_half) = split_cell(&cur, normal, offset, cut_surface);
+        let (in_half, out_half) = split(&cur, normal, offset, cut_surface);
         match out_half {
             SplitHalf::Cell(out) => outside_parts.push(out),
             SplitHalf::Empty => {}
@@ -150,10 +160,10 @@ pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> 
     let (walls, bounds) = planes.split_at(planes.len().min(2));
     let out = |&(n, d): &Plane| cell.vertices.iter().any(|&v| n.dot(v) > d + 1e-9);
     let [(n0, d0), (n1, d1)] = *walls else {
-        return subtract_k(cell, planes, surface);
+        return subtract_by(split_fine, cell, planes, surface);
     };
     if !bounds.iter().any(out) || is_disjoint(&cell, planes) {
-        return subtract_k(cell, planes, surface);
+        return subtract_by(split_fine, cell, planes, surface);
     }
     let hair = HAIR.min(HAIR_SHARE * (d0 + d1));
     let mut kept: Vec<Plane> = Vec::with_capacity(planes.len());
@@ -176,7 +186,7 @@ pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> 
             SplitHalf::Culled => true,
             SplitHalf::Empty => false,
         };
-        let (within, beyond) = split_cell(&cell, n, d, surface);
+        let (within, beyond) = split_fine(&cell, n, d, surface);
         strip |= small(&within) || small(&beyond);
         kept.push((n, d));
     }
@@ -185,7 +195,7 @@ pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> 
     } else {
         kept.extend_from_slice(bounds);
     }
-    subtract_k(cell, &kept, surface)
+    subtract_by(split_fine, cell, &kept, surface)
 }
 
 /// Exact separating-plane quick reject: returns true if all vertices of `cell` lie strictly

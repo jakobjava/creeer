@@ -17,6 +17,9 @@ const STEP: f64 = 0.03;
 /// Turned from its kerf by more than this it does not go in again (the cosine: 1 degree).
 const SAME_WAY: f64 = 0.99985;
 
+/// Gone from its wood at once, so much is no sawdust but a piece that came off (kg).
+const PIECE: f64 = 2.0e-4;
+
 /// The kerf a blade is in or was in.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Kerf {
@@ -25,9 +28,38 @@ pub(super) struct Kerf {
     aside: f64,
     /// The one it was lifted out of.
     left: Option<Lie>,
+    /// It is through, and the button still down.
+    pub through: bool,
+    /// What its wood weighed when last seen (kg).
+    weighed: Option<(EntityId, f64)>,
 }
 
 impl At {
+    /// Sawn through, the hand stops there till the button is pressed anew. (It went on by itself
+    /// into whatever was under the piece that came off; the user, 2026-12-26: "it sometimes ruins
+    /// what you are working on".)
+    pub(super) fn stops_through(&mut self, c: &Connection) {
+        let body = self.lie.body;
+        let now = c.solids.get(&body).map(|s| (body, s.mass()));
+        let was = std::mem::replace(&mut self.kerf.weighed, now);
+        let Some((_, was)) = was.filter(|w| self.held && w.0 == body) else {
+            return;
+        };
+        if now.is_none_or(|(_, now)| was - now > PIECE) {
+            (self.held, self.meant) = (false, self.place);
+            self.kerf.through = true;
+        }
+    }
+
+    /// How deep the blade goes, its wood `deep` under it (m): let go of, no farther down than it is
+    /// where that is no kerf's floor, but a gap's.
+    pub(super) fn sinks(&self, deep: f64) -> f64 {
+        if self.close() || self.held || self.kerf.holds || deep < self.sunk + STEP {
+            return deep;
+        }
+        self.sunk
+    }
+
     /// The hand moved the blade `by` over the wood, the button up.
     pub(super) fn lays(&mut self, by: DVec3, c: &Connection) {
         let across = self.lie.along.cross(self.lie.into);
@@ -113,6 +145,7 @@ impl At {
             holds: true,
             aside: off,
             left: None,
+            ..self.kerf
         };
         true
     }

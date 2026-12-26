@@ -22,6 +22,9 @@ const THICK: i32 = 2;
 const APART: f64 = 0.0004;
 /// How far past the wood's edges a hand may take an edge or a point (m).
 const PAST: f64 = 0.03;
+/// A face within 11 degrees of how a blade lies is the one it lies on, if nothing covers it (m).
+const FLAT: f64 = 0.98;
+const OVER_IT: f64 = 0.4e-3;
 /// How finely a pushed edge feels for the wood (m), and how many dashes ahead of it are drawn.
 const STEP: f64 = 0.001;
 const AHEAD: i32 = 8;
@@ -40,7 +43,12 @@ pub struct Lie {
 }
 
 /// The first solid met from `from` going `way`: which, where, and its surface's normal.
-fn cast(c: &Connection, from: DVec3, way: DVec3, far: f64) -> Option<(EntityId, DVec3, DVec3)> {
+pub(super) fn cast(
+    c: &Connection,
+    from: DVec3,
+    way: DVec3,
+    far: f64,
+) -> Option<(EntityId, DVec3, DVec3)> {
     let poses = c.poses_shared();
     (c.solids.iter())
         .filter_map(|(id, solid)| {
@@ -177,9 +185,16 @@ impl Lie {
 
     /// Its own wood's face at `at`, if it is there (not another face beside it).
     pub fn face(&self, c: &Connection, at: DVec3) -> Option<DVec3> {
-        let (id, p, n) = hit_from_above(c, at, self.into)?;
-        let flat = n.dot(self.into) < -0.98 && (p - at).length() < 0.03;
-        (id == self.body && flat).then_some(p)
+        let (solid, pose) = (
+            c.solids.get(&self.body)?,
+            *c.poses_shared().get(&self.body)?,
+        );
+        let own = pose.orientation.inverse();
+        let hit = solid.face_at(own * (at - pose.position), own * self.into, PAST)?;
+        let p = at + self.into * (hit.point - own * (at - pose.position)).dot(own * self.into);
+        // (Free from just over it: nothing else lies on it.)
+        let (id, ..) = cast(c, p - self.into * OVER_IT, self.into, 2.0 * OVER_IT)?;
+        ((pose.orientation * hit.normal).dot(self.into) < -FLAT && id == self.body).then_some(p)
     }
 
     /// Whether there is wood to work at `at` or close by it (`ways`: to the right, and away).

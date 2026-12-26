@@ -8,7 +8,7 @@ use creeer_math::glam::DVec3;
 
 /// The least a face's plane comes down at once (m), and how deep one place is worked before it
 /// is cut out by itself (m).
-const LAYER: f64 = 2e-5;
+pub(super) const LAYER: f64 = 2e-5;
 const HOLLOW: f64 = 1.5e-3;
 /// A stroke is of no more strips than this, as a rule.
 const LATELY: usize = 12;
@@ -115,6 +115,11 @@ impl SolidBody {
         let offset = on.dot(normal);
         self.forget_covered(LATELY);
         let done = self.shaved.len().saturating_sub(1);
+        self.hollows(normal, offset, done)
+    }
+
+    /// The deepest place of the first `done` strips, if deep enough.
+    fn hollows(&mut self, normal: DVec3, offset: f64, done: usize) -> f64 {
         let square = |s: &Shaved| {
             let way = (s.to - s.from).normalize_or_zero();
             s.half.dot(way).abs() < 0.02 * s.half.length()

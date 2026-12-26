@@ -1,6 +1,7 @@
 //! What goes into a vice goes as hands bring it: before the jaws, over them, in.
 
 use super::*;
+use creeer_sim::reach;
 
 const UP: DVec3 = DVec3::Y;
 const DT: f64 = 1.0 / 60.0;
@@ -115,4 +116,33 @@ fn what_stops_it_is_not_pressed() {
         let held = held.expect("it goes");
         assert!((held.0 - at.0).length() < AHEAD + 1e-9);
     }
+}
+
+/// Whatever of the bench the crosshair is on, a board's top or its side in the gap to the next, it is
+/// aimed there. (On such a side something seemed to be over it: it was drawn in towards the player,
+/// to the vice; and that being full, it stayed in the hand when G was let go.)
+#[test]
+fn aimed_into_a_gap_between_boards_it_is_meant_there() {
+    let (mut view, site, _) = crate::board_site::view(false).expect("the board");
+    let still = (DVec3::ZERO, false, DVec3::ZERO);
+    for _ in 0..300 {
+        view.session.update(0.01, still);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let c = &view.session.connection;
+    let me = c.avatar().expect("joined").position;
+    let eye = reach::eye(me, me.normalize());
+    let (mut seen, mut worst) = (0, 0.0_f64);
+    for k in -200..=200 {
+        let at = site.at(f64::from(k) * 1.5e-3, 0.9, -0.12);
+        if !reach::within(me, me.normalize(), at) {
+            continue;
+        }
+        let way = (at - eye).normalize();
+        let aimed = super::super::round::aimed(c, (eye, way), DQuat::IDENTITY);
+        let off = aimed.map_or(f64::MAX, |a| a.angle_between(way));
+        (seen, worst) = (seen + 1, worst.max(off));
+    }
+    println!("{seen} places, {worst:.3} rad off at most");
+    assert!(seen > 100 && worst < 0.03, "{seen} places, {worst} rad off");
 }

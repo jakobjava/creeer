@@ -26,6 +26,7 @@ pub mod marks;
 mod marks_tests;
 pub mod ops;
 pub(crate) mod ops_planes;
+mod pared;
 pub(crate) mod plastic;
 #[cfg(test)]
 mod regression_tests;
@@ -34,6 +35,7 @@ mod regression_tests_b;
 #[cfg(test)]
 mod regression_tests_c;
 pub mod section;
+mod settle;
 #[cfg(test)]
 mod shape_truth_tests;
 pub mod shapes;

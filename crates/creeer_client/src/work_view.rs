@@ -33,6 +33,8 @@ use point::Point;
 mod palm;
 #[path = "work_seen.rs"]
 mod seen;
+#[path = "work_sight.rs"]
+mod sight;
 #[path = "work_stance.rs"]
 mod stance;
 #[path = "work_standing.rs"]
@@ -133,6 +135,8 @@ struct At {
     steadied: Option<DVec3>,
     /// Where the eyes look.
     watched: DVec3,
+    /// Where they are seen from, if not from their own place.
+    sight: sight::Sight,
     /// How far round a standing piece's blade they are (rad).
     round: f64,
     /// How far the blade is held off the wood (m).
@@ -260,6 +264,7 @@ impl WorkView {
         if let Some(at) = &mut self.at {
             at.held = held && !self.leaving;
             at.meant = at.place;
+            at.kerf.through = false;
             at.press_push();
             at.press_point();
         }
@@ -302,6 +307,9 @@ impl WorkView {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
             at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
             return;
+        }
+        if at.kerf.through {
+            return; // (The end of the stroke that went through: it would push the saw off the wood.)
         }
         // (Along a standing piece's edge only: across it there is nowhere to go.)
         let away = if at.stands { 0.0 } else { y };

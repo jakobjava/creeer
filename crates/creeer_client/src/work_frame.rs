@@ -65,6 +65,7 @@ impl PlanetView {
             kerf: Kerf::default(),
             steadied: None,
             watched: lie.on,
+            sight: sight::Sight::default(),
             round: standing::ROUND,
             over: 2.0 * OVER,
             fell: 0.0,
@@ -76,6 +77,9 @@ impl PlanetView {
             way: DVec3::ZERO,
             centre: avatar.position,
         };
+        if at.close() {
+            at.sights(&self.session.connection);
+        }
         at.chooses_stance(&self.session.connection);
         let far = (at.stands() - at.centre).length();
         at.first = at.close() || far > AFAR;
@@ -145,14 +149,17 @@ impl PlanetView {
             // The wood under the whole blade: it rests on the highest of it.
             let under = at.lie.under(c, at.blade.edge.length);
             at.deep = under.map(|(_, d)| d.max(0.0));
+            let saw = !at.close();
+            if saw {
+                at.stops_through(c);
+            }
             if at.stands {
                 at.stays_with(c);
             }
-            let saw = !at.close();
             if saw && !at.held {
                 at.settles(under, c);
             }
-            let sinks = at.deep.unwrap_or(0.0);
+            let sinks = at.sinks(at.deep.unwrap_or(0.0));
             at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
             let (over, soon) = match &at.point {
                 Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
@@ -198,6 +205,9 @@ impl PlanetView {
             let gone = at.lie.on - at.watched;
             let on = gone - gone.clamp_length_max(still);
             at.watched += on * (LOOKS_ALONG * dt).min(1.0);
+            if at.close() {
+                at.keeps_sight((LOOKS_ALONG * dt).min(1.0), c);
+            }
             at.round += (at.clears() - at.round) * (LOOKS_ALONG * dt).min(1.0);
             // (With a short tool, or from afar, they step up to it first, then lean over it.)
             let far = at.first

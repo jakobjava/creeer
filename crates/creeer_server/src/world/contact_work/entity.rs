@@ -218,7 +218,7 @@ impl ServerWorld {
             }
             _ => apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact),
         };
-        let outcome = match sized {
+        let mut outcome = match sized {
             Ok(o) => o,
             Err(why) => {
                 if let Some(by) = by {
@@ -229,6 +229,9 @@ impl ServerWorld {
         };
         if !outcome.changed {
             return Some(ZERO_DONE);
+        }
+        if built {
+            outcome.removed_m3 += solid.settle_member();
         }
         // Archard wear on the working head (sized in `apply_contact_hot`).
         if let Some(entity) = locked.entity {

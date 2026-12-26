@@ -111,6 +111,35 @@ fn what_is_put_down_lies_as_the_wheel_turned_it() {
     assert!(inside < 0.02, "went through the bench: {inside}");
 }
 
+/// G let go as they step after it, aimed farther on: they come there, stand, and lay it down.
+/// (Nothing ended that step any more: they walked on for ever, the saw bound to the hand.)
+#[test]
+fn let_go_of_on_the_step_after_it_it_is_laid_and_they_stand() {
+    let mut player = Player::new();
+    let near = player.site.at(0.3, TOP_HEIGHT, -0.15);
+    player.takes("scribe");
+    player.taken(near);
+    player.aims(near);
+    let me = |p: &Player| p.view.session.connection.avatar().expect("avatar").position;
+    let mut on = 0.3;
+    while player.view.holding.steps_to_lay().is_none() {
+        on -= 0.02;
+        assert!(on > -1.0, "they never stepped after it");
+        player.looks(player.site.at(on, TOP_HEIGHT, -0.15), 0.05);
+    }
+    let (at, from) = (player.site.at(on, TOP_HEIGHT, -0.15), me(&player));
+    player.view.holding.release_placing();
+    player.looks(at, 4.0);
+    let went = (me(&player) - from).length();
+    println!("aimed at {on:.2}, went {went:.2} m");
+    assert_eq!(
+        player.view.session.connection.own_load(),
+        None,
+        "still held"
+    );
+    assert!(player.view.holding.steps_to_lay().is_none() && went < 1.2);
+}
+
 /// A board, held in both hands, is turned by the wheel as well, all the way round.
 #[test]
 fn a_board_put_down_lies_as_the_wheel_turned_it() {

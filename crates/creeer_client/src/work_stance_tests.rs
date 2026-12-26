@@ -127,9 +127,13 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
     assert!(!player.view.session.connection.fallen);
     assert!(off < 0.1 && along.dot(long).abs() < 0.3);
     player.view.work.press(true);
-    for y in [-450.0, 900.0, -900.0, 900.0, -900.0] {
+    // (Twenty strokes: the saw goes at a hand's pace, ADR-0150.)
+    (player.view.work).mouse((0.0, -450.0), &player.view.session.connection);
+    player.looks(BOARD, 0.5);
+    for k in 0..20 {
+        let y = if k % 2 == 0 { 900.0 } else { -900.0 };
         (player.view.work).mouse((0.0, y), &player.view.session.connection);
-        player.looks(BOARD, 0.6);
+        player.looks(BOARD, 0.5);
     }
     player.view.work.press(false);
     player.looks(BOARD, 0.5);
@@ -298,12 +302,17 @@ fn what_is_left_of_a_board_sawn_through_is_sawn_again() {
     let (whole, _) = player.line();
     let board = |p: &Player| p.view.work.at.as_ref().expect("at work").lie.body;
     let old = board(&player);
-    for _ in 0..12 {
+    let laid = player.view.work.at.as_ref().expect("at work").lie.on;
+    for _ in 0..60 {
         if player.view.session.connection.solids.contains_key(&old) {
             player.draws(1);
         }
     }
     assert!(!(player.view.session.connection.solids).contains_key(&old));
+    // (The hand had half a stroke left when it was through: the saw did not go with it.)
+    let slid = (player.view.work.at.as_ref().expect("at work").lie.on - laid).length();
+    println!("{slid:.4} m from where it sawed");
+    assert!(slid < 0.03, "the saw slid {slid:.3} m off");
     player.aside(150);
     player.looks(BOARD, 0.4);
     let (seen, _) = player.line();
