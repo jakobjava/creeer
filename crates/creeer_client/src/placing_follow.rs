@@ -93,6 +93,7 @@ impl Placing {
         };
         let up = body.normalize();
         let eye = self.aim.0;
+        self.round.taken = c.vice_taken(self.aim, so.0);
         let so = if self.aiming { so } else { (self.turn, so.1) };
         let goal = self.nearer_by(self.round.nearer, c, so, (body, up));
         let rests = |way: DVec3| c.resting_spot(eye, way, so, &self.sides);
@@ -136,6 +137,7 @@ impl Placing {
         r.way = way;
         r.moves = r.back > 0.0 || way.angle_between(goal) > 1e-3;
         (self.spot, self.turn) = (spot, turn);
+        self.vice = c.in_vice((eye, way), so.0);
         true
     }
 
@@ -160,8 +162,16 @@ const GAP: f64 = 0.02;
 const OVER: f64 = 0.1;
 
 /// The way from the eyes of `aim` to put something down along, if there is somewhere within reach
-/// there: no nearer to the feet than a hand turns it on the ground.
-pub(in super::super) fn aimed(c: &Connection, (eye, way): (DVec3, DVec3)) -> Option<DVec3> {
+/// there: no nearer to the feet than a hand turns it on the ground. Held `turn`ed so it may go in a
+/// vice there: then that is it. (Through its open mouth the ground is met.)
+pub(in super::super) fn aimed(
+    c: &Connection,
+    (eye, way): (DVec3, DVec3),
+    turn: DQuat,
+) -> Option<DVec3> {
+    if c.in_vice((eye, way), turn).is_some() {
+        return Some(way);
+    }
     let me = c.avatar()?.position;
     let up = me.normalize();
     let meets = |way| {
@@ -227,13 +237,31 @@ pub(in super::super) fn before_them(c: &Connection, (eye, way): (DVec3, DVec3)) 
     let up = me.normalize();
     let ahead = way.reject_from(up).try_normalize()?;
     let feet = me - up * creeer_sim::character::heights().0;
-    aimed(c, (eye, (feet + ahead * BEFORE - eye).normalize()))
+    let way = (feet + ahead * BEFORE - eye).normalize();
+    aimed(c, (eye, way), DQuat::IDENTITY)
 }
 
+/// Slower than this (m/s) someone who walked has come to a stand.
+const STANDS: f64 = 0.1;
+
 impl Placing {
+    /// The player walks on their own.
+    pub(crate) fn walked(&mut self) {
+        self.round.walks = true;
+    }
+
     /// It is aimed so now, if there is somewhere to put it there.
     pub(in super::super) fn aims(&mut self, (eye, way): (DVec3, DVec3), c: &Connection) {
-        if way.angle_between(self.round.looks) > STILL {
+        // (After the crosshair as they step up to it, their eyes leaning on ahead, a sheet for the
+        // bench before them went over that and was let go behind it.)
+        let looks = way.angle_between(self.round.looks) > STILL;
+        if !self.tool && !looks && !self.round.walks {
+            return;
+        }
+        let body = c.avatar().map_or(eye, |a| a.position);
+        let went = (body - std::mem::replace(&mut self.round.stood, body)).length();
+        self.round.walks &= went > STANDS * self.round.dt;
+        if looks {
             self.round.looks = way;
             // (Not where the eyes stay on its place as they step up to it.)
             if self.steps.way == DVec3::ZERO {
@@ -241,7 +269,15 @@ impl Placing {
                 self.round.steps = true;
             }
         }
-        if let Some(way) = aimed(c, (eye, way)) {
+        if let Some(way) = aimed(c, (eye, way), self.turn) {
+            if !self.tool {
+                // (From where the eyes are now it goes on from where it had come to. From its
+                // middle, a blank on its way to a vice hung back over the bench for as long as the
+                // view moved: that is 10 cm over the mouth, or laid farther in; 2026-12-26.)
+                let (was, r) = (self.aim.0, &mut self.round);
+                let on = was + r.way * (self.spot - was).length();
+                r.way = (on - eye).normalize_or(way);
+            }
             self.aim = (eye, way);
         }
     }

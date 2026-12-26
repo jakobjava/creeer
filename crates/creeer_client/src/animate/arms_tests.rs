@@ -57,6 +57,7 @@ pub(in crate::animate) fn load(
         one_hand: one,
         points: points.into(),
         ball: None,
+        sunk: None,
     }
 }
 
@@ -249,4 +250,41 @@ fn what_is_carried_is_held_as_a_person_holds_it() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What is to go down into a vice is held by what stays over the jaws, taken so or gripped lower
+/// down before. (The arm went under the front jaw and up through it; 2026-12-26.)
+#[test]
+fn no_hand_goes_down_between_the_jaws() {
+    // A blank on its edge before them, its lower half to go in.
+    let half = DVec3::new(0.16, 0.16, 0.011);
+    let mut blank = load(
+        half,
+        Vec::new(),
+        DVec3::new(0.0, 1.0, 0.5),
+        DQuat::IDENTITY,
+        true,
+    );
+    let held = |blank: &Load, animator: &Animator| {
+        let grasps = animator.states[&KEY].grasps;
+        let over: Vec<f64> = (grasps.iter().flatten())
+            .map(|g| (blank.frame * g.frame).position.y - blank.frame.position.y)
+            .collect();
+        println!("the hands {over:.3?} m over the jaws");
+        assert!(
+            !over.is_empty() && over.iter().all(|o| *o > 0.03),
+            "{over:?}"
+        );
+    };
+    let sunk = Some((DVec3::Y, 0.0));
+    let (mut animator, _) = hold(&blank, 60);
+    blank.sunk = sunk;
+    let body = Body::Standing(centre(), DQuat::IDENTITY);
+    for _ in 0..90 {
+        animator.holding(KEY, Some(&blank));
+        animator.bones(KEY, &body, DT, &Flat);
+    }
+    held(&blank, &animator);
+    let (animator, _) = hold(&blank, 60);
+    held(&blank, &animator);
 }

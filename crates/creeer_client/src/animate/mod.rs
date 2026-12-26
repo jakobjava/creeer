@@ -6,8 +6,7 @@
 //! placed by inverse kinematics on the ground found under them, the hips lowered where a foot
 //! cannot reach (Johansen 2009); the arms swing against the legs as measured (`upper.rs`). A
 //! change between standing, stepping, the air and the water is smoothed by inertialization
-//! (`pose.rs`). Fallen, the bones are the ragdoll's segments exactly; standing up blends from
-//! there. Nothing is sent: it is drawn from what the client already has.
+//! (`pose.rs`). Fallen, they are the ragdoll's segments; standing up blends from there.
 
 mod aloft;
 #[cfg(test)]
@@ -99,12 +98,12 @@ struct State {
     last: Vec<Frame64>,
     rising: Option<(Vec<Frame64>, f64)>,
     fallen: bool,
-    /// Stepping (not standing still), and stopping (the last step on, at `pace`, m/s).
+    /// Stepping, and stopping (the last step on, at `pace`, m/s).
     stepping: bool,
     stopping: bool,
-    /// Stopping: each foot has been in the air since the stop began (one landing ends it).
+    /// Stopping: each foot has been in the air since (one landing ends it); and coming to rest over
+    /// its feet where they stand (`stop::halted`).
     stop_up: [bool; 2],
-    /// Coming to rest over its feet where they stand (`stop::halted`).
     halted: bool,
     pace: f64,
     /// How the arms carry themselves: 0 walking, 1 running.
@@ -120,10 +119,10 @@ struct State {
     /// What it strikes with, swung in its hand (`wield.rs`).
     wield: wield::Wield,
     working: working::Working,
-    /// What the hands hold (G2.10, `holding.rs`), and whether they still do (let go, the arms
-    /// come back from it); how far the arms reach for it (0 to 1); each hand's hold on it, in
-    /// its frame; the fingers' holds drawn (right, left); the stoop's lean (rad) and the hips'
-    /// drop and way back (m), each with its rate; the hands' shapes at rest.
+    /// What the hands hold (G2.10, `holding.rs`), and whether they still do (let go, the arms come
+    /// back); how far the arms reach for it (0 to 1); each hand's hold on it, in its frame; the
+    /// fingers' (right, left); the stoop's lean (rad), the hips' drop and way back (m), each with
+    /// its rate; the hands' shapes at rest.
     held: Option<grasp::Load>,
     holding: bool,
     /// Where its eyes look, seen through them (`Animator::looking`).
@@ -131,8 +130,8 @@ struct State {
     reaching: f64,
     grasps: [Option<grasp::Reach>; 2],
     holds: [Hold; 2],
-    /// The holds chosen (`grasp_choose.rs`), which the hands slide to; the elbows' places; how
-    /// long it has been held and the arms have been uneasy holding it so (s); on the ground.
+    /// The holds chosen (`grasp_choose.rs`), which the hands slide to; the elbows' places; how long
+    /// it is held and the arms uneasy so (s); on the ground; what of it goes in a vice (`goes_in`).
     chosen: [Option<grasp::Reach>; 2],
     swivels: [Option<arms::Bent>; 2],
     held_for: f64,
@@ -140,6 +139,7 @@ struct State {
     turned_so: [DQuat; 2],
     uneasy: f64,
     grounded: bool,
+    sunk: Option<(DVec3, f64)>,
     stoop: [f64; 8],
     /// What its free hand holds down while the other strikes it (`steady.rs`).
     steady: steady::Steady,
@@ -244,9 +244,8 @@ impl Animator {
                         && h.centre == load.centre
                         && h.half == load.half
                         && h.ball == load.ball
-                        // A reshaped hull (a new cut) with the same box: its surface
-                        // points are new corners (a new shared Arc), so the grasp
-                        // targets must refresh too (review minor 4).
+                        && h.sunk == load.sunk
+                        // (A new cut: new corners in the same box, a new shared Arc.)
                         && std::sync::Arc::ptr_eq(&h.points, &load.points)
                 });
                 if !unchanged {
@@ -367,6 +366,7 @@ impl State {
             turned_so: [DQuat::IDENTITY; 2],
             uneasy: 0.0,
             grounded: false,
+            sunk: None,
             holds: [Hold::Relaxed; 2],
             stoop: [0.0; 8],
             steady: steady::Steady::default(),

@@ -9,10 +9,14 @@ impl Session {
     /// solid: (entity, revision after the cut, encoded `SolidCut`).
     pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut: Vec<u8>) {
         if self.has(id) {
-            self.queue(&ServerMessage::SolidCut {
-                entity: id,
-                revision,
-                cut,
+            self.outbox.push_back(Queued {
+                bytes: to_bytes(&ServerMessage::SolidCut {
+                    entity: id,
+                    revision,
+                    cut,
+                }),
+                spawns: None,
+                changes: Some(id),
             });
         }
     }
@@ -24,8 +28,12 @@ impl Session {
             self.outbox.push_back(Queued {
                 bytes: to_bytes(&ServerMessage::Marks(marks.clone())),
                 spawns: None,
-                marks: Some(root),
+                changes: Some(root),
             });
         }
     }
 }
+
+#[cfg(test)]
+#[path = "session_solids_tests.rs"]
+mod tests;

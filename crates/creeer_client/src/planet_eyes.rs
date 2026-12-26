@@ -28,6 +28,8 @@ pub struct Eyes {
     /// the player moving nothing but the wheel (ADR-0144).
     pub goes: bool,
     pub stays: bool,
+    /// They stay as they are until the head is back up from what it bends to now.
+    bent: bool,
     /// For how long the head has been still by now, nothing there to stay on (s).
     quiet: f64,
     /// Where they were off the standing eyes as it began to be aimed, while it is.
@@ -55,6 +57,9 @@ const STOOPS: f64 = 1.35;
 /// Drawn-head offsets past this (m) are corrupted-pose glitches (e.g. a 280,000 km jump), not a
 /// real stoop, and are ignored back toward the standing eyes.
 const MAX_GLITCH_OFF: f64 = 3.0;
+
+/// No farther under where the eyes stayed than this (m) the head is back up.
+const BACK: f64 = 0.05;
 
 /// How steeply the eyes look down at what is taken at most (rad: 80 degrees), and how near to it
 /// the body still turns to it as it steps (m, level).
@@ -103,7 +108,9 @@ impl crate::planet_view::PlanetView {
         let aimed = self.holding.aims_at();
         let goes = self.holding.steps_to_lay();
         self.eyes.goes = goes.is_some();
-        self.eyes.stays = self.holding.hovers();
+        let sinks = self.holding.sinks_in();
+        self.eyes.bent |= sinks;
+        self.eyes.stays = sinks || self.holding.hovers();
         // (Let go of already, they go to its place as to what they take.)
         let taken = taken.or(goes.filter(|_| aimed.is_none()));
         self.eyes.steps |= taken.is_some();
@@ -136,8 +143,13 @@ impl Eyes {
 
     /// Whether something is being aimed to be put down now: it is from where they are as it begins.
     /// (From where they were a quarter of a second on, the head bent low after a board by then, it
-    /// was aimed through between the bench's boards, and pressed the hook off it; 2026-12-25.)
+    /// was aimed through between the bench's boards, and pressed the hook off it; 2026-12-25.
+    /// And from there each time: put down soon after a sheet laid before the bench, a blank was
+    /// aimed from where the eyes had been then, half a metre short of the vice; 2026-12-26.)
     pub fn aiming(&mut self, now: bool) {
+        if now && self.from.is_none() {
+            self.leant = None;
+        }
         self.from = now.then(|| self.from.unwrap_or(self.off));
     }
 
@@ -155,7 +167,12 @@ impl Eyes {
     ) {
         let (standing, was) = (camera.position, self.off);
         let stood = std::mem::replace(&mut self.stood, standing);
-        let follows = if self.stays { 0.0 } else { dt };
+        // (Setting a piece in a vice the head goes a forearm lower than the piece's top: the view
+        // dived to a hand's breadth over the bench and up again, the vice out of it; 2026-12-26.)
+        let up = camera.frame * DVec3::Y;
+        let back = (leaning(standing, drawn) - self.off).dot(up) > -BACK;
+        self.bent &= self.stays || !(back || thing.is_some());
+        let follows = if self.stays || self.bent { 0.0 } else { dt };
         camera.position = self.follow(standing, drawn, follows);
         if thing.is_some() {
             self.watched = thing;

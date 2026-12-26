@@ -64,7 +64,11 @@ impl At {
             return;
         }
         self.meant = 0.0;
-        let Some((body, deep)) = under else { return };
+        // (A piece sawn off an edge is under the blade still as it falls.)
+        let stays = |(id, _): &(EntityId, f64)| !self.stands || *id == self.lie.body;
+        let Some((body, deep)) = under.filter(stays) else {
+            return;
+        };
         self.lie.rests_on(body);
         if deep.abs() < STEP {
             // (Drawn, it goes there from where it is.)

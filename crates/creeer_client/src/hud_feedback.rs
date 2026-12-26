@@ -4,7 +4,7 @@
 //! why something was refused, or what came of it. Nothing the player does is silent. No fill
 //! or percentage totals the work (LAWS.md law 8, ADR-0053): the hands' own work is seen.
 
-use creeer_ui::egui::{self, pos2};
+use creeer_ui::egui;
 use creeer_ui::paint::{self, Row};
 use creeer_ui::theme::{TEXT, WARN};
 use std::time::Instant;
@@ -136,14 +136,30 @@ pub(crate) fn answer(
     (shown > 0.0).then(|| (plain(text), refusal, shown))
 }
 
+/// How far over the screen's lower edge it is told to hands at work, over the hints: the work
+/// itself lies in the middle (points).
+const OVER_HINTS: f32 = 92.0;
+
+/// Draws why what hands at work do is refused, if that is what was told last.
+pub(crate) fn refusal(ctx: &egui::Context, c: &creeer_server::Connection) {
+    if answer(c.refused.as_ref(), c.noted.as_ref()).is_some_and(|(_, refusal, _)| refusal) {
+        let at = ctx.content_rect().center_bottom() - egui::vec2(0.0, OVER_HINTS);
+        draw_at(ctx, c, &[], at);
+    }
+}
+
 /// Draws the doing at work and the answer; a note of what failed that is told at the top
 /// already (`failed`, a creative server's) not again (G2.11 Q: it was told three times).
 pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String]) {
+    let at = ctx.content_rect().center() - egui::vec2(0.0, LIFT);
+    draw_at(ctx, c, failed, at);
+}
+
+fn draw_at(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String], at: egui::Pos2) {
     let mut painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("feedback"),
     ));
-    let centre = ctx.content_rect().center();
     let working = (c.noted.as_ref())
         .and_then(|(note, when)| work(note, when.elapsed().as_secs_f32()))
         .filter(|_| {
@@ -164,7 +180,7 @@ pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &
             colour: if refusal { WARN } else { TEXT },
             size: 16.0,
         };
-        paint::strip(&painter, pos2(centre.x, centre.y - LIFT), &[row]);
+        paint::strip(&painter, at, &[row]);
         ctx.request_repaint();
     }
 }

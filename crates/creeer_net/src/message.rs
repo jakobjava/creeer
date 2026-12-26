@@ -165,7 +165,7 @@ mod inventory;
 mod laid;
 mod marks;
 mod stroke;
-pub use laid::{ItemLook, Laid, Part, SwingParams};
+pub use laid::{ItemLook, Jaws, Laid, Part, SwingParams};
 pub use marks::Marks;
 pub use stroke::{DrawnEdge, Stroke};
 mod mech;

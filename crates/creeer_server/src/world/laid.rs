@@ -109,6 +109,7 @@ impl ServerWorld {
                     && !hollow
                     && still
                     && !self.in_hands(**id)
+                    && !self.is_vice(**id)
                     && !self.aimed_at(**id)
                     && !self.bind_involves(**id)
                     && !self.chamber_matter(**id)
@@ -189,6 +190,7 @@ impl ServerWorld {
                 )
             }),
             edge: None,
+            jaws: self.jaws_of(id),
         };
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.

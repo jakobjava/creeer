@@ -182,12 +182,12 @@ pub(crate) fn solid_meshes(
                         weight: (0.5 * cross.length()).max(1e-9),
                     });
                 }
-                FaceSurface::CutWood | FaceSurface::Split => push_flat(
-                    &mut cut,
-                    face.ring.iter().map(|&vi| at(cell.vertices[vi])),
-                    facing(face.normal),
-                    cut_vertex.as_ref(),
-                ),
+                FaceSurface::CutWood | FaceSurface::Split => {
+                    let ring = face.ring.iter().map(|&vi| at(cell.vertices[vi]));
+                    push_flat(&mut cut, ring, facing(face.normal), cut_vertex.as_ref());
+                    let open = crate::solid_slots::open(solid, cell, face);
+                    crate::solid_slots::shade(&mut cut.vertices, &open);
+                }
                 FaceSurface::Natural | FaceSurface::Flaked => push_flat(
                     &mut natural,
                     face.ring.iter().map(|&vi| at(cell.vertices[vi])),

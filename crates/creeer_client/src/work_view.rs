@@ -31,8 +31,12 @@ mod point;
 use point::Point;
 #[path = "work_palm.rs"]
 mod palm;
+#[path = "work_seen.rs"]
+mod seen;
 #[path = "work_stance.rs"]
 mod stance;
+#[path = "work_standing.rs"]
+mod standing;
 #[cfg(test)]
 pub(crate) use palm::{EYES_PALM, rubbing};
 #[cfg(test)]
@@ -129,8 +133,14 @@ struct At {
     steadied: Option<DVec3>,
     /// Where the eyes look.
     watched: DVec3,
+    /// How far round a standing piece's blade they are (rad).
+    round: f64,
     /// How far the blade is held off the wood (m).
     over: f64,
+    /// How far its wood has gone down since it was laid on it (m).
+    fell: f64,
+    /// Whether it is a saw at a piece that stands on its edge.
+    stands: bool,
     /// Stepping to where it is worked from: how long yet (s), and where the work was then.
     stepping: f64,
     stood_to: DVec3,
@@ -192,69 +202,6 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
         leans: None,
         rests: None,
         flat: None,
-    }
-}
-
-impl At {
-    /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
-    fn close(&self) -> bool {
-        self.push.is_some() || self.point.is_some()
-    }
-
-    /// Where the blade is: on its kerf's floor, or held over the wood.
-    fn touches(&self) -> DVec3 {
-        self.lie.on + self.lie.into * (self.sunk - self.over)
-    }
-
-    fn right(&self) -> DVec3 {
-        self.facing.cross(-self.lie.into)
-    }
-
-    /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
-    /// a little higher than they are, over the wood.
-    fn arm(&self, grip: DVec3) -> DVec3 {
-        grip - (self.eyes() + self.right() * ASIDE)
-    }
-
-    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
-    /// mouse goes, so that a line drawn away from the player runs up the picture.
-    fn looks_at(&self) -> DVec3 {
-        let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
-        self.watched - self.right() * past
-    }
-
-    /// Where the eyes lean in to.
-    fn eyes(&self) -> DVec3 {
-        // (Never below the work: before an upright face, over it.)
-        let up = self.centre.normalize();
-        let rise = self.facing.dot(up).max(0.0);
-        let back = self.facing * (1.0 - rise) - up * rise;
-        let from = match (&self.push, &self.point) {
-            _ if self.blade.palm => palm::EYES_PALM,
-            (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
-            (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
-            _ => EYES,
-        };
-        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
-    }
-
-    /// The tool where the blade is: its frame's turn and its grip's place.
-    fn tool(&self) -> (DQuat, DVec3) {
-        let e = &self.blade.edge;
-        if self.point.is_some() {
-            let turn = point::point_turn(e.along, self.lie.into, self.facing);
-            return (turn, self.touches() - turn * (e.at - self.blade.grip));
-        }
-        let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
-        let faces = (self.push).map_or(self.lie.into, |p| p.faces(&self.lie));
-        let taken = self.push.map_or(0.0, |p| p.taken);
-        let round = DMat3::from_quat(DQuat::from_axis_angle(self.lie.into, taken));
-        let turn = round * across(self.lie.along, faces) * across(e.along, e.out).transpose();
-        let off = e.at + e.along * self.place - self.blade.grip;
-        (
-            DQuat::from_mat3(&turn).normalize(),
-            self.touches() - turn * off,
-        )
     }
 }
 
@@ -323,6 +270,9 @@ impl WorkView {
         let free = !self.cutting();
         // (A point is the same all round.)
         if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.point.is_none()) {
+            if at.stands {
+                return at.leans(notches);
+            }
             let notch = if at.push.is_some() {
                 push::NOTCH_PUSHED
             } else {
@@ -353,7 +303,9 @@ impl WorkView {
             at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
             return;
         }
-        let by = (at.right() * x - at.facing * y) * LAYING;
+        // (Along a standing piece's edge only: across it there is nowhere to go.)
+        let away = if at.stands { 0.0 } else { y };
+        let by = (at.right() * x - at.facing * away) * LAYING;
         at.lays(by, c);
     }
 
@@ -393,7 +345,7 @@ impl WorkView {
                 flat.then_some((p, n, (at.facing * 0.8 - right * 0.6).normalize()))
             });
         Some(Work {
-            rests,
+            rests: if at.stands { at.holds_edge(c) } else { rests },
             ..gripped(grip, turn, at.blade.radius)
         })
     }

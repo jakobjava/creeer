@@ -4,7 +4,8 @@
 //! would see and feel is looked at before anyone is asked to play it (2026-12-23).
 //!
 //! One step a line: `wait 0.5`; `mouse 120 -40 0.3` (pixels, over seconds); `face 0.1 0.9 0`
-//! (the mouse turns the view to that point of the bench: east, up, north); `down Use`, `up Use`,
+//! (the mouse turns the view to that point of the bench: east, up, north); `walk 0.3 -0.9 2` (by the
+//! walking keys, to stand there: east, north, within so long); `down Use`, `up Use`,
 //! `tap Take` (actions by their names in the settings file); `wheel -2`; `shot name`;
 //! `film name 2 6` (for seconds, every so many frames); `tell` (what the game says now);
 //! `click 400 300` (on a window that is open, where a picture shows the place).
@@ -25,6 +26,7 @@ enum Step {
     Wait(f64),
     Mouse(f64, f64, f64),
     Face(DVec3, f64),
+    Walk(DVec3, f64),
     Key(Input, bool),
     Wheel(f64),
     Shot(String),
@@ -75,6 +77,10 @@ fn parse(line: &str) -> Result<Option<Vec<Step>>, String> {
         "face" => vec![Step::Face(
             DVec3::new(number(0)?, number(1)?, number(2)?),
             number(3).unwrap_or(0.8),
+        )],
+        "walk" => vec![Step::Walk(
+            DVec3::new(number(0)?, 0.0, number(1)?),
+            number(2)?,
         )],
         "down" => vec![Step::Key(key()?, true)],
         "up" => vec![Step::Key(key()?, false)],
@@ -190,7 +196,7 @@ impl Running {
                 return;
             };
             let lasts = match step {
-                Step::Wait(s) | Step::Mouse(_, _, s) | Step::Face(_, s) => s,
+                Step::Wait(s) | Step::Mouse(_, _, s) | Step::Face(_, s) | Step::Walk(_, s) => s,
                 _ => 0.0,
             };
             match step {
@@ -215,6 +221,7 @@ impl Running {
                     let share = (dt / (s - script.into).max(dt)).min(1.0) * FACING;
                     self.mouse_moved((-(y1 - y0) * share, -(p1 - p0) * share));
                 }
+                Step::Walk(to, s) => self.walk_to(script, to, script.into + dt >= s),
                 Step::Key(input, pressed) => self.input(input, pressed),
                 Step::Wheel(notches) => self.wheel(notches),
                 Step::Shot(name) => script.want(&name),
@@ -240,6 +247,37 @@ impl Running {
             script.steps.pop_front();
             if lasts > 0.0 || !script.wanted.is_empty() {
                 return;
+            }
+        }
+    }
+
+    /// The walking keys held that lead `to` a place by the bench, tapped as one steps up to it;
+    /// `over`, none are.
+    fn walk_to(&mut self, script: &Script, to: DVec3, over: bool) {
+        let stands = (self.planet.as_ref())
+            .and_then(|p| Some(p.session.connection.avatar()?.position))
+            .zip(script.site.as_ref());
+        let Some((stands, site)) = stands else {
+            return;
+        };
+        let up = site.up();
+        let off = (site.at(to.x, 0.0, to.z) - stands).reject_from(up);
+        let ahead = self.camera.forward().reject_from(up).normalize();
+        let aside = ahead.cross(up);
+        // (A few frames of every ten near it: that is a short step.)
+        let short = script.into % (1.0 / 3.0) < 0.07;
+        for (way, key) in [
+            (ahead, "forward"),
+            (-ahead, "back"),
+            (aside, "right"),
+            (-aside, "left"),
+        ] {
+            let left = off.dot(way);
+            let held = !over && (left > 0.4 || left > 0.03 && short);
+            if let Some(input) =
+                (TABLE.iter().find(|e| e.id == key)).and_then(|e| e.default.first())
+            {
+                self.input(*input, held);
             }
         }
     }
@@ -283,11 +321,13 @@ impl Running {
             c.refused.as_ref().map(|r| &r.0),
             c.noted.as_ref().map(|n| &n.0),
         );
+        let ground = script.site.as_ref().map_or(DVec3::ZERO, |s| s.ground);
         for (id, solid) in &c.solids {
             if let Some(pose) = c.poses().get(id) {
                 println!(
-                    "  solid {id:?} at {:.4}: {:.4} kg, {} cells, revision {}",
+                    "  solid {id:?} at {:.4}, along {:.3}: {:.4} kg, {} cells, revision {}",
                     place(pose.position),
+                    place(ground + pose.orientation * DVec3::X),
                     solid.mass(),
                     solid.cells().len(),
                     solid.revision

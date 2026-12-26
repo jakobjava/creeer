@@ -52,6 +52,7 @@ fn stone(id: u32, half: DVec3, at: DVec3) -> Load {
         one_hand: true,
         points: std::sync::Arc::default(),
         ball: ((half.x - half.y).abs() < 1e-9).then_some(half.x),
+        sunk: None,
     }
 }
 

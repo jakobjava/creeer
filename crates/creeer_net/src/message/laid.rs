@@ -146,6 +146,39 @@ pub struct ItemLook {
     pub drag_engages: bool,
     /// Its blade, if it has one that is drawn along what it cuts (a saw's).
     pub edge: Option<super::DrawnEdge>,
+    /// The jaws it closes, if it is a vice's (ADR-0149).
+    pub jaws: Option<Jaws>,
+}
+
+/// A vice's jaw: half its length (x), height (y) and thickness (z, away from the bench's edge),
+/// how far from the edge it stands open, how far to either side of its middle there is room between
+/// its screws, and how deep there is over them (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jaws {
+    pub half: DVec3,
+    pub opens: f64,
+    pub between: f64,
+    pub over: f64,
+}
+
+impl Encode for Jaws {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.half);
+        w.f64(self.opens);
+        w.f64(self.between);
+        w.f64(self.over);
+    }
+}
+
+impl Decode for Jaws {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            half: r.get()?,
+            opens: r.finite()?,
+            between: r.finite()?,
+            over: r.finite()?,
+        })
+    }
 }
 
 impl Encode for ItemLook {
@@ -158,6 +191,7 @@ impl Encode for ItemLook {
         w.put(&self.swing);
         w.put(&self.drag_engages);
         w.put(&self.edge);
+        w.put(&self.jaws);
     }
 }
 
@@ -173,6 +207,7 @@ impl Decode for ItemLook {
             swing: r.get()?,
             drag_engages: r.get()?,
             edge: r.get()?,
+            jaws: r.get()?,
         })
     }
 }

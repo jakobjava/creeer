@@ -89,7 +89,7 @@ fn turn_blade_tag_31_is_refused_at_protocol_63() {
     // was the blade-turn toggle; the mode is deleted (the edge follows
     // the held tool's pose), so its bytes are refused as an unknown
     // command at the new protocol.
-    assert_eq!(crate::PROTOCOL_VERSION, 74);
+    assert_eq!(crate::PROTOCOL_VERSION, 75);
     let mut r = creeer_math::codec::Reader::new(&[31, 1]);
     assert!(<Command as creeer_math::codec::Decode>::decode(&mut r).is_err());
 }
@@ -100,7 +100,7 @@ fn strip_bind_tags_20_21_23_are_refused_at_protocol_63() {
     // head) named outcomes, not contacts, and are deleted: peeling is a
     // graze Strike on the piece, binding enters the timed joining queue by
     // a Fasten contact. Their old bytes decode-error as unknown commands.
-    assert_eq!(crate::PROTOCOL_VERSION, 74);
+    assert_eq!(crate::PROTOCOL_VERSION, 75);
     for tag in [20u8, 21, 23] {
         let mut bytes = vec![tag];
         bytes.extend_from_slice(&[0u8; 32]);

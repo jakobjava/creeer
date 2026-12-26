@@ -91,6 +91,8 @@ pub struct People {
     pub looking: Option<DVec3>,
     /// Where their eyes stay, however the body leans under them (ADR-0144).
     pub stays: Option<DVec3>,
+    /// What of the thing in their hands goes down into a vice (`Load::sunk`).
+    pub sunk: Option<(DVec3, f64)>,
     /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_eyes::Eyes`).
     eye: Option<DVec3>,
     /// The own body's bones and how its hands hold, as last drawn (`people_measure.rs`).
@@ -166,6 +168,7 @@ impl People {
             own: None,
             first_person: None,
             stays: None,
+            sunk: None,
             looking: None,
             working: None,
             eye: None,
@@ -230,7 +233,11 @@ impl People {
             self.animator
                 .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
             self.animator.aims(p.key, p.swing_aim);
-            self.animator.holding(p.key, p.holding.as_ref());
+            let mut held = p.holding.clone();
+            if let Some(load) = held.as_mut().filter(|_| self.own == Some(p.key)) {
+                load.sunk = self.sunk;
+            }
+            self.animator.holding(p.key, held.as_ref());
             self.animator.steadying(p.key, p.steadying.as_ref());
             let seen_from = self.first_person == Some(p.key);
             // One's own body faces where the eyes look (head/trunk lead, pelvis follows).

@@ -636,6 +636,10 @@ diameter range. Until then hazel stays out of the pack.
 |---|---|
 | **Saw, knife and scribe** work this way; an awl, dividers and an auger do not yet | They prick, step and turn: each needs its own motion of the hand (ADR-0134). |
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
+| **What stands in a vice is held absolutely** | It cannot slip or be torn out, and neither its weight nor the saw's push reaches the bench (ADR-0149). A grip limited by friction creeps under the solver's tolerance today; first a joint that carries its load to its host without keeping it awake. |
+| **A vice cannot be made in play, nor is it saved** | It is put on the staged bench (ADR-0149). Its parts are ordinary bodies: a recipe and a row in the save. |
+| **A loose wedge that is sawn on goes to dust where it lies** | A blade pushes what is loose only from the side (ADR-0149): the pull along its teeth should drag it as well. |
+| **Taken out of a vice and put back, a piece is some degrees off** how it was | The hands carry it as they turn (ADR-0149). Two pencil marks on piece and jaw would be the thing in the world to go by. |
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
 | **The sleeve tears open at the shoulder** where the arm goes far across | The jacket's cloth is not carried over the shoulder that far (ADR-0144): seen as an orange patch. |
 | **What is let go of close before them lies partly inside their body** | It passes through them until they are apart (ADR-0147). A body with arms and a chest of its own shape would have no such place. |

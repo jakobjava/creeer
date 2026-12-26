@@ -1,0 +1,101 @@
+//! A kerf gone on with a hair beside itself (a hand's strokes): what is not sawn stays whole.
+
+use super::*;
+use creeer_math::det;
+use creeer_math::glam::DVec3;
+
+/// A 0.32 m square of 22 mm spruce, its grain along x, and a saw's bite across its edge at `x`,
+/// leant `leant` (rad), from `from` deep to `to` deep.
+fn bite(x: f64, leant: f64, (from, to): (f64, f64)) -> SolidCut {
+    let (s, c) = det::sin_cos(leant);
+    let (into, normal) = (DVec3::new(s, 0.0, -c), DVec3::new(c, 0.0, s));
+    let half = 0.5 * (to - from + 2e-3);
+    let top = DVec3::new(x, 0.0, 0.16) + into * from;
+    SolidCut::Kerf {
+        point: top,
+        normal,
+        kerf: 0.002,
+        extent: PlaneExtent {
+            center: top + into * (half - 2e-3),
+            along: into,
+            half_along: half,
+            across: DVec3::Y,
+            half_across: 0.013,
+        },
+        surface: FaceSurface::CutWood,
+    }
+}
+
+/// Every new stroke lay some hundredths of a millimetre beside the last: the strip between was
+/// dropped as dust as long as the piece is, not as deep as the saw had gone, and the piece came
+/// apart under the saw with 18 cm of it still to cut (2026-12-26).
+#[test]
+fn a_kerf_gone_on_with_beside_itself_parts_nothing_under_it() {
+    for (leant, aside) in [
+        (0.0, 5e-5),
+        (0.0, -5e-5),
+        (0.3, 3e-5),
+        (-0.3, 1e-4),
+        (0.5, 2e-6),
+    ] {
+        let block = SolidBase::Box {
+            half: DVec3::new(0.16, 0.011, 0.16),
+            surface: FaceSurface::CutWood,
+        };
+        let mut s = SolidBody::from_base(block, "spruce_c24", 430.0, Some(DVec3::X));
+        let whole = s.volume();
+        let mut deep = 0.0;
+        for k in 0..60 {
+            let x = aside * f64::from([0, 1, 0, 2, -1, 1][k % 6]);
+            s.apply(bite(x, leant, (deep, deep + 0.002)));
+            deep += 0.002;
+            let parts = s.components_with_law(None).len();
+            assert_eq!(
+                parts, 1,
+                "leant {leant}, {aside} m beside: apart at {deep:.3} m"
+            );
+        }
+        let gone = whole - s.volume();
+        let sawn = deep * 0.022 * 0.002;
+        assert!(
+            (gone / sawn - 1.0).abs() < 0.15,
+            "took {gone:.2e} m3, sawed {sawn:.2e}"
+        );
+        assert!(s.cells().len() <= 12, "{} cells", s.cells().len());
+    }
+}
+
+/// Farther beside, and turned a little, it cuts a wider kerf, and still parts nothing under it.
+#[test]
+fn a_kerf_that_wanders_parts_nothing_under_it() {
+    for (leant, aside) in [(0.0, 3.5e-4), (0.3, 6e-4), (-0.5, 9e-4)] {
+        let block = SolidBase::Box {
+            half: DVec3::new(0.16, 0.011, 0.16),
+            surface: FaceSurface::CutWood,
+        };
+        let mut s = SolidBody::from_base(block, "spruce_c24", 430.0, Some(DVec3::X));
+        let mut deep = 0.0;
+        for k in 0..60 {
+            let j = f64::from([0, 1, 0, 2, -1, 1][k % 6]);
+            s.apply(bite(aside * j, leant + 2e-3 * j, (deep, deep + 0.002)));
+            deep += 0.002;
+            let parts = s.components_with_law(None).len();
+            assert_eq!(
+                parts, 1,
+                "leant {leant}, {aside} m beside: apart at {deep:.3} m"
+            );
+        }
+        println!("leant {leant}: {} cells", s.cells().len());
+    }
+}
+
+/// Whoever is told of it saws the same: the cut comes over whole.
+#[test]
+fn a_kerf_gone_on_with_comes_over_whole() {
+    let cut = bite(0.02, 0.3, (0.01, 0.012));
+    let mut w = creeer_math::codec::Writer::new();
+    w.put(&cut);
+    let bytes = w.finish();
+    let mut r = creeer_math::codec::Reader::new(&bytes);
+    assert_eq!(r.get::<SolidCut>().expect("read"), cut);
+}

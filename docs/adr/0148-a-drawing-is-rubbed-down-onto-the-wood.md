@@ -1,6 +1,6 @@
 # ADR-0148: A drawing is rubbed down onto the wood
 
-- **Status:** Built, 2026-12-26. Not yet played by the user.
+- **Status:** Built, 2026-12-26. Approved by the user the same day ("great job, works perfectly").
 - **Context:** the user, 2026-12-25: "havent you forgotten to integrate the pen and paper system to build things like cogs?" The pad (ADR-0044), the paper sheet and pricking through it (ADR-0105) were there, but did not make a way one could go. This is the first part of it: from the pad to the lines on the wood. Cutting out comes next.
 
 ## What was wrong

@@ -40,7 +40,7 @@ impl PlanetView {
         if self.holding.takes_click() {
             return true;
         }
-        let Some((blade, lie)) = self.would_lay(camera) else {
+        let Some((blade, lie, stands)) = self.would_lay(camera) else {
             // (A point taps what it draws no line on, a blade is not swung.)
             return blade_in_hand(&self.session.connection).is_some_and(|b| !b.is_point());
         };
@@ -65,7 +65,10 @@ impl PlanetView {
             kerf: Kerf::default(),
             steadied: None,
             watched: lie.on,
+            round: standing::ROUND,
             over: 2.0 * OVER,
+            fell: 0.0,
+            stands,
             stepping: STEPPING,
             stood_to: lie.on,
             stance: None,
@@ -87,14 +90,17 @@ impl PlanetView {
     }
 
     /// Where the blade in hand (or the hand, over a drawing) would be laid where the crosshair is.
-    fn would_lay(&self, camera: &Camera) -> Option<(Blade, Lie)> {
+    fn would_lay(&self, camera: &Camera) -> Option<(Blade, Lie, bool)> {
         let c = &self.session.connection;
         let target = self.aimed_now(camera).filter(|t| t.in_reach)?;
         let blade = blade_in_hand(c).or_else(|| palm::over(c, target.aimed.body?))?;
         let look = (camera.forward(), c.avatar()?.position.normalize());
         let (body, on) = (target.aimed.body?, target.aimed.point);
         let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
-        Some((blade, lie))
+        let over = (!blade.edge.pushed && !blade.is_point())
+            .then(|| standing::over(c, &lie, look))
+            .flatten();
+        Some((blade, over.unwrap_or(lie), over.is_some()))
     }
 
     /// A frame of the work: the blade drawn as the hand draws it, its strokes told.
@@ -132,10 +138,16 @@ impl PlanetView {
                 work.leaving = true;
                 at.held = false;
             }
-            at.lie.follow(c);
+            if at.falls(c) {
+                work.leaving = true;
+                at.held = false;
+            }
             // The wood under the whole blade: it rests on the highest of it.
             let under = at.lie.under(c, at.blade.edge.length);
             at.deep = under.map(|(_, d)| d.max(0.0));
+            if at.stands {
+                at.stays_with(c);
+            }
             let saw = !at.close();
             if saw && !at.held {
                 at.settles(under, c);
@@ -186,6 +198,7 @@ impl PlanetView {
             let gone = at.lie.on - at.watched;
             let on = gone - gone.clamp_length_max(still);
             at.watched += on * (LOOKS_ALONG * dt).min(1.0);
+            at.round += (at.clears() - at.round) * (LOOKS_ALONG * dt).min(1.0);
             // (With a short tool, or from afar, they step up to it first, then lean over it.)
             let far = at.first
                 && work.leant <= 0.0
@@ -255,7 +268,7 @@ impl PlanetView {
             Some(_) if self.work.cutting() && !kerf => return,
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
             None if self.walking => {
-                (self.would_lay(camera).filter(|(b, _)| !b.palm)).map(|(b, l)| {
+                (self.would_lay(camera).filter(|(b, ..)| !b.palm)).map(|(b, l, _)| {
                     let centre = c.avatar().map_or(l.on, |a| a.position);
                     edge(&l, &b, held(&b, &l, camera, centre).1)
                 })
@@ -276,14 +289,30 @@ impl PlanetView {
 fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
     let away = || facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
     if !blade.edge.pushed {
-        return (if blade.palm { away() } else { lie.along }, None);
+        let facing = if blade.palm { away() } else { lie.along };
+        return (facing, None);
     }
     let facing = away();
     let push = Push::new(lie, facing.cross(-lie.into));
     (facing, Some(push))
 }
 
+/// Work that has gone down so far under the blade falls (m).
+const FALLS: f64 = 0.06;
+
 impl At {
+    /// The blade goes with its wood; whether that falls, and they straighten up. (The eyes went
+    /// down with half a blank to between their own feet.)
+    fn falls(&mut self, c: &Connection) -> bool {
+        if self.fell < FALLS {
+            let before = self.lie.on;
+            self.lie.follow(c);
+            let down = (before - self.lie.on).dot(self.centre.normalize());
+            self.fell = (self.fell + down).max(0.0);
+        }
+        self.fell >= FALLS
+    }
+
     /// Whether the feet still step to the work; and again when it has gone along the wood.
     pub(super) fn steps(&mut self, dt: f64, c: &Connection) {
         self.stepping = (self.stepping - dt).max(0.0);

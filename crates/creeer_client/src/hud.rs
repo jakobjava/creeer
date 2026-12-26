@@ -91,6 +91,7 @@ pub(crate) fn draw(
     }
     if screen.menu.is_none() && planet.work.is_active() {
         work_hints(ctx, planet, game);
+        crate::hud_feedback::refusal(ctx, &planet.session.connection);
     } else if screen.menu.is_none() && !planet.draft.pad.open {
         // (Not over the drawing pad: the paper is all there is to see.)
         let target = planet.aimed_now(camera);

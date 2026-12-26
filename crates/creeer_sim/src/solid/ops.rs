@@ -76,6 +76,18 @@ impl SolidBody {
                 };
                 subtract_convex(cells, &planes, aabb, *surface, subtract_k)
             }
+            SolidCut::Kerf {
+                point,
+                normal,
+                kerf,
+                extent,
+                surface,
+            } => {
+                let Some((planes, aabb)) = plane_slab(*point, *normal, *kerf, Some(*extent)) else {
+                    return CutResult::default();
+                };
+                subtract_convex(cells, &planes, aabb, *surface, super::subtract::slab)
+            }
             SolidCut::Peel {
                 point,
                 radius,

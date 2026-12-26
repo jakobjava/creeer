@@ -278,3 +278,73 @@ fn deep_stoop_past_one_metre_never_snaps_back_to_standing() {
         (last - standing).length()
     );
 }
+
+#[test]
+fn what_is_put_down_next_is_aimed_from_where_the_eyes_are_now() {
+    // A sheet laid on the ground, the head leant out over it; then, not yet quiet, the next thing.
+    let mut eyes = Eyes::default();
+    let mut camera = Camera::new(DVec3::new(0.0, 1.65, 0.0));
+    camera.pitch = -1.0;
+    let goes =
+        |camera: &mut Camera, eyes: &mut Eyes, aimed: Option<DVec3>, drawn: DVec3, frames: u32| {
+            for _ in 0..frames {
+                camera.position = DVec3::new(0.0, 1.65, 0.0);
+                eyes.aiming(aimed.is_some());
+                eyes.leans |= aimed.is_some();
+                let drawn = Some(camera.position + drawn);
+                eyes.watch(camera, aimed, drawn, 1.0 / 144.0);
+            }
+        };
+    let sheet = DVec3::new(0.0, 0.0, -1.0);
+    goes(
+        &mut camera,
+        &mut eyes,
+        Some(sheet),
+        DVec3::new(0.0, -0.3, -0.4),
+        200,
+    );
+    // (Its head goes on to something else at once.)
+    goes(
+        &mut camera,
+        &mut eyes,
+        None,
+        DVec3::new(0.0, -0.1, -0.5),
+        60,
+    );
+    eyes.aiming(true);
+    let (eye, way) = eyes.aims(&camera).expect("it is aimed");
+    let off = (eye - camera.position).length();
+    assert!(off < 1e-6, "aimed from {off:.2} m beside the eyes");
+    assert!(way.angle_between(camera.forward()) < 1e-6);
+}
+
+/// A piece let go of at a vice goes in between the jaws and the head goes down after it: the view
+/// stays, till the head is back up as high, by whatever way, and then goes with it again.
+#[test]
+fn the_view_stays_while_the_head_goes_down_after_what_sinks_in() {
+    let standing = DVec3::new(0.0, 1.65, 0.0);
+    let mut eyes = Eyes::default();
+    let mut camera = Camera::new(standing);
+    let over = standing + DVec3::new(0.0, -0.15, -0.2);
+    let mut stood = DVec3::ZERO;
+    for k in 0..700 {
+        let sinks = (300..360).contains(&k);
+        eyes.bent |= sinks;
+        eyes.stays = sinks;
+        // Leant over it; down for a second; up again farther back than they were.
+        let head = match k {
+            0..300 => over,
+            300..450 => over - DVec3::Y * 0.5,
+            _ => standing,
+        };
+        camera.position = standing;
+        eyes.watch(&mut camera, None, Some(head), 1.0 / 144.0);
+        if k == 299 {
+            stood = camera.position;
+        } else if (300..450).contains(&k) {
+            let off = (camera.position - stood).length();
+            assert!(off < 1e-9, "went {off} m in frame {k}");
+        }
+    }
+    assert!((camera.position - standing).length() < 0.01, "stuck");
+}

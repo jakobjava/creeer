@@ -67,6 +67,8 @@ pub struct Seen {
     pub tool: bool,
     /// If it is being put down: whether it is aimed yet, G held.
     pub placing: Option<bool>,
+    /// And at a vice that has something in its way there.
+    pub vice_taken: bool,
     /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
     /// is on is wood to lay it on.
     pub blade: bool,
@@ -129,7 +131,11 @@ pub fn prompts(seen: &Seen) -> Prompts {
     }
     if let Some(aiming) = seen.placing {
         // (Nothing else is told of what it is put on: it is not worked on now.)
-        if aiming {
+        if aiming && seen.vice_taken {
+            out.state.push("something is in the way there".to_owned());
+            out.hands
+                .push(prompt(Action::Take, "Let go: keep it in hand"));
+        } else if aiming {
             out.hands.push(prompt(Action::Take, "Let go: put it down"));
             out.hands.push(prompt(Action::Slide, "Turn it round"));
         }

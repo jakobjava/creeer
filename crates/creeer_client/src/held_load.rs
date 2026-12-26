@@ -31,6 +31,7 @@ pub fn load(
         one_hand: carried.one_hand,
         points,
         ball,
+        sunk: None,
     })
 }
 
@@ -310,6 +311,7 @@ fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
         one_hand: !creeer_sim::carry::two_hands(thing.half.length(), thing.mass),
         points: std::sync::Arc::default(),
         ball: None,
+        sunk: None,
     })
 }
 

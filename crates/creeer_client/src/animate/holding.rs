@@ -268,9 +268,9 @@ impl State {
         (self.held_for, self.uneasy, self.grounded) = (0.0, 0.0, false);
     }
 
-    /// Chooses the hands' holds on `load` (`grasp_choose.rs`): as it is taken, for how it will
-    /// be carried; again only when the arms cannot hold it so ([`UNEASY`], [`FOR`]: the player
-    /// turned it, or holds it out), or when it comes to the ground with a hand under it.
+    /// Chooses the hands' holds on `load` (`grasp_choose.rs`): as it is taken, for how it will be
+    /// carried; again only when the arms cannot hold it so ([`UNEASY`], [`FOR`]: turned, or held
+    /// out), or when it comes to the ground, or goes into a vice, with a hand under it.
     fn choose_holds(
         &mut self,
         load: &Load,
@@ -294,7 +294,7 @@ impl State {
                 self.uneasy = f64::INFINITY;
             }
         }
-        if !taken && self.uneasy < FOR {
+        if !taken && self.uneasy < FOR && !self.goes_in(load) {
             return;
         }
         let shape = Shape::of(load);

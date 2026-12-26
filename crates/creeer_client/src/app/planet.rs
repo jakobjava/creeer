@@ -225,7 +225,6 @@ impl Running {
             &mut self.scene,
             dt,
         );
-        // First person: draw own body headless (`People::first_person`).
         if let Some(people) = &mut self.people {
             let own = (planet.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
             people.own = own.filter(|_| planet.walking);
@@ -234,6 +233,7 @@ impl Running {
             people.stays = planet.session.connection.eyes.filter(|_| planet.eyes.stays);
             let c = &planet.session.connection;
             (planet.holding).lay_easily(&self.camera, c, &people.animator);
+            people.sunk = planet.holding.sinks();
             people.working = (planet.work.hands(c)).or_else(|| planet.holding.putting_down(c));
             let drawn_people: Vec<_> = (snapshot.people.iter())
                 .filter(|p| !(hide_own && Some(p.key) == own))

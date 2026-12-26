@@ -61,6 +61,9 @@ impl ServerWorld {
                 continue;
             }
             self.hold(i, b, by);
+            if (self.carrying.get(&by)).is_some_and(|c| c.tool && c.input.is_none()) {
+                self.leads_round(b);
+            }
         }
     }
 

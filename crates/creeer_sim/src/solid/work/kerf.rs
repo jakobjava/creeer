@@ -56,17 +56,17 @@ pub fn apply_kerf(
         return Err("no teeth to cut a kerf with");
     };
     let half = 0.5 * (bite.depth + BEHIND);
-    let cut = SolidCut::Plane {
+    let cut = SolidCut::Kerf {
         point: bite.start,
         normal: bite.axis,
         kerf,
-        extent: Some(PlaneExtent {
+        extent: PlaneExtent {
             center: bite.start + bite.into * (half - BEHIND),
             along: bite.into,
             half_along: half,
             across: bite.axis.cross(bite.into),
             half_across: bite.half_length,
-        }),
+        },
         surface: FaceSurface::CutWood,
     };
     let result = solid.apply(cut.clone());

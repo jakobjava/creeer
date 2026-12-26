@@ -19,6 +19,8 @@ pub mod clip;
 pub mod codec;
 pub mod disc;
 pub(crate) mod hulls;
+#[cfg(test)]
+mod kerf_beside_tests;
 pub mod marks;
 #[cfg(test)]
 mod marks_tests;
@@ -138,6 +140,14 @@ pub enum SolidCut {
         normal: DVec3,
         kerf: f64,
         extent: Option<PlaneExtent>,
+        surface: FaceSurface,
+    },
+    /// A slab as [`Self::Plane`], of a blade in the kerf it goes on with (`subtract::slab`).
+    Kerf {
+        point: DVec3,
+        normal: DVec3,
+        kerf: f64,
+        extent: PlaneExtent,
         surface: FaceSurface,
     },
     /// Local bark peeling within `radius` of `point`, shaving `depth` m off `Bark` faces.

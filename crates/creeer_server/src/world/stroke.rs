@@ -26,6 +26,12 @@ const FELT: i32 = 6;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
 
+/// A blade that cuts what stands in a vice, or an upright edge, goes on past it over the bench so
+/// far at the least (m), and is stopped by what is there; and how far off the piece and the cut's floor that is looked for (m).
+const UPRIGHT: f64 = 0.5;
+const BESIDE: f64 = 0.15;
+const CLEAR: f64 = 1.0e-3;
+
 /// Where one's blade is seated in what it cuts (`piece`'s own frame), and the work done there
 /// that has not cut yet (J).
 #[derive(Clone, Debug)]
@@ -162,8 +168,7 @@ impl ServerWorld {
             seat,
             (kerf, pitch, length),
             &law,
-        );
-        Ok(())
+        )
     }
 
     /// The kerf as much deeper as the work done at `seat` pays for.
@@ -177,21 +182,28 @@ impl ServerWorld {
         mut seat: Seat,
         (kerf, pitch, length): (f64, f64, f64),
         law: &creeer_materials::MatterLaw,
-    ) {
+    ) -> Result<(), String> {
         let Some([top, low, a, b]) = under(solid, seat.on, seat.into, seat.along, length) else {
-            return;
+            return Ok(());
         };
         let per_metre = sawing_energy(solid, law, seat.into, pitch) * kerf * (b - a).max(kerf);
         let left = low - top;
         let depth = (seat.owed / per_metre).min(left);
         if depth < BITE.min(left) {
             self.strokes.insert(by, seat);
-            return;
+            return Ok(());
         }
         let through = left - depth < BITE;
         let depth = if through { left + 1e-3 } else { depth };
         let start =
             seat.on + seat.along * (0.5 * (a + b)) + seat.into * (top - seat.on.dot(seat.into));
+        // (The blade goes on past the piece: what is built there stops it.)
+        let teeth = pos + turn * (start + seat.into * (depth.min(left) - CLEAR));
+        let past =
+            self.in_vice(seat.piece) || (turn * seat.into).dot(pos.normalize()).abs() < UPRIGHT;
+        if past && self.in_the_way((by, seat.piece), teeth, turn * seat.along * (0.5 * (b - a))) {
+            return Err("something is in the way of the blade beside the piece".into());
+        }
         let bite = KerfBite {
             start: pos + turn * start,
             into: turn * seat.into,
@@ -200,7 +212,7 @@ impl ServerWorld {
             half_length: 0.5 * (b - a) + 2e-3,
         };
         let Some(locked) = self.lock_head(by) else {
-            return;
+            return Ok(());
         };
         let energy = std::mem::take(&mut seat.owed);
         let done = self.work_entity_ray(
@@ -219,6 +231,33 @@ impl ServerWorld {
             seat.on -= done.recenter_shift;
             self.strokes.insert(by, seat);
         }
+        Ok(())
+    }
+
+    /// Whether something stands or lies beside a piece where the blade that cuts it goes on past
+    /// it: its teeth in the middle of the piece at `teeth`, which goes `half` to either side.
+    fn in_the_way(&self, (by, piece): (EntityId, EntityId), teeth: DVec3, half: DVec3) -> bool {
+        let own = [Some(by), Some(piece), self.carried(by)];
+        [half, -half].into_iter().any(|half| {
+            // (From within the piece: a jaw is right at its face.)
+            let way = half.normalize_or_zero();
+            let mut gone = 0.0;
+            while gone < half.length() + BESIDE {
+                let left = half.length() + BESIDE - gone;
+                let Some(hit) = self
+                    .world
+                    .ray(teeth + way * gone, way, left, self.index(by))
+                else {
+                    return false;
+                };
+                let body = hit.body.and_then(|(i, _)| self.ids().get(i).copied());
+                if !own.contains(&body) {
+                    return true;
+                }
+                gone += hit.distance + CLEAR;
+            }
+            false
+        })
     }
 }
 

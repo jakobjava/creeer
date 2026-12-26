@@ -99,4 +99,5 @@ pub use renet;
 /// 74 (save v40 unchanged: older ones read as they were): marks of styles 3 and 4, charcoal and
 /// its smudge; `Command::Stroke` with nothing in hand rubs a drawn sheet down, and what
 /// `Command::PrintPattern` makes comes into the hands (ADR-0148).
-pub const PROTOCOL_VERSION: u32 = 74;
+/// 75 (save v40 unchanged): `ItemLook::jaws`, a vice's (ADR-0149).
+pub const PROTOCOL_VERSION: u32 = 75;

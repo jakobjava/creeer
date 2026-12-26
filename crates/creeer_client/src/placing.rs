@@ -11,7 +11,7 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{Command, Hold};
 use creeer_render::Camera;
 use creeer_server::Connection;
-use creeer_server::client::{Laying, Rests};
+use creeer_server::client::{InVice, Laying, Rests};
 use std::time::{Duration, Instant};
 
 /// So near its place (m) it is let go.
@@ -66,6 +66,9 @@ pub(crate) struct Placing {
     rolled: Option<f64>,
     /// How the player turns it.
     round: round::Round,
+    /// Between the jaws of a vice, if it is to go there.
+    vice: Option<InVice>,
+    at_vice: vice::AtVice,
     /// Let go there, until the server has it so: the hands stay meanwhile.
     done: bool,
     /// Since when it goes there, and where it was last seen and when.
@@ -93,7 +96,7 @@ impl Holding {
         let sides = connection.resting_sides();
         let eye = camera.position;
         let so = (self.orientation, self.turned);
-        let Some(way) = round::aimed(connection, (eye, camera.forward()))
+        let Some(way) = round::aimed(connection, (eye, camera.forward()), so.0)
             .or_else(|| round::before_them(connection, (eye, camera.forward())))
         else {
             return false;
@@ -118,6 +121,8 @@ impl Holding {
             lets_go: false,
             rolled: None,
             round: round::Round::new(turn, camera.forward()),
+            vice: connection.in_vice((eye, way), so.0),
+            at_vice: vice::AtVice::default(),
             since: now,
             seen: (spot, turn, now),
             last: now,
@@ -243,24 +248,6 @@ impl Holding {
         })
     }
 
-    /// G let go: it is put down where it was last aimed.
-    pub(crate) fn release_placing(&mut self) {
-        self.lets_g_go();
-        if let Some(p) = &mut self.placing
-            && p.aiming
-        {
-            if p.is_turning() {
-                p.lets_go = true; // (Turned as they had it first.)
-                return;
-            }
-            (p.aiming, p.since) = (false, Instant::now());
-            // (On its way still, chosen again for where it is let go: it followed the crosshair.)
-            if p.laying.is_some() {
-                p.rolled = None;
-            }
-        }
-    }
-
     /// The outline it is being put down in has drawn it to `spot`, turned `turn`: there.
     pub(super) fn placed_in(&mut self, spot: DVec3, turn: DQuat) {
         if let Some(p) = &mut self.placing
@@ -328,6 +315,19 @@ impl Holding {
                 tried = Duration::from_secs_f64(there.max(0.0));
             }
         }
+        // (Into a vice, and out of it, by a way of its own.)
+        let into = p.vice.map(|v| InVice {
+            spot: p.spot + up * p.round.over,
+            turn: p.turn,
+            deep: v.deep - p.round.over,
+            ..v
+        });
+        let held = (p.at_vice).goes(into, &p.sides, (at, turned), (avatar, up), dt);
+        let mut tries = (TRY, MOST);
+        if let Some(held) = held {
+            (to, p.laying) = (held, None);
+            tries = (MOST, 2 * MOST);
+        }
         p.round.held = to;
         // The server's own has come there too: drawn ahead of it, let go now it would fall from
         // where the server still has it (10 cm up, on a busy machine).
@@ -339,8 +339,8 @@ impl Holding {
                 return None;
             }
         } else if !p.aiming
-            && ((still && (there || tried > TRY) && arrived && told())
-                || (tried > MOST && p.steps.way == DVec3::ZERO))
+            && ((still && (there || tried > tries.0) && arrived && told())
+                || (tried > tries.1 && p.steps.way == DVec3::ZERO))
         {
             (p.done, p.since) = (true, now);
             self.predict_drop();
@@ -376,3 +376,5 @@ impl Holding {
 
 #[path = "placing_round.rs"]
 mod round;
+#[path = "placing_vice.rs"]
+mod vice;

@@ -191,6 +191,7 @@ impl ServerWorld {
             Some(_) => carry::forearm(),
             None => self.ahead((load, node), point, i, facing),
         };
+        self.vice_lets_go(id)?;
         self.carrying.insert(
             by,
             Carry {
@@ -246,6 +247,7 @@ impl ServerWorld {
         if let Some(c) = self.carrying.remove(&by) {
             // (Once it is out of the body's box: `parting.rs`.)
             self.part((by, c.load));
+            self.vice_takes(c.load);
             self.changed.extend([by, c.load]);
             self.items.changed.insert(by);
             // Nailed while held, it was kept still until now (`building_held.rs`).

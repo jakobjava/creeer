@@ -56,6 +56,7 @@ pub struct ServerWorld {
     /// anew when loaded).
     parting: std::collections::BTreeSet<(EntityId, EntityId)>,
     steadied: steadying::Steadying, // by free hands (ADR-0128)
+    vices: vice::Vices,             // on benches (ADR-0149)
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
     trees: trees::Trees, // its trees (G1.7); then editable solids (ADR-0046), dug (G1.5), built (G2.3)
@@ -333,6 +334,7 @@ mod trees_tests_f;
 mod trees_tests_g;
 mod twist;
 mod unbuilding;
+mod vice;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};
 use {commands::kept, spawn::ground_under};
 #[cfg(test)]

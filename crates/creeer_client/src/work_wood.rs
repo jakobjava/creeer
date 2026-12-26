@@ -36,7 +36,7 @@ pub struct Lie {
     pub into: DVec3,
     pub along: DVec3,
     /// The body's pose and its solid's revision when last seen.
-    was: Option<(DVec3, DQuat, u32)>,
+    pub(super) was: Option<(DVec3, DQuat, u32)>,
 }
 
 /// The first solid met from `from` going `way`: which, where, and its surface's normal.
@@ -159,6 +159,15 @@ impl Lie {
         self.was = Some((pose.position, pose.orientation, revision));
     }
 
+    /// Where a look from `from` going `way` meets its own wood, and the face's normal there.
+    pub fn own(&self, c: &Connection, from: DVec3, way: DVec3, far: f64) -> Option<(DVec3, DVec3)> {
+        let (solid, poses) = (c.solids.get(&self.body)?, c.poses_shared());
+        let pose = poses.get(&self.body)?;
+        let own = pose.orientation.inverse();
+        let hit = solid.raycast(own * (from - pose.position), own * way, far)?;
+        Some((from + way * hit.distance, pose.orientation * hit.normal))
+    }
+
     /// It lies on `body` from now on.
     pub fn rests_on(&mut self, body: EntityId) {
         if self.body != body {
@@ -236,7 +245,8 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf
     for (end, out) in [(near, -lie.along), (far, lie.along)] {
         for k in (0..64).step_by(2) {
             let down = |k: i32| {
-                let from = end + lie.into * (OFF + DASH * f64::from(k)) + out * 0.05;
+                // (From a hair inside: just on the edge a look passes by it.)
+                let from = end + lie.into * (1.5 * OFF + DASH * f64::from(k)) + out * 0.05;
                 cast(c, from, -out, 0.08)
                     .filter(|(id, ..)| *id == lie.body)
                     .map(|(_, p, n)| p + n * OFF)

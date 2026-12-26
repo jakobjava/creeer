@@ -64,8 +64,15 @@ pub(super) struct Round {
     /// When the crosshair was last moved on, and the way it looks.
     aimed: Instant,
     looks: DVec3,
+    /// Whether it is aimed at a vice that has something in its way there.
+    pub taken: bool,
     /// Whether they are to step up after it yet.
     steps: bool,
+    /// They walk on their own, or did and have not come to a stand: till they do, or look
+    /// elsewhere, its place stays (as they step up to it).
+    walks: bool,
+    /// Where they were then (the world).
+    stood: DVec3,
     /// Along what way from the eyes it is now, on its way to where it is aimed; whether it is on
     /// that way still; how far before what is there it is held (m).
     way: DVec3,
@@ -95,7 +102,10 @@ impl Round {
             twists: 0.0,
             aimed: Instant::now(),
             looks: way,
+            taken: false,
             steps: true,
+            walks: false,
+            stood: DVec3::ZERO,
             way,
             moves: false,
             back: 0.0,
@@ -186,8 +196,44 @@ impl Holding {
         let ((eye, way), up) = (p.aim, p.spot.normalize());
         let held = p.since.elapsed() > HELD || p.steps.way != DVec3::ZERO;
         let held = p.aiming && held;
+        // (On its jaws: where what goes in between them ends up is higher or lower with that. On it
+        // the eyes went down as it did, the crosshair on with them, and it with that: 12 cm.)
+        if let Some(v) = p.vice {
+            return held.then_some(v.on);
+        }
         let far = (p.spot - eye).dot(up) / way.dot(up);
         (held && way.dot(up) < -0.05 && far > 0.0).then(|| eye + way * far)
+    }
+
+    /// G let go: it is put down where it was last aimed; or kept in hand, where a
+    /// vice is meant and something is in the way of it there.
+    pub(crate) fn release_placing(&mut self) {
+        self.lets_g_go();
+        if self.finds_vice_taken() {
+            // (A tool is carried by the hand that has it, not steered.)
+            if self.placing.take().is_some_and(|p| p.tool) {
+                (self.load, self.initialized) = (None, false);
+            }
+            return;
+        }
+        if let Some(p) = &mut self.placing
+            && p.aiming
+        {
+            if p.is_turning() {
+                p.lets_go = true; // (Turned as they had it first.)
+                return;
+            }
+            (p.aiming, p.since) = (false, Instant::now());
+            // (On its way still, chosen again for where it is let go: it followed the crosshair.)
+            if p.laying.is_some() {
+                p.rolled = None;
+            }
+        }
+    }
+
+    /// Whether it is held at a vice something else is in, or lies across.
+    pub(crate) fn finds_vice_taken(&self) -> bool {
+        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.vice.is_none() && p.round.taken)
     }
 
     /// If something is being put down: whether it is still aimed.
@@ -205,6 +251,19 @@ impl Holding {
         })
     }
 
+    /// What of it is to go down between the jaws of a vice: which way is up from there in its own
+    /// frame, and how far that way their top is (m).
+    pub(crate) fn sinks(&self) -> Option<(DVec3, f64)> {
+        let p = self.placing.as_ref()?;
+        let (v, up) = (p.vice?, p.spot.normalize());
+        Some((p.turn.inverse() * up, up.dot(v.on - p.spot)))
+    }
+
+    /// Whether it is let go of already, and goes on down between the jaws of a vice.
+    pub(crate) fn sinks_in(&self) -> bool {
+        (self.placing.as_ref()).is_some_and(|p| !p.aiming && p.vice.is_some())
+    }
+
     /// Where the player steps up to what they lay down, by themself.
     pub(crate) fn steps_to_lay(&self) -> Option<DVec3> {
         let p = self.placing.as_ref()?;
@@ -218,6 +277,10 @@ impl Holding {
         };
         if p.tool {
             p.round.notches += notches;
+        } else if let Some(v) = p.vice {
+            // (On its edge between the jaws, it is turned round there.)
+            let turn = DQuat::from_axis_angle(v.out, notches * NOTCH);
+            self.orientation = (turn * self.orientation).normalize();
         } else {
             self.pending_yaw -= notches * NOTCH;
         }

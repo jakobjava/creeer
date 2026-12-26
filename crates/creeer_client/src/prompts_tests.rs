@@ -307,4 +307,11 @@ fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
     let p = prompts(&seen);
     assert_eq!(actions(&p.hands), [Action::Take, Action::Slide]);
     assert!(p.state.is_empty() && p.aimed.is_empty());
+    // At a vice with something in it: told why it does not go there, and that it is kept.
+    let p = prompts(&Seen {
+        vice_taken: true,
+        ..seen
+    });
+    assert_eq!(p.state, ["something is in the way there"]);
+    assert_eq!(p.hands[0].verb, "Let go: keep it in hand");
 }

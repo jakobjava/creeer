@@ -56,6 +56,7 @@ pub(crate) fn putting_sheet(
             one_hand: true,
             points: std::sync::Arc::default(),
             ball: None,
+            sunk: None,
         };
         let mut carried = held.clone();
         let mut posed = Vec::new();

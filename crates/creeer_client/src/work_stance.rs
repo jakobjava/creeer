@@ -3,6 +3,7 @@
 //! place straight back from the cut is in the bench: the player walked into it and threw it over;
 //! seen 2026-12-25, once taking a tool up led them along it.)
 
+use super::standing::STANDS_BEFORE;
 use super::{At, STANDS, STANDS_PUSHED, STEPS};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_server::Connection;
@@ -41,7 +42,11 @@ impl At {
         let back = (-self.lie.into - self.facing)
             .reject_from(up)
             .normalize_or(-self.facing);
-        let (far, left) = if self.close() { STANDS_PUSHED } else { STANDS };
+        let (back, (far, left)) = match () {
+            () if self.close() => (back, STANDS_PUSHED),
+            () if self.stands => (-self.facing, STANDS_BEFORE),
+            () => (back, STANDS),
+        };
         let off = DQuat::from_axis_angle(up, round) * (back * (far + more) - self.right() * left);
         self.centre + (self.stood_to + off - self.centre).reject_from(up)
     }

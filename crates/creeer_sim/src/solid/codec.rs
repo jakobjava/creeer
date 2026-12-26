@@ -100,6 +100,24 @@ impl Decode for SolidBase {
     }
 }
 
+fn put_extent(w: &mut Writer, e: &PlaneExtent) {
+    w.put(&e.center);
+    w.put(&e.along);
+    w.f64(e.half_along);
+    w.put(&e.across);
+    w.f64(e.half_across);
+}
+
+fn extent(r: &mut Reader<'_>) -> Result<PlaneExtent, DecodeError> {
+    Ok(PlaneExtent {
+        center: r.get()?,
+        along: r.get()?,
+        half_along: r.finite()?,
+        across: r.get()?,
+        half_across: r.finite()?,
+    })
+}
+
 impl Encode for SolidCut {
     fn encode(&self, w: &mut Writer) {
         match self {
@@ -139,11 +157,7 @@ impl Encode for SolidCut {
                         // below still reads it (migration), the encoder never
                         // writes it again.
                         w.u8(2);
-                        w.put(&e.center);
-                        w.put(&e.along);
-                        w.f64(e.half_along);
-                        w.put(&e.across);
-                        w.f64(e.half_across);
+                        put_extent(w, e);
                     }
                     None => w.u8(0),
                 }
@@ -173,6 +187,20 @@ impl Encode for SolidCut {
                 w.f64(*radius);
                 w.f64(*depth);
                 w.u8(*sides);
+                w.put(surface);
+            }
+            Self::Kerf {
+                point,
+                normal,
+                kerf,
+                extent,
+                surface,
+            } => {
+                w.u8(7);
+                w.put(point);
+                w.put(normal);
+                w.f64(*kerf);
+                put_extent(w, extent);
                 w.put(surface);
             }
             Self::Sever { a, b } => {
@@ -225,13 +253,7 @@ impl Decode for SolidCut {
                             half_across: radius,
                         })
                     }
-                    2 => Some(PlaneExtent {
-                        center: r.get()?,
-                        along: r.get()?,
-                        half_along: r.finite()?,
-                        across: r.get()?,
-                        half_across: r.finite()?,
-                    }),
+                    2 => Some(extent(r)?),
                     _ => return Err(r.error("bad extent flag")),
                 };
                 let surface = r.get()?;
@@ -254,6 +276,13 @@ impl Decode for SolidCut {
                 radius: r.finite()?,
                 depth: r.finite()?,
                 sides: r.u8()?,
+                surface: r.get()?,
+            }),
+            7 => Ok(Self::Kerf {
+                point: r.get()?,
+                normal: r.get()?,
+                kerf: r.finite()?,
+                extent: extent(r)?,
                 surface: r.get()?,
             }),
             6 => Ok(Self::Sever {

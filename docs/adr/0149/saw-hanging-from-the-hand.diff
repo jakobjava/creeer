@@ -1,0 +1,712 @@
+diff --git a/crates/creeer_client/src/animate/working.rs b/crates/creeer_client/src/animate/working.rs
+index 911c47d6..6a370baf 100644
+--- a/crates/creeer_client/src/animate/working.rs
++++ b/crates/creeer_client/src/animate/working.rs
+@@ -79,6 +79,9 @@ pub struct Work {
+     /// If it holds nothing but lies flat there, its knuckles at the grip: the surface's normal
+     /// and the way its fingers point.
+     pub flat: Option<(DVec3, DVec3)>,
++    /// How far its blade is turned in its frame (rad), about the line of its edge: a point of
++    /// that and its way (the tool's frame).
++    pub blade: Option<(DVec3, DVec3, f64)>,
+ }
+ 
+ #[derive(Clone, Copy, Debug, Default)]
+@@ -327,7 +330,7 @@ impl State {
+             work.grip * Frame64::new(DVec3::Y * work.pinched.unwrap_or(0.0), turn)
+         };
+         // (Close to a short tool the hand settles on its handle as the arm has it easiest.)
+-        if work.leans.is_none() {
++        if work.leans.is_none() && work.blade.is_none() {
+             w.best = 0.0;
+         } else {
+             let uneasy = |more: f64| {
+diff --git a/crates/creeer_client/src/people.rs b/crates/creeer_client/src/people.rs
+index 9b6ef8cf..9427ab3c 100644
+--- a/crates/creeer_client/src/people.rs
++++ b/crates/creeer_client/src/people.rs
+@@ -6,7 +6,7 @@
+ use crate::animate::feet::Ground;
+ use crate::animate::hands::{Hands, Hold};
+ use crate::animate::{Animator, Body, Work};
+-use crate::people_held::{carried, in_hand};
++use crate::people_held::{blade_turned, carried, in_hand};
+ use creeer_art::Palette;
+ use creeer_art::model::{Entry, Model};
+ use creeer_art::wearable::{Wearable, visible};
+@@ -283,7 +283,9 @@ impl People {
+                     let turn = frame.rotation.slerp(on.rotation, s);
+                     frame = Frame64::new(frame.position.lerp(on.position, s), turn);
+                 }
+-                in_hands.extend(in_hand(parts, grip, frame));
++                let turned = work.and_then(|w| w.blade);
++                let parts = turned.map_or(parts.clone(), |by| blade_turned(parts, by));
++                in_hands.extend(in_hand(&parts, grip, frame));
+             }
+             if face_aim {
+                 self.own_drawn = Some((bones.clone(), [right, left]));
+diff --git a/crates/creeer_client/src/people_held.rs b/crates/creeer_client/src/people_held.rs
+index 233afae0..b72a9923 100644
+--- a/crates/creeer_client/src/people_held.rs
++++ b/crates/creeer_client/src/people_held.rs
+@@ -133,6 +133,23 @@ pub(crate) fn front(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
+         })
+ }
+ 
++/// `parts` with what is no bar among them, the blade, turned in their frame: about the line
++/// through `at` running `along` by so much (rad).
++pub(crate) fn blade_turned(
++    parts: &[creeer_net::message::Part],
++    (at, along, by): (DVec3, DVec3, f64),
++) -> Vec<creeer_net::message::Part> {
++    let round = DQuat::from_axis_angle(along, by);
++    let turned = |p: &creeer_net::message::Part| {
++        if (p.half.y - p.half.z).abs() < 1e-3 * p.half.x {
++            return *p;
++        }
++        let (to, turn) = (at + round * (p.at - at), round * p.turn);
++        creeer_net::message::Part { at: to, turn, ..*p }
++    };
++    parts.iter().map(turned).collect()
++}
++
+ /// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's
+ /// grip `frame` (`Hands::grip`: +y along the handle, +z towards the working end): its haft (its
+ /// x) along the handle, its head (its +y) the working end.
+diff --git a/crates/creeer_client/src/work_frame.rs b/crates/creeer_client/src/work_frame.rs
+index d665e2e0..22095a30 100644
+--- a/crates/creeer_client/src/work_frame.rs
++++ b/crates/creeer_client/src/work_frame.rs
+@@ -47,6 +47,12 @@ impl PlanetView {
+         let Some(avatar) = self.session.connection.avatar() else {
+             return false;
+         };
++        let up = avatar.position.normalize();
++        if !upright::has_way(&self.session.connection, &lie, 0.0, up) {
++            let said = (upright::IN_THE_WAY.to_owned(), std::time::Instant::now());
++            self.session.connection.noted = Some(said);
++            return true;
++        }
+         let (facing, push) = held(&blade, &lie, camera, avatar.position);
+         self.leave_bench_now(camera);
+         let mut at = At {
+@@ -66,6 +72,8 @@ impl PlanetView {
+             steadied: None,
+             watched: lie.on,
+             over: 2.0 * OVER,
++            fell: 0.0,
++            aside: upright::ASIDE_ROUND,
+             stepping: STEPPING,
+             stood_to: lie.on,
+             stance: None,
+@@ -93,7 +101,10 @@ impl PlanetView {
+         let blade = blade_in_hand(c).or_else(|| palm::over(c, target.aimed.body?))?;
+         let look = (camera.forward(), c.avatar()?.position.normalize());
+         let (body, on) = (target.aimed.body?, target.aimed.point);
+-        let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
++        let mut lie = laid_on(c, body, on, look, blade.edge.pushed)?;
++        if !blade.edge.pushed && !blade.is_point() {
++            lie = upright::laid(c, lie, look);
++        }
+         Some((blade, lie))
+     }
+ 
+@@ -132,10 +143,16 @@ impl PlanetView {
+                 work.leaving = true;
+                 at.held = false;
+             }
+-            at.lie.follow(c);
++            if at.falls(c) {
++                work.leaving = true;
++                at.held = false;
++            }
+             // The wood under the whole blade: it rests on the highest of it.
+             let under = at.lie.under(c, at.blade.edge.length);
+             at.deep = under.map(|(_, d)| d.max(0.0));
++            if at.upright() {
++                at.stays_with(c);
++            }
+             let saw = !at.close();
+             if saw && !at.held {
+                 at.settles(under, c);
+@@ -150,6 +167,9 @@ impl PlanetView {
+                 None => (OVER, 14.0),
+             };
+             at.over += (over - at.over) * (soon * dt).min(1.0);
++            if at.upright() {
++                at.frame_clears(dt, c);
++            }
+             if at.first && work.leant <= 0.0 {
+                 // (On the way there no hand is at the work yet.)
+                 at.meant = at.place;
+@@ -276,14 +296,37 @@ impl PlanetView {
+ fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
+     let away = || facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
+     if !blade.edge.pushed {
+-        return (if blade.palm { away() } else { lie.along }, None);
++        let up = centre.normalize();
++        let level = lie.into.reject_from(up).normalize_or(lie.into);
++        let over = upright::hung(*lie, up).along.dot(up) < -0.7;
++        let facing = match () {
++            () if blade.palm => away(),
++            () if over && !blade.is_point() => level,
++            () => lie.along,
++        };
++        return (facing, None);
+     }
+     let facing = away();
+     let push = Push::new(lie, facing.cross(-lie.into));
+     (facing, Some(push))
+ }
+ 
++/// Work that has gone down so far under the blade falls (m).
++const FALLS: f64 = 0.06;
++
+ impl At {
++    /// The blade goes with its wood; whether that falls, and they straighten up. (The eyes went
++    /// down with half a blank to between their own feet.)
++    fn falls(&mut self, c: &Connection) -> bool {
++        if self.fell < FALLS {
++            let before = self.lie.on;
++            self.lie.follow(c);
++            let down = (before - self.lie.on).dot(self.centre.normalize());
++            self.fell = (self.fell + down).max(0.0);
++        }
++        self.fell >= FALLS
++    }
++
+     /// Whether the feet still step to the work; and again when it has gone along the wood.
+     pub(super) fn steps(&mut self, dt: f64, c: &Connection) {
+         self.stepping = (self.stepping - dt).max(0.0);
+diff --git a/crates/creeer_client/src/work_kerf.rs b/crates/creeer_client/src/work_kerf.rs
+index ebce52d2..9653cfc0 100644
+--- a/crates/creeer_client/src/work_kerf.rs
++++ b/crates/creeer_client/src/work_kerf.rs
+@@ -64,7 +64,11 @@ impl At {
+             return;
+         }
+         self.meant = 0.0;
+-        let Some((body, deep)) = under else { return };
++        // (A piece sawn off an edge is under the blade still as it falls.)
++        let stays = |(id, _): &(EntityId, f64)| !self.upright() || *id == self.lie.body;
++        let Some((body, deep)) = under.filter(stays) else {
++            return;
++        };
+         self.lie.rests_on(body);
+         if deep.abs() < STEP {
+             // (Drawn, it goes there from where it is.)
+diff --git a/crates/creeer_client/src/work_seen.rs b/crates/creeer_client/src/work_seen.rs
+new file mode 100644
+index 00000000..e66842cf
+--- /dev/null
++++ b/crates/creeer_client/src/work_seen.rs
+@@ -0,0 +1,80 @@
++//! Work as it is seen (`work_view.rs`): where the eyes are to it and look, and how the tool lies in
++//! the hand where its blade is.
++
++use super::*;
++
++impl At {
++    /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
++    pub(super) fn close(&self) -> bool {
++        self.push.is_some() || self.point.is_some()
++    }
++
++    /// Where the blade is: on its kerf's floor, or held over the wood.
++    pub(super) fn touches(&self) -> DVec3 {
++        self.lie.on + self.lie.into * (self.sunk - self.over)
++    }
++
++    pub(super) fn right(&self) -> DVec3 {
++        if self.upright() {
++            return self.facing.cross(self.centre.normalize()).normalize();
++        }
++        self.facing.cross(-self.lie.into)
++    }
++
++    /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
++    /// a little higher than they are, over the wood.
++    pub(super) fn arm(&self, grip: DVec3) -> DVec3 {
++        grip - (self.eyes() + self.right() * ASIDE)
++    }
++
++    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
++    /// mouse goes, so that a line drawn away from the player runs up the picture.
++    pub(super) fn looks_at(&self) -> DVec3 {
++        if self.upright() {
++            return self.looks_in();
++        }
++        let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
++        self.watched - self.right() * past
++    }
++
++    /// Where the eyes lean in to.
++    pub(super) fn eyes(&self) -> DVec3 {
++        if self.upright() {
++            return self.eyes_over();
++        }
++        // (Never below the work: before an upright face, over it.)
++        let up = self.centre.normalize();
++        let rise = self.facing.dot(up).max(0.0);
++        let back = self.facing * (1.0 - rise) - up * rise;
++        let from = match (&self.push, &self.point) {
++            _ if self.blade.palm => palm::EYES_PALM,
++            (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
++            (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
++            _ => EYES,
++        };
++        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
++    }
++
++    /// The tool where the blade is: its frame's turn and its grip's place.
++    pub(super) fn tool(&self) -> (DQuat, DVec3) {
++        let e = &self.blade.edge;
++        if self.point.is_some() {
++            let turn = point::point_turn(e.along, self.lie.into, self.facing);
++            return (turn, self.touches() - turn * (e.at - self.blade.grip));
++        }
++        let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
++        let faces = match self.push {
++            Some(p) => p.faces(&self.lie),
++            None if self.upright() => self.frame_faces(),
++            None => self.lie.into,
++        };
++        let taken = self.push.map_or(0.0, |p| p.taken);
++        let round = DMat3::from_quat(DQuat::from_axis_angle(self.lie.into, taken));
++        let turn = round * across(self.lie.along, faces) * across(e.along, e.out).transpose();
++        let off = e.at + e.along * self.place - self.blade.grip;
++        (
++            DQuat::from_mat3(&turn).normalize(),
++            self.touches() - turn * off,
++        )
++    }
++}
+diff --git a/crates/creeer_client/src/work_stance.rs b/crates/creeer_client/src/work_stance.rs
+index 63cd1aa2..ef7f4d7c 100644
+--- a/crates/creeer_client/src/work_stance.rs
++++ b/crates/creeer_client/src/work_stance.rs
+@@ -3,6 +3,7 @@
+ //! place straight back from the cut is in the bench: the player walked into it and threw it over;
+ //! seen 2026-12-25, once taking a tool up led them along it.)
+ 
++use super::upright::STANDS_OVER;
+ use super::{At, STANDS, STANDS_PUSHED, STEPS};
+ use creeer_math::glam::{DQuat, DVec3};
+ use creeer_server::Connection;
+@@ -41,7 +42,11 @@ impl At {
+         let back = (-self.lie.into - self.facing)
+             .reject_from(up)
+             .normalize_or(-self.facing);
+-        let (far, left) = if self.close() { STANDS_PUSHED } else { STANDS };
++        let (back, (far, left)) = match () {
++            () if self.close() => (back, STANDS_PUSHED),
++            () if self.upright() => (-self.facing, STANDS_OVER),
++            () => (back, STANDS),
++        };
+         let off = DQuat::from_axis_angle(up, round) * (back * (far + more) - self.right() * left);
+         self.centre + (self.stood_to + off - self.centre).reject_from(up)
+     }
+diff --git a/crates/creeer_client/src/work_upright.rs b/crates/creeer_client/src/work_upright.rs
+new file mode 100644
+index 00000000..8fbae227
+--- /dev/null
++++ b/crates/creeer_client/src/work_upright.rs
+@@ -0,0 +1,211 @@
++//! A saw at an edge that stands upright, a flat piece's that lies out over its bench
++//! (`work_view.rs`, ADR-0149): it hangs from the hand, its blade up and down, and cuts into the
++//! piece the way the hand has it turned. The eyes are over the piece, on what is drawn on it. The
++//! mouse goes along the edge, the wheel swings the cut round, and held down it is drawn up and
++//! down as the mouse is. Nothing here knows of a drawing: where it cuts is the hand's.
++
++use super::wood::{Lie, hit_from_above};
++use super::*;
++
++/// An edge stands upright and a blade hangs before it so near to it (the cosine to up).
++const UPRIGHT: f64 = 0.5;
++const HANGS: f64 = 0.7;
++/// Where the eyes are from the work (m: over it, back from it, to the left), and how far into
++/// the piece they look.
++const EYES_OVER: DVec3 = DVec3::new(0.45, 0.22, 0.17);
++const LOOKS_IN: f64 = 0.05;
++/// Where the body stands to it (m: back from it, and to the left).
++pub(super) const STANDS_OVER: (f64, f64) = (0.45, 0.30);
++/// How high over the piece the hand goes at least and at most (m, of the blade's place).
++const STROKE: (f64, f64) = (-0.15, 0.13);
++/// How far from straight into the edge the cut may be swung (the cosine: 70 degrees).
++const SWUNG: f64 = 0.34;
++/// Its frame hangs out to the right of the cut, so far round from straight back (rad), the blade
++/// turned in it, as a bow saw's is: so nothing is before the eyes, and the handle lies across the
++/// forearm, held from above, the thumb toward the blade. Its bar is so far from the teeth (m) and
++/// stays so far off the piece: where that is in its way it comes back behind the cut as that goes
++/// in, so much round at a time and so fast (rad/s).
++pub(super) const ASIDE_ROUND: f64 = 1.45;
++const ROUND_BY: f64 = 0.1;
++const COMES_ROUND: f64 = 1.5;
++const BAR: f64 = 0.22;
++/// So far to either side of the blade are the pieces it parted (m).
++const BESIDE: [f64; 4] = [0.0, 0.004, 0.02, 0.06];
++const OFF_PIECE: f64 = 0.02;
++/// The wheel's turn a notch (rad: one degree).
++const NOTCH_OVER: f64 = 0.0175;
++/// The places the left hand holds the piece down at (m: to the right, and into it).
++const HOLDS_DOWN: [(f64, f64); 7] = [
++    (-0.15, 0.10),
++    (-0.17, 0.05),
++    (-0.13, 0.15),
++    (-0.20, 0.10),
++    (-0.10, 0.12),
++    (-0.08, 0.18),
++    (-0.05, 0.22),
++];
++
++/// Clicked in the nearest tenth of a face, it is the edge toward them that is meant. (A line over
++/// the wood shows what will be cut before the click.)
++const BY_EDGE: f64 = 0.1;
++/// A face is looked over no farther than this (m).
++const BROAD: f64 = 1.0;
++/// How far under the piece a hanging blade goes at the least, and how deep in it is looked for
++/// what is in its way before it is begun (m).
++const BELOW: f64 = 0.15;
++const BEGUN: f64 = 0.004;
++pub(super) const IN_THE_WAY: &str =
++    "No room for the blade under this edge: lay it so that the edge is out over the bench";
++
++/// Whether a blade lying so hangs before an upright edge.
++fn hangs(lie: &Lie, up: DVec3) -> bool {
++    lie.into.dot(up).abs() < UPRIGHT && lie.along.dot(up) < -HANGS
++}
++
++/// The edge that is toward someone looking `way`, where the blade was laid close by it.
++fn at_edge(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3)) -> Option<Lie> {
++    if lie.into.dot(up) > -0.9 {
++        return None;
++    }
++    let level = way.reject_from(up).try_normalize()?;
++    // Its near and its far edge, along the way they look.
++    let own = |from: DVec3, way: DVec3| lie.own(c, from - up * BEGUN - way * BROAD, way, BROAD);
++    let ((on, normal), (far, _)) = (own(lie.on, level)?, own(lie.on, -level)?);
++    let near = (lie.on - on).dot(level) < BY_EDGE * (far - on).dot(level);
++    (near && normal.dot(level) < -HANGS).then(|| Lie {
++        on,
++        into: -normal,
++        along: up,
++        ..*lie
++    })
++}
++
++/// Whether nothing is in the way of a blade that hangs so, `deep` in the piece (m), under it.
++pub(super) fn has_way(c: &Connection, lie: &Lie, deep: f64, up: DVec3) -> bool {
++    if !hangs(lie, up) {
++        return true;
++    }
++    let at = lie.on + lie.into * (deep + BEGUN);
++    let Some(under) = lie.leaves(c, at) else {
++        return true;
++    };
++    c.aim_skipping(under + lie.along * 0.002, lie.along, BELOW, c.own_load())
++        .is_none()
++}
++
++/// A saw laid by someone looking so: at an upright edge, or close by one, it hangs from the hand.
++pub(super) fn laid(c: &Connection, lie: Lie, look: (DVec3, DVec3)) -> Lie {
++    hung(at_edge(c, &lie, look).unwrap_or(lie), look.1)
++}
++
++/// `lie` with the handle uppermost if that is an upright edge.
++pub(super) fn hung(mut lie: Lie, up: DVec3) -> Lie {
++    if lie.into.dot(up).abs() < UPRIGHT && lie.along.dot(up) > HANGS {
++        lie.along = -lie.along;
++    }
++    lie
++}
++
++impl At {
++    /// Whether it is a saw at an upright edge.
++    pub(super) fn upright(&self) -> bool {
++        !self.close() && hangs(&self.lie, self.centre.normalize())
++    }
++
++    /// The eyes over the piece, and what of it they look at.
++    pub(super) fn eyes_over(&self) -> DVec3 {
++        let up = self.centre.normalize();
++        self.watched + up * EYES_OVER.x - self.facing * EYES_OVER.y - self.right() * EYES_OVER.z
++    }
++
++    pub(super) fn looks_in(&self) -> DVec3 {
++        self.watched + self.facing * LOOKS_IN
++    }
++
++    /// The mouse moved with the button held: it is drawn as the mouse goes, down as that comes
++    /// nearer.
++    pub(super) fn draws_down(&mut self, by: f64) {
++        self.meant = (self.meant - by).clamp(STROKE.0, STROKE.1);
++    }
++
++    /// The cut swung round by so many notches, not past where the edge is all but along it.
++    pub(super) fn swings(&mut self, notches: f64) {
++        let up = self.centre.normalize();
++        let into = DQuat::from_axis_angle(up, notches * NOTCH_OVER) * self.lie.into;
++        if into.dot(self.facing) > SWUNG {
++            self.lie.into = into.normalize();
++        }
++    }
++
++    /// The way the teeth would face, were the blade not turned in the frame.
++    pub(super) fn frame_faces(&self) -> DVec3 {
++        self.faces_with(self.aside)
++    }
++
++    fn faces_with(&self, aside: f64) -> DVec3 {
++        let (sin, cos) = det::sin_cos(aside);
++        (self.facing * cos - self.right() * sin).normalize()
++    }
++
++    /// Sawn in two, the piece is two others: the work is on the heavier one beside the blade, not
++    /// on what falls off. (It went down to the ground with a corner, the eyes after it.)
++    pub(super) fn stays_with(&mut self, c: &Connection) {
++        if c.solids.contains_key(&self.lie.body) {
++            return;
++        }
++        let across = self.right();
++        let beside = BESIDE.iter().flat_map(|a| [*a, -*a]).filter_map(|a| {
++            let (id, ..) = hit_from_above(c, self.lie.on + across * a, self.lie.into)?;
++            Some((id, c.solids.get(&id)?.mass()))
++        });
++        if let Some((body, _)) = beside.max_by(|a, b| a.1.total_cmp(&b.1)) {
++            self.lie.rests_on(body);
++        }
++    }
++
++    /// The frame comes round to where its bar is clear of the piece.
++    pub(super) fn frame_clears(&mut self, dt: f64, c: &Connection) {
++        let up = self.centre.normalize();
++        let teeth = self.lie.on + self.lie.into * self.sunk;
++        let free = |aside: &f64| {
++            let bar = teeth - self.faces_with(*aside) * BAR;
++            [0.0, OFF_PIECE].iter().all(|ahead| {
++                let over = bar + self.facing * *ahead + up * BAR;
++                self.lie.own(c, over, -up, 2.0 * BAR).is_none()
++            })
++        };
++        let to = (0..15).map(|k| ASIDE_ROUND - ROUND_BY * f64::from(k));
++        let to = to.into_iter().find(free).unwrap_or(0.0);
++        self.aside += (to - self.aside).clamp(-COMES_ROUND * dt, COMES_ROUND * dt);
++    }
++
++    /// How far round its handle the hand has it: the arm comes to it from the shoulder.
++    fn hung_in_hand(&self, turn: DQuat, grip: DVec3) -> f64 {
++        let up = self.centre.normalize();
++        let arm = grip - (self.stands() + up * 0.42 + self.right() * 0.2);
++        det::atan2(arm.dot(turn * DVec3::Z), arm.dot(turn * DVec3::Y))
++    }
++
++    /// Where the hands are at it.
++    pub(super) fn hung_from(&self, (turn, grip): (DQuat, DVec3), c: &Connection) -> Work {
++        let (up, right) = (self.centre.normalize(), self.right());
++        let rests = HOLDS_DOWN.into_iter().find_map(|(r, f)| {
++            let on = self.lie.on + right * r + self.facing * f;
++            let (id, p, n) = hit_from_above(c, on, -up)?;
++            let holds = id == self.lie.body && n.dot(up) > 0.9;
++            holds.then_some((p, n, (self.facing * 0.8 + right * 0.6).normalize()))
++        });
++        let e = &self.blade.edge;
++        let own = turn.inverse() * self.lie.into;
++        let by = det::atan2(own.dot(e.along.cross(e.out)), own.dot(e.out));
++        let from_above = DQuat::from_rotation_z(std::f64::consts::PI);
++        let held = (turn * from_above).normalize();
++        Work {
++            taken: Some((DVec3::ZERO, from_above)),
++            blade: Some((e.at, e.along, by)),
++            rests,
++            round: self.hung_in_hand(held, grip),
++            ..gripped(grip, held, self.blade.radius)
++        }
++    }
++}
+diff --git a/crates/creeer_client/src/work_view.rs b/crates/creeer_client/src/work_view.rs
+index 63c19e61..a2af83df 100644
+--- a/crates/creeer_client/src/work_view.rs
++++ b/crates/creeer_client/src/work_view.rs
+@@ -9,8 +9,8 @@
+ //! TO ADD A TOOL: its item tells its blade (`ItemLook::edge`); nothing here names one.
+ 
+ use crate::animate::Work;
+-use creeer_math::Frame64;
+ use creeer_math::glam::{DMat3, DQuat, DVec3};
++use creeer_math::{Frame64, det};
+ use creeer_net::message::DrawnEdge;
+ use creeer_server::Connection;
+ use creeer_sim::reach;
+@@ -31,8 +31,12 @@ mod point;
+ use point::Point;
+ #[path = "work_palm.rs"]
+ mod palm;
++#[path = "work_seen.rs"]
++mod seen;
+ #[path = "work_stance.rs"]
+ mod stance;
++#[path = "work_upright.rs"]
++mod upright;
+ #[cfg(test)]
+ pub(crate) use palm::{EYES_PALM, rubbing};
+ #[cfg(test)]
+@@ -131,6 +135,10 @@ struct At {
+     watched: DVec3,
+     /// How far the blade is held off the wood (m).
+     over: f64,
++    /// How far its wood has gone down since it was laid on it (m).
++    fell: f64,
++    /// How far round to the right the frame of a saw hangs that cuts an upright edge (rad).
++    aside: f64,
+     /// Stepping to where it is worked from: how long yet (s), and where the work was then.
+     stepping: f64,
+     stood_to: DVec3,
+@@ -192,69 +200,7 @@ pub(crate) fn gripped(at: DVec3, turn: DQuat, radius: f64) -> Work {
+         leans: None,
+         rests: None,
+         flat: None,
+-    }
+-}
+-
+-impl At {
+-    /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
+-    fn close(&self) -> bool {
+-        self.push.is_some() || self.point.is_some()
+-    }
+-
+-    /// Where the blade is: on its kerf's floor, or held over the wood.
+-    fn touches(&self) -> DVec3 {
+-        self.lie.on + self.lie.into * (self.sunk - self.over)
+-    }
+-
+-    fn right(&self) -> DVec3 {
+-        self.facing.cross(-self.lie.into)
+-    }
+-
+-    /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
+-    /// a little higher than they are, over the wood.
+-    fn arm(&self, grip: DVec3) -> DVec3 {
+-        grip - (self.eyes() + self.right() * ASIDE)
+-    }
+-
+-    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
+-    /// mouse goes, so that a line drawn away from the player runs up the picture.
+-    fn looks_at(&self) -> DVec3 {
+-        let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
+-        self.watched - self.right() * past
+-    }
+-
+-    /// Where the eyes lean in to.
+-    fn eyes(&self) -> DVec3 {
+-        // (Never below the work: before an upright face, over it.)
+-        let up = self.centre.normalize();
+-        let rise = self.facing.dot(up).max(0.0);
+-        let back = self.facing * (1.0 - rise) - up * rise;
+-        let from = match (&self.push, &self.point) {
+-            _ if self.blade.palm => palm::EYES_PALM,
+-            (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
+-            (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
+-            _ => EYES,
+-        };
+-        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
+-    }
+-
+-    /// The tool where the blade is: its frame's turn and its grip's place.
+-    fn tool(&self) -> (DQuat, DVec3) {
+-        let e = &self.blade.edge;
+-        if self.point.is_some() {
+-            let turn = point::point_turn(e.along, self.lie.into, self.facing);
+-            return (turn, self.touches() - turn * (e.at - self.blade.grip));
+-        }
+-        let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
+-        let faces = (self.push).map_or(self.lie.into, |p| p.faces(&self.lie));
+-        let taken = self.push.map_or(0.0, |p| p.taken);
+-        let round = DMat3::from_quat(DQuat::from_axis_angle(self.lie.into, taken));
+-        let turn = round * across(self.lie.along, faces) * across(e.along, e.out).transpose();
+-        let off = e.at + e.along * self.place - self.blade.grip;
+-        (
+-            DQuat::from_mat3(&turn).normalize(),
+-            self.touches() - turn * off,
+-        )
++        blade: None,
+     }
+ }
+ 
+@@ -323,6 +269,9 @@ impl WorkView {
+         let free = !self.cutting();
+         // (A point is the same all round.)
+         if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.point.is_none()) {
++            if at.upright() {
++                return at.swings(notches);
++            }
+             let notch = if at.push.is_some() {
+                 push::NOTCH_PUSHED
+             } else {
+@@ -348,6 +297,12 @@ impl WorkView {
+             let by = (at.right() * x - at.facing * y) * LAYING;
+             return at.point_to(by, c);
+         }
++        if at.upright() {
++            if at.held {
++                return at.draws_down(y * DRAWING);
++            }
++            return at.lays(at.right() * x * LAYING, c);
++        }
+         if at.held {
+             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
+             at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
+@@ -384,6 +339,9 @@ impl WorkView {
+                 ..gripped(grip, turn, at.blade.radius)
+             });
+         }
++        if at.upright() {
++            return Some(at.hung_from((turn, grip), c));
++        }
+         let rests = [(-0.13, 0.0), (-0.13, -0.05), (-0.17, 0.03), (-0.10, -0.03)]
+             .into_iter()
+             .find_map(|(r, f)| {
+diff --git a/crates/creeer_client/src/work_wood.rs b/crates/creeer_client/src/work_wood.rs
+index 3f859941..c76fe466 100644
+--- a/crates/creeer_client/src/work_wood.rs
++++ b/crates/creeer_client/src/work_wood.rs
+@@ -36,7 +36,7 @@ pub struct Lie {
+     pub into: DVec3,
+     pub along: DVec3,
+     /// The body's pose and its solid's revision when last seen.
+-    was: Option<(DVec3, DQuat, u32)>,
++    pub(super) was: Option<(DVec3, DQuat, u32)>,
+ }
+ 
+ /// The first solid met from `from` going `way`: which, where, and its surface's normal.
+@@ -159,6 +159,21 @@ impl Lie {
+         self.was = Some((pose.position, pose.orientation, revision));
+     }
+ 
++    /// Where a blade that runs through its own wood at `at` comes out of it, forward.
++    pub fn leaves(&self, c: &Connection, at: DVec3) -> Option<DVec3> {
++        let from = at + self.along * LOOKED;
++        self.own(c, from, -self.along, LOOKED).map(|(p, _)| p)
++    }
++
++    /// Where a look from `from` going `way` meets its own wood, and the face's normal there.
++    pub fn own(&self, c: &Connection, from: DVec3, way: DVec3, far: f64) -> Option<(DVec3, DVec3)> {
++        let (solid, poses) = (c.solids.get(&self.body)?, c.poses_shared());
++        let pose = poses.get(&self.body)?;
++        let own = pose.orientation.inverse();
++        let hit = solid.raycast(own * (from - pose.position), own * way, far)?;
++        Some((from + way * hit.distance, pose.orientation * hit.normal))
++    }
++
+     /// It lies on `body` from now on.
+     pub fn rests_on(&mut self, body: EntityId) {
+         if self.body != body {
+@@ -236,7 +251,8 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf
+     for (end, out) in [(near, -lie.along), (far, lie.along)] {
+         for k in (0..64).step_by(2) {
+             let down = |k: i32| {
+-                let from = end + lie.into * (OFF + DASH * f64::from(k)) + out * 0.05;
++                // (From a hair inside: just on the edge a look passes by it.)
++                let from = end + lie.into * (1.5 * OFF + DASH * f64::from(k)) + out * 0.05;
+                 cast(c, from, -out, 0.08)
+                     .filter(|(id, ..)| *id == lie.body)
+                     .map(|(_, p, n)| p + n * OFF)

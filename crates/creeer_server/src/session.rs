@@ -29,8 +29,8 @@ pub use crate::session_mech::{COMMAND_BURST, COMMANDS_PER_SECOND, EDITS_PER_MESS
 pub(crate) struct Queued {
     pub(crate) bytes: Vec<u8>,
     pub(crate) spawns: Option<EntityId>,
-    /// The body it tells the new marks of.
-    pub(crate) marks: Option<EntityId>,
+    /// The body it tells a change of (a cut, new marks): told whole, that has them.
+    pub(crate) changes: Option<EntityId>,
 }
 
 /// One client's session.
@@ -91,7 +91,7 @@ impl Session {
         self.outbox.push_back(Queued {
             bytes: to_bytes(message),
             spawns: None,
-            marks: None,
+            changes: None,
         });
     }
 
@@ -199,14 +199,14 @@ impl Session {
             let mut msgs = vec![Queued {
                 bytes: to_bytes(&ServerMessage::Spawn(id, kind)),
                 spawns: Some(id),
-                marks: None,
+                changes: None,
             }];
             // What an item is, and a made thing's pieces, right after it (G1.6).
             if let Some(look) = world.item_look(id) {
                 msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Item(id, look)),
                     spawns: Some(id),
-                    marks: None,
+                    changes: None,
                 });
             }
             // Its age right after it (G1.3c); unsent with it if it leaves first.
@@ -214,11 +214,13 @@ impl Session {
                 msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Age(id, age)),
                     spawns: Some(id),
-                    marks: None,
+                    changes: None,
                 });
             }
-            // (It has every mark on it so far.)
-            self.outbox.retain(|q| q.marks != Some(id));
+            // (It has every cut and mark on it so far. Sent after it, each cut from before was one
+            // it did not follow: the piece was thrown away and asked for again, 40 times over, as
+            // one sawed; 2026-12-26.)
+            self.outbox.retain(|q| q.changes != Some(id));
             // Replace any earlier unsent spawn for `id` in place so FIFO order with
             // later messages (e.g. `Trees(down)` or `Laid`) is preserved and bursts coalesce.
             if let Some(pos) = self.outbox.iter().position(|q| q.spawns == Some(id)) {

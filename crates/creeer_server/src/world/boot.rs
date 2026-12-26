@@ -79,6 +79,7 @@ impl ServerWorld {
             carrying: std::collections::BTreeMap::new(),
             parting: std::collections::BTreeSet::new(),
             steadied: super::steadying::Steadying::default(),
+            vices: Vec::new(),
             items,
             trees,
             solids: solids::Solids::default(),

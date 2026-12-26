@@ -137,6 +137,57 @@ pub(super) fn subtract_k(
     }
 }
 
+/// A kerf wall this near one already there is that one (m), or this share of the kerf's width.
+const HAIR: f64 = 3e-4;
+const HAIR_SHARE: f64 = 0.15;
+
+/// Subtracts a kerf: `planes` are its two walls, then what bounds it. A blade gone on with a hair
+/// beside its own kerf stays in it: the wood beside is not reached, the wood under the kerf is taken
+/// as wide as it is. And no strip that is only partly in the kerf is dropped as dust. (Split off
+/// along the wall first, it went as long as the cell was, however deep the cut: seams match to a
+/// micrometre, so what lay on either side was parted.)
+pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> Subtraction {
+    let (walls, bounds) = planes.split_at(planes.len().min(2));
+    let out = |&(n, d): &Plane| cell.vertices.iter().any(|&v| n.dot(v) > d + 1e-9);
+    let [(n0, d0), (n1, d1)] = *walls else {
+        return subtract_k(cell, planes, surface);
+    };
+    if !bounds.iter().any(out) || is_disjoint(&cell, planes) {
+        return subtract_k(cell, planes, surface);
+    }
+    let hair = HAIR.min(HAIR_SHARE * (d0 + d1));
+    let mut kept: Vec<Plane> = Vec::with_capacity(planes.len());
+    let mut strip = false;
+    for (n, d) in [(n0, d0), (n1, d1)] {
+        let along = cell.vertices.iter().map(|&v| n.dot(v));
+        let (lo, hi) = along.fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(x), h.max(x)));
+        if d - lo < hair {
+            return Subtraction {
+                kept: vec![cell],
+                removed: None,
+                culled: false,
+            };
+        }
+        if hi - d < hair {
+            continue; // (All of it on that side.)
+        }
+        let small = |half: &SplitHalf| match half {
+            SplitHalf::Cell(c) => c.volume < super::ops::SLIVER_VOL,
+            SplitHalf::Culled => true,
+            SplitHalf::Empty => false,
+        };
+        let (within, beyond) = split_cell(&cell, n, d, surface);
+        strip |= small(&within) || small(&beyond);
+        kept.push((n, d));
+    }
+    if strip {
+        kept.splice(0..0, bounds.iter().copied());
+    } else {
+        kept.extend_from_slice(bounds);
+    }
+    subtract_k(cell, &kept, surface)
+}
+
 /// Exact separating-plane quick reject: returns true if all vertices of `cell` lie strictly
 /// outside (`n · v >= d`) at least one half-space of `K`.
 pub(super) fn is_disjoint(cell: &ConvexCell, planes: &[(DVec3, f64)]) -> bool {

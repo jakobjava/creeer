@@ -6,7 +6,7 @@
 use super::cog::{CogSite, cog_world};
 use crate::ServerWorld;
 use crate::world::sawmill_preview::stage::{frame_quat, solid_box, tool_item};
-use creeer_building::bench::TOP_HEIGHT;
+use creeer_building::bench::{TOP_HEIGHT, TOP_WIDTH};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
 use creeer_sim::solid::FaceSurface;
@@ -21,12 +21,18 @@ pub const MIDDLE: (f64, f64) = (0.47, -0.16);
 pub const BLANK: DVec3 = DVec3::new(0.32, 0.022, 0.32);
 pub const BLANK_MIDDLE: (f64, f64) = (0.28, -0.08);
 
+/// Where the vice's middle is along the bench's front edge (clear of its legs), to stand the blank in
+/// (ADR-0149).
+pub const VICE_AT: f64 = 0.10;
+
 /// Where the things are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoardSite {
     pub cog: CogSite,
     pub board: EntityId,
     pub tools: Vec<EntityId>,
+    /// The vice's jaw, on the bench a blank lies on.
+    pub vice: Option<EntityId>,
 }
 
 /// The bench with one board on it, settled.
@@ -36,7 +42,13 @@ pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
 
 /// The bench with a blank to cut a part from on it, settled.
 pub fn blank_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
-    bench_with(terrain, BLANK, BLANK_MIDDLE)
+    let (mut w, mut site) = bench_with(terrain, BLANK, BLANK_MIDDLE);
+    let vices = creeer_sim::vices::load(&w.data).expect("the vices");
+    let bench = &site.cog;
+    let mouth = bench.at(VICE_AT, TOP_HEIGHT, -0.5 * TOP_WIDTH);
+    let vice = w.mount_vice(bench.bench, &vices[0], (mouth, -bench.north));
+    site.vice = Some(vice.expect("a vice"));
+    (w, site)
 }
 
 /// The bench with a piece of spruce of `size` on it, its middle at `middle`, and the tools.
@@ -75,7 +87,15 @@ fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (Server
     for _ in 0..90 {
         w.step();
     }
-    (w, BoardSite { cog, board, tools })
+    (
+        w,
+        BoardSite {
+            cog,
+            board,
+            tools,
+            vice: None,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -100,8 +120,10 @@ mod tests {
         // (A bench's planks broke at their nailed ends as the board was laid on them.)
         let bench = w.index(site.cog.bench).expect("the bench");
         assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
-        // (The pad it stands on, itself, the board and the three tools: no piece of it.)
-        assert!(w.ids().len() <= 6, "the bench came apart: {:?}", w.ids());
+        // (The pad it stands on, itself, the board and the three tools, a vice's jaw and its two
+        // screws: no piece of it.)
+        let most = if site.vice.is_some() { 9 } else { 6 };
+        assert!(w.ids().len() <= most, "the bench came apart: {:?}", w.ids());
         let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
         for _ in 0..180 {
             w.step();

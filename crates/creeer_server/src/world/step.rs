@@ -15,6 +15,7 @@ impl ServerWorld {
         self.people_before();
         self.carry_before();
         self.steady_before();
+        self.vices_before();
         self.chambers_before();
         self.mech_before();
         self.world.step();

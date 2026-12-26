@@ -1,0 +1,79 @@
+//! Work as it is seen (`work_view.rs`): where the eyes are to it and look, and how the tool lies in
+//! the hand where its blade is.
+
+use super::*;
+
+impl At {
+    /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
+    pub(super) fn close(&self) -> bool {
+        self.push.is_some() || self.point.is_some()
+    }
+
+    /// Where the blade is: on its kerf's floor, or held over the wood.
+    pub(super) fn touches(&self) -> DVec3 {
+        self.lie.on + self.lie.into * (self.sunk - self.over)
+    }
+
+    pub(super) fn right(&self) -> DVec3 {
+        if self.stands {
+            return self.facing.cross(self.centre.normalize()).normalize();
+        }
+        self.facing.cross(-self.lie.into)
+    }
+
+    /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
+    /// a little higher than they are, over the wood.
+    pub(super) fn arm(&self, grip: DVec3) -> DVec3 {
+        grip - (self.eyes() + self.right() * ASIDE)
+    }
+
+    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
+    /// mouse goes, so that a line drawn away from the player runs up the picture.
+    pub(super) fn looks_at(&self) -> DVec3 {
+        if self.stands {
+            return self.looks_down();
+        }
+        let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
+        self.watched - self.right() * past
+    }
+
+    /// Where the eyes lean in to.
+    pub(super) fn eyes(&self) -> DVec3 {
+        if self.stands {
+            return self.eyes_before();
+        }
+        // (Never below the work: before an upright face, over it.)
+        let up = self.centre.normalize();
+        let rise = self.facing.dot(up).max(0.0);
+        let back = self.facing * (1.0 - rise) - up * rise;
+        let from = match (&self.push, &self.point) {
+            _ if self.blade.palm => palm::EYES_PALM,
+            (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
+            (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
+            _ => EYES,
+        };
+        self.watched - self.lie.into * from.x - back * from.y - self.right() * from.z
+    }
+
+    /// The tool where the blade is: its frame's turn and its grip's place.
+    pub(super) fn tool(&self) -> (DQuat, DVec3) {
+        let e = &self.blade.edge;
+        if self.point.is_some() {
+            let turn = point::point_turn(e.along, self.lie.into, self.facing);
+            return (turn, self.touches() - turn * (e.at - self.blade.grip));
+        }
+        let across = |along: DVec3, into: DVec3| DMat3::from_cols(along, into, along.cross(into));
+        let faces = match self.push {
+            Some(p) => p.faces(&self.lie),
+            None => self.lie.into,
+        };
+        let taken = self.push.map_or(0.0, |p| p.taken);
+        let round = DMat3::from_quat(DQuat::from_axis_angle(self.lie.into, taken));
+        let turn = round * across(self.lie.along, faces) * across(e.along, e.out).transpose();
+        let off = e.at + e.along * self.place - self.blade.grip;
+        (
+            DQuat::from_mat3(&turn).normalize(),
+            self.touches() - turn * off,
+        )
+    }
+}

@@ -305,7 +305,7 @@ impl ServerWorld {
                     },
                     _,
                 ) => "a split runs along the grain".into(),
-                (SolidCut::Plane { .. }, _) => "the kerf deepens".into(),
+                (SolidCut::Plane { .. } | SolidCut::Kerf { .. }, _) => "the kerf deepens".into(),
                 (SolidCut::Bore { .. }, _) => "a hole runs into it".into(),
                 (_, _) => "the pieces lie apart".into(),
             });

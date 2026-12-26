@@ -1,0 +1,24 @@
+// Bench vices (G3, ADR-0149): a jaw drawn up to a bench's front edge by two screws, which holds a
+// piece between them. All in metres. A new one is a new row.
+//
+//   jaw:     its length along the edge, its height (its top level with the bench's), its thickness.
+//   screws:  their radius, how far each is from the jaw's middle, how far under the bench's top
+//            their middle lies, and how far they reach back under it when the jaw is home.
+//   handles: the radius and length of the bar each screw is turned by.
+//   opens:   how far the jaw stands open with nothing in it: a little more than the thickest
+//            piece it is for.
+//   closes:  how fast the jaw is wound (m/s).
+[
+    // A twin-screw face vice, the kind joiners saw tenons and dovetails in: an oak jaw 60 cm long,
+    // 50 cm between the screws, so that a 45 cm piece stands between them on its corner.
+    (
+        name: "bench_vice",
+        jaw: (0.60, 0.14, 0.045),
+        jaw_material: "oak_green",
+        screws: (radius: 0.014, aside: 0.25, under: 0.10, back: 0.07),
+        screw_material: "steel_s235",
+        handles: (0.009, 0.18),
+        opens: 0.05,
+        closes: 0.08,
+    ),
+]

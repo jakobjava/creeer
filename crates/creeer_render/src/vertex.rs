@@ -146,6 +146,18 @@ impl MeshVertex {
         }
     }
 
+    /// This vertex with but `open` (0–1) of the sky's light on it, the rest hidden by what is
+    /// near. (An end grain's stays as it is: its byte is the bark's.)
+    pub fn shaded(self, open: f32) -> Self {
+        if self.is_part() && (self.detail >> 8) & 0xff == Grain::EndGrain as u32 {
+            return self;
+        }
+        Self {
+            material: (self.material & !0x00ff_0000) | quantise(open, 8) << 16,
+            ..self
+        }
+    }
+
     /// True for a part's vertex ([`MeshVertex::as_part`]).
     pub fn is_part(&self) -> bool {
         let token = self.material & 0xffff;

@@ -325,8 +325,11 @@ impl Holding {
 
     /// The steps (m/s) of a player who means to go `walk`: up to what they take, or to where they
     /// lay it, if they stand.
-    pub(crate) fn steps_up(&self, walk: DVec3) -> DVec3 {
+    pub(crate) fn steps_up(&mut self, walk: DVec3) -> DVec3 {
         if walk != DVec3::ZERO {
+            if let Some(p) = &mut self.placing {
+                p.walked();
+            }
             return walk;
         }
         let lays = self.placing.as_ref().map(|p| p.steps.way);
