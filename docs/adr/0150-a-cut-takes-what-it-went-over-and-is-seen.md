@@ -25,6 +25,11 @@ Not found: the force of a hand on a bow saw's blade in newtons, measured. Ours i
 7. **What is put down between two cuts is put down** (`placing_follow.rs`; amends ADR-0144). Two rare faults, seen only when the whole job was played several times:
    - G let go during the last short step after a tool's place: nobody ended that step. The player walked on for ever with the saw bound to the hand. A step begun is now made and ended.
    - The crosshair on the side of a bench board, in the gap to the next: that seemed a place with something over it, and it was drawn in to the full vice, so the thing stayed in the hand. What is higher on both sides within 2 cm is a gap, whatever its depth.
+8. **The line down a face is whole** (`work_wood.rs::line`; the user, 2026-12-26: "why cant i see the line all the way through?"). It was looked for from just before the wood's edge:
+   - A piece stood a degree crooked was met there on its side, up to 25 cm down, and the line began at that place. A face that runs along with the cut is a side, not the top the line starts from.
+   - Leant 45 degrees or more, the first look down the face passed over the edge, and there was no line at all. It starts inside the wood itself now.
+   - Let go of in a cut, the first look went through the kerf, and there was none either. It goes on from the kerf's floor.
+   Tests: `the_line_down_a_face_begins_at_its_edge` (588 lines, no more than 6 mm without), `the_line_of_a_cut_let_go_of_goes_on_from_its_floor`.
 
 ## Measured
 

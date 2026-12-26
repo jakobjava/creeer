@@ -30,6 +30,10 @@ const STEP: f64 = 0.001;
 const AHEAD: i32 = 8;
 /// Other wood no farther below the highest than this is cut as soon, and has the line too (m).
 const LEVEL: f64 = 0.003;
+/// A face that runs along with the blade's way in as nearly as this (the sine: 6 degrees) is a side
+/// of the wood, not its top. (Stood a little crooked, a side was met 8 cm below its edge from just
+/// before that, and the line down it began there; the user, 2026-12-26.)
+const SIDE: f64 = 0.1;
 
 /// Where a blade lies: on `body` at `on`, pressed `into` it, running `along` (the world).
 #[derive(Clone, Copy, Debug)]
@@ -239,9 +243,10 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf
         let from = lie.on + lie.along * (DASH * f64::from(k));
         hit_from_above(c, from, lie.into)
             .filter(|(id, p, _)| *id == lie.body || deep(*p).abs() < LEVEL)
+            .filter(|(_, _, n)| n.dot(lie.into) < -SIDE)
             .map(|(_, p, n)| {
                 let up = if kerf { deep(p).max(0.0) } else { 0.0 };
-                p + n * OFF - lie.into * up
+                (p - lie.into * up, n * OFF)
             })
     };
     let mut ends: Option<[DVec3; 2]> = None;
@@ -249,27 +254,32 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf
         let (a, b) = (at(k), at(k + 1));
         if let (Some(a), Some(b)) = (a, b) {
             if k.rem_euclid(2) == 0 {
-                draw(lines, a, b, lie);
+                draw(lines, a.0 + a.1, b.0 + b.1, lie);
             }
-            ends = Some(ends.map_or([a, b], |[first, _]| [first, b]));
+            ends = Some(ends.map_or([a.0, b.0], |[first, _]| [first, b.0]));
         }
     }
     let Some([near, far]) = ends else {
         return;
     };
     for (end, out) in [(near, -lie.along), (far, lie.along)] {
+        let mut begun = false;
         for k in (0..64).step_by(2) {
             let down = |k: i32| {
-                // (From a hair inside: just on the edge a look passes by it.)
-                let from = end + lie.into * (1.5 * OFF + DASH * f64::from(k)) + out * 0.05;
+                // (From a hair inside the wood itself: just on the edge a look passes by it, and
+                // so it did for a cut leant 45 degrees, its line drawn off the wood.)
+                let from = end + lie.into * (OFF + DASH * f64::from(k)) + out * 0.05;
                 cast(c, from, -out, 0.08)
                     .filter(|(id, ..)| *id == lie.body)
                     .map(|(_, p, n)| p + n * OFF)
             };
-            let (Some(a), Some(b)) = (down(k), down(k + 1)) else {
-                break;
-            };
-            draw(lines, a, b, lie);
+            // (Through a kerf nothing is met: the line goes on from its floor.)
+            match (down(k), down(k + 1)) {
+                (Some(a), Some(b)) => draw(lines, a, b, lie),
+                _ if begun => break,
+                _ => continue,
+            }
+            begun = true;
         }
     }
 }

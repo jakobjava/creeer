@@ -1,8 +1,12 @@
 //! A blank clamped in the vice and a gap sawn out of it, through the whole client and server, at the
 //! bench of `--drawing` (ADR-0149): with a player's own doings only.
 
+use super::Lie;
 use crate::planet_view::PlanetView;
-use creeer_math::glam::DVec3;
+use creeer_math::{
+    det,
+    glam::{DQuat, DVec3},
+};
 use creeer_net::entity::EntityId;
 use creeer_render::Camera;
 use creeer_server::play::cog::CogSite;
@@ -193,4 +197,140 @@ fn a_gap_is_sawn_out_of_what_is_clamped_by_hand() {
     p.view.holding.release_placing();
     p.looks(JAW, 1.5);
     assert!(p.view.has_blade(), "the saw was dropped");
+}
+
+/// The blank as it lies, and its ways: from the middle of an edge in, and off its upper face.
+struct Lain {
+    body: EntityId,
+    edge: DVec3,
+    into: DVec3,
+    out: DVec3,
+    /// Half as thick, as long in from the edge, and half as broad along it (m).
+    half: f64,
+    long: f64,
+    broad: f64,
+}
+
+impl Lain {
+    fn of(p: &Player) -> Self {
+        let c = &p.view.session.connection;
+        let (body, _) = p.pieces()[0];
+        let (lo, hi) = c.solids[&body].bounds().expect("the blank");
+        let (pose, up) = (c.poses()[&body], p.site.up());
+        let ways = [DVec3::X, DVec3::Y, DVec3::Z];
+        let lies = |a: &DVec3| (pose.orientation * *a).dot(up).abs();
+        let thin = (ways.into_iter().max_by(|a, b| lies(a).total_cmp(&lies(b)))).expect("a way");
+        let side = (ways.into_iter().find(|a| lies(a) < 0.5)).expect("a side");
+        let long = (hi - lo).dot(side);
+        let out = pose.orientation * thin;
+        Self {
+            body,
+            edge: pose.position + pose.orientation * (0.5 * (lo + hi) + side * 0.5 * long),
+            into: -(pose.orientation * side),
+            out: if out.dot(up) < 0.0 { -out } else { out },
+            half: 0.5 * (hi - lo).dot(thin),
+            long,
+            broad: 0.5 * (hi - lo).dot(DVec3::ONE - thin - side),
+        }
+    }
+
+    /// A blade over its edge, stood `crooked` to it and `leant` (rad), `off` its middle (m).
+    fn blade(&self, crooked: f64, leant: f64, off: f64) -> Lie {
+        let turn = DQuat::from_axis_angle(self.into.cross(self.out), crooked)
+            * DQuat::from_axis_angle(self.out, leant);
+        Lie {
+            body: self.body,
+            on: self.edge + self.out * off,
+            into: turn * self.into,
+            along: turn * self.out,
+            was: None,
+        }
+    }
+
+    /// How far in from the edge the dashes of its line over the face are (m).
+    fn dashes(&self, p: &Player, lie: &Lie, kerf: bool) -> Vec<f64> {
+        let (mut lines, mut ends) = (creeer_render::DebugLines::default(), vec![]);
+        let c = &p.view.session.connection;
+        super::super::wood::line(&mut lines, c, lie, 0.6, kerf);
+        lines.write_vertices(self.edge, &mut ends);
+        let mut deep: Vec<f64> = (ends.iter())
+            .map(|v| DVec3::from_array(v.position.map(f64::from)))
+            .filter(|v| v.dot(self.out) > self.half)
+            .map(|v| v.dot(self.into))
+            .collect();
+        deep.sort_by(f64::total_cmp);
+        deep
+    }
+}
+
+/// The line down a piece's face is whole from its edge on, stood in the vice a little crooked too
+/// or the cut leant. (There it began only 8 cm down the face; the user, 2026-12-26: "why cant i see
+/// the line all the way through?") Tried on the blank as it lies: from its edge in, over its face.
+#[test]
+fn the_line_down_a_face_begins_at_its_edge() {
+    let p = Player::joined();
+    let blank = Lain::of(&p);
+    let (mut worst, mut tried) = (0.0_f64, 0);
+    for crooked in [-0.02, -0.01, -0.005, 0.0, 0.005, 0.01, 0.02] {
+        for leant in [0.0, 0.3, -0.5, 0.785, -0.785, 1.04, -1.04] {
+            for off in 0..12 {
+                let lie = blank.blade(crooked, leant, 5e-4 * f64::from(off));
+                let deep = blank.dashes(&p, &lie, false);
+                let last = *deep.last().unwrap_or(&0.0);
+                // (To where it leaves the blank: at its side, leant far.)
+                let ends = 0.9 * blank.long.min(blank.broad / det::tan(leant.abs()));
+                assert!(
+                    last > ends.min(0.2),
+                    "crooked {crooked}, leant {leant}: to {last} m"
+                );
+                let gap = deep.windows(2).map(|w| w[1] - w[0]).fold(deep[0], f64::max);
+                if gap > 0.01 {
+                    println!("crooked {crooked}, leant {leant}, off {off}: {gap:.3} m without");
+                }
+                (worst, tried) = (worst.max(gap), tried + 1);
+            }
+        }
+    }
+    println!("{tried} lines, {worst:.4} m without one at most");
+    assert!(worst < 0.01, "{worst} m of the face without its line");
+}
+
+/// Let go of in the middle of a cut, the line goes on down the face from the cut's floor.
+#[test]
+fn the_line_of_a_cut_let_go_of_goes_on_from_its_floor() {
+    const SAWN: f64 = 0.05;
+    let mut p = Player::joined();
+    let blank = Lain::of(&p);
+    for leant in [0.0, 0.5, -0.785] {
+        let lie = blank.blade(0.0, leant, 0.0);
+        let c = &mut p.view.session.connection;
+        let (pose, own) = {
+            let pose = c.poses()[&blank.body];
+            (pose, pose.orientation.inverse())
+        };
+        let cut = creeer_sim::solid::SolidCut::Kerf {
+            point: own * (lie.on - pose.position),
+            normal: own * lie.along.cross(lie.into),
+            kerf: 0.002,
+            extent: creeer_sim::solid::PlaneExtent {
+                center: own * (lie.on - pose.position),
+                along: own * lie.into,
+                half_along: SAWN,
+                across: own * lie.along,
+                half_across: 0.03,
+            },
+            surface: creeer_sim::solid::FaceSurface::CutWood,
+        };
+        let whole = c.solids.get_mut(&blank.body).expect("the blank");
+        let before = whole.clone();
+        assert!(whole.apply(cut).changed, "nothing sawn");
+        let deep = blank.dashes(&p, &lie, true);
+        let floor = SAWN * det::sin_cos(leant).1;
+        let (first, last) = (deep.first().copied(), deep.last().copied());
+        println!("leant {leant}: floor {floor:.3} m, line {first:.3?} to {last:.3?} m");
+        let near = first.is_some_and(|f| (f - floor).abs() < 0.014);
+        assert!(near && last > Some(floor + 0.05), "{first:?} to {last:?}");
+        let solids = &mut p.view.session.connection.solids;
+        solids.insert(blank.body, before);
+    }
 }
