@@ -62,6 +62,9 @@ fn met(
         rotation: world.bodies[index].structure.orientation[0],
     };
     let aside = up.cross(way);
+    // (As wide as it is there: turned to the way it goes, or sideways.)
+    let wide = (pose.rotation * DVec3::X).dot(aside).abs() * TORSO.x
+        + (pose.rotation * DVec3::Z).dot(aside).abs() * TORSO.z;
     let body = Shape::Box { half: TORSO };
     (world
         .things_near(pose, &body, margin, Some(index))
@@ -77,7 +80,7 @@ fn met(
         let out = (t.normal - up * t.normal.dot(up)).try_normalize()?;
         let before = -out.dot(way) >= BEFORE;
         let under = (t.point - x).dot(up).abs() > TORSO.y - LEFT;
-        let past = (t.point - x).dot(aside).abs() > TORSO.x + LEFT;
+        let past = (t.point - x).dot(aside).abs() > wide + LEFT;
         (before && !under && !past).then_some((out, t))
     })
 }
@@ -90,34 +93,26 @@ fn goes(world: &World, t: &Touch) -> DVec3 {
     })
 }
 
-/// The walk (m/s) character `index` at `x` goes on with for the `walk` asked of it: towards what
-/// is before it only as fast as the legs still stop from, and along it as asked. Whether that is
-/// slower than asked, and the way out of what it leans on, if it is there.
+/// The walk (m/s) character `index` at `x`, going `v`, goes on with for the `walk` asked of it:
+/// towards what is before it only as fast as the legs still stop from, and along it as asked.
+/// Whether the legs brake for it, and the way out of what it leans on, if it is there.
+///
+/// It looks where it means to go and where it is going: gliding on slantwise, or to a stop, it
+/// comes to things that are not on the way asked for.
 pub(super) fn before(
     world: &World,
     index: usize,
-    (x, up): (DVec3, DVec3),
+    (x, v, up): (DVec3, DVec3, DVec3),
     walk: DVec3,
 ) -> (DVec3, bool, Option<DVec3>) {
-    let level = walk - up * walk.dot(up);
     // (No more than legs run at: what was asked above it became speed along the thing.)
-    let speed = level.length().min(MOST_SPEED);
-    if speed <= GENTLY {
-        return (walk, false, None);
-    }
-    let way = level.normalize();
-    let far = 0.5 * speed * speed / SLOWS;
-    let (mut walk, mut slows, mut leans, mut gone) = (way * speed, false, None, 0.0);
-    while gone < far {
-        // The most squarely met first: the corners beside, met slantwise, would turn it aside.
-        let mut all: Vec<_> = met(world, index, (x + way * gone, way, up), LOOKS).collect();
-        all.sort_by(|a, b| a.0.dot(way).total_cmp(&b.0.dot(way)));
-        for (out, t) in &all {
-            let out = *out;
-            let gap = t.gap.max(0.0) - gone * way.dot(out);
-            let most = (GENTLY * GENTLY + 2.0 * SLOWS * (gap - SHORT).max(0.0)).sqrt()
-                - goes(world, t).dot(out);
-            let over = -walk.dot(out) - most.max(0.0);
+    let level = |u: DVec3| (u - up * u.dot(up)).clamp_length_max(MOST_SPEED);
+    let (asked, going) = (level(walk), level(v));
+    let (mut walk, mut slows, mut leans) = (walk, false, None);
+    if asked.length() > GENTLY {
+        walk = asked;
+        for (out, gap, most) in ahead(world, index, (x, asked, up)) {
+            let over = -walk.dot(out) - most;
             if over > 0.0 {
                 // Along it with what is left, as rubbing past it: straight at a round trunk, a
                 // little off its middle, they stop and are not led round it.
@@ -130,12 +125,45 @@ pub(super) fn before(
                 leans = leans.or(Some(out));
             }
         }
+    }
+    if going.length() > GENTLY {
+        for (out, _, most) in ahead(world, index, (x, going, up)) {
+            slows |= -going.dot(out) > most;
+            // What is asked for does not take it there any faster either.
+            walk += out * (-walk.dot(out) - most).max(0.0);
+        }
+    }
+    (walk, slows, leans)
+}
+
+/// What stands before character `index` at `x` as far as it takes to stop from `going` (level):
+/// the way out of each, how far off it is, and how fast one may still go at it (m/s), the most
+/// squarely met first: the corners beside, met slantwise, would turn one aside.
+fn ahead(
+    world: &World,
+    index: usize,
+    (x, going, up): (DVec3, DVec3, DVec3),
+) -> Vec<(DVec3, f64, f64)> {
+    let speed = going.length();
+    let way = going / speed;
+    let far = 0.5 * speed * speed / SLOWS;
+    let mut gone = 0.0;
+    while gone < far {
+        let mut all: Vec<_> = met(world, index, (x + way * gone, way, up), LOOKS)
+            .map(|(out, t)| {
+                let gap = t.gap.max(0.0) - gone * way.dot(out);
+                let most = (GENTLY * GENTLY + 2.0 * SLOWS * (gap - SHORT).max(0.0)).sqrt()
+                    - goes(world, &t).dot(out);
+                (out, gap, most.max(0.0))
+            })
+            .collect();
         if !all.is_empty() {
-            break;
+            all.sort_by(|a, b| a.0.dot(way).total_cmp(&b.0.dot(way)));
+            return all;
         }
         gone += LOOKS;
     }
-    (walk, slows, leans)
+    Vec::new()
 }
 
 /// The legs' force along the ground, `stride`, on what stands in the way, `out` the way out of it.
@@ -156,15 +184,31 @@ pub(super) fn against(world: &mut World, index: usize, (x, v, up): (DVec3, DVec3
         let s = &world.bodies[index].structure;
         (s.orientation[0], s.masses()[0])
     };
-    let hardest = met(world, index, (x, way, up), ARMS)
-        .filter_map(|(out, t)| {
-            let closing = (goes(world, &t) - v).dot(out);
-            let gap = t.gap.max(LEFT);
-            let push = 0.5 * mass * (closing * closing - GENTLY * GENTLY) / gap;
-            (closing > GENTLY && push > ARMS_LEAST).then_some((push, closing, out, t))
+    let near: Vec<_> = met(world, index, (x, way, up), ARMS)
+        .map(|(out, t)| ((goes(world, &t) - v).dot(out), out, t))
+        .collect();
+    let push = near
+        .iter()
+        .filter(|(closing, _, _)| *closing > GENTLY)
+        .map(|(c, _, t)| 0.5 * mass * (c * c - GENTLY * GENTLY) / t.gap.max(LEFT))
+        .fold(0.0, f64::max);
+    if push <= ARMS_LEAST {
+        return false;
+    }
+    // The hands go to the sturdiest of what is there, the nearest of those: to a table's top and
+    // not to the strip nailed along its edge, which a person's weight breaks off.
+    let bears = |t: &Touch| {
+        t.other.map_or(f64::INFINITY, |(b, n)| {
+            world.bodies[b].structure.masses()[n]
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((push, closing, out, t)) = hardest else {
+    };
+    let held = near
+        .into_iter()
+        .filter(|(closing, _, _)| *closing > GENTLY)
+        .max_by(|a, b| {
+            (bears(&a.2).total_cmp(&bears(&b.2))).then_with(|| b.2.gap.total_cmp(&a.2.gap))
+        });
+    let Some((closing, out, t)) = held else {
         return false;
     };
     let at_b = t.other.map_or(t.point, |(b, n)| {

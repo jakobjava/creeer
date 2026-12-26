@@ -184,7 +184,7 @@ pub fn steer(
     if brace::against(world, index, (x, v, up)) {
         (intent.walk, intent.stopping) = (DVec3::ZERO, true);
     }
-    let (walk, slows, leans) = brace::before(world, index, (x, up), intent.walk);
+    let (walk, slows, leans) = brace::before(world, index, (x, v, up), intent.walk);
     let hip = x + up * hip();
     // The ground where the feet are (`footprint.rs`): along the way walked, else as it faces.
     let way = (walk - up * walk.dot(up)).try_normalize();

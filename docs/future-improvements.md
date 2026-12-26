@@ -637,7 +637,7 @@ diameter range. Until then hazel stays out of the pack.
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
 | **A blade is drawn as a box in the hand** (its round handle round since ADR-0138) | Drawn as when lying it is a leaf, and its edge would leave the cut. |
 | **The sleeve tears open at the shoulder** where the arm goes far across | The jacket's cloth is not carried over the shoulder that far (ADR-0144): seen as an orange patch. |
-| **A saw put down sometimes knocks the bench hook's batten off** | About 1 time in 8, before and after ADR-0145 (seen 2026-12-25): its bar comes down on the batten. |
+| **What is let go of close before them lies partly inside their body** | It passes through them until they are apart (ADR-0147). A body with arms and a chest of its own shape would have no such place. |
 | **Heavy things cannot be shoved by walking into them** | One leans with 60 N (ADR-0145), or a bench tips over. A shove on purpose would be its own act. |
 | **The left hand sinks into the board as it leaves it** | Pushed far along itself, the knife leaves the hand no clear place on the wood; it goes to its place out of sight straight through it, and part of it stays seen (2026-12-25). It should lift off and go round. |
 | **Knees cover what lies close before the feet** | They go down for it with the shins over it (ADR-0144). |

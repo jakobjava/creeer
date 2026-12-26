@@ -244,9 +244,8 @@ impl ServerWorld {
     /// Lets go of the load, if any.
     pub(super) fn let_go(&mut self, by: EntityId) {
         if let Some(c) = self.carrying.remove(&by) {
-            if let (Some(a), Some(b)) = (self.index(by), self.index(c.load)) {
-                self.world.let_collide(a, b);
-            }
+            // (Once it is out of the body's box: `parting.rs`.)
+            self.part((by, c.load));
             self.changed.extend([by, c.load]);
             self.items.changed.insert(by);
             // Nailed while held, it was kept still until now (`building_held.rs`).
@@ -316,9 +315,15 @@ impl ServerWorld {
         }
         // And the loads the hands held passing their bodies meet them again (a world handed
         // over whole, not read from bytes, keeps the pairs let pass).
-        for a in (0..self.players.len()).filter(|&a| avatar(a)) {
+        let avatars: Vec<usize> = (0..self.players.len()).filter(|&a| avatar(a)).collect();
+        for a in avatars {
             for b in (0..self.world.bodies.len()).filter(|b| !parts.contains(b) && *b != a) {
-                self.world.let_collide(a, b);
+                // (Laid down half inside them as it was saved: as `parting.rs` has it.)
+                if self.world.touches_body(b, a, -0.01) {
+                    self.part((self.ids[a], self.ids[b]));
+                } else {
+                    self.world.let_collide(a, b);
+                }
             }
         }
     }

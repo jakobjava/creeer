@@ -132,3 +132,68 @@ fn who_walks_at_a_trunk_is_not_led_round_it() {
     println!("along to {at}");
     assert!(at.x > 1.0, "held at the wall: {at}");
 }
+
+/// Gliding on at a thing with nothing asked for, the legs brake for it as they do walking at it:
+/// they come to it slowly, and the arms are not needed.
+#[test]
+fn who_glides_at_a_thing_comes_to_it_slowly() {
+    let (mut world, c) = runner();
+    world.statics.push(StaticShape::Box {
+        center: DVec3::new(0.2, 1.0, 0.0),
+        rotation: creeer_math::glam::DQuat::IDENTITY,
+        half: DVec3::new(0.2, 1.0, 2.0),
+    });
+    let mut reactions = Vec::new();
+    // (0.24 m from the body's front to it: with a walk's own stop, 1.4 m/s still has 0.6 there.)
+    let s = &mut world.bodies[c].structure;
+    (s.position[0].x, s.velocity[0].x) = (-0.24 - TORSO.x, 1.4);
+    let (mut fastest, mut arms) = (0.0f64, false);
+    for _ in 0..60 {
+        let act = Intent {
+            stopping: true,
+            ..Intent::default()
+        };
+        steer(&mut world, c, act, (DVec3::Y, None), 0.0, &mut reactions);
+        world.step();
+        let s = &world.bodies[c].structure;
+        if -s.position[0].x - TORSO.x < SHORT {
+            fastest = fastest.max(s.velocity[0].x);
+        }
+        arms |= world.strut_pushes().len() > 1;
+        release(&mut world, &mut reactions);
+    }
+    println!("{fastest:.2} m/s at it, arms {arms}");
+    assert!(fastest < 0.45 && !arms, "{fastest} m/s, arms {arms}");
+}
+
+/// Slid at a table with a strip along its edge, the hands go to the table, not to the strip that
+/// stands out nearer to them.
+#[test]
+fn the_arms_catch_on_the_sturdiest_thing_there() {
+    let (mut world, c) = runner();
+    let mut add = |half: DVec3, mass: f64, at: DVec3| {
+        world.add(Body::rigid(Shape::Box { half }, mass, at, DT))
+    };
+    let table = add(
+        DVec3::new(0.3, 0.05, 0.6),
+        40.0,
+        DVec3::new(0.32, 0.85, 0.0),
+    );
+    let strip = add(
+        DVec3::new(0.01, 0.01, 0.2),
+        11.0,
+        DVec3::new(0.0, 0.92, 0.0),
+    );
+    let s = &mut world.bodies[c].structure;
+    s.position[0].x = -0.35 - TORSO.x;
+    let (x, v) = (s.position[0], DVec3::X * 3.0);
+    s.velocity[0] = v;
+    assert!(
+        against(&mut world, c, (x, v, DVec3::Y)),
+        "caught on the arms"
+    );
+    world.step();
+    let went = |b: usize| world.bodies[b].structure.velocity[0].x;
+    println!("table {:.3}, strip {:.3} m/s", went(table), went(strip));
+    assert!(went(table) > 0.05 && went(strip) < 0.01);
+}

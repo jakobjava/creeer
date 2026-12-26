@@ -33,6 +33,7 @@ impl ServerWorld {
         self.mech_after();
         self.steady_after();
         self.carry_after();
+        self.parted();
         self.drag_strokes();
         self.chambers_after();
         self.chambers_reservoir_after();

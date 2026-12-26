@@ -52,6 +52,9 @@ pub struct ServerWorld {
     reports: Vec<strikes::Report>,
     sparks: Vec<strikes::SparkBurst>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
+    /// Who still has in their body what they let go of, and what (`parting.rs`; not saved: seen
+    /// anew when loaded).
+    parting: std::collections::BTreeSet<(EntityId, EntityId)>,
     steadied: steadying::Steadying, // by free hands (ADR-0128)
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
@@ -230,6 +233,7 @@ mod mech_tests;
 mod mech_tests2;
 mod nailing;
 mod pare;
+mod parting;
 pub mod people;
 mod persist;
 mod persist_save;

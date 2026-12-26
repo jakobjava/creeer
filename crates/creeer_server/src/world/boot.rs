@@ -77,6 +77,7 @@ impl ServerWorld {
             reports: Vec::new(),
             sparks: Vec::new(),
             carrying: std::collections::BTreeMap::new(),
+            parting: std::collections::BTreeSet::new(),
             steadied: super::steadying::Steadying::default(),
             items,
             trees,

@@ -148,6 +148,66 @@ fn a_saw_laid_any_way_round_over_the_tools_breaks_nothing_of_the_bench() {
     assert!(broke.is_empty(), "{} broke: {broke:#?}", broke.len());
 }
 
+/// Laid down close before them, its bow's end inside the box of their body, it stays there as it
+/// is let go. (It was thrown out at 11 m/s, and the bench came to pieces, ADR-0147.)
+#[test]
+fn a_saw_let_go_of_half_inside_the_body_is_not_thrown_out_of_it() {
+    let round = std::f64::consts::FRAC_PI_2;
+    let end = laid((-0.27, -0.22), round, true, (-0.27, -0.62));
+    assert!(end.broke == (0, 0) && end.said.is_empty(), "broke: {end:?}");
+}
+
+/// Slantwise past the bench, or gliding to a stop beside it, one touches the end of the strip
+/// nailed along its edge and does not break it off. (The arms caught the body on that strip with
+/// 1.2 kN, ADR-0147: "a bench hook batten broke when struck", the saw's doing as it seemed.)
+#[test]
+fn who_glides_along_the_bench_does_not_break_its_strip() {
+    let cases = [
+        ((0.482, -0.665), (-1.380, 0.695), 0.598, 8),
+        ((0.544, -0.659), (-1.355, 0.550), 0.913, 11),
+        ((0.424, -0.654), (-1.045, 0.570), 0.577, 11),
+        ((0.572, -0.628), (-1.360, 0.680), 0.850, 10),
+        ((0.408, -0.638), (-0.970, 0.640), 0.815, 8),
+        ((0.452, -0.623), (-1.050, 0.700), 0.514, 11),
+    ];
+    let glides = |(from, v, yaw, walked): ((f64, f64), (f64, f64), f64, usize)| {
+        let (mut w, site) = board_world(terrain());
+        let cog = site.cog;
+        let ada = w.avatar_of("ada");
+        let feet = w.ground_under(cog.at(from.0, 0.0, from.1));
+        put(&mut w, ada, feet);
+        let along = |x: f64, z: f64| cog.at(x, 0.0, z) - cog.at(0.0, 0.0, 0.0);
+        let (east, up, north) = (along(1.0, 0.0), cog.up(), along(0.0, 1.0));
+        let i = w.index(ada).expect("ada");
+        let s = &mut w.world.bodies[i].structure;
+        let faces = creeer_math::glam::DMat3::from_cols(east, up, north);
+        s.orientation[0] = creeer_math::glam::DQuat::from_axis_angle(up, yaw)
+            * creeer_math::glam::DQuat::from_mat3(&faces);
+        s.velocity[0] = along(v.0, v.1);
+        for k in 0..60 {
+            let stopping = k >= walked;
+            let walk = if stopping {
+                DVec3::ZERO
+            } else {
+                along(-1.59, 0.17)
+            };
+            let input = AvatarInput {
+                walk,
+                stopping,
+                ..AvatarInput::default()
+            };
+            w.steer(ada, &input);
+            w.step();
+        }
+        w.inspection(false).failures.len()
+    };
+    let broke: Vec<_> = std::thread::scope(|s| {
+        let runs: Vec<_> = cases.iter().map(|c| s.spawn(|| glides(*c))).collect();
+        runs.into_iter().map(|r| r.join().expect("runs")).collect()
+    });
+    assert!(broke.iter().all(|n| *n == 0), "broke: {broke:?}");
+}
+
 /// How a saw laid ended: what broke of the bench, and how many bodies there are more; and what
 /// was told of it.
 #[derive(Debug)]
