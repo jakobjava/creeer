@@ -278,3 +278,21 @@ fn h8_stem_volume_matches_the_round_log_it_replaces() {
         );
     }
 }
+
+#[test]
+fn a_poles_bark_is_peeled_anywhere_along_it() {
+    // Between the middle and the end of a pole's 1.6 m faces: 40 cm from their middles and from
+    // their corners alike, it peeled nothing (ADR-0152).
+    for along in [0.0, 0.4, 0.75] {
+        let mut pole = stem(0.025, 1.6, 8);
+        let (lo, hi) = pole.bounds().expect("a pole");
+        let v0 = pole.volume();
+        let res = pole.apply(SolidCut::Peel {
+            point: DVec3::new(0.025, 0.0, 0.5 * (lo.z + hi.z) + along),
+            radius: 0.1,
+            depth: 0.002,
+        });
+        assert!(res.changed && res.bark_removed > 0.0, "nothing at {along}");
+        assert!(pole.volume() < v0 && pole.volume() > 0.9 * v0);
+    }
+}

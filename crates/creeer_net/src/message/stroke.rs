@@ -44,7 +44,8 @@ impl Decode for Stroke {
 /// A tool's blade, in the frame its parts are told in: the middle of its cutting edge, the way
 /// it runs (forward, away from the grip), the way it faces into the work, and its length (m);
 /// and whether it cuts pushed the way it faces, over the work, not drawn to and fro. A point that
-/// draws lines (ADR-0134) is one without length, running and facing the way it points.
+/// draws lines (ADR-0134) is one without length, running and facing the way it points. A file's
+/// (ADR-0151) is so `wide` (m; 0 for all others): it goes over the wood wherever the hand goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnEdge {
     pub at: DVec3,
@@ -52,6 +53,7 @@ pub struct DrawnEdge {
     pub out: DVec3,
     pub length: f64,
     pub pushed: bool,
+    pub wide: f64,
 }
 
 impl Encode for DrawnEdge {
@@ -61,6 +63,7 @@ impl Encode for DrawnEdge {
         w.put(&self.out);
         w.f64(self.length);
         w.u8(u8::from(self.pushed));
+        w.f64(self.wide);
     }
 }
 
@@ -76,6 +79,7 @@ impl Decode for DrawnEdge {
                 1 => true,
                 _ => return Err(r.error("neither pushed nor drawn")),
             },
+            wide: r.finite()?,
         })
     }
 }

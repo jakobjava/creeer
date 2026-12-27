@@ -46,6 +46,9 @@ pub struct Lie {
     pub(super) was: Option<(DVec3, DQuat, u32)>,
 }
 
+/// Places along a file and across it the wood under it is felt at, each side of its middle.
+const FELT_FILE: (i32, i32) = (12, 2);
+
 /// The first solid met from `from` going `way`: which, where, and its surface's normal.
 pub(super) fn cast(
     c: &Connection,
@@ -213,12 +216,16 @@ impl Lie {
         self.face(c, at).is_some()
     }
 
-    /// The highest wood under a blade `length` long lying so: whose, and how deep below where it
-    /// was laid.
-    pub fn under(&self, c: &Connection, length: f64) -> Option<(EntityId, f64)> {
-        (-FELT..=FELT)
-            .filter_map(|k| {
-                let at = self.on + self.along * (0.5 * length * f64::from(k) / f64::from(FELT));
+    /// The highest wood under a blade `length` long lying so, a file's `wide`: whose, and how deep
+    /// below where it was laid.
+    pub fn under(&self, c: &Connection, (length, wide): (f64, f64)) -> Option<(EntityId, f64)> {
+        let (felt, rows) = if wide > 0.0 { FELT_FILE } else { (FELT, 0) };
+        let aside = self.along.cross(self.into) * (0.4 * wide / f64::from(rows.max(1)));
+        (-felt..=felt)
+            .flat_map(|k| (-rows..=rows).map(move |r| (k, r)))
+            .filter_map(|(k, r)| {
+                let far = 0.5 * length * f64::from(k) / f64::from(felt);
+                let at = self.on + self.along * far + aside * f64::from(r);
                 let (id, p, _) = hit_from_above(c, at, self.into)?;
                 Some((id, (p - self.on).dot(self.into)))
             })

@@ -78,6 +78,7 @@ fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (Server
         ("bow_saw", -0.45, 0.02, flat),
         ("scribe", 0.0, -0.20, along),
         ("knife", -0.02, -0.10, along),
+        ("file", 0.03, 0.14, along),
     ]
     .map(|(name, x, z, turn)| {
         let on = (cog.at(x, TOP_HEIGHT, z), cog.east, up);
@@ -120,9 +121,9 @@ mod tests {
         // (A bench's planks broke at their nailed ends as the board was laid on them.)
         let bench = w.index(site.cog.bench).expect("the bench");
         assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
-        // (The pad it stands on, itself, the board and the three tools, a vice's jaw and its two
+        // (The pad it stands on, itself, the board and the four tools, a vice's jaw and its two
         // screws: no piece of it.)
-        let most = if site.vice.is_some() { 9 } else { 6 };
+        let most = if site.vice.is_some() { 10 } else { 7 };
         assert!(w.ids().len() <= most, "the bench came apart: {:?}", w.ids());
         let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
         for _ in 0..180 {

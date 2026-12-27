@@ -13,8 +13,8 @@ use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidCut};
 use std::time::Instant;
 
 /// How far the gap's sides lean (rad), and where on the blank's top they begin (m from its middle).
-const LEANS: f64 = 0.30;
-const SIDE: f64 = 0.026;
+pub(in crate::world) const LEANS: f64 = 0.30;
+pub(in crate::world) const SIDE: f64 = 0.026;
 const KERF: f64 = 0.0022;
 /// The side's width, and what a push takes off its end grain (m).
 const WIDE: f64 = 0.022;
@@ -22,6 +22,12 @@ const SHAVING: f64 = 0.324e-3;
 
 /// The blank in the vice with a gap sawn out, and Ada before it, the knife in her hand.
 fn gapped() -> (ServerWorld, BoardSite, EntityId) {
+    gap_of(0.092, 2)
+}
+
+/// The same, its cuts gone `far` down their way (m; they meet after 88 mm), with the scene's tool
+/// number `tool`.
+pub(in crate::world) fn gap_of(far: f64, tool: usize) -> (ServerWorld, BoardSite, EntityId) {
     let (mut w, site) = blank_world(terrain());
     let cog = &site.cog;
     let turn = DQuat::from_mat3(&DMat3::from_cols(cog.east, -cog.north, cog.up()));
@@ -37,9 +43,9 @@ fn gapped() -> (ServerWorld, BoardSite, EntityId) {
             normal,
             kerf: KERF,
             extent: PlaneExtent {
-                center: top + into * 0.045,
+                center: top + into * (0.5 * far - 0.001),
                 along: into,
-                half_along: 0.047,
+                half_along: 0.5 * far + 0.001,
                 across: DVec3::Y,
                 half_across: 0.013,
             },
@@ -55,9 +61,9 @@ fn gapped() -> (ServerWorld, BoardSite, EntityId) {
     let feet = w.ground_under(site.cog.at(VICE_AT, 0.0, -0.85));
     put(&mut w, ada, feet);
     wait(&mut w, ada, 30);
-    let i = w.index(site.tools[2]).expect("the knife");
+    let i = w.index(site.tools[tool]).expect("the tool");
     let on = w.world.bodies[i].structure.position[0];
-    w.take_hold(ada, (i, 0), on).expect("takes the knife");
+    w.take_hold(ada, (i, 0), on).expect("takes the tool");
     wait(&mut w, ada, 60);
     (w, site, ada)
 }

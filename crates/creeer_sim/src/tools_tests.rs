@@ -12,11 +12,11 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     );
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
-    // the G3 hand-work, marker and dividers rows append after them (25 in all, the
-    // knife last).
+    // the G3 hand-work, marker and dividers rows append after them (26 in all, the
+    // file last).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
-    assert_eq!(names.len(), 25, "{names:?}");
-    assert_eq!(names[21..], ["scribe", "awl", "dividers", "knife"]);
+    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names[21..], ["scribe", "awl", "dividers", "knife", "file"]);
     // The 5 lb pick mattock's head.
     let pick = &tools[0];
     assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -183,7 +183,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
     let data = Data::base();
     let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
     // (name, catalogue mass kg): the numbers the derivation produces.
-    let want: [(&str, f64); 25] = [
+    let want: [(&str, f64); 26] = [
         ("pickaxe", 3.4),
         ("shovel", 2.2),
         ("axe", 2.1),
@@ -209,6 +209,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         ("awl", 0.0898815504232087),
         ("dividers", 0.07056038024402972),
         ("knife", 0.09317460612718677),
+        ("file", 0.17065410612718676),
     ];
     let tools = Recipe::all(&data).expect("tools");
     assert_eq!(tools.len(), want.len());

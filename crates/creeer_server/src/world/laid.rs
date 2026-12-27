@@ -219,6 +219,7 @@ impl ServerWorld {
                         out,
                         length,
                         pushed,
+                        wide: a.files().unwrap_or(0.0),
                     },
                 );
         }
@@ -254,6 +255,7 @@ pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
         return "tool";
     };
     match head.working {
+        Some(WorkingEnd::Toothed { .. }) if a.files().is_some() => "file",
         Some(WorkingEnd::Toothed { length, .. }) if length <= 0.75 => "bow saw",
         Some(WorkingEnd::Toothed { length, .. }) if length <= 1.05 => "frame saw",
         Some(WorkingEnd::Toothed { .. }) => "saw",

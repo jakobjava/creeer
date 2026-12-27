@@ -17,6 +17,19 @@ pub(super) struct Blocks {
     held: Vec<Block>,
 }
 
+/// (With room for all its blocks, as [`Blocks::new`] makes it.)
+impl Clone for Blocks {
+    fn clone(&self) -> Self {
+        let mut held = Vec::with_capacity(self.at.len());
+        held.extend_from_slice(&self.held);
+        Self {
+            n: self.n,
+            at: self.at.clone(),
+            held,
+        }
+    }
+}
+
 const EMPTY: usize = usize::MAX;
 
 fn place(row: usize, column: usize) -> usize {

@@ -1,6 +1,6 @@
 # ADR-0150: A cut takes what it went over, no more and no less, and is seen
 
-- **Status:** Built, 2026-12-26. Not yet played by the user.
+- **Status:** Built, 2026-12-26. Played the same day: "feels pretty good, i want to continue for now". Amended by ADR-0151 (points 1 and 5).
 - **Context:** the user, 2026-12-26, on the first gap sawn in the vice (ADR-0149): "feels pretty good but the tool feels needs some work (and the logic of where it cuts). the saw cuts way to quick and it feels like if there is only a bit left until a piece gets seperated it jumps to that place and the piece comes off. this is like a teleportation and it sometimes ruins what you are working on. the knife seems to struggle when cutting something which is not horiztontal (like a side of a cog tooth). the line which is suppose to show where it cuts disappears, you cant move the hand around freely (it gets stuck) and i dont think any material is removed. please make the system better at handling the creation of complex parts and the camera should always be in a position wher you can see what one is doing."
 
 ## Prior work

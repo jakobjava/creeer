@@ -23,6 +23,8 @@ const FALLS_IN: f64 = 3e-3;
 const TURNED: f64 = 0.06;
 /// Places along the blade the wood under it is felt at.
 const FELT: u32 = 24;
+/// And, under a file (ADR-0151), across its width.
+const ACROSS: u32 = 5;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
 
@@ -53,15 +55,22 @@ struct Under {
     /// places are (m).
     tops: Vec<f64>,
     apart: f64,
-    /// The lowest wood under it.
+    /// The lowest wood under it, and where the highest is met.
     low: f64,
+    high: DVec3,
     /// Where along the blade there is any (m along `along` from `on`), and half as long.
     middle: f64,
     half: f64,
 }
 
-/// The wood under a blade laid on `solid` through `on` along `along`.
-fn under(solid: &SolidBody, on: DVec3, into: DVec3, along: DVec3, length: f64) -> Option<Under> {
+/// The wood under a blade laid on `solid` through `on` along `along`, felt over all its width if it
+/// is a file, `wide` (m).
+fn under(
+    solid: &SolidBody,
+    (on, into, along): (DVec3, DVec3, DVec3),
+    length: f64,
+    wide: Option<f64>,
+) -> Option<Under> {
     // (Nowhere but by the solid's own box: a blank is a thirtieth of the blade.)
     let (lo, hi) = solid.bounds()?;
     let (centre, size) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
@@ -75,13 +84,20 @@ fn under(solid: &SolidBody, on: DVec3, into: DVec3, along: DVec3, length: f64) -
     if apart <= 0.0 {
         return None;
     }
-    let (mut tops, mut low) = (Vec::new(), f64::MIN);
+    let (mut tops, mut low, mut high) = (Vec::new(), f64::MIN, on);
     let (mut first, mut last) = (f64::MAX, f64::MIN);
-    for k in 0..FELT {
+    let rows = wide.map_or(1, |_| ACROSS);
+    let row = |r: u32| (f64::from(r) + 0.5) / f64::from(rows) - 0.5;
+    let aside = along.cross(into) * wide.unwrap_or(0.0);
+    for (k, r) in (0..FELT).flat_map(|k| (0..rows).map(move |r| (k, r))) {
         let off = from + apart * (f64::from(k) + 0.5);
-        let p = on + along * off;
+        let p = on + along * off + aside * row(r);
         if let Some(hit) = solid.raycast(p - into * LOOKED, into, 2.0 * LOOKED) {
-            tops.push(hit.point.dot(into));
+            let top = hit.point.dot(into);
+            if tops.iter().all(|t| top < *t) {
+                high = hit.point;
+            }
+            tops.push(top);
             (first, last) = (first.min(off), last.max(off));
             if let Some(under) = solid.raycast(p + into * LOOKED, -into, 2.0 * LOOKED) {
                 low = low.max(under.point.dot(into));
@@ -91,8 +107,10 @@ fn under(solid: &SolidBody, on: DVec3, into: DVec3, along: DVec3, length: f64) -
     tops.sort_by(f64::total_cmp);
     (!tops.is_empty() && low > tops[0]).then_some(Under {
         tops,
-        apart,
+        // (Of the whole width each place is one row's share.)
+        apart: apart / f64::from(rows),
         low,
+        high,
         middle: 0.5 * (first + last),
         half: 0.5 * (last - first + apart),
     })
@@ -158,6 +176,7 @@ impl ServerWorld {
             self.draw_on((body, stroke), into, style);
             return Ok(());
         }
+        let wide = locked.profile.files();
         let (kerf, pitch, length) = match locked.profile {
             ContactProfile::Toothed {
                 kerf,
@@ -171,10 +190,14 @@ impl ServerWorld {
             }
             _ => return Ok(()),
         };
-        // (Its middle may be off the wood and the rest of it on.)
+        // (Its middle may be off the wood and the rest of it on; a file's one side of it, too.)
+        let aside = along.cross(into) * (0.45 * wide.unwrap_or(0.0));
         let mut places = (0..=FELT).flat_map(|k| {
             let off = along * (0.5 * length * f64::from(k) / f64::from(FELT));
-            [at + off, at - off]
+            [DVec3::ZERO, aside, -aside]
+                .into_iter()
+                .take(if wide.is_some() { 3 } else { 1 })
+                .flat_map(move |a| [at + a + off, at + a - off])
         });
         let Some((solid, piece, pos, turn, _)) = places.find_map(|p| self.aim_hit(body, p, into))
         else {
@@ -205,7 +228,10 @@ impl ServerWorld {
         let mut since = 1;
         if let Some(was) = before {
             since = self.tick.saturating_sub(was.tick).clamp(1, 30);
-            (seat.on, seat.into, seat.along) = (was.on, was.into, was.along);
+            // (A file goes where the hand goes.)
+            if wide.is_none() {
+                (seat.on, seat.into, seat.along) = (was.on, was.into, was.along);
+            }
             seat.owed = was.owed;
         }
         // (No faster than a hand goes, however much is told.)
@@ -235,7 +261,9 @@ impl ServerWorld {
         (kerf, pitch, length): (f64, f64, f64),
         law: &creeer_materials::MatterLaw,
     ) -> Result<(), String> {
-        let Some(wood) = under(solid, seat.on, seat.into, seat.along, length) else {
+        let lies = (seat.on, seat.into, seat.along);
+        let wide = self.lock_head(by).and_then(|l| l.profile.files());
+        let Some(wood) = under(solid, lies, length, wide) else {
             return Ok(());
         };
         let per_area = sawing_energy(solid, law, seat.into, pitch) * kerf;
@@ -267,10 +295,12 @@ impl ServerWorld {
             return Ok(());
         };
         seat.owed -= paid;
+        // (A file's middle may be over a gap: its wood is where it was felt.)
+        let met = wide.map_or(bite.start, |_| pos + turn * wood.high);
         let done = self.work_entity_ray(
             None,
             body,
-            bite.start,
+            met,
             bite.into,
             paid,
             carry::DRAWN_FORCE * DT,
@@ -313,6 +343,9 @@ impl ServerWorld {
     }
 }
 
+#[cfg(test)]
+#[path = "file_tests.rs"]
+mod file_tests;
 #[cfg(test)]
 #[path = "stroke_tests.rs"]
 mod tests;

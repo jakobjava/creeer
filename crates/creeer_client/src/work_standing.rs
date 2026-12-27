@@ -50,9 +50,10 @@ const DOWN: f64 = 0.30;
 const PALM: f64 = 0.03;
 const FLAT: f64 = 0.004;
 
-/// The blade laid over `at` on the piece `lie` is on, by someone looking `way` with `up` over them,
-/// if that stands there.
-pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3)) -> Option<Lie> {
+/// The blade laid over the place aimed at on the piece `lie` is on, by someone looking `way` with
+/// `up` over them, if that stands there. Aimed at a gap's side one that files (`wide`) lies in the
+/// gap beside it, on what is under it there.
+pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f64) -> Option<Lie> {
     let level = way.reject_from(up).try_normalize()?;
     let inside = lie.on + lie.into * IN;
     let (top, _) = lie.own(c, inside + up * HIGH, -up, HIGH + IN)?;
@@ -64,11 +65,28 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3)) -> Opti
     } else {
         -lie.own(c, under - level * THICK, level, 2.0 * THICK)?.1
     };
-    let along = faces.reject_from(up).try_normalize()?;
-    let (near, _) = lie.own(c, under - along * THICK, along, 2.0 * THICK)?;
-    let (far, _) = lie.own(c, under + along * THICK, -along, 2.0 * THICK)?;
-    let thick = (far - near).dot(along);
-    let stands = thick < THICK && (top - low).dot(up) > DEEPER * thick;
+    let across = |at: DVec3, along: DVec3| {
+        let (near, _) = lie.own(c, at - along * THICK, along, 2.0 * THICK)?;
+        let (far, _) = lie.own(c, at + along * THICK, -along, 2.0 * THICK)?;
+        Some((near, far, (far - near).dot(along)))
+    };
+    let mut along = faces.reject_from(up).try_normalize()?;
+    // (On a gap's side its breadth was taken for its thickness, and the blade laid along it.)
+    let low = low + up * IN;
+    let thin = |way: DVec3| across(low, way).map_or(f64::INFINITY, |(.., thick)| thick);
+    let side = up.cross(along);
+    let (mut top, mut under) = (top, under);
+    if thin(side) < thin(along) {
+        let beside = inside - along * (IN + 0.5 * wide);
+        if wide > 0.0
+            && let Some((floor, _)) = lie.own(c, beside, -up, HIGH)
+        {
+            (top, under) = (floor, floor - up * IN);
+        }
+        along = side * side.dot(level).signum();
+    }
+    let (near, far, thick) = across(under, along)?;
+    let stands = thick < THICK && (top - low).dot(up) + IN > DEEPER * thick;
     (stands && along.dot(level) > FACES).then(|| Lie {
         on: top + along * (0.5 * (near + far) - top).dot(along),
         into: -up,
@@ -99,7 +117,9 @@ impl At {
     /// How far round the blade the eyes go to see past what is over it (a bow saw's frame).
     pub(super) fn clears(&self) -> f64 {
         let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
-        if leant > HIDES { leant - ROUND } else { ROUND }
+        // (Nothing is over a blade in line with its handle; from the other side the arm is cramped.)
+        let hides = leant > HIDES && !self.blade.in_line();
+        if hides { leant - ROUND } else { ROUND }
     }
 
     pub(super) fn looks_down(&self) -> DVec3 {

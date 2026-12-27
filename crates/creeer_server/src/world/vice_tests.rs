@@ -239,3 +239,27 @@ fn tick_budget_sawing_what_stands_in_the_vice() {
     }
     within_budget("sawing in the vice", ticks);
 }
+
+/// With no player near, what rests is put away, but not a bench its vice is on, nor what that
+/// holds. (The bench away, the vice fell off for good: who joined slowly found none, and a piece
+/// brought to it fell to the ground; seen 2026-12-26.)
+#[test]
+fn a_vice_stays_on_its_bench_with_nobody_near() {
+    let (mut w, site) = stood(0.0);
+    let mut held = DVec3::ZERO;
+    for k in 0..900 {
+        w.regions(&[]);
+        w.step();
+        if k == 120 {
+            held = at(&w, site.board); // (Drawn flat by now.)
+        }
+    }
+    println!("{:?} put away", w.parked());
+    assert_eq!(w.vices.len(), 1, "the vice fell off");
+    assert!(w.in_vice(site.board));
+    assert!((at(&w, site.board) - held).length() < 1e-4);
+    w.vice_lets_go(site.board).expect("out");
+    w.regions(&[]);
+    w.step();
+    assert_eq!(w.vices.len(), 1);
+}

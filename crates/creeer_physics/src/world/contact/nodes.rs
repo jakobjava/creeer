@@ -4,7 +4,7 @@
 use super::matrix::{add_block, add_outer, add_turns, node};
 use super::{Contacts, Law, Side};
 use crate::structure::group::NodeCoupling;
-use creeer_math::glam::DVec3;
+use creeer_math::glam::{DMat3, DVec3};
 
 /// The block between nodes `a` and `b` of a member, made if it is not there.
 fn at(out: &mut Vec<NodeCoupling>, a: (usize, usize), b: (usize, usize)) -> &mut [[f64; 6]; 6] {
@@ -31,6 +31,9 @@ impl Contacts {
                 continue;
             }
             for (arm_a, arm_b, h) in self.arms_and_blocks(i) {
+                if h == DMat3::ZERO {
+                    continue;
+                }
                 for (n, arm) in [(a, arm_a), (b, arm_b)] {
                     if let Some(n) = n {
                         add_block(at(&mut out, n, n), arm, arm, h, 1.0);

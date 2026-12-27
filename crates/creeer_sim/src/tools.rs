@@ -172,12 +172,12 @@ impl Recipe {
                 self.name, self.mass, self.head
             ));
         }
+        if self.in_line {
+            return in_line_item(self, haft_rho, head_rho, haft_mass);
+        }
         // A toothed row builds a closed multi-part frame (`saw_frame_item`).
         if let Some(teeth) = self.teeth {
             return saw_frame_item(self, haft_rho, head_rho, haft_mass, teeth);
-        }
-        if self.in_line {
-            return in_line_item(self, haft_rho, head_rho, haft_mass);
         }
         let haft_len = self.length.max(0.2);
         let haft_r = (haft_mass / (haft_rho * std::f64::consts::PI * haft_len)).sqrt();

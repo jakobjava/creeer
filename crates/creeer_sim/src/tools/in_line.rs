@@ -1,9 +1,9 @@
 //! A blade set in the end of its haft, in line with it (a knife, a chisel; ADR-0130): the haft
 //! along +x from the origin, the blade on from it, its edge along the haft or across its end as
-//! the row's edge is long.
+//! the row's edge is long; or teeth along it, a file's (ADR-0151).
 
 use super::Recipe;
-use crate::items::{Assembly, Edge, Form, Item, Part, Piece};
+use crate::items::{Assembly, Edge, Form, Item, Part, Piece, WorkingEnd};
 use creeer_math::glam::{DQuat, DVec3};
 
 pub(super) fn in_line_item(
@@ -21,17 +21,29 @@ pub(super) fn in_line_item(
             row.name
         ));
     }
-    let Some((angle, edge)) = row.edge else {
-        return Err(format!("{}: set in line without an edge", row.name));
-    };
     let form = Form::Rod { radius, length };
     let haft = Piece::solid(&row.haft_material, haft_rho, form);
     let mut blade = Piece::solid(&row.head_material, head_rho, Form::Block { size });
-    blade.edge = Some(Edge {
-        angle: angle.to_radians(),
-        length: edge,
-        radius: row.tip.max(1e-5),
-    });
+    match (row.edge, row.teeth) {
+        (Some((angle, edge)), _) => {
+            blade.edge = Some(Edge {
+                angle: angle.to_radians(),
+                length: edge,
+                radius: row.tip.max(1e-5),
+            });
+        }
+        (None, Some((kerf, pitch, length))) => {
+            blade.working = Some(WorkingEnd::Toothed {
+                kerf,
+                pitch,
+                length,
+                tip: row.tip,
+            });
+        }
+        (None, None) => {
+            return Err(format!("{}: set in line without edge or teeth", row.name));
+        }
+    }
     let part = |piece, x| Part {
         piece,
         at: DVec3::X * x,

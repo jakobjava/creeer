@@ -68,10 +68,12 @@ In this order, each played by the user before the next:
      ("great job, works perfectly").
    - No tool snaps to a drawn line (the user, 2026-12-26: "there shouldnt be any snapping to the
      paper lines, precision should come from the player"). Help comes only from things in the world.
-   - **b. Cutting it out** (ADR-0149, `--drawing`): played, "feels pretty good but"; saw, knife on a tooth's side and view mended (ADR-0150), not yet played. The blank
+   - **b. Cutting it out** (ADR-0149, `--drawing`): played, "feels pretty good but"; saw, knife on a tooth's side and view mended (ADR-0150): "feels pretty good, i want to
+     continue for now". Asked for next: a way to be rid of the little pieces left in a gap. A file (ADR-0151)
+     is built, not yet played; knocking them off with a blow comes after it. The blank
      stands in a bench vice, two saw cuts take each gap out, two notches of the wheel turn it to
      the next. The saw at a blank hanging out over the bench was rejected ("looks very unnatural").
-     Left: the gaps' floors with the knife, looked at as closely as the saw was.
+     Left: the gaps' corners.
    - c. Its hole bored, and the cog put on a shaft (ADR-0100).
 3. **Forge and sawmill unfrozen** and brought to the same feel.
 4. **All three previews played**, what is found mended, and the complete `cargo xtask ci`.

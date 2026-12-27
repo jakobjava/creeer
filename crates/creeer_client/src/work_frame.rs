@@ -102,7 +102,7 @@ impl PlanetView {
         let (body, on) = (target.aimed.body?, target.aimed.point);
         let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
         let over = (!blade.edge.pushed && !blade.is_point())
-            .then(|| standing::over(c, &lie, look))
+            .then(|| standing::over(c, &lie, look, blade.edge.wide))
             .flatten();
         Some((blade, over.unwrap_or(lie), over.is_some()))
     }
@@ -147,7 +147,7 @@ impl PlanetView {
                 at.held = false;
             }
             // The wood under the whole blade: it rests on the highest of it.
-            let under = at.lie.under(c, at.blade.edge.length);
+            let under = at.lie.under(c, at.blade.size());
             at.deep = under.map(|(_, d)| d.max(0.0));
             let saw = !at.close();
             if saw {
@@ -272,6 +272,7 @@ impl PlanetView {
         };
         // (In its kerf it shows where it goes on, but for as long as it is drawn.)
         let kerf = (self.work.at.as_ref()).is_some_and(|a| a.kerf.holds && !a.held);
+        let wide = blade_in_hand(c).map_or(0.0, |b| b.edge.wide);
         let at = match &self.work.at {
             Some(at) if at.push.is_some() && at.held => return,
             Some(at) if self.work.leaving || at.deep.is_none() => return,
@@ -288,6 +289,14 @@ impl PlanetView {
         match at {
             Some((lie, length, Some(way))) => band(lines, c, &lie, length, way),
             Some((lie, length, None)) if length <= 0.0 => point::cross(lines, c, &lie),
+            // (A file's: both its edges.)
+            Some((lie, length, None)) if wide > 0.0 => {
+                for side in [-0.5, 0.5] {
+                    let mut edge = lie;
+                    edge.on += lie.along.cross(lie.into) * (side * wide);
+                    line(lines, c, &edge, length, kerf);
+                }
+            }
             Some((lie, length, None)) => line(lines, c, &lie, length, kerf),
             None => {}
         }

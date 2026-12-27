@@ -55,7 +55,7 @@ const FASTEST: f64 = 1.6;
 const FOLLOWS: f64 = 16.0;
 /// How fast the hand comes back to the middle of its stroke once it is let go (m/s).
 const COMES_BACK: f64 = 0.7;
-/// How much of the blade is kept off the work at its ends (m).
+/// How much of the blade is kept off the work at its ends (m; a short one: its share of it).
 const ENDS: (f64, f64) = (0.10, 0.05);
 /// How deep a kerf holds the blade (m).
 const HOLDS: f64 = 1.0e-3;
@@ -101,6 +101,28 @@ struct Blade {
 }
 
 impl Blade {
+    /// How long it is, and how wide if it is a file (m).
+    fn size(&self) -> (f64, f64) {
+        (self.edge.length, self.edge.wide)
+    }
+
+    /// Whether it is a file: it goes over the wood wherever the hand goes, no kerf guiding it.
+    fn files(&self) -> bool {
+        self.edge.wide > 0.0
+    }
+
+    /// Whether its handle is in line with it, not across it (its x: `gripped`).
+    fn in_line(&self) -> bool {
+        self.edge.along.x.abs() > 0.9
+    }
+
+    /// How far the hand may move it along itself on the work, either way from its middle (m).
+    fn reaches(&self) -> (f64, f64) {
+        let long = self.edge.length;
+        let kept = (ENDS.0.min(0.16 * long), ENDS.1.min(0.08 * long));
+        (kept.0 - 0.5 * long, 0.5 * long - kept.1)
+    }
+
     /// Whether it is a point: an edge without length.
     fn is_point(&self) -> bool {
         self.edge.length <= 0.0
@@ -294,7 +316,6 @@ impl WorkView {
         let Some(at) = &mut self.at else {
             return;
         };
-        let half = 0.5 * at.blade.edge.length;
         if at.push.is_some() {
             let by = (at.right() * x - at.facing * y) * LAYING;
             return at.slide(by, c);
@@ -305,7 +326,11 @@ impl WorkView {
         }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
-            at.meant = (at.meant + y * DRAWING).clamp(ENDS.0 - half, half - ENDS.1);
+            let (near, far) = at.blade.reaches();
+            at.meant = (at.meant + y * DRAWING).clamp(near, far);
+            if at.blade.files() {
+                at.drifts(at.right() * (x * LAYING), c);
+            }
             return;
         }
         if at.kerf.through {
@@ -344,6 +369,12 @@ impl WorkView {
                 ..gripped(grip, turn, at.blade.radius)
             });
         }
+        let held = Work {
+            // (Its handle in line with it, it lies in the fist as a knife's, the arm behind it.)
+            slant: at.blade.in_line(),
+            round: at.round_in_line(turn, arm),
+            ..gripped(grip, turn, at.blade.radius)
+        };
         let rests = [(-0.13, 0.0), (-0.13, -0.05), (-0.17, 0.03), (-0.10, -0.03)]
             .into_iter()
             .find_map(|(r, f)| {
@@ -354,7 +385,7 @@ impl WorkView {
             });
         Some(Work {
             rests: if at.stands { at.holds_edge(c) } else { rests },
-            ..gripped(grip, turn, at.blade.radius)
+            ..held
         })
     }
 }

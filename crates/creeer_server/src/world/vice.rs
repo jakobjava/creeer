@@ -134,6 +134,12 @@ impl ServerWorld {
         self.vices.iter().any(|v| v.parts.contains(&id))
     }
 
+    /// Whether `id` is a vice's: the bench it is on, a part of it, or what it holds.
+    pub(super) fn of_a_vice(&self, id: EntityId) -> bool {
+        let on = |v: &Vice| v.host.0 == id;
+        self.vices.iter().any(on) || self.is_vice(id) || self.in_vice(id)
+    }
+
     /// Whether a vice holds `id`.
     pub(super) fn in_vice(&self, id: EntityId) -> bool {
         (self.vices.iter()).any(|v| v.holds.iter().any(|h| h.id == id))

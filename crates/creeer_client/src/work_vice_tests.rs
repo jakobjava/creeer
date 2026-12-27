@@ -334,3 +334,6 @@ fn the_line_of_a_cut_let_go_of_goes_on_from_its_floor() {
         solids.insert(blank.body, before);
     }
 }
+
+#[path = "work_file_tests.rs"]
+mod file;

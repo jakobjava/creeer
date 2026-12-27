@@ -113,14 +113,16 @@ impl Assembly {
         }
     }
 
-    /// Its haft and its edged blade, if that is set in the haft's end and lies wholly beyond it,
+    /// Its haft and its blade, edged or toothed, if that is set in the haft's end and lies wholly beyond it,
     /// as a knife's or a chisel's (ADR-0130): held by the haft and pushed, not swung.
     fn in_line(&self) -> Option<(&Part, &Part)> {
         let [haft, blade] = self.parts.as_slice() else {
             return None;
         };
         let beyond = blade.at.x - blade.half().x >= haft.at.x + haft.half().x - 1e-3;
-        (haft.piece.edge.is_none() && blade.piece.edge.is_some() && beyond).then_some((haft, blade))
+        let toothed = matches!(blade.piece.working, Some(WorkingEnd::Toothed { .. }));
+        let works = blade.piece.edge.is_some() || toothed;
+        (haft.piece.edge.is_none() && works && beyond).then_some((haft, blade))
     }
 
     /// Its edge, if it is one pushed across itself: as [`Self::drawn_edge`] tells a saw's.
@@ -152,6 +154,11 @@ impl Assembly {
         let beyond = tip.x > haft.at.x + haft.half().x;
         let in_line = way.x > 1.0 - 1e-9 && (tip - haft.at).yz().length() < 1e-3;
         (m != crate::solid::MARK_PRICK && beyond && in_line).then_some((tip, way))
+    }
+
+    /// How wide its toothed blade files, if it does (m; `ContactProfile::files`).
+    pub fn files(&self) -> Option<f64> {
+        self.parts.iter().find_map(|p| p.piece.contact().files())
     }
 
     /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's

@@ -282,6 +282,10 @@ impl Coupling for Contacts {
                 self.list[i].stiffness = k;
             }
             let c = &mut self.list[i];
+            if c.friction * c.lambda == 0.0 {
+                c.tangent = Some(DMat3::ZERO);
+                continue;
+            }
             let n = c.normal;
             let plane = DMat3::IDENTITY - DMat3::from_cols(n * n.x, n * n.y, n * n.z);
             let r = slip.length();
@@ -367,34 +371,5 @@ impl Coupling for Contacts {
 
     fn driven_work(&self) -> f64 {
         self.joints.driven_work()
-    }
-}
-
-impl Contacts {
-    /// A face's stiffness between its corners where it presses at `depths` (its points at
-    /// `measured` over curved ground), with its dashpot's exact form (on a plane: Σ c·w·wᵀ
-    /// over the points pressed at the step's start, which damp for the whole step, lifted or
-    /// not: left out of a lifted face's matrix, Newton missed most of a rock's stiffness against
-    /// the ramp, F6); `None` for neither.
-    fn face_pair(&self, p: usize, depths: [f64; 4], measured: &[f64]) -> Option<[[f64; 4]; 4]> {
-        let pressed = depths.iter().chain(measured).any(|d| *d > 0.0);
-        let form = self
-            .face_dashpots
-            .get(p)
-            .map(super::dashpot::FaceDashpot::form)
-            .filter(|f| f.iter().flatten().any(|x| *x != 0.0));
-        let mut pair = match (pressed, form) {
-            (true, _) => {
-                self.patches[p].tangent(depths, measured, self.sigma_at(p, depths, measured))
-            }
-            (false, Some(_)) => [[0.0; 4]; 4],
-            (false, None) => return None,
-        };
-        for (row, add) in pair.iter_mut().zip(form.unwrap_or_default()) {
-            row.iter_mut()
-                .zip(add)
-                .for_each(|(a, b)| *a += b / self.beta);
-        }
-        Some(pair)
     }
 }

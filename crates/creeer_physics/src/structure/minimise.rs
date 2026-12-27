@@ -1,7 +1,8 @@
 //! The joint minimisation of a group's incremental potential (see `group.rs`).
 
+use super::alone::Alone;
 use super::coupled::Coupled;
-use super::direction::{descend, remake, residuals, spd_direction};
+use super::direction::{descend, evaluated, remake, residuals, spd_direction, takes_all};
 use super::group::{Coupling, Member, states};
 use super::lbfgs::Lbfgs;
 use super::line_search::{Found, Searched, search};
@@ -33,12 +34,6 @@ const JOINT_ROUNDS: u32 = 60;
 /// 2.5 kN was unsolved after 500 rounds, step after step, and its nail never broke (ADR-0135).
 const NEWTONS: u32 = 10;
 
-/// Whether the joint solve has every loose body.
-fn takes_all(coupled: &Option<Coupled>, rigid: &[Option<[[f64; 6]; 6]>]) -> bool {
-    (coupled.as_ref())
-        .is_some_and(|c| (rigid.iter().enumerate()).all(|(m, r)| r.is_none() || c.contains(m)))
-}
-
 /// Newton/L-BFGS iterations with line search on the group's incremental potential, until
 /// the estimated remaining error is below the tolerance. Returns whether it got there before
 /// its `max_iterations` ran out. `scheme`: the step's. `draft`: it stops near the end already (`draft.rs`).
@@ -53,12 +48,8 @@ pub(super) fn minimise(
         .iter()
         .map(|(_, v)| vec![DVec3::ZERO; v.work.direction.len()])
         .collect();
-    let mut objective = coupling.energy(&states(members));
+    let mut objective = evaluated(members, coupling);
     for (s, v) in members.iter_mut() {
-        let (g, elastic) = v.work.evaluate(s, false, true);
-        objective += g;
-        v.work.current_elastic = elastic;
-        v.work.gather(s);
         v.update_turns(s);
     }
     residuals(members, coupling, &mut gradient);
@@ -147,6 +138,7 @@ pub(super) fn minimise(
     // Whether a joint solve failed: the bodies' own matrices see this step through.
     let mut given_up = false;
     let mut converged = false;
+    let mut alone = Alone::default();
     for iteration in 0..max_iterations {
         // (Not at the very end: within ten tolerances the last iterate's matrix serves as well,
         // and making it again cost a stack of crates a tenth of its step.)
@@ -157,10 +149,13 @@ pub(super) fn minimise(
             && coupling.relinearise(&states(members))
         {
             let timer = crate::profile::start();
-            if coupled.is_some() && iteration < NEWTONS {
+            if coupled.is_some() && iteration - alone.rounds < NEWTONS {
                 lbfgs.clear();
             }
-            if let Some(c) = coupled.as_mut() {
+            if let Some(m) = alone.body {
+                let own = coupling.rigid_stiffness(m);
+                rigid[m] = members[m].1.rigid_matrix(members[m].0, own);
+            } else if let Some(c) = coupled.as_mut() {
                 for (m, slot) in rigid.iter_mut().enumerate() {
                     *slot = members[m]
                         .1
@@ -203,15 +198,23 @@ pub(super) fn minimise(
                 lbfgs.clear();
             }
         }
-        let mut spd_only = !descend(
-            members,
-            coupling,
-            &rigid,
-            (&mut system, &mut coupled),
-            &mut lbfgs,
-            (&residual, &offsets),
-            &mut direction,
-        );
+        let left = (&residual[..], &offsets[..]);
+        if let Some(m) = alone.body
+            && !Alone::descend(members, (m, rigid[m].as_ref()), left, &mut direction)
+        {
+            (alone.body, previous_move, previous_rate) = (None, f64::INFINITY, None);
+            continue;
+        }
+        let mut spd_only = alone.body.is_none()
+            && !descend(
+                members,
+                coupling,
+                &rigid,
+                (&mut system, &mut coupled),
+                &mut lbfgs,
+                left,
+                &mut direction,
+            );
         let mut longest;
         let mut attempt = 0;
         let searched = loop {
@@ -261,23 +264,21 @@ pub(super) fn minimise(
         let Some(Found {
             value,
             own,
-            elastic,
+            each,
             forces,
         }) = found
         else {
+            if alone.body.take().is_some() {
+                (previous_move, previous_rate) = (f64::INFINITY, None);
+                continue;
+            }
             // At minimum to machine precision: refresh lagged friction before stopping.
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
                 (converged, members[0].1.stalled) = (true, longest > STALLED * tolerance);
                 break;
             }
             lag_updates += 1;
-            objective = coupling.energy(&states(members));
-            for (s, v) in members.iter_mut() {
-                let (g, elastic) = v.work.evaluate(s, false, true);
-                objective += g;
-                v.work.current_elastic = elastic;
-                v.work.gather(s);
-            }
+            objective = evaluated(members, coupling);
             residuals(members, coupling, &mut gradient);
             residual = members
                 .iter()
@@ -289,8 +290,8 @@ pub(super) fn minimise(
         };
         objective = value;
         let mut lag_changed = false;
-        for ((s, v), e) in members.iter_mut().zip(elastic) {
-            v.work.current_elastic = e;
+        for ((s, v), at) in members.iter_mut().zip(each) {
+            (v.work.current_own, v.work.current_elastic) = at;
             std::mem::swap(&mut s.position, &mut v.work.trial_x);
             std::mem::swap(&mut s.orientation, &mut v.work.trial_q);
         }
@@ -306,10 +307,21 @@ pub(super) fn minimise(
         };
         serves_not = shortened || rate.is_some_and(|r| r > 0.5);
         (previous_move, previous_rate) = (moved, rate);
-        if draft && remaining < ROUGHLY * tolerance {
+        let by_itself = alone.body.is_some();
+        if by_itself && alone.there(remaining / tolerance) {
+            (alone.body, previous_move, previous_rate) = (None, f64::INFINITY, None);
+            lbfgs.clear();
+        } else if !by_itself {
+            alone.after_all(
+                coupled.as_ref(),
+                (&direction, &offsets),
+                remaining / tolerance,
+            );
+        }
+        if draft && !by_itself && remaining < ROUGHLY * tolerance {
             break;
         }
-        if remaining < tolerance {
+        if !by_itself && remaining < tolerance {
             // Converged with the lagged quantities: refresh them (at most 3 times) and go on
             // if they moved (IPC's lagged friction iterations).
             if lag_updates == 3 || !coupling.update_lag(&states(members)) {
@@ -334,7 +346,7 @@ pub(super) fn minimise(
             lbfgs.clear();
         }
         // (Backtracking, not a step stopped where a contact closes, says the matrix is off.)
-        if alpha < 0.25 * first && !refactored {
+        if alpha < 0.25 * first && !refactored && !by_itself {
             refactored = true;
             let mut any_refactored = false;
             for (s, v) in members.iter_mut() {
@@ -369,7 +381,7 @@ pub(super) fn minimise(
             .map(|(old, new)| *old - *new)
             .collect();
         residual = new;
-        if !lag_changed {
+        if !lag_changed && !by_itself {
             let step = direction.iter().map(|d| *d * alpha).collect();
             lbfgs.push(step, change);
         }

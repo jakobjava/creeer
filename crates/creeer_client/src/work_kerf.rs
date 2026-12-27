@@ -14,6 +14,8 @@ const ENTERS: f64 = 2.5e-3;
 const WALLS: f64 = 3.0e-3;
 /// A step in the wood that a blade moved over it goes up or down with (m).
 const STEP: f64 = 0.03;
+/// What stands so much higher than what a file is on (m) stops it going aside.
+const STANDS_BY: f64 = 4.0e-3;
 /// Turned from its kerf by more than this it does not go in again (the cosine: 1 degree).
 const SAME_WAY: f64 = 0.99985;
 
@@ -79,6 +81,18 @@ impl At {
         }
     }
 
+    /// A file at work goes aside with the hand as well, `by` over the wood, up to what stands there.
+    pub(super) fn drifts(&mut self, by: DVec3, c: &Connection) {
+        let mut to = self.lie;
+        to.on += by;
+        let here = self.deep.unwrap_or(0.0);
+        let free =
+            (to.under(c, self.blade.size())).is_some_and(|(_, deep)| here - deep < STANDS_BY);
+        if free && reach::within(self.centre, self.centre.normalize(), to.on) {
+            self.lie.on = to.on;
+        }
+    }
+
     /// The blade let go of: held by its kerf, or on the highest wood `under` it (whose, and how
     /// deep below where it lies), the hand back in the middle of its reach.
     pub(super) fn settles(&mut self, under: Option<(EntityId, f64)>, c: &Connection) {
@@ -86,7 +100,7 @@ impl At {
             return;
         }
         let kerf = under.is_some_and(|(id, deep)| {
-            deep > HOLDS && id == self.lie.body && self.has_walls(deep, c)
+            !self.blade.files() && deep > HOLDS && id == self.lie.body && self.has_walls(deep, c)
         });
         if !kerf {
             self.kerf.aside = 0.0;
@@ -102,7 +116,8 @@ impl At {
             return;
         };
         self.lie.rests_on(body);
-        if deep.abs() < STEP {
+        // (A file is lifted over what stands beside it, from one gap into the next.)
+        if deep.abs() < STEP || self.blade.files() {
             // (Drawn, it goes there from where it is.)
             self.lie.on += self.lie.into * deep;
             self.sunk -= deep;
@@ -116,7 +131,7 @@ impl At {
         [across, -across].into_iter().all(|aside| {
             let mut beside = self.lie;
             beside.on += aside;
-            let under = beside.under(c, self.blade.edge.length);
+            let under = beside.under(c, self.blade.size());
             under.is_some_and(|(_, d)| d < deep - HOLDS)
         })
     }

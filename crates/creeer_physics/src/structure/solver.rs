@@ -217,8 +217,9 @@ pub(super) struct Work {
     pub direction: Vec<DVec3>,
     pub trial_x: Vec<DVec3>,
     pub trial_q: Vec<DQuat>,
-    /// Elastic energy of the structure's current state (kept up to date by the minimisation).
+    /// Elastic energy of the structure's current state (kept by the minimisation), and its whole G.
     pub current_elastic: f64,
+    pub current_own: f64,
     /// Per-element results, summed per node afterwards in a fixed order.
     pub element_energy: Vec<[f64; 2]>,
     pub element_force: Vec<[DVec3; 4]>,

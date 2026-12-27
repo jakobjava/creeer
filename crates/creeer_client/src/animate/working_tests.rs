@@ -312,3 +312,6 @@ fn an_empty_hand_lies_flat_on_what_it_rubs() {
         assert!(faces.dot(DVec3::NEG_Y) > 0.99, "the palm faces {faces}");
     }
 }
+
+#[path = "filing_tests.rs"]
+mod filing;

@@ -124,9 +124,10 @@ pub(super) fn active_bodies(
         let mut bb = BoxBounds::EMPTY;
         if !body.sleep.asleep {
             keep[b] = true;
+            let spins = super::turn::HeldSpins::of(s);
             for &(node, ref shape) in &body.shapes {
                 let r = shape.bounding_radius();
-                let speed = s.velocity[node].length() + s.angular_velocity[node].length() * r;
+                let speed = spins.sweep(s, node, r);
                 let e = DVec3::splat(r + skin + 2.0 * speed * dt);
                 let p = s.position[node];
                 bb = bb.union(BoxBounds {

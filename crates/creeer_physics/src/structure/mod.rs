@@ -9,6 +9,7 @@ use creeer_math::glam::{DMat3, DQuat, DVec3};
 use rayon::prelude::*;
 
 mod added;
+mod alone;
 mod assemble;
 mod blocks;
 mod booked;

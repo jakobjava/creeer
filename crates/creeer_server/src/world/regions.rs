@@ -100,6 +100,8 @@ impl ServerWorld {
                 .iter()
                 .any(|j| members.contains(&j.a.0) || j.b.is_some_and(|b| members.contains(&b.0)))
         });
+        // So does what a vice is on, its parts and what it holds.
+        islands.retain(|members| !members.iter().any(|&i| self.of_a_vice(self.ids[i])));
         if islands.is_empty() {
             return;
         }

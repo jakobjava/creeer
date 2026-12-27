@@ -99,6 +99,7 @@ impl World {
             let s = &body.structure;
             // Shapes of a body on several nodes may meet each other (`meet_within`).
             let many = s.node_count() > 1;
+            let spins = super::turn::HeldSpins::of(s);
             let exact_ball = many || body.shapes.len() > 8;
             for (nth, (node, shape)) in body.shapes.iter().enumerate() {
                 let node = *node;
@@ -118,7 +119,7 @@ impl World {
                     (s.velocity[node] + s.angular_velocity[node].cross(world_c)).length()
                         + s.angular_velocity[node].length() * local_r
                 } else {
-                    s.velocity[node].length() + s.angular_velocity[node].length() * radius
+                    spins.sweep(s, node, radius)
                 };
                 // Far enough to meet anything this body could reach in this step, twice over.
                 let margin = SKIN + 2.0 * speed * self.dt;

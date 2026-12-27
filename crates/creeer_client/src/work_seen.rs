@@ -21,6 +21,15 @@ impl At {
         self.facing.cross(-self.lie.into)
     }
 
+    /// How far round a handle in line with its blade the hand has it: the arm comes from where the
+    /// shoulder is (its way from there `arm`), the tool turned `turn`.
+    pub(super) fn round_in_line(&self, turn: DQuat, arm: DVec3) -> f64 {
+        if !self.blade.in_line() {
+            return 0.0;
+        }
+        creeer_math::det::atan2(arm.dot(turn * DVec3::Z), arm.dot(turn * DVec3::Y))
+    }
+
     /// The way the right arm comes to `grip`, the shoulders having come along with the eyes; from
     /// a little higher than they are, over the wood.
     pub(super) fn arm(&self, grip: DVec3) -> DVec3 {

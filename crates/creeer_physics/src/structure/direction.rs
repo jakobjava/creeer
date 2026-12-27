@@ -9,6 +9,23 @@ use super::line_search::downhill;
 use super::rigid_system::RigidSystem;
 use creeer_math::glam::DVec3;
 
+/// Whether the joint solve has every loose body.
+pub(super) fn takes_all(coupled: &Option<Coupled>, rigid: &[Option<Block>]) -> bool {
+    (coupled.as_ref())
+        .is_some_and(|c| (rigid.iter().enumerate()).all(|(m, r)| r.is_none() || c.contains(m)))
+}
+
+/// The objective where the members are, each one's part of it kept and its forces gathered.
+pub(super) fn evaluated(members: &mut [Member<'_>], coupling: &dyn Coupling) -> f64 {
+    let mut objective = coupling.energy(&states(members));
+    for (s, v) in members.iter_mut() {
+        (v.work.current_own, v.work.current_elastic) = v.work.evaluate(s, false, true);
+        objective += v.work.current_own;
+        v.work.gather(s);
+    }
+    objective
+}
+
 /// The member's residual (−β²·∇G, fixed axes zeroed) including the coupling's forces.
 pub(super) fn residuals(
     members: &mut [Member<'_>],

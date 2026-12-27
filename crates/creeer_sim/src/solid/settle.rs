@@ -70,13 +70,44 @@ pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>) {
         if let Some((a, b, whole)) = merged {
             cells[a] = whole;
             cells.remove(b);
-        } else if thick(&cells[i]) < FILM {
+        } else if is_film(&cells[i]) && !carries(cells, i) {
             cells.remove(i);
         } else {
             i += 1;
         }
     }
     drop_crumbs(cells);
+}
+
+/// Whether cells that touch cell `i` hang together by it alone.
+fn carries(cells: &[ConvexCell], i: usize) -> bool {
+    let touch = |a: usize, b: usize| super::bonds::shared_face(&cells[a], &cells[b]).is_some();
+    let on: Vec<usize> = (0..cells.len())
+        .filter(|&j| j != i && touch(i, j))
+        .collect();
+    let Some(&first) = on.first() else {
+        return false;
+    };
+    let (mut group, mut next) = (vec![first], 0);
+    while next < group.len() && !on.iter().all(|b| group.contains(b)) {
+        for j in 0..cells.len() {
+            if j != i && !group.contains(&j) && touch(group[next], j) {
+                group.push(j);
+            }
+        }
+        next += 1;
+    }
+    !on.iter().all(|b| group.contains(b))
+}
+
+/// Whether a cell is a film, too thin to stay by itself.
+pub(super) fn is_film(cell: &ConvexCell) -> bool {
+    thick(cell) < FILM
+}
+
+/// Whether a cell is fuzz: too small and thin to stay with nothing hanging on it.
+pub(super) fn is_fuzz(cell: &ConvexCell) -> bool {
+    cell.volume < SLIVER_VOL && thick(cell) < FUZZ
 }
 
 /// How thick a cell is, all over its largest face (m).

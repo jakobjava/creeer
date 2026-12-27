@@ -10,7 +10,7 @@ use creeer_net::message::Stroke;
 use creeer_sim::carry;
 use creeer_sim::items::Edge;
 use creeer_sim::solid::work::Bite;
-use creeer_sim::solid::{Shaved, SolidBody, SolidHit, head_wear};
+use creeer_sim::solid::{Felt, Shaved, SolidBody, SolidHit, head_wear};
 
 /// How squarely an edge lies on the face it is pushed over (the cosine between them).
 pub(super) const FLAT: f64 = 0.98;
@@ -65,16 +65,20 @@ impl ServerWorld {
         let way = (own * swept).reject_from(normal);
         // (Where on its way the most of it has wood under it; not where it came from: that is what
         // it has just cut.)
-        let (mut felt, mut apart) = (Vec::new(), 0.0);
-        for back in [0.0, 0.5, 0.9] {
-            let (here, step) = solid.felt(normal, on - way * back, half);
-            if here.len() > felt.len() {
-                (felt, apart) = (here, step);
-            }
-        }
-        if felt.is_empty() {
+        // Of those as good the one that lies neither highest nor lowest: its tip a hair up on the
+        // ledge where the last push ended, a whole part of a push went over the wood in the air.
+        let mut places: Vec<_> = ([0.0, 0.5, 0.9].into_iter())
+            .map(|back| solid.felt(normal, on - way * back, half))
+            .filter(|(here, _)| !here.is_empty())
+            .collect();
+        let most = places.iter().map(|(here, _)| here.len()).max().unwrap_or(0);
+        places.retain(|(here, _)| here.len() == most);
+        let lies = |(here, _): &(Vec<Felt>, f64)| here.iter().map(|f| f.lies).sum::<f64>();
+        places.sort_by(|a, b| lies(a).total_cmp(&lies(b)));
+        if places.is_empty() {
             return;
         }
+        let (felt, apart) = places.swap_remove((places.len() - 1) / 2);
         let friction = self.tool_friction_solid(&locked.material, &solid);
         let (push, slice) = (carry::PUSHED_FORCE, sideways / forward);
         let mut lies: Vec<f64> = felt.iter().map(|f| f.lies).collect();
@@ -194,7 +198,7 @@ const MOST_TICKS: f64 = 8.0;
 
 #[cfg(test)]
 #[path = "pare_side_tests.rs"]
-mod side_tests;
+pub(super) mod side_tests;
 #[cfg(test)]
 #[path = "pare_tests.rs"]
 mod tests;

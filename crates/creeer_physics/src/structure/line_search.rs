@@ -8,8 +8,8 @@ pub(super) struct Found {
     /// The objective there, and the members' own part of it.
     pub value: f64,
     pub own: f64,
-    /// Each member's elastic energy there.
-    pub elastic: Vec<f64>,
+    /// Each member's part, and its elastic energy there.
+    pub each: Vec<(f64, f64)>,
     /// Whether the members' forces there are known (the first trial computes them).
     pub forces: bool,
 }
@@ -33,17 +33,24 @@ pub(super) fn downhill(residual: &[DVec3], direction: &[DVec3]) -> f64 {
 /// The members `alpha` along their directions, tried.
 fn trial(members: &mut [Member<'_>], coupling: &dyn Coupling, alpha: f64, forces: bool) -> Found {
     let mut own = 0.0;
-    let mut elastic = Vec::with_capacity(members.len());
+    let mut each = Vec::with_capacity(members.len());
     for (s, v) in members.iter_mut() {
-        v.work.set_trial(s, alpha);
-        let (g, e) = v.work.evaluate(s, true, forces);
-        own += g;
-        elastic.push(e);
+        let at = if v.work.direction.iter().all(|d| *d == DVec3::ZERO) {
+            // Where it is, it is known already (`alone.rs`).
+            v.work.trial_x.copy_from_slice(&s.position);
+            v.work.trial_q.copy_from_slice(&s.orientation);
+            (v.work.current_own, v.work.current_elastic)
+        } else {
+            v.work.set_trial(s, alpha);
+            v.work.evaluate(s, true, forces)
+        };
+        own += at.0;
+        each.push(at);
     }
     Found {
         value: own + coupling.energy(&trial_states(members)),
         own,
-        elastic,
+        each,
         forces,
     }
 }

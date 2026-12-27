@@ -182,7 +182,8 @@ pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> 
             continue; // (All of it on that side.)
         }
         let small = |half: &SplitHalf| match half {
-            SplitHalf::Cell(c) => c.volume < super::ops::SLIVER_VOL,
+            // (What is left of it beside or under the cut would go as fuzz.)
+            SplitHalf::Cell(c) => super::settle::is_fuzz(c),
             SplitHalf::Culled => true,
             SplitHalf::Empty => false,
         };
@@ -190,11 +191,28 @@ pub(super) fn slab(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> 
         strip |= small(&within) || small(&beyond);
         kept.push((n, d));
     }
-    if strip {
-        kept.splice(0..0, bounds.iter().copied());
-    } else {
-        kept.extend_from_slice(bounds);
+    let film = |half: &SplitHalf| match half {
+        SplitHalf::Cell(c) => super::settle::is_film(c),
+        SplitHalf::Culled => true,
+        SplitHalf::Empty => false,
+    };
+    let mut ends: Vec<Plane> = Vec::with_capacity(bounds.len());
+    for &(n, d) in bounds {
+        let (within, beyond) = split_fine(&cell, n, d, surface);
+        if film(&within) {
+            return Subtraction {
+                kept: vec![cell],
+                removed: None,
+                culled: false,
+            };
+        }
+        // (No film is left under it for the wood beside to stand on: a tooth fell off a cog.)
+        if !film(&beyond) {
+            ends.push((n, d));
+        }
     }
+    let at = if strip { 0 } else { kept.len() };
+    kept.splice(at..at, ends);
     subtract_by(split_fine, cell, &kept, surface)
 }
 

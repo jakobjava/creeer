@@ -29,6 +29,9 @@ pub(super) struct Coupled {
     all_rigid: bool,
     /// (Eᵀ·A_s⁻¹·E)⁻¹: what the structures alone set against their joints' moves and turns.
     stiff: Vec<(usize, usize, Block)>,
+    /// The same in the matrix, less what the structures' own factors hold of the contacts already:
+    /// what stays as it is from round to round.
+    base: Blocks,
     /// The whole matrix, factored: what changes with the contacts' stiffness.
     now: Blocks,
 }
@@ -164,8 +167,10 @@ impl Coupled {
             rigid: bodies,
             joints,
             all_rigid,
+            base: Blocks::default(),
             now: Blocks::default(),
         };
+        new.base = new.lasting(members);
         new.now = new.assemble(members, (coupling, cross), rigid, true)?;
         Some(new)
     }
@@ -286,6 +291,19 @@ impl Coupled {
         push
     }
 
+    /// The blocks that no contact changes ([`Self::base`]).
+    fn lasting(&self, members: &[Member<'_>]) -> Blocks {
+        let bodies = self.rigid.len();
+        let mut all = Blocks::new(bodies + self.joints.len());
+        for (i, j, b) in &self.stiff {
+            all.add(bodies + i, bodies + j, b);
+        }
+        for (i, held) in self.held(members).iter().enumerate() {
+            all.add(bodies + i, bodies + i, held);
+        }
+        all
+    }
+
     /// The blocks D and C and the bodies' own, put together and factored.
     fn assemble(
         &self,
@@ -309,15 +327,9 @@ impl Coupled {
                 std::array::from_fn(|k| b[i][k] * row * free(members, mb, nb, k))
             })
         };
-        let mut all = Blocks::new(bodies + self.joints.len());
+        let mut all = self.base.clone();
         for (r, &m) in self.rigid.iter().enumerate() {
             all.add(r, r, &rigid[m].expect("rigid"));
-        }
-        for (i, j, b) in &self.stiff {
-            all.add(bodies + i, bodies + j, b);
-        }
-        for (i, held) in self.held(members).iter().enumerate() {
-            all.add(bodies + i, bodies + i, held);
         }
         // (Given for both orders of two joints.)
         for (a, b, m6) in &coupling.structure_stiffness(&self.joints) {
@@ -327,7 +339,8 @@ impl Coupled {
                 all.add(i, j, &scaled(*a, *b, m6));
             }
         }
-        for (a, b, m6) in cross {
+        // (A lifted contact's are empty: put in, they would be factored like the others.)
+        for (a, b, m6) in cross.iter().filter(|c| c.2 != [[0.0; 6]; 6]) {
             if let (Some(i), Some(j)) = (at(*a), at(*b))
                 && i != j
                 && (self.all_rigid || i.max(j) >= bodies)
