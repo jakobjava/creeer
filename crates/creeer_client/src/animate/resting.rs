@@ -5,7 +5,7 @@
 //! 2026-12-24: "why does it fly through my face".)
 
 use super::State;
-use super::arms::{Bent, Reached};
+use super::arms::{Bent, Reached, arm_reach};
 use super::hands::Hold;
 use super::holding::blend_arm;
 use super::skeleton::SHOULDER;
@@ -28,6 +28,9 @@ const PAST: DVec3 = DVec3::new(0.10, 0.20, 0.08);
 const TAKES: f64 = 0.35;
 /// How soon it slides along with the work (1/s).
 const SLIDES: f64 = 8.0;
+/// It goes only where its arm reaches with so much of it to spare, and once there stays till it is
+/// out of reach (of the arm; seen 2026-12-28: the hand held out into the air toward a bench too far).
+const SPARE: f64 = 0.95;
 
 /// Where the left hand is with the work.
 #[derive(Clone, Copy, Debug, Default)]
@@ -70,7 +73,12 @@ impl State {
             }
         }
         let r = &mut self.working.resting;
-        let lies = rests.map(|(at, normal, fingers)| self.hands[LEFT].flat_on(at, normal, fingers));
+        let shoulder = torso.transform_point(bones::joints()[SHOULDER[LEFT]].2);
+        let spare = if r.came > 0.0 { 1.0 } else { SPARE };
+        let far = spare * arm_reach(LEFT, self.hands[LEFT].rest(Hold::Open));
+        let lies = rests
+            .map(|(at, normal, fingers)| self.hands[LEFT].flat_on(at, normal, fingers))
+            .filter(|lies| lies.position.distance(shoulder) < far);
         let comes = lies.is_some() && leant.is_none_or(|share| share > LEANT);
         r.came = (r.came + if comes { dt / COMES } else { -dt / LEAVES }).clamp(0.0, 1.0);
         if let Some(to) = lies {

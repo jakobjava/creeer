@@ -17,6 +17,8 @@ pub struct Stroke {
     pub along: DVec3,
     pub travel: f64,
     pub swept: DVec3,
+    /// A file is turned onto its narrow side (ADR-0155).
+    pub narrow: bool,
 }
 
 impl Encode for Stroke {
@@ -26,6 +28,7 @@ impl Encode for Stroke {
         w.put(&self.along);
         w.f64(self.travel);
         w.put(&self.swept);
+        w.u8(u8::from(self.narrow));
     }
 }
 
@@ -37,6 +40,7 @@ impl Decode for Stroke {
             along: r.get()?,
             travel: r.finite()?,
             swept: r.get()?,
+            narrow: r.u8()? != 0,
         })
     }
 }
@@ -45,7 +49,8 @@ impl Decode for Stroke {
 /// it runs (forward, away from the grip), the way it faces into the work, and its length (m);
 /// and whether it cuts pushed the way it faces, over the work, not drawn to and fro. A point that
 /// draws lines (ADR-0134) is one without length, running and facing the way it points. A file's
-/// (ADR-0151) is so `wide` (m; 0 for all others): it goes over the wood wherever the hand goes.
+/// (ADR-0151) is so `wide` (m; 0 for all others): it goes over the wood wherever the hand goes; and
+/// so `thick` (m; 0 for all others), which is how wide it is turned onto its edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnEdge {
     pub at: DVec3,
@@ -54,6 +59,7 @@ pub struct DrawnEdge {
     pub length: f64,
     pub pushed: bool,
     pub wide: f64,
+    pub thick: f64,
 }
 
 impl Encode for DrawnEdge {
@@ -64,6 +70,7 @@ impl Encode for DrawnEdge {
         w.f64(self.length);
         w.u8(u8::from(self.pushed));
         w.f64(self.wide);
+        w.f64(self.thick);
     }
 }
 
@@ -80,6 +87,7 @@ impl Decode for DrawnEdge {
                 _ => return Err(r.error("neither pushed nor drawn")),
             },
             wide: r.finite()?,
+            thick: r.finite()?,
         })
     }
 }

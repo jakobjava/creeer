@@ -47,6 +47,7 @@ fn push(w: &ServerWorld, cog: &CogSite, board: EntityId, z: f64, step: f64) -> S
         along: -cog.up(),
         travel: 0.0,
         swept: cog.north * step,
+        narrow: false,
     }
 }
 

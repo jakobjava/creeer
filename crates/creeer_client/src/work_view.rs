@@ -26,6 +26,8 @@ use push::Push;
 #[path = "work_kerf.rs"]
 mod kerf;
 use kerf::Kerf;
+#[path = "work_blade.rs"]
+mod blade;
 #[path = "work_knock.rs"]
 mod knock;
 use knock::Knocks;
@@ -103,39 +105,12 @@ struct Blade {
     palm: bool,
 }
 
-impl Blade {
-    /// How long it is, and how wide if it is a file (m).
-    fn size(&self) -> (f64, f64) {
-        (self.edge.length, self.edge.wide)
-    }
-
-    /// Whether it is a file: it goes over the wood wherever the hand goes, no kerf guiding it.
-    fn files(&self) -> bool {
-        self.edge.wide > 0.0
-    }
-
-    /// Whether its handle is in line with it, not across it (its x: `gripped`).
-    fn in_line(&self) -> bool {
-        self.edge.along.x.abs() > 0.9
-    }
-
-    /// How far the hand may move it along itself on the work, either way from its middle (m).
-    fn reaches(&self) -> (f64, f64) {
-        let long = self.edge.length;
-        let kept = (ENDS.0.min(0.16 * long), ENDS.1.min(0.08 * long));
-        (kept.0 - 0.5 * long, 0.5 * long - kept.1)
-    }
-
-    /// Whether it is a point: an edge without length.
-    fn is_point(&self) -> bool {
-        self.edge.length <= 0.0
-    }
-}
-
 /// At work: where the blade is (the world).
 #[derive(Clone, Debug)]
 struct At {
     blade: Blade,
+    /// A file turned onto its edge.
+    narrow: bool,
     lie: Lie,
     /// The way the player faced it (level on the wood): what the mouse's up is.
     facing: DVec3,
@@ -338,12 +313,15 @@ impl WorkView {
             let (near, far) = at.blade.reaches();
             at.meant = (at.meant + y * DRAWING).clamp(near, far);
             if at.blade.files() {
-                at.drifts(at.right() * (x * LAYING), c);
+                at.drifts(at.goes_aside() * (x * LAYING), c);
             }
             return;
         }
         if at.kerf.through {
             return; // (The end of the stroke that went through: it would push the saw off the wood.)
+        }
+        if at.blade.files() && at.stands {
+            return at.drifts(at.over_its_face((x, y)) * LAYING, c);
         }
         // (Along a standing piece's edge only: across it there is nowhere to go.)
         let away = if at.stands { 0.0 } else { y };

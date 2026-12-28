@@ -108,6 +108,7 @@ fn pushes(
                 along: cog.north,
                 travel: 0.0,
                 swept: down * (5e-3 * f64::from(way)) - cog.north * out,
+                narrow: false,
             };
             let began = Instant::now();
             w.stroke(*ada, &stroke).expect("pushed");

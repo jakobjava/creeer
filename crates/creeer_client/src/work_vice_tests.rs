@@ -250,6 +250,7 @@ impl Lain {
             on: self.edge + self.out * off,
             into: turn * self.into,
             along: turn * self.out,
+            behind: 0.25,
             was: None,
         }
     }

@@ -69,6 +69,7 @@ impl Filer {
             along: cog.north,
             travel: 0.015,
             swept: DVec3::ZERO,
+            narrow: true,
         };
         let began = Instant::now();
         self.w.stroke(self.ada, &stroke).expect("filed");
@@ -154,6 +155,7 @@ fn a_file_over_a_narrow_cleft_files_both_its_sides() {
             along: cog.north,
             travel: 0.015,
             swept: DVec3::ZERO,
+            narrow: true,
         };
         f.w.stroke(f.ada, &stroke).expect("filed");
         wait(&mut f.w, f.ada, 1);
@@ -211,6 +213,7 @@ fn a_file_over_a_seam_files_what_is_beside_its_middle() {
                 along: cog.north,
                 travel: 0.015,
                 swept: DVec3::ZERO,
+                narrow: true,
             };
             f.w.stroke(f.ada, &stroke).expect("filed");
             wait(&mut f.w, f.ada, 1);
@@ -226,4 +229,82 @@ fn a_file_over_a_seam_files_what_is_beside_its_middle() {
         }
         assert!(gone > 0.0, "it took none of {id:?}");
     }
+}
+
+/// Flat on a tooth's side in the gap the file takes wood off that side and nowhere else, over its
+/// broad side's width; on its edge there it takes a narrower strip, deeper. (The user, 2026-12-28:
+/// "the flat and broad side should be facing the wood"; ADR-0155.)
+#[test]
+fn tick_budget_a_file_flat_on_a_tooths_side_files_that_side_only() {
+    let mut deeper = Vec::new();
+    for (narrow, wide) in [(false, 0.015), (true, 0.005)] {
+        let mut f = Filer::before_the_gap();
+        let cog = &f.site.cog;
+        let face = |side: f64, down: f64| {
+            let (s, c) = det::sin_cos(-side * LEANS);
+            let on = f.top
+                + cog.east * (side * (SIDE + 0.5 * 0.0022 / c))
+                + (cog.east * s - cog.up() * c) * down;
+            (on, (cog.east * c + cog.up() * s) * side)
+        };
+        let (left, right) = (face(1.0, 0.035), face(-1.0, 0.035));
+        let (along, down) = (cog.north, face(1.0, 0.036).0 - left.0);
+        let down = down.normalize();
+        // (How far the wood is behind the place it was in, m.)
+        let gone_at = |w: &ServerWorld, (on, into): (DVec3, DVec3), off: f64| {
+            let (pos, turn) = w.piece_world_pose(f.site.board).expect("posed");
+            let own = turn.conjugate();
+            let from = own * (on + down * off - into * 4e-3 - pos);
+            let hit = w.solids.bodies[&f.site.board].raycast(from, own * into, 0.05);
+            hit.expect("wood there").distance - 4e-3
+        };
+        let first = [left, right].map(|p| gone_at(&f.w, p, 0.0));
+        assert!(
+            first.iter().all(|d| d.abs() < 1e-4),
+            "no side there: {first:?}"
+        );
+        let before = f.mass();
+        for _ in 0..150 {
+            #[allow(clippy::cast_precision_loss)]
+            let stroke = Stroke {
+                target: Target {
+                    body: Some(f.site.board),
+                    at: left.0 + left.1 * gone_at(&f.w, left, 0.0),
+                    seen: f.w.tick as f64,
+                },
+                into: left.1,
+                along,
+                travel: 0.015,
+                swept: DVec3::ZERO,
+                narrow,
+            };
+            let began = Instant::now();
+            f.w.stroke(f.ada, &stroke).expect("filed");
+            wait(&mut f.w, f.ada, 1);
+            f.worst = f.worst.max(began.elapsed().as_secs_f64() * 1e3);
+        }
+        let taken = |off: f64| gone_at(&f.w, left, off);
+        let (middle, inside, outside) = (taken(0.0), taken(0.4 * wide), taken(0.5 * wide + 1e-3));
+        println!(
+            "{:.0} mm wide: {:.2} g, {:.2} mm deep, {:.2} at its edge, {:.2} past it, worst {:.2} ms",
+            1e3 * wide,
+            1e3 * (before - f.mass()),
+            1e3 * middle,
+            1e3 * inside,
+            1e3 * outside,
+            f.worst
+        );
+        assert!(middle > 3e-4 && (inside - middle).abs() < 1e-4, "not flat");
+        assert!(outside.abs() < 1e-4, "it filed beside itself: {outside}");
+        assert!(gone_at(&f.w, right, 0.0).abs() < 1e-4, "the other side too");
+        assert_eq!(f.w.solids.bodies.len(), 1, "it came apart");
+        #[cfg(not(debug_assertions))]
+        assert!(f.worst < 5.0, "{:.2} ms", f.worst);
+        deeper.push(middle);
+    }
+    let times = deeper[1] / deeper[0];
+    assert!(
+        (times - 3.0).abs() < 0.3,
+        "{times} times as deep on its edge"
+    );
 }

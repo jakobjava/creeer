@@ -1,8 +1,7 @@
 //! Every message reads back as written, and bytes that are no message are refused.
 
 use super::*;
-use crate::entity::{Carried, EntityId, Kind};
-use crate::entity::{Frame, Look, Matter, Shape};
+use crate::entity::{Carried, EntityId, Frame, Kind, Look, Matter, Shape};
 use crate::quant::Quantised;
 use inputs::SAME_WALK;
 
@@ -125,6 +124,7 @@ fn client_messages_read_back() {
             along: DVec3::X,
             travel: 0.04,
             swept: DVec3::new(0.0, 0.0, 0.01),
+            narrow: false,
         }),
         Command::DragAim { target, held: true },
         Command::DragAim {

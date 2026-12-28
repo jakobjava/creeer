@@ -104,3 +104,31 @@ fn the_left_hand_comes_to_the_wood_past_the_face_not_through_it() {
     assert!(fast < 4.0, "{fast:.1} m/s");
     assert!(past < 3.0, "a joint {past:.0} deg past its range");
 }
+
+/// What is out of the arm's reach it does not hold itself out to: it hangs by the side.
+#[test]
+fn the_left_hand_is_not_held_out_to_what_it_cannot_reach() {
+    let palm_at = |rests: Option<f64>| {
+        let mut animator = Animator::default();
+        animator.set_hands(engineer());
+        let body = Body::Standing(centre(), DQuat::IDENTITY);
+        let mut bones = animator.bones(KEY, &body, DT, &Flat);
+        for _ in 0..120 {
+            let mut at = work(1.0);
+            let far = at.rests.take();
+            at.rests = rests.and_then(|x| far.map(|(p, n, f)| (p + DVec3::X * x, n, f)));
+            animator.works(KEY, Some(at));
+            bones = animator.bones(KEY, &body, DT, &Flat);
+        }
+        *arm(&bones).last().expect("a palm")
+    };
+    let (hangs, near, far) = (palm_at(None), palm_at(Some(0.0)), palm_at(Some(1.0)));
+    assert!(
+        (near - hangs).length() > 0.1,
+        "it does not come where it reaches"
+    );
+    assert!(
+        (far - hangs).length() < 0.02,
+        "held out to {far}, not {hangs}"
+    );
+}

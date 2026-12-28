@@ -48,6 +48,7 @@ fn drawn(
         along: cog.north,
         travel: 0.0,
         swept: on(to) - on(from),
+        narrow: false,
     }
 }
 

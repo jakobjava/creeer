@@ -1,6 +1,7 @@
 # ADR-0151: A file takes the wood that is under it
 
 - **Status:** Built, 2026-12-26. Not yet played by the user.
+- **Amended by:** ADR-0155: the teeth are on its broad side, which lies flat on the face aimed at.
 - **Context:** the user, 2026-12-26, on a gap sawn after ADR-0150, with a picture of a thin spike left standing at its bottom: "feels pretty good, i want to continue for now. we also need some way of knocking little pieces like here (or a file)". Two saw cuts leant to each other cross a little before both are done, and what is between them stays as a spike or a loose wedge. The file comes first: it also cleans floors and sides. Knocking off comes next.
 
 ## Prior work

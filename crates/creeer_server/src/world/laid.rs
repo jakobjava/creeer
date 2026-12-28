@@ -220,6 +220,7 @@ impl ServerWorld {
                         length,
                         pushed,
                         wide: a.files().unwrap_or(0.0),
+                        thick: a.files_on_edge().unwrap_or(0.0),
                     },
                 );
         }

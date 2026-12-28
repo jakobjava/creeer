@@ -131,10 +131,11 @@
     // blade is set in line with the handle: held by it and pushed over the wood, never swung.
     (name: "knife", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.09317460612718677, head: 0.04027050000000001, length: 0.205, grip: 0.055, radius: 0.0135, carry: 0.09930097879207025, carry_radius: 0.0135, gyration: 0.11565818551538226, strike: 0.20524375751773793, tip: 0.00001, edge: Some((20.0, 0.095)), in_line: true, hold_n: 50000.0, head_dims: (0.095, 0.020, 0.0027)),
     // A file (ADR-0151): an edge float, as planemakers and joiners flatten the bottom of a narrow gap
-    // with: a flat bar 200 x 15 x 5 mm with single-cut teeth across its 5 mm edge, 8 to the inch
-    // (Lie-Nielsen's floats: 3.2 mm apart), its sides smooth, on the knife's handle. The bar's size is
-    // an estimate. It is a blade with teeth like a saw's, wider than those are apart: that is what
+    // with: a flat bar 200 x 15 x 5 mm with single-cut teeth, 8 to the inch (Lie-Nielsen's floats:
+    // 3.2 mm apart), on the knife's handle. It cuts with its broad sides, and turned over with its
+    // 5 mm edges (ADR-0155: the teeth's width is the broad side's, the edge's follows from the bar).
+    // The bar's size is an estimate. It is a blade with teeth like a saw's, wider than those are apart: that is what
     // lets it go over the wood where the hand takes it, no kerf guiding it.
     // TO ADD ANOTHER (a rasp, a broad cheek float): a row like this, its own width, pitch and length.
-    (name: "file", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.17065410612718676, head: 0.11775000000000001, length: 0.31, grip: 0.055, radius: 0.0135, carry: 0.1619487890692623, carry_radius: 0.0135, gyration: 0.1844073110188375, strike: 0.3100907125342518, tip: 0.0001, teeth: Some((0.005, 0.0032, 0.2)), in_line: true, hold_n: 50000.0, head_dims: (0.2, 0.015, 0.005)),
+    (name: "file", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.17065410612718676, head: 0.11775000000000001, length: 0.31, grip: 0.055, radius: 0.0135, carry: 0.1619487890692623, carry_radius: 0.0135, gyration: 0.1844073110188375, strike: 0.3100907125342518, tip: 0.0001, teeth: Some((0.015, 0.0032, 0.2)), in_line: true, hold_n: 50000.0, head_dims: (0.2, 0.015, 0.005)),
 ]

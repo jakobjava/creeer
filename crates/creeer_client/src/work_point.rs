@@ -188,6 +188,7 @@ impl At {
                 along,
                 travel: 0.0,
                 swept: pose.orientation * (to - from),
+                narrow: false,
             });
         };
         let on_it = pressed && over < DOWN;

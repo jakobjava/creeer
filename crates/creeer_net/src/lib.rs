@@ -103,4 +103,5 @@ pub use renet;
 /// 76 (save v40 unchanged): a cut leaves other cells, thin wood stays on (ADR-0150).
 /// 77 (save v40 unchanged): `DrawnEdge::wide`, a file's (ADR-0151).
 /// 78 (save v40 unchanged): `Command::Knock` (tag 39), what is in hand knocked aside (ADR-0154).
-pub const PROTOCOL_VERSION: u32 = 78;
+/// 79 (save v40 unchanged): `Stroke::narrow` and `DrawnEdge::thick`, a file on its edge (ADR-0155).
+pub const PROTOCOL_VERSION: u32 = 79;

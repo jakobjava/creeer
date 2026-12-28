@@ -15,7 +15,7 @@ const WALLS: f64 = 3.0e-3;
 /// A step in the wood that a blade moved over it goes up or down with (m).
 const STEP: f64 = 0.03;
 /// What stands so much higher than what a file is on (m) stops it going aside.
-const STANDS_BY: f64 = 4.0e-3;
+pub(super) const STANDS_BY: f64 = 4.0e-3;
 /// Turned from its kerf by more than this it does not go in again (the cosine: 1 degree).
 const SAME_WAY: f64 = 0.99985;
 
@@ -74,7 +74,7 @@ impl At {
                 (self.kerf.holds, self.kerf.left) = (false, Some(self.lie));
             }
         }
-        let wood = |at: DVec3| hit_from_above(c, at, self.lie.into).is_some();
+        let wood = |at: DVec3| self.lie.meets(c, at).is_some();
         let up = self.centre.normalize();
         if (wood(to) || !wood(self.lie.on)) && reach::within(self.centre, up, to) {
             self.lie.on = to;
@@ -83,11 +83,18 @@ impl At {
 
     /// A file at work goes aside with the hand as well, `by` over the wood, up to what stands there.
     pub(super) fn drifts(&mut self, by: DVec3, c: &Connection) {
+        // (Up to the floor on a gap's side, and to the side on its floor.)
+        let by = if self.lie.on_a_side() {
+            by.normalize_or_zero() * self.over_low(c, by)
+        } else {
+            by
+        };
         let mut to = self.lie;
         to.on += by;
         let here = self.deep.unwrap_or(0.0);
         let free =
             (to.under(c, self.blade.size())).is_some_and(|(_, deep)| here - deep < STANDS_BY);
+        let free = free && (!to.on_a_side() || self.stays_on_it(c, &to));
         if free && reach::within(self.centre, self.centre.normalize(), to.on) {
             self.lie.on = to.on;
         }

@@ -24,6 +24,7 @@ const PALM: Blade = Blade {
         length: 0.0,
         pushed: false,
         wide: 0.0,
+        thick: 0.0,
     },
     grip: DVec3::ZERO,
     radius: 0.0,

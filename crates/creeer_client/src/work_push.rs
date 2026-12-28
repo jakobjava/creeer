@@ -272,6 +272,7 @@ impl At {
             along: self.lie.along,
             travel: 0.0,
             swept,
+            narrow: false,
         })
     }
 }

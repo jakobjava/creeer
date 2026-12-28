@@ -9,7 +9,7 @@ use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Stroke;
 use creeer_sim::carry;
-use creeer_sim::items::ContactProfile;
+use creeer_sim::items::{ContactProfile, Item};
 use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::work::{KerfBite, sawing_energy};
 use std::collections::BTreeMap;
@@ -27,6 +27,10 @@ const FELT: u32 = 24;
 const ACROSS: u32 = 5;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
+/// But a file on a gap's side only from its own back: behind it is the gap's other side (m); a side
+/// it is where the way in is farther than 15 degrees from straight down (its cosine; ADR-0155).
+const BACK: f64 = 8.0e-3;
+const LEVEL: f64 = 0.966;
 
 /// A blade that cuts what stands in a vice, or an upright edge, goes on past it over the bench so
 /// far at the least (m), and is stopped by what is there; and how far off the piece and the cut's floor that is looked for (m).
@@ -45,6 +49,10 @@ pub(super) struct Seat {
     along: DVec3,
     owed: f64,
     tick: u64,
+    /// A file is on its edge.
+    narrow: bool,
+    /// How far behind it its wood is looked for (m).
+    behind: f64,
 }
 
 pub(super) type Seats = BTreeMap<EntityId, Seat>;
@@ -70,6 +78,7 @@ fn under(
     (on, into, along): (DVec3, DVec3, DVec3),
     length: f64,
     wide: Option<f64>,
+    behind: f64,
 ) -> Option<Under> {
     // (Nowhere but by the solid's own box: a blank is a thirtieth of the blade.)
     let (lo, hi) = solid.bounds()?;
@@ -92,7 +101,7 @@ fn under(
     for (k, r) in (0..FELT).flat_map(|k| (0..rows).map(move |r| (k, r))) {
         let off = from + apart * (f64::from(k) + 0.5);
         let p = on + along * off + aside * row(r);
-        if let Some(hit) = solid.raycast(p - into * LOOKED, into, 2.0 * LOOKED) {
+        if let Some(hit) = solid.raycast(p - into * behind, into, 2.0 * LOOKED) {
             let top = hit.point.dot(into);
             if tops.iter().all(|t| top < *t) {
                 high = hit.point;
@@ -171,7 +180,7 @@ impl ServerWorld {
         if self.carried(by).is_none() {
             return self.rub((body, stroke), into);
         }
-        let locked = self.lock_head(by).ok_or("no tool in hand")?;
+        let locked = (self.blade_of(by, stroke.narrow)).ok_or("no tool in hand")?;
         if let Some(style) = locked.mark_style {
             self.draw_on((body, stroke), into, style);
             return Ok(());
@@ -215,6 +224,12 @@ impl ServerWorld {
             along: own * along,
             owed: 0.0,
             tick: self.tick,
+            narrow: stroke.narrow,
+            behind: if wide.is_some() && into.dot(up) > -LEVEL {
+                BACK
+            } else {
+                LOOKED
+            },
         };
         // Laid by its kerf, the blade is in it.
         let before = self.strokes.remove(&by).filter(|was| {
@@ -249,6 +264,19 @@ impl ServerWorld {
         )
     }
 
+    /// The head in `by`'s hand, a file's turned onto its edge if it is so held.
+    fn blade_of(&self, by: EntityId, narrow: bool) -> Option<super::locked_head::LockedHead> {
+        let mut locked = self.lock_head(by)?;
+        if narrow
+            && locked.profile.files().is_some()
+            && let Some(Item::Made(a)) = self.held_item(by)
+            && let ContactProfile::Toothed { kerf, .. } = &mut locked.profile
+        {
+            *kerf = a.files_on_edge().unwrap_or(*kerf);
+        }
+        Some(locked)
+    }
+
     /// The kerf as much deeper as the work done at `seat` pays for.
     #[allow(clippy::too_many_arguments)]
     fn cut_down(
@@ -262,8 +290,11 @@ impl ServerWorld {
         law: &creeer_materials::MatterLaw,
     ) -> Result<(), String> {
         let lies = (seat.on, seat.into, seat.along);
-        let wide = self.lock_head(by).and_then(|l| l.profile.files());
-        let Some(wood) = under(solid, lies, length, wide) else {
+        let Some(locked) = self.blade_of(by, seat.narrow) else {
+            return Ok(());
+        };
+        let wide = locked.profile.files();
+        let Some(wood) = under(solid, lies, length, wide, seat.behind) else {
             return Ok(());
         };
         let per_area = sawing_energy(solid, law, seat.into, pitch) * kerf;
@@ -290,9 +321,6 @@ impl ServerWorld {
             axis: turn * seat.along.cross(seat.into),
             depth,
             half_length: wood.half + 2e-3,
-        };
-        let Some(locked) = self.lock_head(by) else {
-            return Ok(());
         };
         seat.owed -= paid;
         // (A file's middle may be over a gap: its wood is where it was felt.)

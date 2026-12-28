@@ -83,6 +83,7 @@ impl Bench {
                 along: self.cog.north,
                 travel: 0.0,
                 swept: on(two[1]) - on(two[0]),
+                narrow: false,
             };
             let from = std::time::Instant::now();
             self.w

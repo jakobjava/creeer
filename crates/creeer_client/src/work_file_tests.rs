@@ -3,17 +3,19 @@
 use super::*;
 use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidCut};
 
-const FILE: f64 = 0.005;
+const FILE: f64 = 0.015;
 /// How far down the gap's cuts go (m), how far apart they begin, and how they lean (rad).
 const DEEP: f64 = 0.10;
 const APART: f64 = 0.026;
 const LEANS: f64 = 0.3;
 
 /// Aimed at the side of a tooth, in the gap beside it, a blade goes across the piece and not along
-/// it, and a file down in the gap, on its floor. (Laid along the piece the player walked to the
-/// bench's end, their own shirt before their eyes; seen 2026-12-26.)
+/// it, and a file lies flat on that side, where it was aimed. (Laid along the piece the player walked
+/// to the bench's end, their own shirt before their eyes; seen 2026-12-26. A file went down on its
+/// narrow edge to the gap's floor, held as a knife is; the user, 2026-12-28: "the flat and broad side
+/// should be facing the wood".)
 #[test]
-fn aimed_at_a_gaps_side_a_file_is_laid_across_it_on_its_floor() {
+fn aimed_at_a_gaps_side_a_file_lies_flat_on_it() {
     let mut p = Player::joined();
     let blank = Lain::of(&p);
     let c = &mut p.view.session.connection;
@@ -56,6 +58,7 @@ fn aimed_at_a_gaps_side_a_file_is_laid_across_it_on_its_floor() {
                     on: blank.edge + aside * (side * (gone + 0.0011 / k)) + blank.into * deep,
                     into: (aside * (side * k) + blank.into * s).normalize(),
                     along: blank.out,
+                    behind: 0.25,
                     was: None,
                 };
                 let look = (-blank.out + blank.into * 0.8 + aside * (side * tilted)).normalize();
@@ -67,9 +70,15 @@ fn aimed_at_a_gaps_side_a_file_is_laid_across_it_on_its_floor() {
                     "side {side}, {deep} m deep, {wide}: laid along {:?}",
                     laid.along
                 );
-                let on = (laid.on - blank.edge).dot(blank.into);
-                // (A saw begins where it is aimed: the side slants out below.)
-                assert!((on > deep) == (wide > 0.0), "{wide} at {on} m, not {deep}");
+                if wide > 0.0 {
+                    let off = (laid.on - lie.on).reject_from(blank.out).length();
+                    assert!(laid.into.dot(lie.into) > 0.9999, "{:?}", laid.into);
+                    assert!(off < 5e-4, "{off} m from where it was aimed");
+                } else {
+                    // (A saw begins where it is aimed: the side slants out below.)
+                    let on = (laid.on - blank.edge).dot(blank.into);
+                    assert!(on <= deep, "at {on} m, not {deep}");
+                }
                 tried += 1;
             }
         }
@@ -151,6 +160,53 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
             }
         }
     }
+    // On either side of the gap the mouse takes it up and down that side, and no farther down than
+    // the floor; turned onto its edge and back it lies as it did.
+    let solids = &mut p.view.session.connection.solids;
+    solids.insert(blank, gapped);
+    let mut sides = 0;
+    for k in 0..60 {
+        p.view.work = crate::work_view::WorkView::default();
+        let aim = [0.05 + 0.002 * f64::from(k), 0.0, FACE[2] + 0.01];
+        let from = p.site.at(aim[0], 1.4, aim[2]);
+        let Some(on) = p.view.session.connection.aim(from, -up, 1.0) else {
+            continue;
+        };
+        let off = (up + out * 0.4).normalize();
+        let camera = crate::planet_view::place(on.point + off * 0.6, -off);
+        p.view.begin_work(&camera);
+        let lies = |p: &Player| p.view.work.at.as_ref().map(|a| (a.lie, a.narrow));
+        let Some(_) = lies(&p).filter(|(l, _)| l.into.dot(up) > -0.5) else {
+            continue;
+        };
+        sides += 1;
+        // (Its middle from under the top to above the floor, whose ends are sawn on into the wood.)
+        let at = |p: &Player| (lies(p).expect("at work").0.on - over).dot(up);
+        let mut went = [0.0; 3];
+        for (went, y) in went.iter_mut().zip([-4.0, 4.0, -4.0]) {
+            for _ in 0..80 {
+                p.view.work.mouse((0.0, y), &p.view.session.connection);
+                p.view.work_frame(0.01, &camera);
+            }
+            *went = at(&p);
+        }
+        assert!(
+            went[0] - went[1] > 0.03,
+            "it does not come down: {went:.4?}"
+        );
+        assert!((went[2] - went[0]).abs() < 3e-3, "nor up again: {went:.4?}");
+        for narrow in [true, false] {
+            let was = p.view.work.at.as_ref().expect("at work").tool().0;
+            assert!(p.view.work.turns_over());
+            let (lie, is) = lies(&p).expect("at work");
+            let turned = p.view.work.at.as_ref().expect("at work").tool().0;
+            let quarter = std::f64::consts::FRAC_PI_2;
+            assert!((was.angle_between(turned) - quarter).abs() < 1e-6 && is == narrow);
+            assert!(lie.into.dot(up) > -0.5);
+        }
+    }
+    println!("{sides} on a side");
+    assert!(sides > 5, "{sides} sides only");
     println!("{tried} laid, {} wrong", wrong.len());
     assert!(tried > 250 && wrong.is_empty(), "{wrong:.4?}");
 }

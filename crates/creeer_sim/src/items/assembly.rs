@@ -161,6 +161,12 @@ impl Assembly {
         self.parts.iter().find_map(|p| p.piece.contact().files())
     }
 
+    /// How thick that is, and so how wide it files turned onto its edge (m).
+    pub fn files_on_edge(&self) -> Option<f64> {
+        let blade = (self.parts.iter()).find(|p| p.piece.contact().files().is_some())?;
+        Some(2.0 * blade.half().min_element())
+    }
+
     /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's
     /// edge, the way it runs forward from the grip, the way the teeth face (from the middle of
     /// the whole, across the blade) and its length (m), in the assembly's frame.
@@ -176,7 +182,13 @@ impl Assembly {
         };
         let mut axes = [(size.x, DVec3::X), (size.y, DVec3::Y), (size.z, DVec3::Z)];
         axes.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let [(length, along), (deep, out), _] = axes;
+        // (A file's teeth are on its broad sides.)
+        let faces = if blade.piece.contact().files().is_some() {
+            2
+        } else {
+            1
+        };
+        let ((length, along), (deep, out)) = (axes[0], axes[faces]);
         let towards = |way: DVec3, from: DVec3| {
             let way = blade.turn * way;
             way * if way.dot(blade.at - from) < 0.0 {

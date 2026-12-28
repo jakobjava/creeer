@@ -9,6 +9,10 @@ use creeer_server::Connection;
 
 /// Over and under the blade its wood is looked for (m).
 const LOOKED: f64 = 0.25;
+/// But a file's on a gap's side only from its own back: behind it is the gap's other side (m); a
+/// side it is where the way in is farther than 15 degrees from straight down (its cosine).
+const BACK: f64 = 8.0e-3;
+const LEVEL_IN: f64 = 0.966;
 /// Places along the blade the wood under it is felt at, each side of its middle.
 const FELT: i32 = 20;
 /// Solids farther than this from the blade are not under it (m, beyond their own size).
@@ -43,6 +47,8 @@ pub struct Lie {
     pub on: DVec3,
     pub into: DVec3,
     pub along: DVec3,
+    /// How far behind it its wood is looked for (m).
+    pub(super) behind: f64,
     /// The body's pose and its solid's revision when last seen.
     pub(super) was: Option<(DVec3, DQuat, u32)>,
 }
@@ -138,11 +144,34 @@ pub fn laid_on(
         on,
         into: -normal,
         along,
+        behind: LOOKED,
         was: None,
     })
 }
 
 impl Lie {
+    /// A file's: its wood is looked for from its back, if it lies on a side.
+    pub(super) fn felt_near(mut self) -> Self {
+        let side = self.into.dot(self.on.normalize_or_zero()) > -LEVEL_IN;
+        self.behind = if side { BACK } else { LOOKED };
+        self
+    }
+
+    /// Whether it lies on a side.
+    pub(super) fn on_a_side(&self) -> bool {
+        self.behind < LOOKED
+    }
+
+    /// The wood it would rest on at `at`.
+    pub(super) fn meets(&self, c: &Connection, at: DVec3) -> Option<(EntityId, DVec3, DVec3)> {
+        cast(
+            c,
+            at - self.into * self.behind,
+            self.into,
+            self.behind + LOOKED,
+        )
+    }
+
     /// One made up.
     #[cfg(test)]
     pub fn at(on: DVec3, into: DVec3, along: DVec3) -> Self {
@@ -151,6 +180,7 @@ impl Lie {
             on,
             into,
             along,
+            behind: LOOKED,
             was: None,
         }
     }
@@ -227,7 +257,7 @@ impl Lie {
             .filter_map(|(k, r)| {
                 let far = 0.5 * length * f64::from(k) / f64::from(felt);
                 let at = self.on + self.along * far + aside * f64::from(r);
-                let (id, p, _) = hit_from_above(c, at, self.into)?;
+                let (id, p, _) = self.meets(c, at)?;
                 Some((id, (p - self.on).dot(self.into)))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -267,7 +297,7 @@ pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf
     let many = (0.5 * length / DASH) as i32;
     let at = |k: i32| {
         let from = lie.on + lie.along * (DASH * f64::from(k));
-        hit_from_above(c, from, lie.into)
+        lie.meets(c, from)
             .filter(|(id, p, _)| *id == lie.body || deep(*p).abs() < LEVEL)
             .filter(|(_, _, n)| n.dot(lie.into) < -SIDE)
             .map(|(_, p, n)| {

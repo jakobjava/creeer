@@ -51,6 +51,7 @@ impl PlanetView {
         self.leave_bench_now(camera);
         let mut at = At {
             blade,
+            narrow: false,
             lie,
             facing,
             push,
@@ -173,6 +174,7 @@ impl PlanetView {
                     Some(_) if at.blade.palm => (palm::OVER_PALM, 14.0),
                     Some(_) => (point::OVER_POINT, 14.0),
                     None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
+                    None if at.blade.files() => (blade::NEAR_IT, 14.0),
                     None => (OVER, 14.0),
                 };
                 at.over += (over - at.over) * (soon * dt).min(1.0);
@@ -202,6 +204,7 @@ impl PlanetView {
                             along: at.lie.along,
                             travel: std::mem::take(&mut at.drawn),
                             swept: DVec3::ZERO,
+                            narrow: at.narrow,
                         });
                         at.told = now;
                     }
@@ -286,7 +289,10 @@ impl PlanetView {
         };
         // (In its kerf it shows where it goes on, but for as long as it is drawn.)
         let kerf = (self.work.at.as_ref()).is_some_and(|a| a.kerf.holds && !a.held);
-        let wide = blade_in_hand(c).map_or(0.0, |b| b.edge.wide);
+        let mine = self.work.at.as_ref().map(|a| a.blade);
+        let wide = mine
+            .or_else(|| blade_in_hand(c))
+            .map_or(0.0, |b| b.edge.wide);
         let at = match &self.work.at {
             Some(at) if at.push.is_some() && at.held => return,
             Some(at) if self.work.leaving || at.deep.is_none() => return,

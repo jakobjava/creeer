@@ -130,6 +130,7 @@ fn saws(
                 along: cog.north,
                 travel: 0.015,
                 swept: DVec3::ZERO,
+                narrow: false,
             },
         );
         wait(w, *ada, 1);

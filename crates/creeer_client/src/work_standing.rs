@@ -4,7 +4,7 @@
 //! down the face shows where it will go. Nothing here knows of a vice or of a drawing: where it cuts
 //! is the hand's.
 
-use super::wood::{Lie, hit_from_above};
+use super::wood::Lie;
 use super::*;
 use creeer_math::det;
 
@@ -53,8 +53,8 @@ const PALM: f64 = 0.03;
 const FLAT: f64 = 0.004;
 
 /// The blade laid over the place aimed at on the piece `lie` is on, by someone looking `way` with
-/// `up` over them, if that stands there. Aimed at a gap's side one that files (`wide`) lies in the
-/// gap beside it, on what is under it there.
+/// `up` over them, if that stands there. One that files (`wide`) lies flat on the face aimed at, a
+/// gap's side or its floor (ADR-0155), and over its edge if that is aimed at from before it.
 pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f64) -> Option<Lie> {
     let level = way.reject_from(up).try_normalize()?;
     let inside = lie.on + lie.into * IN;
@@ -83,22 +83,27 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f
         most.unwrap_or(f64::INFINITY)
     };
     let side = up.cross(along);
-    let (mut top, mut under) = (top, under);
     if thin(side) < thin(along) {
-        let beside = inside - along * (IN + 0.5 * wide);
-        if wide > 0.0
-            && let Some((floor, _)) = lie.own(c, beside, -up, HIGH)
-        {
-            (top, under) = (floor, floor - up * IN);
-        }
         along = side * side.dot(level).signum();
     }
     // (Just under its edge a cut may be open right through: then below that.)
     let mut below = std::iter::once(under).chain(TALL.iter().rev().map(|s| low.lerp(under, *s)));
     let (near, far, thick) = below.find_map(|at| across(at, along))?;
     let stands = thick < THICK && (top - low).dot(up) + IN > DEEPER * thick;
-    (stands && along.dot(level) > FACES).then(|| Lie {
-        on: top + along * (0.5 * (near + far) - top).dot(along),
+    if !stands || along.dot(level) <= FACES {
+        return None;
+    }
+    let middle = |on: DVec3| on + along * (0.5 * (near + far) - on).dot(along);
+    if wide > 0.0 {
+        let (on, off) = if lie.into.dot(along).abs() < UPRIGHT {
+            (middle(lie.on), -lie.into)
+        } else {
+            lie.own(c, middle(top) + up * IN, -up, 2.0 * IN)?
+        };
+        return blade::flat(c, lie, (on, off, along), wide);
+    }
+    Some(Lie {
+        on: middle(top),
         into: -up,
         along,
         ..*lie
@@ -111,8 +116,12 @@ impl At {
         let up = self.centre.normalize();
         let turn = DQuat::from_axis_angle(-self.lie.along, notches * NOTCH_LEANT);
         let into = (turn * self.lie.into).normalize();
-        if into.dot(up) < -LEANT {
+        let files = self.blade.files();
+        if into.dot(up) < if files { LEANT } else { -LEANT } {
             self.lie.into = into;
+        }
+        if files {
+            self.lie = self.lie.felt_near();
         }
     }
 
@@ -128,7 +137,11 @@ impl At {
     pub(super) fn clears(&self) -> f64 {
         let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
         // (Nothing is over a blade in line with its handle; from the other side the arm is cramped.)
-        let hides = leant > HIDES && !self.blade.in_line();
+        if self.blade.in_line() {
+            // (On a side that looks to the right it is seen from there.)
+            return if leant < -HIDES { -ROUND } else { ROUND };
+        }
+        let hides = leant > HIDES;
         if hides { leant - ROUND } else { ROUND }
     }
 
@@ -144,7 +157,7 @@ impl At {
         }
         let across = self.right();
         let beside = BESIDE.iter().flat_map(|a| [*a, -*a]).filter_map(|a| {
-            let (id, ..) = hit_from_above(c, self.lie.on + across * a, self.lie.into)?;
+            let (id, ..) = self.lie.meets(c, self.lie.on + across * a)?;
             Some((id, c.solids.get(&id)?.mass()))
         });
         if let Some((body, _)) = beside.max_by(|a, b| a.1.total_cmp(&b.1)) {
@@ -157,7 +170,11 @@ impl At {
         let up = self.centre.normalize();
         // (Farther off where the cut leans that way: the thumb lay over the line it was to follow.)
         let into = self.lie.into;
-        let leans = (BELOW * into.dot(self.right()) / -into.dot(up)).min(0.0);
+        let leans = if self.blade.files() {
+            0.0
+        } else {
+            (BELOW * into.dot(self.right()) / -into.dot(up)).min(0.0)
+        };
         let on_it = HOLDS.into_iter().find_map(|r| {
             let on = self.lie.on + self.right() * (r + leans);
             let (p, n) = self.lie.own(c, on + up * LEVEL, -up, 2.0 * LEVEL)?;
