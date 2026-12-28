@@ -264,6 +264,7 @@ fn tick_budget_a_file_flat_on_a_tooths_side_files_that_side_only() {
             "no side there: {first:?}"
         );
         let before = f.mass();
+        let (mut was, mut seen) = (before, 0);
         for _ in 0..150 {
             #[allow(clippy::cast_precision_loss)]
             let stroke = Stroke {
@@ -282,7 +283,13 @@ fn tick_budget_a_file_flat_on_a_tooths_side_files_that_side_only() {
             f.w.stroke(f.ada, &stroke).expect("filed");
             wait(&mut f.w, f.ada, 1);
             f.worst = f.worst.max(began.elapsed().as_secs_f64() * 1e3);
+            let is = f.mass();
+            seen += u32::from(is < was);
+            was = is;
         }
+        // (2.25 m: some fifteen strokes of a hand, each of which is seen to take something.)
+        println!("{seen} times it took wood");
+        assert!(seen >= 15, "wood went only {seen} times");
         let taken = |off: f64| gone_at(&f.w, left, off);
         let (middle, inside, outside) = (taken(0.0), taken(0.4 * wide), taken(0.5 * wide + 1e-3));
         println!(

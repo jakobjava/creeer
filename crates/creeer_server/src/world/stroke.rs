@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 /// The least a cut goes deeper at once (m): the work of shorter strokes is kept until it pays
 /// for this much, and what is left thinner than this breaks away with the last of it.
 const BITE: f64 = 0.4e-3;
+/// A file, wide, goes less deep a stroke: each is to be seen (ADR-0155).
+const BITE_FILED: f64 = 0.15e-3;
 /// How near its line and how nearly along it a blade laid down again falls into its kerf (m;
 /// the sine of the angle between them).
 const FALLS_IN: f64 = 3e-3;
@@ -300,11 +302,12 @@ impl ServerWorld {
         let per_area = sawing_energy(solid, law, seat.into, pitch) * kerf;
         let (top, left) = (wood.tops[0], wood.low - wood.tops[0]);
         let depth = wood.goes(seat.owed / per_area).min(left);
-        if depth < BITE.min(left) {
+        let bites = wide.map_or(BITE, |_| BITE_FILED);
+        if depth < bites.min(left) {
             self.strokes.insert(by, seat);
             return Ok(());
         }
-        let through = left - depth < BITE;
+        let through = left - depth < bites;
         let paid = (per_area * wood.area(depth)).min(seat.owed);
         let depth = if through { left + 1e-3 } else { depth };
         let start = seat.on + seat.along * wood.middle + seat.into * (top - seat.on.dot(seat.into));

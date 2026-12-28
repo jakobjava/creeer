@@ -110,6 +110,21 @@ impl WorkView {
 }
 
 impl At {
+    /// How far back the hand draws a file, the mouse gone `x` to the right and `y` down: along the
+    /// file as it lies on the screen, slantwise mostly, and straight up and down as with a saw.
+    /// Across it does nothing. (Its left and right slid the file over the wood: stroked the way it
+    /// points it only wandered; the user, 2026-12-28: "it just continues to move the file around".)
+    pub(super) fn strokes(&self, (x, y): (f64, f64)) -> f64 {
+        let look = (self.looks_at() - self.eyes()).normalize_or_zero();
+        let right = look.cross(self.centre.normalize()).normalize_or_zero();
+        let (over, up) = (
+            self.lie.along.dot(right),
+            self.lie.along.dot(right.cross(look)),
+        );
+        let slant = if up.abs() > 1e-6 { over / up } else { 0.0 };
+        y - x * slant.clamp(-1.0, 1.0)
+    }
+
     /// How far a file on a side goes `by` over it: over what stands no higher than a hand lifts it,
     /// its own groove's edge, up to what does.
     pub(super) fn over_low(&self, c: &Connection, by: DVec3) -> f64 {

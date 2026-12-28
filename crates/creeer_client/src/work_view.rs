@@ -310,11 +310,14 @@ impl WorkView {
         }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
+            // (A file stays where it was laid, whichever way the hand strokes: ADR-0155.)
             let (near, far) = at.blade.reaches();
+            let y = if at.blade.files() {
+                at.strokes((x, y))
+            } else {
+                y
+            };
             at.meant = (at.meant + y * DRAWING).clamp(near, far);
-            if at.blade.files() {
-                at.drifts(at.goes_aside() * (x * LAYING), c);
-            }
             return;
         }
         if at.kerf.through {

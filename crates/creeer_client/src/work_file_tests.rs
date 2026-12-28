@@ -195,6 +195,34 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
             "it does not come down: {went:.4?}"
         );
         assert!((went[2] - went[0]).abs() < 3e-3, "nor up again: {went:.4?}");
+        // Stroked the way it points, or straight up and down, it is drawn and stays where it is.
+        // (Its place is on the blade's length, m.)
+        let place = |p: &Player| p.view.work.at.as_ref().expect("at work").place;
+        let points = p
+            .view
+            .work
+            .at
+            .as_ref()
+            .expect("at work")
+            .strokes((1.0, 0.0));
+        for way in [(points, 1.0), (0.0, 1.0)] {
+            let was = lies(&p).expect("at work").0;
+            p.view.work.press(true);
+            let mut reached = [0.0; 2];
+            for (reached, back) in reached.iter_mut().zip([-1.0, 1.0]) {
+                for _ in 0..40 {
+                    let by = (way.0 * back * 5.0, way.1 * back * 5.0);
+                    p.view.work.mouse(by, &p.view.session.connection);
+                    p.view.work_frame(0.01, &camera);
+                }
+                *reached = place(&p);
+            }
+            p.view.work.press(false);
+            let is = lies(&p).expect("at work").0;
+            let aside = (is.on - was.on).reject_from(was.into).length();
+            assert!(aside < 1e-3, "it slid {aside} m aside");
+            assert!(reached[1] - reached[0] > 0.05, "not drawn: {reached:.3?}");
+        }
         for narrow in [true, false] {
             let was = p.view.work.at.as_ref().expect("at work").tool().0;
             assert!(p.view.work.turns_over());
