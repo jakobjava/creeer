@@ -54,6 +54,7 @@ impl PlanetView {
             lie,
             facing,
             push,
+            knocks: None,
             point: (blade.is_point()).then(|| Point::new(&blade, lie.on)),
             place: 0.0,
             meant: 0.0,
@@ -123,7 +124,7 @@ impl PlanetView {
         }
         let mut work = std::mem::take(&mut self.work);
         let c = &self.session.connection;
-        let mut strokes = Vec::new();
+        let (mut strokes, mut knock) = (Vec::new(), None);
         if let Some(at) = &mut work.at {
             if let Some(a) = c.avatar().filter(|_| at.stepping > 0.0) {
                 at.centre = a.position;
@@ -146,57 +147,64 @@ impl PlanetView {
                 work.leaving = true;
                 at.held = false;
             }
-            // The wood under the whole blade: it rests on the highest of it.
-            let under = at.lie.under(c, at.blade.size());
-            at.deep = under.map(|(_, d)| d.max(0.0));
-            let saw = !at.close();
-            if saw {
-                at.stops_through(c);
-            }
-            if at.stands {
-                at.stays_with(c);
-            }
-            if saw && !at.held {
-                at.settles(under, c);
-            }
-            let sinks = at.sinks(at.deep.unwrap_or(0.0));
-            at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
-            let (over, soon) = match &at.point {
-                Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
-                Some(_) if at.blade.palm => (palm::OVER_PALM, 14.0),
-                Some(_) => (point::OVER_POINT, 14.0),
-                None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
-                None => (OVER, 14.0),
-            };
-            at.over += (over - at.over) * (soon * dt).min(1.0);
-            if at.first && work.leant <= 0.0 {
-                // (On the way there no hand is at the work yet.)
-                at.meant = at.place;
-            }
-            let most = if at.held { FASTEST } else { COMES_BACK };
-            let speed = ((at.meant - at.place) * FOLLOWS).clamp(-most, most);
-            let step = speed * dt;
-            at.place += step;
-            if at.point.is_some() {
-                strokes = at.draws_line(dt, c);
-            } else if at.push.is_some() {
-                strokes.extend(at.pushes(dt, c));
-            } else if let Some((body, deep)) = under.filter(|_| at.held) {
-                at.drawn += step.abs();
-                let now = c.drawn_at();
-                if at.drawn > TOLD && now >= at.told + EVERY {
-                    strokes.push(Stroke {
-                        target: Target {
-                            body: Some(body),
-                            at: at.lie.on + at.lie.into * deep,
-                            seen: now,
-                        },
-                        into: at.lie.into,
-                        along: at.lie.along,
-                        travel: std::mem::take(&mut at.drawn),
-                        swept: DVec3::ZERO,
-                    });
-                    at.told = now;
+            if at.knocks.is_some() {
+                if at.stands {
+                    at.stays_with(c);
+                }
+                knock = at.swung(dt, c);
+            } else {
+                // The wood under the whole blade: it rests on the highest of it.
+                let under = at.lie.under(c, at.blade.size());
+                at.deep = under.map(|(_, d)| d.max(0.0));
+                let saw = !at.close();
+                if saw {
+                    at.stops_through(c);
+                }
+                if at.stands {
+                    at.stays_with(c);
+                }
+                if saw && !at.held {
+                    at.settles(under, c);
+                }
+                let sinks = at.sinks(at.deep.unwrap_or(0.0));
+                at.sunk += (sinks - at.sunk) * (20.0 * dt).min(1.0);
+                let (over, soon) = match &at.point {
+                    Some(_) if at.point_down() => (0.0, point::COMES_DOWN),
+                    Some(_) if at.blade.palm => (palm::OVER_PALM, 14.0),
+                    Some(_) => (point::OVER_POINT, 14.0),
+                    None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
+                    None => (OVER, 14.0),
+                };
+                at.over += (over - at.over) * (soon * dt).min(1.0);
+                if at.first && work.leant <= 0.0 {
+                    // (On the way there no hand is at the work yet.)
+                    at.meant = at.place;
+                }
+                let most = if at.held { FASTEST } else { COMES_BACK };
+                let speed = ((at.meant - at.place) * FOLLOWS).clamp(-most, most);
+                let step = speed * dt;
+                at.place += step;
+                if at.point.is_some() {
+                    strokes = at.draws_line(dt, c);
+                } else if at.push.is_some() {
+                    strokes.extend(at.pushes(dt, c));
+                } else if let Some((body, deep)) = under.filter(|_| at.held) {
+                    at.drawn += step.abs();
+                    let now = c.drawn_at();
+                    if at.drawn > TOLD && now >= at.told + EVERY {
+                        strokes.push(Stroke {
+                            target: Target {
+                                body: Some(body),
+                                at: at.lie.on + at.lie.into * deep,
+                                seen: now,
+                            },
+                            into: at.lie.into,
+                            along: at.lie.along,
+                            travel: std::mem::take(&mut at.drawn),
+                            swept: DVec3::ZERO,
+                        });
+                        at.told = now;
+                    }
                 }
             }
             at.steadies(c);
@@ -228,6 +236,9 @@ impl PlanetView {
         for stroke in strokes {
             self.send(Command::Stroke(stroke));
         }
+        if let Some(knock) = knock {
+            self.send(Command::Knock(knock));
+        }
     }
 
     /// The eyes leaning in to the work, from where they are standing (`standing`).
@@ -256,6 +267,9 @@ impl PlanetView {
     /// The line the blade will cut, before it does.
     pub fn draw_cut_line(&self, lines: &mut DebugLines, camera: &Camera) {
         let c = &self.session.connection;
+        if self.work.knocks() {
+            return self.work.draw_crack(lines, c);
+        }
         if self.work.rubs() {
             return;
         }

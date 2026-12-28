@@ -136,6 +136,7 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
         egui::Id::new("work"),
     ));
     let keys = [Action::Use, Action::Back].map(|a| game.bindings.name(a));
+    let look = game.bindings.name(Action::Look);
     let row = |key, text| Row {
         key,
         text,
@@ -151,6 +152,9 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
     };
     let mut rows = vec![row(Some(keys[0].as_str()), hold)];
     rows.push(row(Some("Mouse"), "Where"));
+    if planet.work.may_knock() {
+        rows.push(row(Some(look.as_str()), "Hold, and push it aside"));
+    }
     if !planet.work.cutting() && !planet.work.draws() {
         rows.push(row(Some("Wheel"), "Turn it"));
     }

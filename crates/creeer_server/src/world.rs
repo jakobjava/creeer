@@ -183,6 +183,7 @@ pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
+mod knock;
 mod laid;
 #[cfg(test)]
 mod laying_tests;

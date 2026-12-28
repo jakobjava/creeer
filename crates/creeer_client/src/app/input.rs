@@ -70,6 +70,11 @@ impl Running {
             return self.holding().is_some_and(|h| h.key(action, pressed));
         }
         if action == Action::Look {
+            // At work the tool is free in the hand while it is held, to knock with.
+            if let Some(planet) = self.planet.as_mut().filter(|p| p.work.hand()) {
+                planet.work.knock(pressed);
+                return true;
+            }
             // In first-person with mouse captured, Right Click cancels staking/tape.
             if self.captured {
                 if pressed

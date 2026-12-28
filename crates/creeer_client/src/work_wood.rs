@@ -1,6 +1,7 @@
 //! The wood under a blade (`work_view.rs`): where it lies on it, how deep it has gone, and the
 //! line it will cut.
 
+use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_render::DebugLines;
@@ -237,6 +238,24 @@ fn draw(lines: &mut DebugLines, a: DVec3, b: DVec3, lie: &Lie) {
     let aside = lie.along.cross(lie.into) * APART;
     for k in -THICK..=THICK {
         lines.line(a + aside * f64::from(k), b + aside * f64::from(k), COLOUR);
+    }
+}
+
+/// The rim of what will break, in the frame of `pose`: dashed, seen through the wood's skin from
+/// all sides.
+pub(super) fn ring(lines: &mut DebugLines, pose: &Frame64, rim: &[DVec3]) {
+    #[allow(clippy::cast_precision_loss)] // a few corners
+    let middle = rim.iter().sum::<DVec3>() / rim.len().max(1) as f64;
+    for (a, b) in rim.iter().zip(rim.iter().cycle().skip(1)) {
+        let [a, b] = [a, b].map(|p| *p + (*p - middle).normalize_or_zero() * OFF);
+        let far = (b - a).length();
+        let mut at = 0.0;
+        while at < far {
+            let to = (at + DASH).min(far);
+            let on = |s: f64| pose.position + pose.rotation * a.lerp(b, s / far);
+            lines.line(on(at), on(to), COLOUR);
+            at += 2.0 * DASH;
+        }
     }
 }
 

@@ -45,6 +45,12 @@ pub const HAND_SPEED: f64 = 3.0;
 /// a standing man pushes with one arm at elbow height, of the order of 200 N (an estimate, from
 /// the push strengths ergonomics tables give; paring asks 20 to 50 N of it, end grain most).
 pub const PUSHED_FORCE: f64 = 200.0;
+/// What a hand pushes aside with, the body still (N): some 100 N at elbow height, in and out
+/// (Chaffin's and NASA's arm strengths of a standing man, 60 to 150 N); and what of the arm goes
+/// with it in a knock from the elbow (kg): the hand and a third of the forearm (a rod's inertia at
+/// its end), 0.61 and 1.62 % of a man (de Leva 1996).
+pub const ASIDE_FORCE: f64 = 100.0;
+pub const KNOCKS_WITH: f64 = (0.0061 + 0.0162 / 3.0) * BODY;
 /// What a hand laying a tool down presses or pulls with beyond its weight (N): lightly. (With all
 /// of an arm's strength on what lay in its way, a saw broke a bench's batten; ADR-0129.)
 pub const LAID_WITH: f64 = 40.0;

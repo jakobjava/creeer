@@ -26,6 +26,9 @@ use push::Push;
 #[path = "work_kerf.rs"]
 mod kerf;
 use kerf::Kerf;
+#[path = "work_knock.rs"]
+mod knock;
+use knock::Knocks;
 #[path = "work_point.rs"]
 mod point;
 use point::Point;
@@ -151,6 +154,8 @@ struct At {
     kerf: Kerf,
     /// How a blade that is pushed lies and goes (a saw is drawn along itself: none).
     push: Option<Push>,
+    /// It is free in the hand, to knock with.
+    knocks: Option<Knocks>,
     /// How a point is held and where it goes, if it is one.
     point: Option<Point>,
     /// Where the left hand holds the wood down.
@@ -285,6 +290,7 @@ impl WorkView {
     pub fn press(&mut self, held: bool) {
         if let Some(at) = &mut self.at {
             at.held = held && !self.leaving;
+            at.knocks = None;
             at.meant = at.place;
             at.kerf.through = false;
             at.press_push();
@@ -323,6 +329,9 @@ impl WorkView {
         if at.point.is_some() {
             let by = (at.right() * x - at.facing * y) * LAYING;
             return at.point_to(by, c);
+        }
+        if at.knocks.is_some() {
+            return at.swings(x * LAYING, y * LAYING);
         }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
