@@ -294,6 +294,17 @@ impl Assembly {
         Some([tip_of(&self.parts[i])?, tip_of(&self.parts[j])?])
     }
 
+    /// Whether it is one bar bent to a shape: lengths of round bar of one material, unbound.
+    pub fn is_bent_bar(&self) -> bool {
+        let first = self.parts.first();
+        self.parts.len() > 1
+            && self.bindings.is_empty()
+            && (self.parts.iter()).all(|p| {
+                matches!(p.piece.form, Form::Rod { .. })
+                    && first.is_some_and(|f| f.piece.material == p.piece.material)
+            })
+    }
+
     /// Sets the two marking legs' tip opening (m) by turning them
     /// symmetrically about the hinge axis through the grip (the origin,
     /// where the builder seats the hinge): each leg turns by

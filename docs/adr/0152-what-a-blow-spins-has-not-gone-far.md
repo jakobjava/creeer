@@ -61,7 +61,7 @@ Tests: `a_struck_joint_that_stopped_at_once_went_nowhere`, `an_instants_accelera
 ## Found on the way
 
 - **The holdfast holds a blank far too weakly.** Pushed evenly, from sixteen settlings, the blank gives way at a median of 27 N upwards, 25 east and 49 against the batten (before this change 24, 22 and 33). A real one holds hundreds. The tests of it push in jerks of 5 mm and read the pull a tick apart; they pass by luck: up 7 of 16 settlings (before 3), against the batten 7 (before 12), east 14 (before 16).
-- **`the_blank_does_not_lift_off_the_jaw` fails now** (22 N read, 98 in the next tick, 100 asked), left as it is: to be mended with the holdfast, not by its limit.
+- Both mended by ADR-0153: the holdfast did not press on the blank at all.
 
 ## Not good yet
 

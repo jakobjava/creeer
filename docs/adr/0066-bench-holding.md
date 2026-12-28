@@ -1,6 +1,6 @@
 # ADR-0066: The bench, the hook and the holdfast as made things
 
-- **Status:** Accepted (G3.1 phase 2 step 3, 2026-12-12; research
+- **Status:** Accepted; the holdfast is made anew by ADR-0153 (G3.1 phase 2 step 3, 2026-12-12; research
   `docs/research/g3-drafting-jig.md` §1.5, §3.4, §4 step 3). The number is
   assigned at merge (parallel branches).
 - **Context:** Phase 2's cog work needs a slab held on a bench by ordinary

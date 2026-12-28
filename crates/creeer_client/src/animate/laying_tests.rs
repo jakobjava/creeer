@@ -88,6 +88,9 @@ impl Player {
         let walk = self.view.holding.steps_up(walk);
         (self.view.session).update(dt, (walk, false, DVec3::ZERO));
         let c = &self.view.session.connection;
+        // (The world's half too: drawn past the last tick it told, it was that long behind.)
+        let told = (c.receiver().newest()).map_or(f64::MAX, |s| f64::from(s.tick));
+        self.slowest = self.slowest.max((c.drawn_at() - told) / 60.0);
         self.view.holding.lay_easily(&camera, c, &self.animator);
         let work = self.view.holding.putting_down(c);
         let me = c.avatar().expect("avatar");

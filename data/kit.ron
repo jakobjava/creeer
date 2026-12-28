@@ -83,12 +83,13 @@
     // A gear blank slab: 350 × 350 × 40 mm of seasoned spruce, the first cog's stock.
     (name: "gear blank", material: "spruce_c24", form: Block(size: (0.35, 0.04, 0.35))),
     // A holdfast's bars (G3.1 phase 2): hardened steel bent and forged into one hooked bar
-    // (`creeer_sim::making::hook_bar`). The shank is 19 mm round, 150 mm long: through the
-    // dog hole, a stub above the jaw to tap. The jaw reaches 30 mm from the bend to its tip
-    // (the hole sits close past the work's edge), the tip 80 mm down the work's east face to the bench top.
-    (name: "holdfast shank", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.15)),
-    (name: "holdfast jaw", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.03)),
-    (name: "holdfast tip", material: "steel_hardened", form: Rod(radius: 0.008, length: 0.08)),
+    // (`creeer_sim::making::hook_bar`). The shank is 19 mm round, 225 mm long: through the
+    // dog hole, a stub above the jaw to tap. The jaw reaches 140 mm over the work, the tip
+    // 35 mm down onto it. It holds itself while 2 x friction x reach > the bench top's
+    // thickness: here 2 x 0.3 x 140 = 84 mm over 55 mm.
+    (name: "holdfast shank", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.225)),
+    (name: "holdfast jaw", material: "steel_hardened", form: Rod(radius: 0.0095, length: 0.14)),
+    (name: "holdfast tip", material: "steel_hardened", form: Rod(radius: 0.008, length: 0.035)),
     // The printed sheet's matter (fix round 1 item 6): the catalogue entry
     // whose material and density the server reads to make a draft pattern
     // a paper sheet — the matter comes from this data row and the paper

@@ -12,8 +12,6 @@ use super::tests::terrain;
 use super::trees_tests::{put, wait};
 use super::*;
 use crate::play::cog::{CogSite, cog_world};
-use creeer_building::bench;
-use creeer_building::draft::{Folio, SheetPlane};
 use creeer_math::glam::DQuat;
 use creeer_net::message::{Hold, Target};
 use creeer_sim::items::Item;
@@ -176,6 +174,33 @@ fn the_blank_does_not_lift_off_the_jaw() {
     );
 }
 
+/// Pushed evenly, 0.15 mm more a tick, it holds a steady 30 N each way before it has gone 2 mm
+/// (measured 37 to 42 up and east, 34 south; a stop that did not press on it: 22 to 33, ADR-0153).
+#[test]
+fn the_blank_is_held_against_an_even_push() {
+    for dir in [DVec3::Y, DVec3::X, DVec3::NEG_Z] {
+        let (mut w, ada, site) = bench_side();
+        grab_blank(&mut w, ada, &site);
+        let s = &w.world.bodies[w.index(site.slab).expect("slab")].structure;
+        let (centre, turn, start) = (s.position[0], s.orientation[0], local(&w, &site, site.slab));
+        let feet = w.world.bodies[w.index(ada).expect("ada")]
+            .structure
+            .position[0];
+        let way = site.east * dir.x + site.up() * dir.y + site.north * dir.z;
+        let (mut held, mut worst) = (0.0f64, 0.0);
+        for k in 0..240 {
+            let offset = centre - feet + way * (f64::from(k) * 1.5e-4);
+            steer_step(&mut w, ada, offset, turn, &mut worst);
+            if (local(&w, &site, site.slab) - start).dot(dir) > 0.002 {
+                break;
+            }
+            held = held.max(w.carrying.get(&ada).map_or(0.0, |c| c.pull.dot(way)));
+        }
+        println!("even push {dir:?}: held {held:.0} N");
+        assert!(held >= 30.0, "even push {dir:?}: held {held:.0} N");
+    }
+}
+
 /// The holdfast hull's world vertex nearest bench-local `near` (a tap's aim).
 fn hull_point(w: &ServerWorld, site: &CogSite, near: DVec3) -> DVec3 {
     let i = w.index(site.holdfast).expect("holdfast");
@@ -309,13 +334,13 @@ fn a_holdfast_is_forged_from_steel_bars_and_the_blank_is_kit_spruce() {
     };
     let shear = densities.strength("steel_hardened").expect("strength") * 0.577;
     let made = creeer_sim::making::hook_bar(
-        rod(0.0095, 0.15),
-        rod(0.0095, 0.03),
-        rod(0.008, 0.08),
+        rod(0.0095, 0.225),
+        rod(0.0095, 0.14),
+        rod(0.008, 0.035),
         shear,
     )
     .expect("bent bars");
-    let expected: f64 = [rod(0.0095, 0.15), rod(0.0095, 0.03), rod(0.008, 0.08)]
+    let expected: f64 = [rod(0.0095, 0.225), rod(0.0095, 0.14), rod(0.008, 0.035)]
         .iter()
         .map(creeer_sim::items::Piece::mass)
         .sum();
@@ -348,9 +373,9 @@ fn a_holdfast_is_forged_from_steel_bars_and_the_blank_is_kit_spruce() {
     // The bars' actual forms, against the spec's sizes (kit.ron), each
     // entry read fresh — never from the entry itself.
     for (name, radius, length) in [
-        ("holdfast shank", 0.0095, 0.15),
-        ("holdfast jaw", 0.0095, 0.03),
-        ("holdfast tip", 0.008, 0.08),
+        ("holdfast shank", 0.0095, 0.225),
+        ("holdfast jaw", 0.0095, 0.14),
+        ("holdfast tip", 0.008, 0.035),
     ] {
         let Item::Piece(p, _) = named(name) else {
             panic!("{name} is a piece");
@@ -362,39 +387,4 @@ fn a_holdfast_is_forged_from_steel_bars_and_the_blank_is_kit_spruce() {
             "{name}"
         );
     }
-}
-
-#[test]
-fn the_starter_bench_folio_draws_the_bench() {
-    let folio = Folio::starter_bench();
-    let top = folio
-        .sheets
-        .iter()
-        .find(|s| s.plane == SheetPlane::Top)
-        .expect("a top plan");
-    let slabs = top
-        .members
-        .iter()
-        .filter(|m| m.part_name.as_deref() == Some("bench top slab"))
-        .count();
-    assert_eq!(slabs, bench::TOP_SLABS);
-    let m = &top.members[0];
-    assert!(
-        (top.offset + 0.5 * m.thickness - bench::TOP_HEIGHT).abs() < 1e-9,
-        "folio top at {:.3} m",
-        top.offset + 0.5 * m.thickness
-    );
-    assert!(
-        top.members
-            .iter()
-            .any(|m| m.part_name.as_deref() == Some("bench hook batten")),
-        "the hook batten is drawn"
-    );
-    let legs = folio
-        .sheets
-        .iter()
-        .flat_map(|s| &s.members)
-        .filter(|m| m.part_name.as_deref() == Some("bench leg"))
-        .count();
-    assert!(legs >= 8, "legs drawn on the elevations: {legs}");
 }

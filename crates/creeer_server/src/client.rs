@@ -280,9 +280,12 @@ impl Connection {
             self.reconcile_newest(&drawn);
         }
         self.playback.knows(self.steered_known());
-        self.drawn_at = self
+        let played = self
             .playback
             .advance(dt.as_secs_f64() * f64::from(TICK_RATE), &self.receiver);
+        // Before the oldest snapshot that one is drawn as it is: its tick is what is seen.
+        let oldest = self.receiver.snapshots().next().map(|s| f64::from(s.tick));
+        self.drawn_at = oldest.map_or(played, |t| played.max(t));
         self.apply_drawn();
         self.steered_advance();
         if let Some(p) = &mut self.predicted {

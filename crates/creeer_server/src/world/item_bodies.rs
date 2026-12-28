@@ -29,6 +29,11 @@ pub(super) fn body_of(
     };
     let mut body = Body::rigid(shape, item.mass(), at, DT);
     body.structure.orientation[0] = upright(at);
+    if let Item::Made(a) = item
+        && a.is_bent_bar()
+    {
+        body.shapes = made_parts(a).into_iter().map(|s| (0, s)).collect();
+    }
     if let Some(d) = densities {
         // The material the surface is: a piece's own, a made thing's head, a
         // bulk's dominant component by mass share.
@@ -111,19 +116,34 @@ pub(super) fn piece_half(form: Form) -> DVec3 {
 /// A made thing as the hull about its parts' boxes (a tool's haft and head as one body), and
 /// where its centre (the hull's centroid) is in the thing's frame.
 pub(crate) fn made_hull(a: &creeer_sim::items::Assembly) -> (Hull, DVec3) {
-    let mut points = Vec::new();
-    for p in &a.parts {
-        let half = piece_half(p.piece.form);
-        for k in 0..8 {
-            let corner = DVec3::new(
-                if k & 1 == 0 { -half.x } else { half.x },
-                if k & 2 == 0 { -half.y } else { half.y },
-                if k & 4 == 0 { -half.z } else { half.z },
-            );
-            points.push(p.at + p.turn * corner);
-        }
-    }
+    let points: Vec<DVec3> = a.parts.iter().flat_map(corners).collect();
     Hull::new(&points).expect("parts make a hull")
+}
+
+/// The corners of a part's box, in the thing's frame.
+fn corners(p: &creeer_sim::items::Part) -> [DVec3; 8] {
+    let half = piece_half(p.piece.form);
+    std::array::from_fn(|k| {
+        let corner = DVec3::new(
+            if k & 1 == 0 { -half.x } else { half.x },
+            if k & 2 == 0 { -half.y } else { half.y },
+            if k & 4 == 0 { -half.z } else { half.z },
+        );
+        p.at + p.turn * corner
+    })
+}
+
+/// A bent bar's lengths, each its own hull about the thing's centre: open between them, so a
+/// hook holds what is in it. (Every made thing so broke what reads a tool as one hull: a knife's
+/// and a file's reach, an axe's edge, dividers' width, ADR-0153.)
+fn made_parts(a: &creeer_sim::items::Assembly) -> Vec<Shape> {
+    let centre = made_hull(a).1;
+    (a.parts.iter())
+        .map(|p| {
+            let (hull, own) = Hull::new(&corners(p)).expect("a part's box is a hull");
+            Shape::Hull(Arc::new(hull.about(centre - own)))
+        })
+        .collect()
 }
 
 fn made(a: &creeer_sim::items::Assembly) -> Shape {

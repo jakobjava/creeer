@@ -7,7 +7,8 @@ use creeer_building::bench;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_net::entity::EntityId;
 
-const LEAN: f64 = 0.21; // shank from vertical (rad, ~12°: research §1.5's 10–15°)
+/// The shank from vertical (rad): as far as its hole lets it, 19 mm in 22 through 55 mm of top.
+const LEAN: f64 = 0.05;
 
 /// The holdfast's pieces (`made in cog_world`): the kit's steel bars
 /// (`holdfast shank`/`jaw`/`tip` in `data/kit.ron`, the single spec for
@@ -52,12 +53,8 @@ fn holdfast_item(w: &ServerWorld) -> creeer_sim::items::Item {
 pub fn jam_holdfast(w: &mut ServerWorld, site: &CogSite) -> EntityId {
     let (east, up) = (site.east, site.up());
     let item = holdfast_item(w);
-    // The made hull's centroid in the assembly frame: the body sits there
-    // (`item_bodies::made_hull`, the one implementation, review #7).
-    let centroid = match &item {
-        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
-        _ => DVec3::ZERO,
-    };
+    // The made hull's centroid in the assembly frame: the body sits there.
+    let centroid = centroid(&item);
     let (sin, cos) = creeer_math::det::sin_cos(LEAN);
     // Assembly axes in the world: +x down the shank (leaning west at the
     // foot), +y along the jaw (west, rising a touch), +z north.
@@ -65,11 +62,9 @@ pub fn jam_holdfast(w: &mut ServerWorld, site: &CogSite) -> EntityId {
     let ay = -east * cos + up * sin;
     let az = ax.cross(ay);
     let bend = {
-        let (jaw_len, tip_len) = (0.03, 0.08);
-        // The tip reaches down the blank's east face to the bench top:
-        // its west face is the east stop, flush with the blank's face.
-        let tip_y = bench::TOP_HEIGHT + 0.001;
-        // Tip end at the bench top: bend.y + jaw*sin - tip*cos = tip_y.
+        let (jaw_len, tip_len) = (0.14, 0.035);
+        // The tip's end stands on the blank: bend.y + jaw*sin - tip*cos = tip_y.
+        let tip_y = bench::TOP_HEIGHT + CogSite::SLAB_THICK + 0.001;
         let by = tip_y - jaw_len * sin + tip_len * cos;
         // Shank through the slot's middle at the bench top: t along ax
         // from the bend to bench-top height, bend.x from there.
@@ -88,45 +83,37 @@ pub fn jam_holdfast(w: &mut ServerWorld, site: &CogSite) -> EntityId {
     hf
 }
 
-/// A holdfast jammed home on an already-settled bench: placed at nominal
-/// geometry, then driven down its shank by hammerstone lumps dropped on
-/// the stub's top end (east of the slot, where the shank's stub ends),
-/// so the wedge is driven dynamically after the bench and blank have
-/// settled — the order a player's hands work in (tap it home).
-/// Placement and settling alone leave the shank loose in its slot
-/// (measured: east slips at ~50 N). Shared with `fix-audit-fasteners-side`
-/// (ANSWERS 09:26); the sustained-load variant is in `cog.rs`'s caller.
+/// The weight leant on the holdfast's bend to drive it home (N): a grown person's.
+const LEANT: f64 = 700.0;
+
+/// A holdfast jammed home on the settled bench: placed, leant on at its bend with a person's
+/// weight for half a second, and let go. What friction locks stays; what it does not is lost.
+/// (Hammerstones dropped on it left no bite: a blow of under a millisecond is spread over a
+/// tick, 80 N for some thousand, ADR-0153.)
 pub fn jam_home(w: &mut ServerWorld, site: &CogSite) -> EntityId {
-    let basalt = creeer_sim::items::kit::Densities::from_data(&w.data)
-        .expect("densities")
-        .of("basalt")
-        .expect("basalt in the packs");
-    let mut hf = jam_holdfast(w, site);
-    // Drops on the stub's top end (x from the bend geometry in
-    // `jam_holdfast`: bend x + shank length's east run): each lump
-    // falls onto the stub and drives the diagonal wedge deeper. One
-    // laid asleep loose between drops is re-jammed fresh (the tap
-    // test's pattern). The lumps are left lying by the slot, as a
-    // dropped hammerstone would be.
-    for _ in 0..6 {
-        if w.index(hf).is_none() {
-            hf = jam_holdfast(w, site);
+    let centre = centroid(&holdfast_item(w));
+    let hf = jam_holdfast(w, site);
+    for k in 0..60 {
+        if let Some(i) = w.index(hf) {
+            let s = &mut w.world.bodies[i].structure;
+            // Off over as long as it was on: a weight taken away, not dropped.
+            let force = site.up() * -LEANT * (f64::from(60 - k) / 30.0).min(1.0);
+            let bend = s.orientation[0] * -centre;
+            (s.load[0], s.torque[0]) = (force, bend.cross(force));
         }
-        let stone = creeer_sim::items::Piece::solid(
-            "basalt",
-            basalt,
-            creeer_sim::items::Form::Lump {
-                size: DVec3::new(0.10, 0.08, 0.06),
-            },
-        );
-        w.add_item(
-            creeer_sim::items::Item::Piece(stone, Vec::new()),
-            site.at(0.178, 1.22, CogSite::SLAB_Z),
-            false,
-        );
-        for _ in 0..90 {
-            w.step();
-        }
+        w.step();
+    }
+    if let Some(i) = w.index(hf) {
+        let s = &mut w.world.bodies[i].structure;
+        (s.load[0], s.torque[0]) = (DVec3::ZERO, DVec3::ZERO);
     }
     hf
+}
+
+/// Where the body of a made `item` has its centre, in the thing's own frame.
+fn centroid(item: &creeer_sim::items::Item) -> DVec3 {
+    match item {
+        creeer_sim::items::Item::Made(a) => crate::world::item_bodies::made_hull(a).1,
+        _ => DVec3::ZERO,
+    }
 }
