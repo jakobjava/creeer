@@ -50,3 +50,7 @@ Tests: `file_tests.rs`, `a_file_parts_nothing_beside_or_under_what_it_files`, `a
 - Its teeth cut both ways and are not drawn as teeth.
 - If the piece sits low in the vice, a steep first cut meets the bench before it is deep enough, and the two cuts do not cross. The game says "something is in the way of the blade beside the piece"; the piece has to be set higher.
 - Nothing is knocked off with a blow yet: next.
+
+## Added 2026-12-28: laid across the piece wherever it is aimed
+
+Played three times over, the file was once laid flat on the piece's face, the player's own arm before their eyes, and filed nothing. How thick a standing piece is was felt in one place each way (`work_standing.rs`): at its lowest, where a piece on its corner is thin the wrong way; from 10 cm beside it, which is within the wood; and just under its edge, where a cut may be open right through. Now it is felt from outside, at five heights, and below an open cut. 2,700 aims at six really sawn gaps: 0 wrong, for up to 51 of 450 before. `aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it` keeps 360 of them (6 wrong before).

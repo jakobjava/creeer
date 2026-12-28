@@ -16,6 +16,8 @@ const THICK: f64 = 0.10;
 /// face and its top (m).
 const HIGH: f64 = 1.0;
 const IN: f64 = 0.003;
+/// How thick it is is felt so far up from its lowest place (shares).
+const TALL: [f64; 5] = [0.0, 0.2, 0.4, 0.6, 0.8];
 /// Its face is toward them (the cosine: 84 degrees; seen from the end of a bench it was at 60 taken
 /// for a board on its back, and the saw held flat against it), and a place on it is on its face,
 /// not on its edge.
@@ -65,15 +67,21 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f
     } else {
         -lie.own(c, under - level * THICK, level, 2.0 * THICK)?.1
     };
+    // (Felt from outside it: begun in the wood, it met the faces its cuts have within it.)
     let across = |at: DVec3, along: DVec3| {
-        let (near, _) = lie.own(c, at - along * THICK, along, 2.0 * THICK)?;
-        let (far, _) = lie.own(c, at + along * THICK, -along, 2.0 * THICK)?;
+        let (near, _) = lie.own(c, at - along * HIGH, along, 2.0 * HIGH)?;
+        let (far, _) = lie.own(c, at + along * HIGH, -along, 2.0 * HIGH)?;
         Some((near, far, (far - near).dot(along)))
     };
     let mut along = faces.reject_from(up).try_normalize()?;
-    // (On a gap's side its breadth was taken for its thickness, and the blade laid along it.)
+    // (On a gap's side its breadth was taken for its thickness, and the blade laid along it. As thick
+    // as it is anywhere below: over the corner it stands on, it was as thin as that.)
     let low = low + up * IN;
-    let thin = |way: DVec3| across(low, way).map_or(f64::INFINITY, |(.., thick)| thick);
+    let thin = |way: DVec3| {
+        let thick = |share: &f64| Some(across(low.lerp(under, *share), way)?.2);
+        let most = TALL.iter().filter_map(thick).reduce(f64::max);
+        most.unwrap_or(f64::INFINITY)
+    };
     let side = up.cross(along);
     let (mut top, mut under) = (top, under);
     if thin(side) < thin(along) {
@@ -85,7 +93,9 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f
         }
         along = side * side.dot(level).signum();
     }
-    let (near, far, thick) = across(under, along)?;
+    // (Just under its edge a cut may be open right through: then below that.)
+    let mut below = std::iter::once(under).chain(TALL.iter().rev().map(|s| low.lerp(under, *s)));
+    let (near, far, thick) = below.find_map(|at| across(at, along))?;
     let stands = thick < THICK && (top - low).dot(up) + IN > DEEPER * thick;
     (stands && along.dot(level) > FACES).then(|| Lie {
         on: top + along * (0.5 * (near + far) - top).dot(along),

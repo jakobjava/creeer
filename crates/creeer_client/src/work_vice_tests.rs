@@ -92,13 +92,15 @@ impl Player {
     /// Strokes of the mouse with the button held, till something comes off.
     fn saws(&mut self, strokes: usize) {
         self.view.work.press(true);
+        let whole = self.pieces()[0].0;
         let mut y = -500.0;
         for _ in 0..strokes {
             self.view
                 .work
                 .mouse((0.0, y), &self.view.session.connection);
             self.looks(FACE, 0.45);
-            if self.pieces().len() > 1 {
+            // (What comes of it is there a frame or two before it is gone itself.)
+            if !(self.view.session.connection.solids).contains_key(&whole) {
                 // (It is through: the hand has stopped by itself, the button still down.)
                 let at = self.view.work.at.as_ref().expect("at work");
                 assert!(!at.held, "it saws on into what is under the piece");
@@ -122,7 +124,12 @@ impl Player {
 
     /// Where `id` is, off the bench's middle: along it, up, across it.
     fn lies(&self, id: EntityId) -> DVec3 {
-        let off = self.view.session.connection.poses()[&id].position - self.at([0.0; 3]);
+        self.lies_at(self.view.session.connection.poses()[&id].position)
+    }
+
+    /// Where `at` is, off the bench's middle: along it, up, across it.
+    fn lies_at(&self, at: DVec3) -> DVec3 {
+        let off = at - self.at([0.0; 3]);
         DVec3::new(
             off.dot(self.site.east),
             off.dot(self.site.up()),
