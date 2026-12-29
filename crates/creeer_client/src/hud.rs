@@ -158,13 +158,8 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
     if planet.work.may_knock() {
         rows.push(row(Some(look.as_str()), "Hold, and push it aside"));
     }
-    if let Some(narrow) = planet.work.files() {
-        let how = if narrow {
-            "Turn it flat"
-        } else {
-            "Turn it on its edge"
-        };
-        rows.push(row(Some(over.as_str()), how));
+    if planet.work.files() {
+        rows.push(row(Some(over.as_str()), "Turn it a quarter over"));
     }
     if !planet.work.cutting() && !planet.work.draws() && !planet.work.bores() {
         rows.push(row(Some("Wheel"), "Turn it"));

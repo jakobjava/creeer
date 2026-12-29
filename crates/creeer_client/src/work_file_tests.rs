@@ -1,21 +1,22 @@
-//! A file laid in a gap (ADR-0151), tried on the blank as it lies: its edge is taken for the top.
+//! A file in the hand before a gap (ADR-0158), and a saw laid in one (ADR-0151), tried on the blank
+//! through the whole client.
 
 use super::*;
+use creeer_math::glam::DVec2;
 use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidCut};
 
-const FILE: f64 = 0.015;
 /// How far down the gap's cuts go (m), how far apart they begin, and how they lean (rad).
 const DEEP: f64 = 0.10;
 const APART: f64 = 0.026;
 const LEANS: f64 = 0.3;
+/// Where the file lies on the bench.
+const FILE: [f64; 3] = [0.03, 0.93, 0.14];
 
 /// Aimed at the side of a tooth, in the gap beside it, a blade goes across the piece and not along
-/// it, and a file lies flat on that side, where it was aimed. (Laid along the piece the player walked
-/// to the bench's end, their own shirt before their eyes; seen 2026-12-26. A file went down on its
-/// narrow edge to the gap's floor, held as a knife is; the user, 2026-12-28: "the flat and broad side
-/// should be facing the wood".)
+/// it, and begins no farther down than it is aimed. (Laid along the piece the player walked to the
+/// bench's end, their own shirt before their eyes; seen 2026-12-26.)
 #[test]
-fn aimed_at_a_gaps_side_a_file_lies_flat_on_it() {
+fn aimed_at_a_gaps_side_a_blade_is_laid_across_the_piece() {
     let mut p = Player::joined();
     let blank = Lain::of(&p);
     let c = &mut p.view.session.connection;
@@ -49,7 +50,7 @@ fn aimed_at_a_gaps_side_a_file_lies_flat_on_it() {
     let mut tried = 0;
     for side in [-1.0, 1.0] {
         for deep in [0.01, 0.03, 0.05, 0.07] {
-            for (wide, tilted) in [(FILE, 0.0), (FILE, 0.6), (0.0, 0.0)] {
+            for tilted in [0.0, 0.6] {
                 let (s, k) = det::sin_cos(LEANS);
                 // (On the tooth's side: it looks into the gap.)
                 let gone = APART - deep * s / k;
@@ -58,27 +59,19 @@ fn aimed_at_a_gaps_side_a_file_lies_flat_on_it() {
                     on: blank.edge + aside * (side * (gone + 0.0011 / k)) + blank.into * deep,
                     into: (aside * (side * k) + blank.into * s).normalize(),
                     along: blank.out,
-                    behind: 0.25,
                     was: None,
                 };
                 let look = (-blank.out + blank.into * 0.8 + aside * (side * tilted)).normalize();
                 let c = &p.view.session.connection;
-                let laid = super::super::over(c, &lie, (look, up), wide)
-                    .unwrap_or_else(|| panic!("side {side}, {deep} m deep, {wide}: not laid"));
+                let laid = super::super::over(c, &lie, (look, up))
+                    .unwrap_or_else(|| panic!("side {side}, {deep} m deep: not laid"));
                 assert!(
                     laid.along.dot(-blank.out) > 0.999,
-                    "side {side}, {deep} m deep, {wide}: laid along {:?}",
+                    "side {side}, {deep} m deep: laid along {:?}",
                     laid.along
                 );
-                if wide > 0.0 {
-                    let off = (laid.on - lie.on).reject_from(blank.out).length();
-                    assert!(laid.into.dot(lie.into) > 0.9999, "{:?}", laid.into);
-                    assert!(off < 5e-4, "{off} m from where it was aimed");
-                } else {
-                    // (A saw begins where it is aimed: the side slants out below.)
-                    let on = (laid.on - blank.edge).dot(blank.into);
-                    assert!(on <= deep, "at {on} m, not {deep}");
-                }
+                let on = (laid.on - blank.edge).dot(blank.into);
+                assert!(on <= deep, "at {on} m, not {deep}");
                 tried += 1;
             }
         }
@@ -86,16 +79,32 @@ fn aimed_at_a_gaps_side_a_file_lies_flat_on_it() {
     println!("{tried} laid");
 }
 
-/// Stood in the vice, a gap in it: wherever on its face or in the gap a file is aimed, it is laid
-/// level across the piece, and the eyes are before them and over the work. (Aimed at right over the
-/// corner the piece stands on, or where a cut is open just under the edge, it was laid flat on the
-/// face, their own arm before their eyes, and filed nothing; seen in a film, 2026-12-28.)
+/// Numbers that look thrown, from -1 to 1.
+struct Dice(u64);
+
+impl Dice {
+    fn throw(&mut self) -> f64 {
+        self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005))
+            .wrapping_add(1_442_695_040_888_963_407);
+        #[allow(clippy::cast_precision_loss)]
+        let share = (self.0 >> 33) as f64 / f64::from(1_u32 << 30);
+        share - 1.0
+    }
+}
+
+/// Stood in the vice, a gap in it with a spike on its floor: wherever on its face or in the gap a file
+/// is aimed, it is level across the piece at the angle the hand has it, whatever the wood is like there,
+/// and the eyes are before them and over the work. The mouse moves it the way it goes, straight, until
+/// it meets something: never into it. A spike it is pushed against from the side is what it is pressed
+/// on, with its edge. (Laid by the wood "it becomes difficult to remove things like spikes"; the user,
+/// 2026-12-29.)
 #[test]
-fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
-    /// Where the cuts begin either side of the gap's middle, how far apart they are, and how deep (m).
-    const BEGINS: f64 = 0.018;
-    const SAWN: f64 = 0.075;
-    const SLOPES: (f64, f64) = (0.044, 0.65);
+fn a_file_is_where_the_hand_has_it_whatever_the_wood_is_like() {
+    /// Where the cuts begin either side of the gap's middle, and how deep they are (m); the spike's
+    /// foot and its height.
+    const BEGINS: f64 = 0.024;
+    const SAWN: f64 = 0.045;
+    const SPIKE: (f64, f64) = (0.003, 0.012);
     let mut p = Player::joined();
     p.takes(BLANK);
     let blank = p.view.session.connection.own_load().expect("the blank");
@@ -114,33 +123,40 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
     let over = p.site.at(FACE[0], 1.4, FACE[2] + 0.02);
     let edge = c.aim(over, -up, 1.0).expect("its edge").point;
     let whole = c.solids.get_mut(&blank).expect("the blank");
-    for side in [-1.0, 1.0] {
-        // (One side as a piece stood on its corner has it.)
-        let (begins, leans) = if side > 0.0 { SLOPES } else { (BEGINS, LEANS) };
-        let (s, k) = det::sin_cos(leans);
-        let into = -up * k - east * (side * s);
-        let begins = own * (edge + east * (side * begins) - pose.position);
+    let across = |x: f64, down: f64| own * (edge + east * x - up * down - pose.position);
+    let mut saws = |x: f64, wide: f64, deep: f64| {
+        let begins = across(x, 0.0);
         whole.apply(SolidCut::Kerf {
             point: begins,
-            normal: own * out.cross(into),
-            kerf: 0.0022,
+            normal: own * east,
+            kerf: wide,
             extent: PlaneExtent {
                 center: begins,
-                along: own * into,
-                half_along: SAWN,
+                along: own * -up,
+                half_along: deep,
                 across: own * out,
                 half_across: 0.06,
             },
             surface: FaceSurface::CutWood,
         });
-    }
-    let mut parts = whole.components_with_law(None);
-    parts.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
-    assert_eq!(parts.len(), 2, "no wedge");
-    let gapped = parts.swap_remove(0);
-    p.takes([0.03, 0.93, 0.14]);
+    };
+    let beside = BEGINS - 0.5 * SPIKE.0;
+    saws(-0.5 * (BEGINS + 0.5 * SPIKE.0), beside, SAWN);
+    saws(0.5 * (BEGINS + 0.5 * SPIKE.0), beside, SAWN);
+    saws(0.0, 2.0 * SPIKE.0, SAWN - SPIKE.1);
+    let gapped = whole.clone();
+    let floor = (edge - over).dot(up) - SAWN;
+    p.takes(FILE);
     assert!(p.view.has_blade(), "the file is not in hand");
     let (mut tried, mut wrong) = (0, Vec::new());
+    let found = |p: &Player| {
+        let at = p.view.work.at.as_ref()?;
+        let (rolled, deep) = at
+            .file
+            .as_ref()?
+            .found(&p.view.session.connection, at.place);
+        Some((rolled, deep))
+    };
     for stand in [-0.05, 0.12, 0.30] {
         p.goes = Some([stand, 0.0, -0.85]);
         p.looks(FACE, 1.4);
@@ -158,113 +174,182 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
             let eyes = at.eyes() - at.stands();
             let before = eyes.dot(-out) > 0.2 && eyes.dot(east).abs() < 0.1;
             let above = (at.eyes() - at.lie.on).dot(up) > 0.2;
-            if !(at.stands && before && above) {
-                wrong.push((stand, aim));
+            let level = at.lie.along.dot(up).abs() < 1e-4 && at.lie.along.dot(-out) > 0.99;
+            let (rolled, deep) = found(&p).expect("a file");
+            if !(at.stands && before && above && level) || rolled != 0.0 || deep > 1e-6 {
+                wrong.push((stand, aim, rolled, deep));
             }
         }
     }
-    // On either side of the gap the mouse takes it up and down that side, and no farther down than
-    // the floor; turned onto its edge and back it lies as it did.
+    println!("{tried} laid, {} wrong", wrong.len());
+    assert!(tried > 250 && wrong.is_empty(), "{:.4?}", wrong.first());
+
+    // Over the piece the mouse takes it straight the way it goes.
     let solids = &mut p.view.session.connection.solids;
     solids.insert(blank, gapped);
-    let mut sides = 0;
-    for k in 0..60 {
+    let above = |p: &mut Player| {
         p.view.work = crate::work_view::WorkView::default();
-        let aim = [0.05 + 0.002 * f64::from(k), 0.0, FACE[2] + 0.01];
-        let from = p.site.at(aim[0], 1.4, aim[2]);
-        let Some(on) = p.view.session.connection.aim(from, -up, 1.0) else {
-            continue;
-        };
-        let off = (up + out * 0.4).normalize();
-        let camera = crate::planet_view::place(on.point + off * 0.6, -off);
-        p.view.begin_work(&camera);
-        let lies = |p: &Player| p.view.work.at.as_ref().map(|a| (a.lie, a.narrow));
-        let Some(_) = lies(&p).filter(|(l, _)| l.into.dot(up) > -0.75) else {
-            continue;
-        };
-        sides += 1;
-        // (Its middle from under the top to above the floor, whose ends are sawn on into the wood.)
-        let at = |p: &Player| (lies(p).expect("at work").0.on - over).dot(up);
-        let mut went = [0.0; 3];
-        for (went, y) in went.iter_mut().zip([-4.0, 4.0, -4.0]) {
-            for _ in 0..80 {
-                p.view.work.mouse((0.0, y), &p.view.session.connection);
-                p.view.work_frame(0.01, &camera);
-            }
-            *went = at(&p);
-        }
+        // (At its face just under the gap, beside the spike.)
+        let mut aim = p
+            .lies_at(edge + east * 0.01275 - up * (SAWN + 0.004))
+            .to_array();
+        aim[2] = FACE[2];
+        let camera = p.camera(aim);
         assert!(
-            went[0] - went[1] > 0.03,
-            "it does not come down: {went:.4?}"
+            p.view.begin_work(&camera) && p.view.work.at.is_some(),
+            "not laid"
         );
-        assert!((went[2] - went[0]).abs() < 3e-3, "nor up again: {went:.4?}");
-        // Stroked the way it points, or straight up and down, it is drawn and stays where it is.
-        // (Its place is on the blade's length, m.)
-        let place = |p: &Player| p.view.work.at.as_ref().expect("at work").place;
-        let points = p
+        camera
+    };
+    let camera = above(&mut p);
+    let middle = |p: &Player| {
+        let off = p
             .view
             .work
             .at
             .as_ref()
             .expect("at work")
-            .strokes((1.0, 0.0));
-        for way in [(points, 1.0), (0.0, 1.0)] {
-            let was = lies(&p).expect("at work").0;
-            p.view.work.press(true);
-            let mut reached = [0.0; 2];
-            for (reached, back) in reached.iter_mut().zip([-1.0, 1.0]) {
-                for _ in 0..40 {
-                    let by = (way.0 * back * 5.0, way.1 * back * 5.0);
-                    p.view.work.mouse(by, &p.view.session.connection);
-                    p.view.work_frame(0.01, &camera);
-                }
-                *reached = place(&p);
-            }
-            p.view.work.press(false);
-            let is = lies(&p).expect("at work").0;
-            let aside = (is.on - was.on).reject_from(was.into).length();
-            assert!(aside < 1e-3, "it slid {aside} m aside");
-            assert!(reached[1] - reached[0] > 0.05, "not drawn: {reached:.3?}");
+            .file
+            .expect("a file")
+            .at
+            - over;
+        DVec2::new(off.dot(east), off.dot(up))
+    };
+    let moves = |p: &mut Player, by: (f64, f64), frames: usize| {
+        #[allow(clippy::cast_precision_loss)]
+        let part = (by.0 / frames as f64, by.1 / frames as f64);
+        for _ in 0..frames {
+            p.view.work.mouse(part, &p.view.session.connection);
+            p.view.work_frame(0.008, &camera);
+            let (_, deep) = found(p).expect("a file");
+            assert!(deep < 1e-6, "{deep} m in the wood");
         }
-        // Onto its edge it stays flat along the side, pressed down it, and comes down into the corner;
-        // flat again it lies on that side (a sawn one is not even: within 2.5 mm of where it lay).
-        let tool = |p: &Player| p.view.work.at.as_ref().expect("at work").tool().0;
-        let (was, held) = (lies(&p).expect("at work").0, tool(&p));
-        for _ in 0..60 {
-            p.view.work_frame(0.01, &camera);
+        for _ in 0..40 {
+            p.view.work_frame(0.008, &camera);
         }
-        assert!(p.view.work.turns_over(&p.view.session.connection));
-        let (lie, narrow) = lies(&p).expect("at work");
-        assert!(narrow && lie.into.dot(up) < -0.75, "pressed {:?}", lie.into);
-        assert!(
-            lie.into.dot(was.into).abs() < 1e-9,
-            "not along the side it lay on"
-        );
-        assert!(
-            held.angle_between(tool(&p)) < 1e-6,
-            "it was turned in the hand"
-        );
-        for _ in 0..60 {
-            p.view.work_frame(0.01, &camera);
-        }
-        let foot = lies(&p).expect("at work").0;
-        let down = (foot.on - lie.on).dot(lie.into);
-        assert!(
-            down > 5e-3,
-            "it did not come down into the corner: {down} m"
-        );
-        assert!(p.view.work.turns_over(&p.view.session.connection));
-        let (lie, narrow) = lies(&p).expect("at work");
-        let off = (lie.on - was.on).dot(was.into);
-        assert!(
-            !narrow && lie.into.dot(was.into) > 0.998 && off.abs() < 2.5e-3,
-            "flat again {off} m off the side, into {:?}, not {:?}",
-            lie.into,
-            was.into
-        );
+    };
+    moves(&mut p, (0.0, -200.0), 40);
+    // (Larger x is to their left.)
+    let right = -east
+        .dot(p.view.work.at.as_ref().expect("at work").right())
+        .signum();
+    for by in [
+        (60.0, 0.0),
+        (-60.0, 0.0),
+        (0.0, -50.0),
+        (40.0, 50.0),
+        (-40.0, 0.0),
+    ] {
+        let was = middle(&p);
+        moves(&mut p, by, 12);
+        let meant = DVec2::new(-right * by.0, -by.1) * 0.22e-3;
+        let off = (middle(&p) - was - meant).length();
+        assert!(off < 1e-4, "moved {:?}, not {meant:?}", middle(&p) - was);
     }
-    println!("{sides} on a side");
-    assert!(sides > 5, "{sides} sides only");
-    println!("{tried} laid, {} wrong", wrong.len());
-    assert!(tried > 250 && wrong.is_empty(), "{wrong:.4?}");
+
+    // Down beside the spike to the floor, and against the spike: that is what its edge is pressed on.
+    let camera_side = if middle(&p).x > (edge - over).dot(east) {
+        1.0
+    } else {
+        -1.0
+    };
+    moves(&mut p, (0.0, 800.0), 160);
+    let lies = middle(&p);
+    println!(
+        "floor {floor:.4}, it lies {lies:.4?}, over {:.4?}",
+        (edge - over).dot(east)
+    );
+    let side = |p: &Player| {
+        let at = p.view.work.at.as_ref().expect("at work");
+        (at.lie.into, at.file.expect("a file").narrow())
+    };
+    assert!(
+        side(&p).0.dot(up) < -0.99 && !side(&p).1,
+        "not on its broad side"
+    );
+    if (lies.y - floor - 0.0025).abs() < 1e-3 {
+        moves(&mut p, (300.0 * camera_side * right, 0.0), 80);
+        let (into, narrow) = side(&p);
+        assert!(narrow && into.dot(up).abs() < 0.01, "pressed {into:?}");
+        let gone = middle(&p).x - (edge - over).dot(east);
+        assert!((gone.abs() - 0.5 * SPIKE.0 - 0.0075).abs() < 1e-3, "{gone}");
+    } else {
+        panic!("it did not come down to the floor");
+    }
+
+    // Pressed on, sloppy slanted strokes take it to and fro through the wood and nowhere else, but on.
+    let was = middle(&p);
+    p.view.work.press(true, &p.view.session.connection);
+    let mut drawn = (0.0_f64, 0.0_f64);
+    for k in 0..24 {
+        let (x, y) = if k % 2 == 0 {
+            (130.0, -520.0)
+        } else {
+            (-90.0, 520.0)
+        };
+        for _ in 0..20 {
+            let by = (x / 20.0, y / 20.0);
+            p.view.work.mouse(by, &p.view.session.connection);
+            // (A slow frame among them: it was thrown out of the wood by one, sank there, and stuck.)
+            p.view
+                .work_frame(if k == 9 { 0.28 } else { 0.015 }, &camera);
+            let at = p.view.work.at.as_ref().expect("at work");
+            drawn = (drawn.0.min(at.place), drawn.1.max(at.place));
+            assert!(
+                at.file.expect("a file").on.is_some(),
+                "off the wood, drawn {}",
+                at.place
+            );
+        }
+    }
+    // Even out of the wood, and sunk beside it, it comes back in over it.
+    let at = p.view.work.at.as_mut().expect("at work");
+    (at.place, at.meant) = (-0.2, -0.2);
+    for _ in 0..10 {
+        p.view.work_frame(0.015, &camera);
+    }
+    let sunk = (middle(&p) - was).length();
+    p.view.work.mouse((0.0, 500.0), &p.view.session.connection);
+    for _ in 0..40 {
+        p.view.work_frame(0.015, &camera);
+    }
+    let at = p.view.work.at.as_ref().expect("at work");
+    assert!(
+        sunk > 1e-3 && at.place > 0.0,
+        "sunk {sunk}, still at {}",
+        at.place
+    );
+    assert!(at.file.expect("a file").on.is_some(), "off the wood still");
+    p.view.work.press(false, &p.view.session.connection);
+    let off = middle(&p) - was;
+    println!(
+        "drawn from {:.3} to {:.3} m, moved {off:.5?}",
+        drawn.0, drawn.1
+    );
+    assert!(drawn.1 - drawn.0 > 0.1 && off.length() < 1e-5);
+
+    // However it is moved and rolled, it is never in the wood.
+    let (mut dice, mut met, mut rolled) = (Dice(3), 0, 0.0_f64);
+    for k in 0..600 {
+        if k % 3 == 0 {
+            p.view.work.wheel(8.0 * dice.throw());
+        }
+        if k % 50 == 17 {
+            assert!(p.view.work.turns_over());
+        }
+        let was = middle(&p);
+        let by = (120.0 * dice.throw(), 90.0 * dice.throw() + 12.0);
+        for _ in 0..6 {
+            p.view
+                .work
+                .mouse((by.0 / 6.0, by.1 / 6.0), &p.view.session.connection);
+            p.view.work_frame(0.012, &camera);
+            let (now, deep) = found(&p).expect("a file");
+            assert!(deep < 1e-6, "{k}: {deep} m in the wood");
+            rolled = rolled.max(now.abs());
+        }
+        met += usize::from((middle(&p) - was).length() < 0.004);
+    }
+    println!("held up {met} times of 600, rolled {rolled:.1} rad at most");
+    assert!(met > 50 && rolled > 1.5);
 }

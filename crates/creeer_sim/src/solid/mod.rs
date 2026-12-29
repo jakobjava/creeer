@@ -1,6 +1,7 @@
 //! Compound-convex solid matter engine (ADR-0046). The object's current shape
 //! is the truth (ARCHITECTURE.md §1.1, ADR-0057): untouched is [`Shape::Recipe`].
 
+pub mod bar;
 mod base;
 mod body;
 pub mod bonds;
@@ -48,7 +49,6 @@ pub(crate) mod subtract;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-#[path = "tests_contact.rs"]
 mod tests_contact;
 #[cfg(test)]
 mod tests_hulls;

@@ -96,12 +96,12 @@ fn a_drawing_goes_from_the_pad_onto_the_wood() {
         p.drawn(false, MARK_COAL) <= 0.0,
         "drawn before it is rubbed"
     );
-    p.view.work.press(true);
+    p.view.work.press(true, &p.view.session.connection);
     for x in [-400.0, 400.0, 400.0] {
         p.view.work.mouse((x, 0.0), &p.view.session.connection);
         p.goes_on(0.6, |_| false);
     }
-    p.view.work.press(false);
+    p.view.work.press(false, &p.view.session.connection);
     p.goes_on(0.5, |_| false);
     let (on, smudged) = (p.drawn(false, MARK_COAL), p.drawn(true, MARK_SMUDGE));
     let all = p.drawn(true, MARK_COAL);

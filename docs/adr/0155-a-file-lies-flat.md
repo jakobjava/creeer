@@ -1,6 +1,6 @@
 # ADR-0155: A file lies flat on what it files
 
-- **Status:** Built, 2026-12-28. Played by the user that day: "if i click and try to file it just continues to move the file around, it doesnt work" (point 7 is the answer), and after that: "It works".
+- **Status:** Built, 2026-12-28. Played by the user that day: "if i click and try to file it just continues to move the file around, it doesnt work" (point 7 is the answer), and after that: "It works". How it is laid and moved (2 to 5, and what was added below) is replaced by [ADR-0158](0158-a-file-is-held-in-the-hand.md), 2026-12-29.
 - **Context:** the user, 2026-12-28, with a picture of the file standing on its narrow side in a sawn gap: "the orientation of the file does not make sense. it should not be held like a knife with the narrow side down (the flat and broad side should be facing the wood)". ADR-0151 had put the teeth on the 5 mm edge, and laid the file in a gap on that gap's floor only.
 
 ## Prior work

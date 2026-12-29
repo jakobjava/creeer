@@ -2,6 +2,7 @@
 
 use super::clip::ConvexCell;
 use super::ops::SLIVER_VOL;
+use super::shapes::{but, merged};
 use super::{Shape, SolidBody};
 
 /// A film, its volume over its largest face less than this (m), is gone; and fuzz, thinner than that,
@@ -37,11 +38,11 @@ pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>, was: &[ConvexCell]) {
             i += 1;
             continue;
         }
-        let merged = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
+        let found = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
             let (a, b) = if i < j { (i, j) } else { (j, i) };
-            super::shapes::try_merge_convex(&cells[a], &cells[b]).map(|whole| (a, b, whole))
+            merged(&cells[a], &cells[b], but(cells, (a, b))).map(|whole| (a, b, whole))
         });
-        match merged {
+        match found {
             Some((a, b, whole)) => {
                 cells[a] = whole;
                 cells.remove(b);
@@ -65,11 +66,11 @@ pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>, skin: bool) {
             i += 1;
             continue;
         }
-        let merged = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
+        let found = (0..cells.len()).filter(|&j| j != i).find_map(|j| {
             let (a, b) = if i < j { (i, j) } else { (j, i) };
-            super::shapes::try_merge_convex(&cells[a], &cells[b]).map(|whole| (a, b, whole))
+            merged(&cells[a], &cells[b], but(cells, (a, b))).map(|whole| (a, b, whole))
         });
-        if let Some((a, b, whole)) = merged {
+        if let Some((a, b, whole)) = found {
             cells[a] = whole;
             cells.remove(b);
         } else if is_film(&cells[i]) && !carries(cells, i) {
@@ -172,4 +173,36 @@ fn drop_crumbs(cells: &mut Vec<ConvexCell>, fuzz: f64) {
         k += 1;
         keep[k - 1]
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::clip::FaceSurface;
+    use super::super::shapes::cell_box;
+    use super::*;
+    use creeer_math::glam::DVec3;
+
+    fn block(lo: [f64; 3], hi: [f64; 3]) -> ConvexCell {
+        let (lo, hi) = (DVec3::from(lo), DVec3::from(hi));
+        cell_box(0.5 * (lo + hi), 0.5 * (hi - lo), FaceSurface::CutWood).expect("a block")
+    }
+
+    /// A crumb beside a tooth's foot that stands a hair over it does not raise the foot when they
+    /// are made one: the tooth stays on.
+    #[test]
+    fn what_hangs_on_a_cell_hangs_on_it_merged() {
+        for over in [0.0, 2e-6, 5e-6, 9e-6] {
+            let foot = block([-0.16, -0.011, -0.1], [0.0, 0.011, 0.0]);
+            let crumb = block([0.0, -0.011, -0.1], [0.0006, 0.011, over]);
+            let tooth = block([-0.16, -0.011, 0.0], [-0.004, 0.011, 0.07]);
+            let mut cells = vec![foot, crumb, tooth];
+            settle_fine(&mut cells, false);
+            let tooth = cells.len() - 1;
+            assert!(
+                (0..tooth)
+                    .any(|k| super::super::bonds::shared_face(&cells[k], &cells[tooth]).is_some()),
+                "{over} m over it, the tooth came off"
+            );
+        }
+    }
 }

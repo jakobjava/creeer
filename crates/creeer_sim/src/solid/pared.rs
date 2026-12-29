@@ -3,7 +3,7 @@
 //! a face wider than the edge every push would leave cells of its own: `shaved_settle.rs`.)
 
 use super::clip::{SplitHalf, split_fine};
-use super::shapes::try_merge_convex;
+use super::shapes::{but, merged};
 use super::shaved::Shaved;
 use super::shaved_settle::LAYER;
 use super::{ConvexCell, FaceSurface, Shape, SolidBody};
@@ -133,14 +133,20 @@ fn lowered(
 fn joined(low: &mut Vec<ConvexCell>, others: &mut Vec<ConvexCell>) {
     let mut i = 0;
     while i < low.len() {
-        let found =
-            (others.iter().enumerate()).find_map(|(k, o)| Some((k, try_merge_convex(&low[i], o)?)));
+        let none = usize::MAX;
+        let found = (others.iter().enumerate()).find_map(|(k, o)| {
+            let rest = but(low, (i, none)).chain(but(others, (k, none)));
+            Some((k, merged(&low[i], o, rest)?))
+        });
         if let Some((k, whole)) = found {
             others.swap_remove(k);
             low[i] = whole;
             continue;
         }
-        let found = (i + 1..low.len()).find_map(|k| Some((k, try_merge_convex(&low[i], &low[k])?)));
+        let found = (i + 1..low.len()).find_map(|k| {
+            let rest = but(low, (i, k)).chain(others.iter());
+            Some((k, merged(&low[i], &low[k], rest)?))
+        });
         if let Some((k, whole)) = found {
             low.remove(k);
             low[i] = whole;

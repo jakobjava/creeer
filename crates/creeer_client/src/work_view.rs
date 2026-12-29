@@ -11,8 +11,9 @@
 
 use crate::animate::Work;
 use creeer_math::Frame64;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec2, DVec3};
 use creeer_net::message::DrawnEdge;
+use creeer_render::DebugLines;
 use creeer_server::Connection;
 use creeer_sim::reach;
 
@@ -32,6 +33,9 @@ mod kerf;
 use kerf::Kerf;
 #[path = "work_blade.rs"]
 mod blade;
+#[path = "work_held.rs"]
+mod held;
+use held::{Angle, Held};
 #[path = "work_knock.rs"]
 mod knock;
 use knock::Knocks;
@@ -113,8 +117,8 @@ struct Blade {
 #[derive(Clone, Debug)]
 struct At {
     blade: Blade,
-    /// A file turned onto its edge.
-    narrow: bool,
+    /// How a file is in the hand, if it is one: that says where the blade is.
+    file: Option<Held>,
     lie: Lie,
     /// The way the player faced it (level on the wood): what the mouse's up is.
     facing: DVec3,
@@ -171,6 +175,8 @@ pub struct WorkView {
     at: Option<At>,
     leaving: bool,
     leant: f64,
+    /// How a file was held last.
+    angle: Angle,
     /// The way they looked before.
     from: Option<DVec3>,
     /// Where the drawn head's eyes are, which lean in from there and come back to it.
@@ -238,27 +244,6 @@ impl WorkView {
         self.at.is_some() && !self.leaving
     }
 
-    /// Whether the blade is in a kerf of its own.
-    pub fn cutting(&self) -> bool {
-        let deep = |a: &At| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS);
-        (self.at.as_ref()).is_some_and(|a| if a.held { deep(a) } else { a.kerf.holds })
-    }
-
-    /// Whether it is a point that draws lines.
-    pub fn draws(&self) -> bool {
-        self.at.as_ref().is_some_and(|a| a.point.is_some())
-    }
-
-    /// Whether it is the bare hand.
-    pub fn rubs(&self) -> bool {
-        self.at.as_ref().is_some_and(|a| a.blade.palm)
-    }
-
-    /// Whether the blade is pushed over the wood, not drawn along itself.
-    pub fn pushed(&self) -> bool {
-        self.at.as_ref().is_some_and(|a| a.push.is_some())
-    }
-
     /// Straightens up.
     pub fn leave(&mut self) {
         self.leaving = true;
@@ -268,7 +253,7 @@ impl WorkView {
     }
 
     /// The button pressed or let go.
-    pub fn press(&mut self, held: bool) {
+    pub fn press(&mut self, held: bool, c: &Connection) {
         if let Some(at) = &mut self.at {
             at.held = held && !self.leaving;
             at.knocks = None;
@@ -277,6 +262,7 @@ impl WorkView {
             at.press_push();
             at.press_point();
             at.press_bore();
+            at.press_file(c);
         }
     }
 
@@ -285,6 +271,9 @@ impl WorkView {
         let free = !self.cutting();
         // (A point is the same all round.)
         if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.turns_on_it()) {
+            if let Some(f) = &mut at.file {
+                return f.notched(notches);
+            }
             if at.stands {
                 return at.leans(notches);
             }
@@ -320,7 +309,7 @@ impl WorkView {
         }
         if at.held {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
-            // (A file stays where it was laid, whichever way the hand strokes: ADR-0155.)
+            // (A file is drawn along itself, whichever way the hand strokes: ADR-0155.)
             let (near, far) = at.blade.reaches();
             let y = if at.blade.files() {
                 at.strokes((x, y))
@@ -333,8 +322,8 @@ impl WorkView {
         if at.kerf.through {
             return; // (The end of the stroke that went through: it would push the saw off the wood.)
         }
-        if at.blade.files() && at.stands {
-            return at.drifts(at.over_its_face((x, y)) * LAYING, c);
+        if let Some(f) = &mut at.file {
+            return f.moved(DVec2::new(x, -y) * LAYING);
         }
         // (Along a standing piece's edge only: across it there is nowhere to go.)
         let away = if at.stands { 0.0 } else { y };

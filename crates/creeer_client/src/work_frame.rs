@@ -48,10 +48,14 @@ impl PlanetView {
             return false;
         };
         let (facing, push) = held(&blade, &lie, camera, avatar.position);
+        let file = self.file_at(&blade, &lie);
+        if blade.files() && file.is_none() {
+            return true;
+        }
         self.leave_bench_now(camera);
         let mut at = At {
             blade,
-            narrow: false,
+            file,
             lie,
             facing,
             push,
@@ -90,6 +94,7 @@ impl PlanetView {
         self.work = WorkView {
             at: Some(at),
             from: Some(camera.forward()),
+            angle: self.work.angle,
             head: self.work.head,
             ..WorkView::default()
         };
@@ -103,11 +108,16 @@ impl PlanetView {
         let blade = blade_in_hand(c).or_else(|| palm::over(c, target.aimed.body?))?;
         let look = (camera.forward(), c.avatar()?.position.normalize());
         let (body, on) = (target.aimed.body?, target.aimed.point);
-        let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
+        let mut lie = laid_on(c, body, on, look, blade.edge.pushed)?;
         let over = (!blade.edge.pushed && !blade.is_point() && blade.edge.bit.is_none())
-            .then(|| standing::over(c, &lie, look, blade.edge.wide))
+            .then(|| standing::over(c, &lie, look))
             .flatten();
-        Some((blade, over.unwrap_or(lie), over.is_some()))
+        // (A file goes across what stands there too, but where it is aimed.)
+        if let Some(over) = over.filter(|_| blade.files()) {
+            lie.along = over.along;
+            return Some((blade, lie, true));
+        }
+        Some((blade, over.unwrap_or(lie), over.is_some() || blade.files()))
     }
 
     /// A frame of the work: the blade drawn as the hand draws it, its strokes told.
@@ -145,7 +155,7 @@ impl PlanetView {
                 work.leaving = true;
                 at.held = false;
             }
-            if at.falls(c) {
+            if at.file.is_none() && at.falls(c) {
                 work.leaving = true;
                 at.held = false;
             }
@@ -156,12 +166,13 @@ impl PlanetView {
                     at.stays_with(c);
                 }
                 knock = at.swung(dt, c);
+                at.swings_file();
+            } else if at.file.is_some() {
+                at.stays_with(c);
+                strokes.extend(at.files(dt, c));
             } else {
-                if at.narrow {
-                    at.feels_behind(c);
-                }
                 // The wood under the whole blade: it rests on the highest of it.
-                let under = at.lie.under(c, at.blade.size());
+                let under = at.lie.under(c, at.blade.long());
                 at.deep = under.map(|(_, d)| d.max(0.0));
                 let saw = !at.close();
                 if saw {
@@ -180,7 +191,6 @@ impl PlanetView {
                     Some(_) if at.blade.palm => (palm::OVER_PALM, 14.0),
                     Some(_) => (point::OVER_POINT, 14.0),
                     None if at.held || at.kerf.holds || (!saw && sinks > HOLDS) => (0.0, 14.0),
-                    None if at.blade.files() => (blade::NEAR_IT, 14.0),
                     None => (OVER, 14.0),
                 };
                 at.over += (over - at.over) * (soon * dt).min(1.0);
@@ -188,9 +198,7 @@ impl PlanetView {
                     // (On the way there no hand is at the work yet.)
                     at.meant = at.place;
                 }
-                let most = if at.held { FASTEST } else { COMES_BACK };
-                let speed = ((at.meant - at.place) * FOLLOWS).clamp(-most, most);
-                let step = speed * dt;
+                let step = at.draws_by(dt);
                 at.place += step;
                 if at.point.is_some() {
                     strokes = at.draws_line(dt, c);
@@ -210,7 +218,7 @@ impl PlanetView {
                             along: at.lie.along,
                             travel: std::mem::take(&mut at.drawn),
                             swept: DVec3::ZERO,
-                            narrow: at.narrow,
+                            narrow: false,
                         });
                         at.told = now;
                     }
@@ -239,7 +247,10 @@ impl PlanetView {
             work.leant = (work.leant + if work.leaving { -step } else { step }).clamp(0.0, 1.0);
         }
         if work.leaving && work.leant <= 0.0 {
-            work = WorkView::default();
+            work = WorkView {
+                angle: work.angle(),
+                ..WorkView::default()
+            };
         }
         self.work = work;
         for stroke in strokes {
@@ -298,10 +309,12 @@ impl PlanetView {
         };
         // (In its kerf it shows where it goes on, but for as long as it is drawn.)
         let kerf = (self.work.at.as_ref()).is_some_and(|a| a.kerf.holds && !a.held);
-        let mine = self.work.at.as_ref().map(|a| a.blade);
-        let wide = mine
-            .or_else(|| blade_in_hand(c))
-            .map_or(0.0, |b| b.edge.wide);
+        if let Some((at, f)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.file.as_ref()?))) {
+            if !at.held && !self.work.leaving {
+                f.draws(lines, c);
+            }
+            return;
+        }
         let at = match &self.work.at {
             Some(at) if at.push.is_some() && at.held => return,
             Some(at) if self.work.leaving || at.deep.is_none() => return,
@@ -309,6 +322,9 @@ impl PlanetView {
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
             None if self.walking => {
                 let laid = self.would_lay(camera).filter(|(b, ..)| !b.palm);
+                if let Some(f) = (laid.as_ref()).and_then(|(b, l, _)| self.file_at(b, l)) {
+                    return f.draws(lines, c);
+                }
                 if let Some((l, bit)) = laid.and_then(|(b, l, _)| Some((l, b.edge.bit?))) {
                     return bore::ring(lines, c, &l, bit.radius);
                 }
@@ -322,14 +338,6 @@ impl PlanetView {
         match at {
             Some((lie, length, Some(way))) => band(lines, c, &lie, length, way),
             Some((lie, length, None)) if length <= 0.0 => point::cross(lines, c, &lie),
-            // (A file's: both its edges.)
-            Some((lie, length, None)) if wide > 0.0 => {
-                for side in [-0.5, 0.5] {
-                    let mut edge = lie;
-                    edge.on += lie.along.cross(lie.into) * (side * wide);
-                    line(lines, c, &edge, length, kerf);
-                }
-            }
             Some((lie, length, None)) => line(lines, c, &lie, length, kerf),
             None => {}
         }

@@ -103,13 +103,19 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
         (solids.values().map(|s| s.mass())).sum::<f64>()
     };
     let whole = kg(&player);
-    player.view.work.press(true);
+    player
+        .view
+        .work
+        .press(true, &player.view.session.connection);
     for y in [-450.0, 900.0] {
         (player.view.work).mouse((0.0, y), &player.view.session.connection);
         player.looks(BOARD, 0.2);
     }
     let early = whole - kg(&player);
-    player.view.work.press(false);
+    player
+        .view
+        .work
+        .press(false, &player.view.session.connection);
     player.looks(BOARD, 2.6);
     let at = player.view.work.at.as_ref().expect("at work");
     let (off, along) = ((at.stands() - at.centre).length(), at.lie.along);
@@ -126,7 +132,10 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
     assert!(moved < 0.02 && turned < 0.05, "{moved} m, {turned} rad");
     assert!(!player.view.session.connection.fallen);
     assert!(off < 0.1 && along.dot(long).abs() < 0.3);
-    player.view.work.press(true);
+    player
+        .view
+        .work
+        .press(true, &player.view.session.connection);
     // (Twenty strokes: the saw goes at a hand's pace, ADR-0150.)
     (player.view.work).mouse((0.0, -450.0), &player.view.session.connection);
     player.looks(BOARD, 0.5);
@@ -135,7 +144,10 @@ fn sawing_what_is_looked_at_along_the_bench_leaves_the_bench_standing() {
         (player.view.work).mouse((0.0, y), &player.view.session.connection);
         player.looks(BOARD, 0.5);
     }
-    player.view.work.press(false);
+    player
+        .view
+        .work
+        .press(false, &player.view.session.connection);
     player.looks(BOARD, 0.5);
     let sawn = whole - kg(&player);
     println!("{:.2} g off early, {:.2} g sawn", 1e3 * early, 1e3 * sawn);
@@ -166,7 +178,10 @@ fn at_the_board() -> Player {
 #[test]
 fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
     let mut player = at_the_board();
-    player.view.work.press(true);
+    player
+        .view
+        .work
+        .press(true, &player.view.session.connection);
     let lie = |p: &Player| p.view.work.at.as_ref().expect("at work").lie;
     let at = player.view.work.at.as_ref().expect("at work");
     let (was, along) = (at.lie, at.lie.along);
@@ -174,7 +189,10 @@ fn a_knife_held_down_goes_with_the_hand_along_itself_too() {
     (player.view.work).mouse(by, &player.view.session.connection);
     player.looks(BOARD, 0.5);
     let held = lie(&player).on - was.on;
-    player.view.work.press(false);
+    player
+        .view
+        .work
+        .press(false, &player.view.session.connection);
     player.looks(BOARD, 0.4);
     let jump = (lie(&player).on - was.on - held).length();
     println!(
@@ -197,7 +215,10 @@ fn a_knife_stays_with_a_quick_hand() {
     let (mut hand, mut worst, mut fastest) = (0.0, 0.0f64, 0.0f64);
     for _ in 0..4 {
         for (held, way) in [(true, -1.0), (false, 1.0)] {
-            player.view.work.press(held);
+            player
+                .view
+                .work
+                .press(held, &player.view.session.connection);
             for _ in 0..12 {
                 let was = on(&player);
                 let by = (way * 20.0, 0.0);
@@ -243,13 +264,13 @@ impl Player {
 
     /// Draws the blade to and fro so many times, the button held.
     fn draws(&mut self, times: usize) {
-        self.view.work.press(true);
+        self.view.work.press(true, &self.view.session.connection);
         for k in 0..2 * times {
             let y = if k % 2 == 0 { 900.0 } else { -900.0 };
             (self.view.work).mouse((0.0, y), &self.view.session.connection);
             self.looks(BOARD, 0.5);
         }
-        self.view.work.press(false);
+        self.view.work.press(false, &self.view.session.connection);
         self.looks(BOARD, 0.5);
     }
 

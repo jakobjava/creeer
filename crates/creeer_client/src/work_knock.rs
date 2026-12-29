@@ -131,6 +131,7 @@ impl WorkView {
         // (The hand in the middle of its reach, off what it is about to break.)
         at.meant = 0.0;
         at.kerf = Kerf::default();
+        at.frees_file();
         at.knocks = Some(Knocks {
             to: at.lie.on,
             speed: 0.0,

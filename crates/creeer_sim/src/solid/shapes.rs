@@ -195,22 +195,45 @@ pub fn cell_lump(half: DVec3, surface: FaceSurface) -> Option<ConvexCell> {
 pub(super) fn coalesce_cells(cells: &mut Vec<ConvexCell>) {
     let mut i = 0;
     while i < cells.len() && cells.len() > MAX_VISUAL_CELLS {
-        let mut merged = false;
+        let mut one = false;
         for j in (i + 1)..cells.len() {
-            if let Some(combined) = try_merge_convex(&cells[i], &cells[j]) {
+            if let Some(combined) = merged(&cells[i], &cells[j], but(cells, (i, j))) {
                 cells[i] = combined;
                 cells.remove(j);
-                merged = true;
+                one = true;
                 break;
             }
         }
-        if !merged {
+        if !one {
             i += 1;
         }
     }
 }
 
-pub(super) fn try_merge_convex(a: &ConvexCell, b: &ConvexCell) -> Option<ConvexCell> {
+/// The two as one, if they are one to 10 µm and none of `others` that hangs on either lets go of it:
+/// faces hold together to 1 µm, and a merge may move one farther. (A crumb under the last cut stood 9 µm
+/// over it; merged with it the wood below stood over it too, and the tooth above came off whole.)
+pub(super) fn merged<'a>(
+    a: &ConvexCell,
+    b: &ConvexCell,
+    mut others: impl Iterator<Item = &'a ConvexCell>,
+) -> Option<ConvexCell> {
+    let whole = try_merge_convex(a, b)?;
+    let on = |c: &ConvexCell, o: &ConvexCell| super::bonds::shared_face(c, o).is_some();
+    let holds = |o: &ConvexCell| on(&whole, o) || !(on(a, o) || on(b, o));
+    others.all(holds).then_some(whole)
+}
+
+/// All of `cells` but two.
+pub(super) fn but(
+    cells: &[ConvexCell],
+    (a, b): (usize, usize),
+) -> impl Iterator<Item = &ConvexCell> {
+    let left = move |(k, c)| (k != a && k != b).then_some(c);
+    cells.iter().enumerate().filter_map(left)
+}
+
+fn try_merge_convex(a: &ConvexCell, b: &ConvexCell) -> Option<ConvexCell> {
     if !a.overlaps_box(b.bounds.0, b.bounds.1, 1e-3) {
         return None;
     }

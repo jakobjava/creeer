@@ -6,6 +6,7 @@
 
 use super::contact_work::{WorkLay, WorkRay};
 use super::*;
+use creeer_math::glam::DQuat;
 use creeer_math::glam::DVec3;
 use creeer_net::message::Stroke;
 use creeer_sim::carry;
@@ -17,8 +18,6 @@ use std::collections::BTreeMap;
 /// The least a cut goes deeper at once (m): the work of shorter strokes is kept until it pays
 /// for this much, and what is left thinner than this breaks away with the last of it.
 const BITE: f64 = 0.4e-3;
-/// A file, wide, goes less deep a stroke: each is to be seen (ADR-0155).
-const BITE_FILED: f64 = 0.15e-3;
 /// How near its line and how nearly along it a blade laid down again falls into its kerf (m;
 /// the sine of the angle between them).
 const FALLS_IN: f64 = 3e-3;
@@ -27,14 +26,6 @@ const TURNED: f64 = 0.06;
 const FELT: u32 = 24;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
-/// But a file on a gap's side only from its own back: behind it is the gap's other side (m); a side
-/// it is where the way in is farther than 15 degrees from straight down (its cosine; ADR-0155).
-const BACK: f64 = 8.0e-3;
-const LEVEL: f64 = 0.966;
-/// On its edge and within 60 degrees of straight down (the cosine) it is in a corner: its wood is
-/// looked for from as far behind it as is free, from so near it on (m).
-const STEEP: f64 = 0.5;
-const NEAR: f64 = 0.4e-3;
 
 /// A blade that cuts what stands in a vice, or an upright edge, goes on past it over the bench so
 /// far at the least (m), and is stopped by what is there; and how far off the piece and the cut's floor that is looked for (m).
@@ -53,11 +44,28 @@ pub(super) struct Seat {
     along: DVec3,
     owed: f64,
     tick: u64,
-    /// A file is on its edge.
-    narrow: bool,
-    /// It is a file; and how far behind it its wood is looked for (m).
-    files: bool,
-    behind: f64,
+}
+
+impl Seat {
+    /// Whether this is where the blade was, or so nearly that it falls into its kerf again.
+    fn goes_on(&self, was: &Self) -> bool {
+        let across = was.along.cross(was.into);
+        was.tool == self.tool
+            && was.piece == self.piece
+            && (self.on - was.on).dot(across).abs() < FALLS_IN
+            && self.along.dot(across).abs() < TURNED
+            && self.into.dot(was.into) > 1.0 - TURNED
+    }
+
+    /// The work done since `was`, the blade drawn `travel`. (No faster than a hand goes, however much
+    /// is told.)
+    fn earns(&mut self, was: Option<&Self>, travel: f64) {
+        let since = was.map_or(1, |was| self.tick.saturating_sub(was.tick).clamp(1, 30));
+        #[allow(clippy::cast_precision_loss)] // a few ticks
+        let most = carry::HAND_SPEED * DT * (since as f64 + 4.0);
+        let owed = was.map_or(0.0, |was| was.owed);
+        self.owed = owed + carry::DRAWN_FORCE * travel.clamp(0.0, most);
+    }
 }
 
 pub(super) type Seats = BTreeMap<EntityId, Seat>;
@@ -92,12 +100,14 @@ impl ServerWorld {
         if self.carried(by).is_none() {
             return self.rub((body, stroke), into);
         }
-        let locked = (self.blade_of(by, stroke.narrow)).ok_or("no tool in hand")?;
+        let locked = self.lock_head(by).ok_or("no tool in hand")?;
         if let Some(style) = locked.mark_style {
             self.draw_on((body, stroke), into, style);
             return Ok(());
         }
-        let wide = locked.profile.files();
+        if locked.profile.files().is_some() {
+            return self.files(by, (body, stroke), locked, (into, along));
+        }
         let (kerf, pitch, length) = match locked.profile {
             ContactProfile::Toothed {
                 kerf,
@@ -115,14 +125,10 @@ impl ServerWorld {
             }
             ContactProfile::Blunt { .. } => return Ok(()),
         };
-        // (Its middle may be off the wood and the rest of it on; a file's one side of it, too.)
-        let aside = along.cross(into) * (0.45 * wide.unwrap_or(0.0));
+        // (Its middle may be off the wood and the rest of it on.)
         let mut places = (0..=FELT).flat_map(|k| {
             let off = along * (0.5 * length * f64::from(k) / f64::from(FELT));
-            [DVec3::ZERO, aside, -aside]
-                .into_iter()
-                .take(if wide.is_some() { 3 } else { 1 })
-                .flat_map(move |a| [at + a + off, at + a - off])
+            [at + off, at - off]
         });
         let Some((solid, piece, pos, turn, _)) = places.find_map(|p| self.aim_hit(body, p, into))
         else {
@@ -140,38 +146,13 @@ impl ServerWorld {
             along: own * along,
             owed: 0.0,
             tick: self.tick,
-            narrow: stroke.narrow,
-            files: wide.is_some(),
-            behind: match wide {
-                Some(_) if stroke.narrow && into.dot(up) < -STEEP => {
-                    free_behind(&solid, own * (at - pos), own * into)
-                }
-                Some(_) if into.dot(up) > -LEVEL => BACK,
-                _ => LOOKED,
-            },
         };
         // Laid by its kerf, the blade is in it.
-        let before = self.strokes.remove(&by).filter(|was| {
-            let across = was.along.cross(was.into);
-            was.tool == seat.tool
-                && was.piece == piece
-                && (seat.on - was.on).dot(across).abs() < FALLS_IN
-                && seat.along.dot(across).abs() < TURNED
-                && seat.into.dot(was.into) > 1.0 - TURNED
-        });
-        let mut since = 1;
-        if let Some(was) = before {
-            since = self.tick.saturating_sub(was.tick).clamp(1, 30);
-            // (A file goes where the hand goes.)
-            if wide.is_none() {
-                (seat.on, seat.into, seat.along) = (was.on, was.into, was.along);
-            }
-            seat.owed = was.owed;
+        let before = self.strokes.remove(&by).filter(|was| seat.goes_on(was));
+        if let Some(was) = &before {
+            (seat.on, seat.into, seat.along) = (was.on, was.into, was.along);
         }
-        // (No faster than a hand goes, however much is told.)
-        #[allow(clippy::cast_precision_loss)] // a few ticks
-        let most = carry::HAND_SPEED * DT * (since as f64 + 4.0);
-        seat.owed += carry::DRAWN_FORCE * stroke.travel.clamp(0.0, most);
+        seat.earns(before.as_ref(), stroke.travel);
         self.cut_down(
             by,
             body,
@@ -183,58 +164,33 @@ impl ServerWorld {
         )
     }
 
-    /// The head in `by`'s hand, a file's turned onto its edge if it is so held.
-    fn blade_of(&self, by: EntityId, narrow: bool) -> Option<super::locked_head::LockedHead> {
-        let mut locked = self.lock_head(by)?;
-        if narrow
-            && locked.profile.files().is_some()
-            && let Some(Item::Made(a)) = self.held_item(by)
-            && let ContactProfile::Toothed { kerf, .. } = &mut locked.profile
-        {
-            *kerf = a.files_on_edge().unwrap_or(*kerf);
-        }
-        Some(locked)
-    }
-
     /// The kerf as much deeper as the work done at `seat` pays for.
     #[allow(clippy::too_many_arguments)]
     fn cut_down(
         &mut self,
         by: EntityId,
         body: EntityId,
-        (pos, turn): (DVec3, creeer_math::glam::DQuat),
+        (pos, turn): (DVec3, DQuat),
         solid: &SolidBody,
         mut seat: Seat,
         (kerf, pitch, length): (f64, f64, f64),
         law: &creeer_materials::MatterLaw,
     ) -> Result<(), String> {
-        let Some(mut locked) = self.blade_of(by, seat.narrow) else {
+        let Some(locked) = self.lock_head(by) else {
             return Ok(());
         };
-        let (mut on, mut kerf) = (seat.on, kerf);
-        if let (Some(wide), ContactProfile::Toothed { kerf: w, .. }) =
-            (locked.profile.files(), &mut locked.profile)
-        {
-            let Some(room) = seat.room(solid, wide, length) else {
-                return Ok(());
-            };
-            (on, kerf) = room;
-            *w = kerf;
-        }
-        let lies = (on, seat.into, seat.along);
-        let wide = seat.files.then_some(kerf);
-        let Some(wood) = under(solid, lies, length, wide, seat.behind) else {
+        let on = seat.on;
+        let Some(wood) = under(solid, (on, seat.into, seat.along), length) else {
             return Ok(());
         };
         let per_area = sawing_energy(solid, law, seat.into, pitch) * kerf;
         let (top, left) = (wood.tops[0], wood.low - wood.tops[0]);
         let depth = wood.goes(seat.owed / per_area).min(left);
-        let bites = wide.map_or(BITE, |_| BITE_FILED);
-        if depth < bites.min(left) {
+        if depth < BITE.min(left) {
             self.strokes.insert(by, seat);
             return Ok(());
         }
-        let through = left - depth < bites;
+        let through = left - depth < BITE;
         let paid = (per_area * wood.area(depth)).min(seat.owed);
         let depth = if through { left + 1e-3 } else { depth };
         let start = on + seat.along * wood.middle + seat.into * (top - on.dot(seat.into));
@@ -253,12 +209,10 @@ impl ServerWorld {
             half_length: wood.half + 2e-3,
         };
         seat.owed -= paid;
-        // (A file's middle may be over a gap: its wood is where it was felt.)
-        let met = wide.map_or(bite.start, |_| pos + turn * wood.high);
         let done = self.work_entity_ray(
             None,
             body,
-            met,
+            bite.start,
             bite.into,
             paid,
             carry::DRAWN_FORCE * DT,
@@ -301,11 +255,11 @@ impl ServerWorld {
     }
 }
 
-#[path = "stroke_room.rs"]
-mod room;
+#[path = "stroke_file.rs"]
+mod file;
 #[path = "stroke_under.rs"]
 mod under;
-use under::{free_behind, under};
+use under::under;
 
 #[cfg(test)]
 #[path = "file_tests.rs"]

@@ -91,7 +91,7 @@ impl Player {
 
     /// Strokes of the mouse with the button held, till something comes off.
     fn saws(&mut self, strokes: usize) {
-        self.view.work.press(true);
+        self.view.work.press(true, &self.view.session.connection);
         let whole = self.pieces()[0].0;
         let mut y = -500.0;
         for _ in 0..strokes {
@@ -108,7 +108,7 @@ impl Player {
             }
             y = if y > 0.0 { -1000.0 } else { 1000.0 };
         }
-        self.view.work.press(false);
+        self.view.work.press(false, &self.view.session.connection);
         self.looks(FACE, 0.6);
     }
 
@@ -250,7 +250,6 @@ impl Lain {
             on: self.edge + self.out * off,
             into: turn * self.into,
             along: turn * self.out,
-            behind: 0.25,
             was: None,
         }
     }

@@ -3,6 +3,29 @@
 
 use super::*;
 
+impl WorkView {
+    /// Whether the blade is in a kerf of its own.
+    pub fn cutting(&self) -> bool {
+        let deep = |a: &At| a.push.is_none() && a.deep.is_some_and(|d| d > HOLDS);
+        (self.at.as_ref()).is_some_and(|a| if a.held { deep(a) } else { a.kerf.holds })
+    }
+
+    /// Whether it is a point that draws lines.
+    pub fn draws(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.point.is_some())
+    }
+
+    /// Whether it is the bare hand.
+    pub fn rubs(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.blade.palm)
+    }
+
+    /// Whether the blade is pushed over the wood, not drawn along itself.
+    pub fn pushed(&self) -> bool {
+        self.at.as_ref().is_some_and(|a| a.push.is_some())
+    }
+}
+
 impl At {
     /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
     pub(super) fn close(&self) -> bool {
@@ -84,6 +107,9 @@ impl At {
         let e = &self.blade.edge;
         if let Some(b) = &self.bore {
             return self.cranked(b);
+        }
+        if let Some(f) = &self.file {
+            return f.tool(self.place);
         }
         if self.point.is_some() {
             let turn = point::point_turn(e.along, self.lie.into, self.facing);

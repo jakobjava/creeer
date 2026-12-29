@@ -53,9 +53,8 @@ const PALM: f64 = 0.03;
 const FLAT: f64 = 0.004;
 
 /// The blade laid over the place aimed at on the piece `lie` is on, by someone looking `way` with
-/// `up` over them, if that stands there. One that files (`wide`) lies flat on the face aimed at, a
-/// gap's side or its floor (ADR-0155), and over its edge if that is aimed at from before it.
-pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f64) -> Option<Lie> {
+/// `up` over them, if that stands there.
+pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3)) -> Option<Lie> {
     let level = way.reject_from(up).try_normalize()?;
     let inside = lie.on + lie.into * IN;
     let (top, _) = lie.own(c, inside + up * HIGH, -up, HIGH + IN)?;
@@ -94,14 +93,6 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3), wide: f
         return None;
     }
     let middle = |on: DVec3| on + along * (0.5 * (near + far) - on).dot(along);
-    if wide > 0.0 {
-        let (on, off) = if lie.into.dot(along).abs() < UPRIGHT {
-            (middle(lie.on), -lie.into)
-        } else {
-            lie.own(c, middle(top) + up * IN, -up, 2.0 * IN)?
-        };
-        return blade::flat(c, lie, (on, off, along), wide);
-    }
     Some(Lie {
         on: middle(top),
         into: -up,
@@ -116,12 +107,8 @@ impl At {
         let up = self.centre.normalize();
         let turn = DQuat::from_axis_angle(-self.lie.along, notches * NOTCH_LEANT);
         let into = (turn * self.lie.into).normalize();
-        let files = self.blade.files();
-        if into.dot(up) < if files { LEANT } else { -LEANT } {
+        if into.dot(up) < -LEANT {
             self.lie.into = into;
-        }
-        if files && !self.narrow {
-            self.lie = self.lie.felt_near();
         }
     }
 
@@ -135,16 +122,12 @@ impl At {
 
     /// How far round the blade the eyes go to see past what is over it (a bow saw's frame).
     pub(super) fn clears(&self) -> f64 {
-        let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
-        // (Nothing is over a blade in line with its handle; from the other side the arm is cramped.)
-        if self.blade.in_line() {
-            // (Turned onto its edge, they stay where they are.)
-            if self.narrow {
-                return ROUND.copysign(self.round);
-            }
-            // (On a side that looks to the right it is seen from there.)
-            return if leant < -HIDES { -ROUND } else { ROUND };
+        // (Over a file there is nothing; and changing sides each time it was turned, they had their own
+        // sleeve before the gap: filmed 2026-12-29.)
+        if self.file.is_some() {
+            return ROUND;
         }
+        let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
         let hides = leant > HIDES;
         if hides { leant - ROUND } else { ROUND }
     }

@@ -9,10 +9,6 @@ use creeer_server::Connection;
 
 /// Over and under the blade its wood is looked for (m).
 const LOOKED: f64 = 0.25;
-/// But a file's on a gap's side only from its own back: behind it is the gap's other side (m); a
-/// side it is where the way in is farther than 15 degrees from straight down (its cosine).
-const BACK: f64 = 8.0e-3;
-const LEVEL_IN: f64 = 0.966;
 /// Places along the blade the wood under it is felt at, each side of its middle.
 const FELT: i32 = 20;
 /// Solids farther than this from the blade are not under it (m, beyond their own size).
@@ -22,7 +18,7 @@ const NEAR: f64 = 0.8;
 const DASH: f64 = 0.006;
 /// So many of them down a face at most.
 const DOWN: f64 = 64.0;
-const OFF: f64 = 0.0006;
+pub(super) const OFF: f64 = 0.0006;
 const COLOUR: [f32; 4] = [1.0, 0.03, 0.01, 1.0];
 /// Drawn as this many lines side by side, this far apart (m), to be seen from the eyes.
 const THICK: i32 = 2;
@@ -49,14 +45,9 @@ pub struct Lie {
     pub on: DVec3,
     pub into: DVec3,
     pub along: DVec3,
-    /// How far behind it its wood is looked for (m).
-    pub(super) behind: f64,
     /// The body's pose and its solid's revision when last seen.
     pub(super) was: Option<(DVec3, DQuat, u32)>,
 }
-
-/// Places along a file and across it the wood under it is felt at, each side of its middle.
-const FELT_FILE: (i32, i32) = (12, 2);
 
 /// The first solid met from `from` going `way`: which, where, and its surface's normal.
 pub(super) fn cast(
@@ -146,31 +137,20 @@ pub fn laid_on(
         on,
         into: -normal,
         along,
-        behind: LOOKED,
         was: None,
     })
 }
 
 impl Lie {
-    /// A file's: its wood is looked for from its back, if it lies on a side.
-    pub(super) fn felt_near(mut self) -> Self {
-        let side = self.into.dot(self.on.normalize_or_zero()) > -LEVEL_IN;
-        self.behind = if side { BACK } else { LOOKED };
-        self
-    }
-
-    /// Its wood is looked for from as far behind it as nothing is.
-    pub(super) fn felt_free(mut self, c: &Connection) -> Self {
-        let from = self.on - self.into * OVER_IT;
-        let met = cast(c, from, -self.into, LOOKED);
-        let free = met.map_or(LOOKED, |(_, p, _)| p.distance(from));
-        self.behind = free.max(BACK);
-        self
-    }
-
-    /// Whether it lies on a side.
-    pub(super) fn on_a_side(&self) -> bool {
-        self.behind < LOOKED
+    /// Of no wood yet, or `body`.
+    pub(super) fn over(body: Option<EntityId>, on: DVec3, into: DVec3, along: DVec3) -> Self {
+        Self {
+            body: body.unwrap_or(EntityId(0)),
+            on,
+            into,
+            along,
+            was: None,
+        }
     }
 
     /// How far down its way in its own wood goes, from where it lies (m).
@@ -184,12 +164,7 @@ impl Lie {
 
     /// The wood it would rest on at `at`.
     pub(super) fn meets(&self, c: &Connection, at: DVec3) -> Option<(EntityId, DVec3, DVec3)> {
-        cast(
-            c,
-            at - self.into * self.behind,
-            self.into,
-            self.behind + LOOKED,
-        )
+        hit_from_above(c, at, self.into)
     }
 
     /// One made up.
@@ -200,7 +175,6 @@ impl Lie {
             on,
             into,
             along,
-            behind: LOOKED,
             was: None,
         }
     }
@@ -268,24 +242,20 @@ impl Lie {
         self.face(c, at).is_some()
     }
 
-    /// The highest wood under a blade `length` long lying so, a file's `wide`: whose, and how deep
-    /// below where it was laid.
-    pub fn under(&self, c: &Connection, (length, wide): (f64, f64)) -> Option<(EntityId, f64)> {
-        let (felt, rows) = if wide > 0.0 { FELT_FILE } else { (FELT, 0) };
-        let aside = self.along.cross(self.into) * (0.4 * wide / f64::from(rows.max(1)));
-        (-felt..=felt)
-            .flat_map(|k| (-rows..=rows).map(move |r| (k, r)))
-            .filter_map(|(k, r)| {
-                let far = 0.5 * length * f64::from(k) / f64::from(felt);
-                let at = self.on + self.along * far + aside * f64::from(r);
-                let (id, p, _) = self.meets(c, at)?;
+    /// The highest wood under a blade `length` long lying so: whose, and how deep below where it was
+    /// laid.
+    pub fn under(&self, c: &Connection, length: f64) -> Option<(EntityId, f64)> {
+        (-FELT..=FELT)
+            .filter_map(|k| {
+                let far = 0.5 * length * f64::from(k) / f64::from(FELT);
+                let (id, p, _) = self.meets(c, self.on + self.along * far)?;
                 Some((id, (p - self.on).dot(self.into)))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
 
-fn draw(lines: &mut DebugLines, a: DVec3, b: DVec3, lie: &Lie) {
+pub(super) fn draw(lines: &mut DebugLines, a: DVec3, b: DVec3, lie: &Lie) {
     let aside = lie.along.cross(lie.into) * APART;
     for k in -THICK..=THICK {
         lines.line(a + aside * f64::from(k), b + aside * f64::from(k), COLOUR);
@@ -313,7 +283,7 @@ pub(super) fn ring(lines: &mut DebugLines, pose: &Frame64, rim: &[DVec3]) {
 /// The `k`th dash of a line whose places on the wood are `at` (counted in dashes). An end over a cut
 /// that crosses the line is at the cut's near side. (The dash was left out, and the line down a face
 /// ended there; the user, 2026-12-29.)
-fn dash(at: impl Fn(f64) -> Option<DVec3>, k: i32) -> Option<[DVec3; 2]> {
+pub(super) fn dash(at: impl Fn(f64) -> Option<DVec3>, k: i32) -> Option<[DVec3; 2]> {
     let k = f64::from(k);
     let from = [0.0, 0.25, 0.5].into_iter().find_map(|s| at(k + s))?;
     let to = [1.0, 0.75, 0.5].into_iter().find_map(|s| at(k + s))?;

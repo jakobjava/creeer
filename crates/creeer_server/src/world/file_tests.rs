@@ -6,7 +6,9 @@ use super::super::trees_tests::wait;
 use super::*;
 use crate::play::one_board::{BLANK, BoardSite};
 use creeer_math::det;
+use creeer_math::glam::DVec2;
 use creeer_net::message::Target;
+use creeer_sim::solid::bar::{Across, HAIR, Seen};
 use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidBase, SolidCut};
 use std::time::Instant;
 
@@ -14,6 +16,7 @@ use std::time::Instant;
 const FAR: f64 = 0.108;
 const FILE: usize = 3;
 const WIDE: f64 = 5.0e-3;
+const FLAT: f64 = 15.0e-3;
 
 struct Filer {
     w: ServerWorld,
@@ -54,15 +57,48 @@ impl Filer {
         hit.expect("wood under it").distance - 0.01
     }
 
-    /// The file held level across the blank at `x`, drawn 15 mm; pressed down.
+    /// Where a file comes to rest on `id`, as a hand brings it there: the middle of the side it is
+    /// pressed with, from `from` on `into` it.
+    fn rests(
+        &self,
+        id: EntityId,
+        from: DVec3,
+        into: DVec3,
+        (wide, thick): (f64, f64),
+    ) -> Option<DVec3> {
+        const FAR: f64 = 0.3;
+        let (pos, turn) = self.w.piece_world_pose(id).expect("posed");
+        let own = turn.conjugate();
+        let along = self.site.cog.north;
+        let half = DVec2::new(0.5 * wide - HAIR, 0.5 * thick - HAIR);
+        let seen = Seen {
+            from: own * (from - into * half.y - pos),
+            along: own * along,
+            x: own * along.cross(into),
+            y: own * -into,
+            ends: (-0.1, 0.1),
+        };
+        let bar = Across {
+            at: DVec2::ZERO,
+            out: DVec2::NEG_Y,
+            half,
+        };
+        let round = self.w.solids.bodies[&id].outlines(&seen, FAR);
+        let stop = bar.meets(&round, DVec2::NEG_Y * FAR)?;
+        Some(from + into * (stop.share * FAR))
+    }
+
+    /// The file held level across the blank at `x`, let down on it from above and drawn 15 mm.
     fn files(&mut self, x: f64) {
         #[allow(clippy::cast_precision_loss)]
         let seen = self.w.tick as f64;
         let cog = &self.site.cog;
+        let from = self.top + cog.east * x + cog.up() * 0.01;
+        let rests = self.rests(self.site.board, from, -cog.up(), (WIDE, FLAT));
         let stroke = Stroke {
             target: Target {
                 body: Some(self.site.board),
-                at: self.top + cog.east * x - cog.up() * self.deep(x),
+                at: rests.expect("wood there"),
                 seen,
             },
             into: -cog.up(),
@@ -207,105 +243,6 @@ fn tick_budget_a_file_pressed_down_a_side_clears_the_corner_at_its_foot() {
     assert_eq!(f.w.solids.bodies.len(), 1, "it came apart");
     #[cfg(not(debug_assertions))]
     assert!(f.worst < 5.0, "{:.2} ms", f.worst);
-}
-
-/// Over a cleft narrower than it is, its middle over nothing, a file rubs down both sides.
-/// (Its middle line met no wood, and it took none; seen 2026-12-26.)
-#[test]
-fn a_file_over_a_narrow_cleft_files_both_its_sides() {
-    let mut f = Filer::before_the_gap();
-    // (Where the cuts cross the gap is a kerf wide: over that it rests on both sides.)
-    let side = |f: &Filer, x: f64| f.deep(x);
-    let rests = side(&f, -2.4e-3).min(side(&f, 2.4e-3));
-    let before = f.mass();
-    for _ in 0..200 {
-        #[allow(clippy::cast_precision_loss)]
-        let seen = f.w.tick as f64;
-        let cog = &f.site.cog;
-        let stroke = Stroke {
-            target: Target {
-                body: Some(f.site.board),
-                at: f.top - cog.up() * rests,
-                seen,
-            },
-            into: -cog.up(),
-            along: cog.north,
-            travel: 0.015,
-            swept: DVec3::ZERO,
-            narrow: true,
-        };
-        f.w.stroke(f.ada, &stroke).expect("filed");
-        wait(&mut f.w, f.ada, 1);
-    }
-    let gone = before - f.mass();
-    println!("rested {rests:.4} m down; {:.3} g gone", 1e3 * gone);
-    assert!(gone > 1e-4, "it took {gone} kg");
-}
-
-/// Over the seam between the board and a wedge sawn out of it that lies there still, the file works
-/// on the one it is told, though its middle is over the other or over nothing.
-/// (It took nothing, and nothing was said; seen 2026-12-26.)
-#[test]
-fn a_file_over_a_seam_files_what_is_beside_its_middle() {
-    let mut f = Filer::before_the_gap();
-    let surface = FaceSurface::CutWood;
-    let half = 0.5 * BLANK;
-    let block = SolidBase::Box { half, surface };
-    let mut blank = SolidBody::from_base(block, "spruce_c24", 430.0, Some(DVec3::X));
-    for side in [-1.0, 1.0] {
-        let (s, c) = det::sin_cos(-side * LEANS);
-        let (into, normal) = (DVec3::new(s, 0.0, -c), DVec3::new(c, 0.0, s));
-        let point = DVec3::new(side * SIDE, 0.0, half.z);
-        blank.apply(SolidCut::Kerf {
-            point,
-            normal,
-            kerf: 0.0022,
-            extent: PlaneExtent {
-                center: point + into * 0.045,
-                along: into,
-                half_along: 0.047,
-                across: DVec3::Y,
-                half_across: 0.013,
-            },
-            surface,
-        });
-    }
-    f.w.commit_solid(f.site.board, blank, None);
-    wait(&mut f.w, f.ada, 60);
-    let ids: Vec<EntityId> = f.w.solids.bodies.keys().copied().collect();
-    assert_eq!(ids.len(), 2, "no wedge");
-    for id in ids {
-        let before = f.w.solids.bodies[&id].mass();
-        for _ in 0..60 {
-            #[allow(clippy::cast_precision_loss)]
-            let seen = f.w.tick as f64;
-            let cog = &f.site.cog;
-            let stroke = Stroke {
-                target: Target {
-                    body: Some(id),
-                    at: f.top + cog.east * SIDE,
-                    seen,
-                },
-                into: -cog.up(),
-                along: cog.north,
-                travel: 0.015,
-                swept: DVec3::ZERO,
-                narrow: true,
-            };
-            f.w.stroke(f.ada, &stroke).expect("filed");
-            wait(&mut f.w, f.ada, 1);
-        }
-        let gone = before - f.w.solids.bodies[&id].mass();
-        println!("{id:?}: {:.3} g gone", 1e3 * gone);
-        if before < 0.1 {
-            // (All of the wedge that is under it, its side slanting back below.)
-            let wide = 0.5 * WIDE - 0.5 * 0.0022 / det::sin_cos(LEANS).1;
-            let under = 0.5 * wide * wide / det::tan(LEANS) * BLANK.y;
-            let share = gone / (under * f.w.solids.bodies[&id].density);
-            assert!((share - 1.0).abs() < 0.15, "{share} of what is under it");
-        }
-        assert!(gone > 0.0, "it took none of {id:?}");
-    }
 }
 
 /// Flat on a tooth's side in the gap the file takes wood off that side and nowhere else, over its

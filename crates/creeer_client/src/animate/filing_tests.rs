@@ -1,5 +1,5 @@
 //! A file drawn over what stands in a vice (ADR-0151): its handle in line with it in the fist, the
-//! arm behind it, all along a stroke and leant to either side.
+//! arm behind it, all along a stroke and however it is rolled (ADR-0158).
 
 use super::super::anatomy::readings;
 use super::super::hands::Hold;
@@ -42,7 +42,7 @@ fn filing_no_joint_of_an_arm_goes_past_a_persons() {
     let mut faults = Vec::new();
     let mut worst = 0.0_f64;
     for high in HIGH {
-        for leant in [-0.35, 0.0, 0.35] {
+        for leant in (-8..8).map(|k| f64::from(k) * std::f64::consts::FRAC_PI_8) {
             for gone in [-GOES, 0.0, GOES] {
                 let work = filing(high, gone, leant);
                 let bones = at_work(work);

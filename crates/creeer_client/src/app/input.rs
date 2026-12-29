@@ -68,9 +68,9 @@ impl Running {
         }
         // At work it turns a file over in the hand.
         if action == Action::StandOrLay
-            && let Some(p) = self.planet.as_mut().filter(|p| p.work.files().is_some())
+            && let Some(p) = self.planet.as_mut().filter(|p| p.work.files())
         {
-            return !pressed || p.work.turns_over(&p.session.connection);
+            return !pressed || p.work.turns_over();
         }
         if e.context == Context::Holding {
             return self.holding().is_some_and(|h| h.key(action, pressed));
@@ -97,7 +97,7 @@ impl Running {
         // At work the button is the hand's (`work_view.rs`), and a step leaves it.
         if let Some(planet) = self.planet.as_mut().filter(|p| p.work.hand()) {
             if action == Action::Use {
-                planet.work.press(pressed);
+                planet.work.press(pressed, &planet.session.connection);
                 return true;
             }
             if pressed && (e.group == entry(Action::Forward).group || action == Action::Take) {
@@ -210,7 +210,7 @@ impl Running {
                 return true;
             }
             if planet.begin_work(&self.camera) {
-                planet.work.press(true);
+                planet.work.press(true, &planet.session.connection);
                 return true;
             }
             if drag_stream::begin_use(planet, &self.camera, &mut self.drag_pacer) {

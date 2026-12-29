@@ -212,7 +212,7 @@ fn subtract_by(
 }
 
 /// A kerf wall this near one already there is that one (m), or this share of the kerf's width.
-const HAIR: f64 = 3e-4;
+const HAIR: f64 = super::bar::HAIR;
 const HAIR_SHARE: f64 = 0.15;
 
 /// Subtracts a kerf: `planes` are its two walls, then what bounds it. A blade gone on with a hair
