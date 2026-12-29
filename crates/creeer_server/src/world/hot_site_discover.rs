@@ -274,6 +274,7 @@ impl ServerWorld {
         super::hot_site_sync::sync(&mut hot, &mut pending, &discs, densities, reduction);
         self.hot.entries = hot;
         self.hot.pending = pending;
+        self.take_in_laid_fuel();
         let routed = self.routed_airflows(dt); // live-hook routing (`heat_live.rs`)
         // Parked flags measured before the step loop's mutable borrow.
         let parked_flags: Vec<bool> = self

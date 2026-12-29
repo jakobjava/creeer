@@ -181,6 +181,7 @@ mod hot_site_shaft_reduce;
 mod hot_site_shaft_step;
 mod hot_site_state;
 mod hot_site_sync;
+mod hot_site_takein;
 #[cfg(test)]
 mod hot_work_tests;
 mod ids;
