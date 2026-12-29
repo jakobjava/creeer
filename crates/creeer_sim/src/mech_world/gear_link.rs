@@ -23,7 +23,7 @@ pub struct MeasuredGear {
     /// Count of tip lobes in the projected outline (a missing tooth counts
     /// missing).
     pub teeth: u16,
-    /// Bore radius (m): mean radius of the fitted bore circle.
+    /// Bore radius (m): how far its wall's corners are from its middle.
     pub bore_radius: f64,
     /// Bore axis (unit vector, solid-local frame) the measure was taken in.
     pub bore_axis: DVec3,
@@ -51,8 +51,10 @@ pub enum GearMeasureError {
     DegenerateAxis,
     /// No cells, or no mass.
     EmptySolid,
-    /// No inward-facing bore wall ring, or too little of the circle covered.
+    /// Matter where its middle is: nothing goes through it there.
     NoBore,
+    /// A hole, but its wall is open over so much in one stretch (deg).
+    BoreOpen { open_deg: usize },
     /// The bore wall does not fit one circle (RMS residual, m).
     BoreNotRound { residual_m: f64 },
     /// Bore nearly as large as the gear: no rim left to carry teeth.
@@ -69,7 +71,10 @@ impl GearMeasureError {
         match *self {
             Self::DegenerateAxis => "no bore axis to measure in".into(),
             Self::EmptySolid => "the solid has no matter to measure".into(),
-            Self::NoBore => "no round bore for a shaft".into(),
+            Self::NoBore => "no bore for a shaft through its middle".into(),
+            Self::BoreOpen { open_deg } => {
+                format!("no bore for a shaft: {open_deg} degrees of its wall are open")
+            }
             Self::BoreNotRound { residual_m } => {
                 format!("bore is not one circle ({:.1} mm off)", residual_m * 1000.0)
             }

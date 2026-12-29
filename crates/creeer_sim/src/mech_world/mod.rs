@@ -4,6 +4,7 @@
 //! reactions back onto the host structures and rigid bodies.
 
 mod edit;
+mod gear_bore;
 pub mod gear_link;
 pub mod gear_measure;
 mod gear_mount;

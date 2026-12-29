@@ -213,9 +213,13 @@ mod making_tests2;
 mod marks_tests;
 mod measured_gear;
 #[cfg(test)]
+mod measured_gear_fixture;
+#[cfg(test)]
 mod measured_gear_tests;
 #[cfg(test)]
 mod measured_gear_tests2;
+#[cfg(test)]
+mod measured_gear_tests3;
 mod mech;
 mod mech_blade;
 #[cfg(test)]
