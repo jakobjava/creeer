@@ -392,3 +392,6 @@ fn tick_budget_a_file_flat_on_a_tooths_side_files_that_side_only() {
         "{times} times as deep on its edge"
     );
 }
+
+#[path = "file_beside_tests.rs"]
+mod beside;

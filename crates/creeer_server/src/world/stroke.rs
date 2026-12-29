@@ -25,8 +25,6 @@ const FALLS_IN: f64 = 3e-3;
 const TURNED: f64 = 0.06;
 /// Places along the blade the wood under it is felt at.
 const FELT: u32 = 24;
-/// And, under a file (ADR-0151), across its width.
-const ACROSS: u32 = 5;
 /// How far before and behind the blade it is looked for (m).
 const LOOKED: f64 = 0.45;
 /// But a file on a gap's side only from its own back: behind it is the gap's other side (m); a side
@@ -57,110 +55,12 @@ pub(super) struct Seat {
     tick: u64,
     /// A file is on its edge.
     narrow: bool,
-    /// How far behind it its wood is looked for (m).
+    /// It is a file; and how far behind it its wood is looked for (m).
+    files: bool,
     behind: f64,
 }
 
 pub(super) type Seats = BTreeMap<EntityId, Seat>;
-
-/// The wood under a blade, felt all along it.
-struct Under {
-    /// How deep it lies (m along `into` from the origin), the highest first; and how far apart the
-    /// places are (m).
-    tops: Vec<f64>,
-    apart: f64,
-    /// The lowest wood under it, and where the highest is met.
-    low: f64,
-    high: DVec3,
-    /// Where along the blade there is any (m along `along` from `on`), and half as long.
-    middle: f64,
-    half: f64,
-}
-
-/// How far behind a blade that is on `solid` at `on` nothing of that is (m).
-fn free_behind(solid: &SolidBody, on: DVec3, into: DVec3) -> f64 {
-    let met = solid.raycast(on - into * NEAR, -into, LOOKED);
-    met.map_or(LOOKED, |hit| hit.distance.max(BACK))
-}
-
-/// The wood under a blade laid on `solid` through `on` along `along`, felt over all its width if it
-/// is a file, `wide` (m).
-fn under(
-    solid: &SolidBody,
-    (on, into, along): (DVec3, DVec3, DVec3),
-    length: f64,
-    wide: Option<f64>,
-    behind: f64,
-) -> Option<Under> {
-    // (Nowhere but by the solid's own box: a blank is a thirtieth of the blade.)
-    let (lo, hi) = solid.bounds()?;
-    let (centre, size) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-    let middle = (centre - on).dot(along);
-    let half = size.dot(along.abs());
-    let (from, to) = (
-        (middle - half).max(-0.5 * length),
-        (middle + half).min(0.5 * length),
-    );
-    let apart = (to - from) / f64::from(FELT);
-    if apart <= 0.0 {
-        return None;
-    }
-    let (mut tops, mut low, mut high) = (Vec::new(), f64::MIN, on);
-    let (mut first, mut last) = (f64::MAX, f64::MIN);
-    let rows = wide.map_or(1, |_| ACROSS);
-    let row = |r: u32| (f64::from(r) + 0.5) / f64::from(rows) - 0.5;
-    let aside = along.cross(into) * wide.unwrap_or(0.0);
-    for (k, r) in (0..FELT).flat_map(|k| (0..rows).map(move |r| (k, r))) {
-        let off = from + apart * (f64::from(k) + 0.5);
-        let p = on + along * off + aside * row(r);
-        if let Some(hit) = solid.raycast(p - into * behind, into, 2.0 * LOOKED) {
-            let top = hit.point.dot(into);
-            if tops.iter().all(|t| top < *t) {
-                high = hit.point;
-            }
-            tops.push(top);
-            (first, last) = (first.min(off), last.max(off));
-            if let Some(under) = solid.raycast(p + into * LOOKED, -into, 2.0 * LOOKED) {
-                low = low.max(under.point.dot(into));
-            }
-        }
-    }
-    tops.sort_by(f64::total_cmp);
-    (!tops.is_empty() && low > tops[0]).then_some(Under {
-        tops,
-        // (Of the whole width each place is one row's share.)
-        apart: apart / f64::from(rows),
-        low,
-        high,
-        middle: 0.5 * (first + last),
-        half: 0.5 * (last - first + apart),
-    })
-}
-
-impl Under {
-    /// How deep the blade goes below the highest wood for `area` of kerf (m2): what stands high is
-    /// sawn first, and every place it comes to costs from there on. (Priced as wide as the highest
-    /// was, a ridge under the blade let it drop through all that lay below.)
-    fn goes(&self, area: f64) -> f64 {
-        let (mut on, mut sum, mut level) = (0.0, 0.0, self.tops[0]);
-        for (k, top) in self.tops.iter().enumerate() {
-            if k > 0 && *top >= level {
-                break;
-            }
-            on += self.apart;
-            sum += self.apart * top;
-            level = (area + sum) / on;
-        }
-        level - self.tops[0]
-    }
-
-    /// The kerf's area down to `depth` below the highest wood (m2).
-    fn area(&self, depth: f64) -> f64 {
-        let level = self.tops[0] + depth;
-        let over = self.tops.iter().map(|t| (level - t).max(0.0));
-        over.sum::<f64>() * self.apart
-    }
-}
 
 impl ServerWorld {
     /// Avatar `by` draws the blade in hand as `stroke` tells.
@@ -241,6 +141,7 @@ impl ServerWorld {
             owed: 0.0,
             tick: self.tick,
             narrow: stroke.narrow,
+            files: wide.is_some(),
             behind: match wide {
                 Some(_) if stroke.narrow && into.dot(up) < -STEEP => {
                     free_behind(&solid, own * (at - pos), own * into)
@@ -307,11 +208,21 @@ impl ServerWorld {
         (kerf, pitch, length): (f64, f64, f64),
         law: &creeer_materials::MatterLaw,
     ) -> Result<(), String> {
-        let lies = (seat.on, seat.into, seat.along);
-        let Some(locked) = self.blade_of(by, seat.narrow) else {
+        let Some(mut locked) = self.blade_of(by, seat.narrow) else {
             return Ok(());
         };
-        let wide = locked.profile.files();
+        let (mut on, mut kerf) = (seat.on, kerf);
+        if let (Some(wide), ContactProfile::Toothed { kerf: w, .. }) =
+            (locked.profile.files(), &mut locked.profile)
+        {
+            let Some(room) = seat.room(solid, wide, length) else {
+                return Ok(());
+            };
+            (on, kerf) = room;
+            *w = kerf;
+        }
+        let lies = (on, seat.into, seat.along);
+        let wide = seat.files.then_some(kerf);
         let Some(wood) = under(solid, lies, length, wide, seat.behind) else {
             return Ok(());
         };
@@ -326,7 +237,7 @@ impl ServerWorld {
         let through = left - depth < bites;
         let paid = (per_area * wood.area(depth)).min(seat.owed);
         let depth = if through { left + 1e-3 } else { depth };
-        let start = seat.on + seat.along * wood.middle + seat.into * (top - seat.on.dot(seat.into));
+        let start = on + seat.along * wood.middle + seat.into * (top - on.dot(seat.into));
         // (The blade goes on past the piece: what is built there stops it.)
         let teeth = pos + turn * (start + seat.into * (depth.min(left) - CLEAR));
         let past =
@@ -389,6 +300,12 @@ impl ServerWorld {
         })
     }
 }
+
+#[path = "stroke_room.rs"]
+mod room;
+#[path = "stroke_under.rs"]
+mod under;
+use under::{free_behind, under};
 
 #[cfg(test)]
 #[path = "file_tests.rs"]

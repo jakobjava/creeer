@@ -76,3 +76,21 @@ Tests: `tick_budget_a_file_pressed_down_a_side_clears_the_corner_at_its_foot`, `
 |---|---|
 | A side only up to 30 degrees from upright | The gap's other side slopes more in a piece turned in the vice: the slot into the tooth again |
 | Flat again on the nearer wall | In its own slot both are as near: it took now one, now the other, and the eyes swung round |
+
+## Added 2026-12-29: no slit beside it
+
+The user, with a cog nearly done: "there is a cut that almost seems to take one of the teeth of the cog ... i do not want bugs where working on the piece can cause cuts like this". It was the file: on the floor of a gap narrower than its 15 mm it cut its whole width, level with the floor, into the teeth on both sides; from the next gap it did the rest.
+
+**A file cuts only as wide as there is room for it** (`stroke_room.rs`): 2 mm over where it lies it is felt to both sides, all along the blade. What stands higher is a wall, and the cut ends at it. What is lower is filed from its top on down. A spike is filed off by aiming at it. Room for less than 0.3 mm: it does not go in. The price is that of what is cut.
+
+A real file of that width would not go down there at all. That is for the file's next form, held in the hand and stopped by what it meets.
+
+| Measured | As it was | Now |
+|---|---|---|
+| Two gaps of 10 mm, leant 20 degrees, 200 strokes on each floor: widest at the floor | 15.0 mm | 10.0 mm |
+
+Test: `a_file_wider_than_its_gap_cuts_nothing_from_the_teeth`.
+
+| Tried | Why not |
+|---|---|
+| A wall only from 8 mm up, where the file comes from | Beside a gap in the slope of the blank a tooth stood 7.8 mm high: it was filed from its top on down, 2.3 mm wide |
