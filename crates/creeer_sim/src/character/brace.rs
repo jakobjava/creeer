@@ -46,7 +46,8 @@ const BEFORE: f64 = 0.5;
 /// How much of what is given up towards it is given up along it too (cloth on wood): met within
 /// 31° of squarely, one stops.
 const RUBS: f64 = 0.6;
-/// What one does not slow down for (kg): it goes along.
+/// What one does not slow down for (kg): it goes along. (Not what stands fast, however light: a
+/// vice's screw, 0.9 kg, stopped who walked into it at 1.5 m/s with 5 kN, ADR-0156.)
 const LIGHT: f64 = 10.0;
 
 /// What is met on the way `way` from `x` (upright along `up`) within `margin`: the way out of it,
@@ -70,9 +71,10 @@ fn met(
         .things_near(pose, &body, margin, Some(index))
         .into_iter())
     .filter(|t| {
-        t.other.is_none_or(|(b, _)| {
+        t.other.is_none_or(|(b, n)| {
             let b = &world.bodies[b];
-            !b.held && b.structure.masses().iter().sum::<f64>() > LIGHT
+            let heavy = || b.structure.masses().iter().sum::<f64>() > LIGHT;
+            !b.held && (b.structure.held_fast(n) || heavy())
         })
     })
     .filter_map(move |t| {
@@ -198,7 +200,8 @@ pub(super) fn against(world: &mut World, index: usize, (x, v, up): (DVec3, DVec3
     // The hands go to the sturdiest of what is there, the nearest of those: to a table's top and
     // not to the strip nailed along its edge, which a person's weight breaks off.
     let bears = |t: &Touch| {
-        t.other.map_or(f64::INFINITY, |(b, n)| {
+        let fast = |(b, n): &(usize, _)| world.bodies[*b].structure.held_fast(*n);
+        (t.other.filter(|on| !fast(on))).map_or(f64::INFINITY, |(b, n)| {
             world.bodies[b].structure.masses()[n]
         })
     };

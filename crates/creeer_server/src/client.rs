@@ -326,6 +326,9 @@ impl Connection {
 
     /// Asks the world for something.
     pub fn command(&mut self, command: Command) {
+        if matches!(command, Command::Grab(_)) {
+            self.steered.reached = Some(self.drawn_at);
+        }
         if let Some((_, commands)) = &mut self.recording {
             commands.push(command.clone());
         }

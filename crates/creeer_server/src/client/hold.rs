@@ -5,6 +5,9 @@ use super::Connection;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{Carried, EntityId, Kind};
 
+/// How long after reaching for something it may take to hear that it is held (ticks).
+const REACHING: f64 = 60.0;
+
 impl Connection {
     /// Steers what the hands hold to `hold` from the next input on (the client's
     /// `holding.rs`; none: as they hold it by themselves).
@@ -17,9 +20,11 @@ impl Connection {
     }
 
     /// The player's body faces `facing` (level): told while its hands hold something by themselves,
-    /// so that the server has it at the side the body is drawn with (ADR-0140).
+    /// so that the server has it at the side the body is drawn with (ADR-0140), and as they reach
+    /// for something, so that it waits where it is to be led away (ADR-0156).
     pub fn set_facing(&mut self, facing: DVec3) {
-        let told = if self.own_load().is_some() {
+        let reached = (self.steered.reached).is_some_and(|at| self.drawn_at - at < REACHING);
+        let told = if reached || self.own_load().is_some() {
             facing
         } else {
             DVec3::ZERO

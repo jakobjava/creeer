@@ -197,3 +197,21 @@ fn the_arms_catch_on_the_sturdiest_thing_there() {
     println!("table {:.3}, strip {:.3} m/s", went(table), went(strip));
     assert!(went(table) > 0.05 && went(strip) < 0.01);
 }
+
+/// What stands fast is come to slowly however light it is: a vice's screw standing out before a
+/// bench (0.9 kg), walked into. (Passed over as a thing that goes along, it stopped them with 5 kN,
+/// ADR-0156.)
+#[test]
+fn a_light_thing_that_stands_fast_is_not_walked_into() {
+    let (mut world, c) = runner();
+    let half = DVec3::new(0.09, 0.014, 0.014);
+    let mut screw = Body::rigid(Shape::Box { half }, 0.9, DVec3::new(0.0, 0.8, 0.0), DT);
+    let clamped = creeer_physics::structure::Support::Clamped;
+    screw.structure.set_support(0, clamped);
+    world.add(screw);
+    let (jolt, down) = goes(&mut world, c, 1.5, 180);
+    let at = world.bodies[c].structure.position[0].x;
+    println!("jolted {jolt:.2} m/s, down {down}, at {at:.2}");
+    assert!(jolt < 0.45 && !down, "jolted {jolt} m/s");
+    assert!(at < -0.09 - TORSO.z, "went through it: {at}");
+}

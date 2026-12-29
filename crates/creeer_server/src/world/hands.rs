@@ -11,7 +11,7 @@
 //! drops. (G1.4f's soft arms, 445 N/m applied as the step's load, rang a 15 kg box at 0.87 Hz:
 //! the user saw what they held float, lag, spin and pass through them.)
 
-use super::carry::{Carry, WRIST};
+use super::carry::{AWAITS, Carry, WRIST};
 use super::*;
 use creeer_math::glam::{DMat3, DQuat};
 use creeer_physics::world::grip::Grip;
@@ -256,8 +256,8 @@ impl ServerWorld {
                 (c.waits, c.lift) = (0, None);
                 (centre + h.offset + h.turn * c.grip, h.turn)
             }
-            // (Only who says which way they face leads a tool: a client's player.)
-            None if c.waits > 0 && c.faces != DVec3::ZERO => {
+            // (Only who says which way they face leads what they took: a client's player.)
+            None if c.waits > AWAITS || c.waits > 0 && c.faces != DVec3::ZERO => {
                 c.waits -= 1;
                 return *c.steady.get_or_insert((held, held_turn));
             }

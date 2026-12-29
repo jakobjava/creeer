@@ -8,7 +8,9 @@ use super::Connection;
 use super::place::support;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::hull::Hull;
+use creeer_physics::world::shape::Shape;
 use creeer_sim::reach;
+use std::sync::Arc;
 
 /// How far above the floor the hands let it go (m): never pressed onto it, which stored a
 /// spring that shoved it later (ADR-0036, 2026-10-30).
@@ -58,18 +60,19 @@ const STANDS: (f64, f64) = (0.4, 2.5);
 
 /// The flat sides a part can rest on: each side's outward normal (its frame), whether it rests
 /// firmly there and whether it is an end; how far it reaches (m); and the planes of all its sides
-/// (outward normal, distance from its middle (m)).
+/// (outward normal, distance from its middle (m)). And its outline, off its own middle by so much.
 #[derive(Clone, Debug, Default)]
 pub struct Rests {
     sides: Vec<(DVec3, bool, bool)>,
     reach: f64,
     planes: Vec<(DVec3, f64)>,
+    outline: Option<(DVec3, [Shape; 1])>,
 }
 
 impl Rests {
     /// The sides of the hull about `corners` that its middle lies over.
     pub fn of(corners: &[DVec3]) -> Self {
-        let Ok((hull, _)) = Hull::new(corners) else {
+        let Ok((hull, off)) = Hull::new(corners) else {
             return Self::default();
         };
         let reach = hull.bounding_radius();
@@ -97,6 +100,7 @@ impl Rests {
             sides,
             reach,
             planes,
+            outline: Some((off, [Shape::Hull(Arc::new(hull))])),
         }
     }
 
@@ -252,14 +256,21 @@ impl Connection {
         };
         let up = me.position.normalize();
         let at = me.position + offset;
-        (sides.underside(turn, up, APART).iter())
+        let higher = (sides.underside(turn, up, APART).iter())
             .filter_map(|p| {
                 let from = at + *p + up * HIGHER;
                 let hit = self.aim_skipping(from, -up, HIGHER + OVER, Some(load))?;
                 Some(HIGHER + OVER - (from - hit.point).dot(up))
             })
             .fold(0.0, f64::max)
-            .min(HIGHER)
+            .min(HIGHER);
+        // The rays feel for what lies about loose, and may pass by a corner over a thin rail; what
+        // is built, the shapes themselves tell of (ADR-0156).
+        let Some((off, outline)) = &sides.outline else {
+            return higher;
+        };
+        let at = at + turn * *off + up * higher;
+        higher + self.rises((outline, at, turn), up, (OVER, HIGHER - higher))
     }
 
     /// Where it stops, brought along `way` from `eye` to `to` turned `turn`: on whatever is under

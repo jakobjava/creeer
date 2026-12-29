@@ -12,8 +12,8 @@
 //! replicated shape's own inertia tensor for its turn — so a load aimed into a post or
 //! the ground is drawn stopped the frame it is aimed there, and the server's pose, when
 //! it arrives, agrees with the drawn one instead of snapping back. What the prediction
-//! world does not have (structures, other players) has no shape there to stop at (see
-//! `docs/future-improvements.md`).
+//! world does not have (other players, what lies loose on a structure) has no shape there to stop
+//! at (see `docs/future-improvements.md`).
 //!
 //! (Drawn at the newest hold at once, the load jumped there and the server's came on behind at
 //! the hands' speed, drawn up to 2.5 m apart as the view swept from the ground to the sky; and a
@@ -70,6 +70,8 @@ pub(crate) struct Steered {
     begun: f64,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
+    /// The tick drawn when the player last reached for something to take (`hold.rs`).
+    pub(super) reached: Option<f64>,
 }
 
 /// The shared steered law stepped on from `from` towards `hold` (none, or held steady: not

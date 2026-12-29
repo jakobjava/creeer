@@ -32,9 +32,13 @@ pub(super) use carry::WRIST;
 /// bench it lay on in two of eight takes, and hung there up to 0.94 m from the hand; 2026-12-23.)
 const LIFT: f64 = 0.35;
 const LIFTING: u32 = 75;
-/// A tool just taken hold of is held where it lies so long (ticks) for whoever took it to lead it
-/// away: lifted meanwhile, it hopped up and back down to where they had it (ADR-0140).
-const AWAITS: u32 = 20;
+/// What was just taken hold of is held where it lies so long (ticks) for whoever took it to lead
+/// it away: drawn to the body meanwhile, a tool hopped up and back down to where they had it
+/// (ADR-0140), and a board went at the strip on the bench's edge at 0.9 m/s (ADR-0156).
+pub(super) const AWAITS: u32 = 20;
+/// And the first few of them whoever took it: the inputs on their way do not say yet that a player
+/// leads it.
+const TAKEN: u32 = 6;
 
 /// A load carried.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,8 +67,8 @@ pub(super) struct Carry {
     /// A tool on its way to the side is lifted off what it lay on first: how high (m, over the
     /// body's middle), and for how many ticks yet at most (`hands.rs`).
     pub(super) lift: Option<(f64, u32)>,
-    /// For how many ticks yet it is held where it was taken, a tool, until it is steered (by a
-    /// player who says which way they face).
+    /// For how many ticks yet it is held where it was taken, until it is steered (by a player who
+    /// says which way they face).
     pub(super) waits: u32,
     /// Where the player steers it this tick, if they do.
     pub(super) input: Option<Hold>,
@@ -213,7 +217,7 @@ impl ServerWorld {
                 // (From lower than its own reach under the side, the way there is up already.)
                 lift: (tool.is_some() && (c - carry::at_side(centre, up, facing)).dot(up) > -LIFT)
                     .then(|| ((c - centre).dot(up) + LIFT, LIFTING)),
-                waits: if tool.is_some() { AWAITS } else { 0 },
+                waits: AWAITS + TAKEN,
                 input: None,
                 steady: None,
                 plan: Plan {
