@@ -164,3 +164,59 @@ the ground with ~0.30 m half-lengths, so `ground_hull::hull_contacts` still runs
 their sphere bound (`local_radius`) exceeds their height clearance. Further reduction on arbitrary
 `Ground` fields needs a tighter conservative ground-distance bound without missing thin bumps or
 dug rims.
+
+
+## Addendum 2026-12-29: the forge pad handling ticks, measured (task: handling things on the forge's stone pad under 5 ms worst tick)
+
+Measured on this container, single-threaded (`RAYON_NUM_THREADS=1`), release, the forge scene played
+by hand (`forge_play_tests.rs`): carrying the striker over the pad, worst tick 9.0 ms with the
+default threads, 11.5 ms single-threaded; `the_player_lights_the_tinder...` prints worst tick while
+her hands work 12.82 ms single-threaded. Ratios, not wall-clock: the container is shared.
+
+### Why one group solves with what moves
+
+Bodies are grouped by union-find over the found contacts (`world/pass.rs::roots`). The pad (world
+body 0) touches the ground statics with 9 contacts and carries 19 bodies, each flat face on the pad
+as a 4-corner patch: 76 contacts of the 114 found (28 pairs). The player's body touches the hearth
+floor, a wall and the charcoal bed. Anything the hands move joins the pad's group through the
+contact chain, and `detect_awake` wakes every sleeper that touches an awake body until nothing new
+wakes, so all 27 bodies are awake and stepped as one group of 26 rigid bodies plus the mover.
+
+### How the group's cost splits (worst tick, profile feature on)
+
+- detect slot 3.3-4.4 ms of a 8.3-10.4 ms tick; pass setup 0.28-0.31 ms; after 0.07-0.08 ms.
+- group world (the TGS rigid step itself) 4.2-5.25 ms.
+- factorise 13-21 us over 52 factorisations: the structure path is not the cost here; world steps 7,
+  turn redos 1.
+
+Micro-timed inside the big group's worst step (26 bodies, 126 contacts), summed over its 4 substeps:
+normal solves 542-585 us, friction solves 476-565 us (together ~1.1 ms of ~1.3-1.5 ms timed),
+manifold build 71-170 us, prepare_substep 50-61 us, warm start 20-31 us, position sweeps 114-117 us,
+jitter settle 6-12 us. The velocity sweeps are the cost, and within them the contact loops.
+
+### Why the sweeps run to their cap
+
+`vel_iters = VEL_ITERS.max(len*2).min(64)` is 52 for 26 bodies. The sweep breaks when every body's
+velocity changed by less than `VEL_EPS = 1e-5` since the previous sweep. While the hands drive a
+body, its velocity keeps changing by 1e-5..1e-3 per sweep, and the resting bodies on the pad
+micro-jitter at 1e-5..1e-4 m/s (friction stick-slip against the 4-corner patches), so the break
+never fires: all 4 substeps run all 52 sweeps, 208 sweeps x 126 contacts. 48 of 356 big-group steps
+in one run exceeded 60 sweeps total; the median converged step costs 20 sweeps (5 per substep).
+Without a mover the group converges in 5 sweeps per substep.
+
+### Measured and rejected
+
+See target/agent-tmp/NOTES.md for the raw runs. Synthetic pad scene (20 boxes on a heavy pad, one
+driven mover, 120 ticks, single-threaded release): baseline worst 3.32 ms median 2.08 ms.
+
+| Candidate | Result |
+|---|---|
+| Skip normal+friction solves for contacts with both sides at rest (< 1e-3 m/s) while they stay so | worst 2.80 ms (-16 %) but the resting boxes slide: end-state hash 1.80 vs 2.65 (32 % off). Physics broken, rejected |
+| ... normal solves only | worst 2.87 ms (-14 %), hash drift 0.05 %: still not bit-equal, gain too small, rejected |
+| Exclude the hand-held body from the convergence delta check (`Body::held`) | no sweep reduction (the rest still jitter above VEL_EPS), worst tick no better, rejected |
+| Exclude bodies faster than 0.05 m/s from the convergence delta | worst 2.28 ms (-31 %), median 0.90 ms, hash drift 0.27 %: a magic speed threshold that also excuses a struck body mid-impact from convergence (truncates blows). Rejected: no speed thresholds, converge don't truncate |
+
+None of the brief's candidates survived measurement with the physics unchanged. The remaining honest
+levers (fewer contact points for a flat face on a flat face, the pad as a support held by the ground)
+change the patch model or wake physics itself and need a lead decision with the comparison tests the
+brief asks for; nothing half done was committed to production code.
