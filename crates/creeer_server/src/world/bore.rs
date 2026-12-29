@@ -15,13 +15,11 @@ use std::f64::consts::{PI, TAU};
 
 /// The least a hole goes deeper at once (m); what is left thinner than this breaks out with it.
 const BITE: f64 = 0.8e-3;
-/// How near where it was set, and how nearly the way, it is still the same hole (m; the cosine).
-const SAME: f64 = 3e-3;
+/// How nearly a hole's floor is square to the way it goes to be gone on from (the cosine).
 const STRAIGHT: f64 = 0.998;
-/// Turned on without a stop (ticks) in loose wood it is the same one if it goes this nearly the same
-/// way.
-const IN_IT: u64 = 15;
-const LEANT: f64 = 0.95;
+/// How near where it was a bit is set into the same hole, and so far before that the wood is felt
+/// for (m).
+const SAME: f64 = 3e-3;
 /// How far behind the wood's face its other side is looked for (m).
 const LOOKED: f64 = 0.45;
 /// The body leans on the pad with so much (N).
@@ -79,21 +77,15 @@ impl ServerWorld {
             tick: self.tick,
         };
         let mut since = 1;
+        // (Its screw in, it stays where it is, however far loose wood is turned with it since the
+        // player saw it; taken out and set in again it finds its thread.)
+        let same = match (stroke.swept == DVec3::ZERO, self.held_still(piece)) {
+            (true, false) => f64::INFINITY,
+            (true, true) => bit.radius,
+            (false, _) => SAME,
+        };
         if let Some(was) = self.bores.remove(&by).filter(|was| {
-            // (Its screw in, it stays where it is, however far the wood is turned with it since the
-            // player saw it.)
-            let on = self.tick - was.tick < IN_IT && was.fed > BITE;
-            let (same, straight) = if on && !self.held_still(piece) {
-                (f64::INFINITY, LEANT)
-            } else if on {
-                (bit.radius, STRAIGHT)
-            } else {
-                (SAME, STRAIGHT)
-            };
-            was.tool == set.tool
-                && was.piece == piece
-                && (was.on - set.on).length() < same
-                && was.into.dot(set.into) > straight
+            was.tool == set.tool && was.piece == piece && (was.on - set.on).length() < same
         }) {
             since = self.tick.saturating_sub(was.tick).clamp(1, 30);
             (set.on, set.into, set.fed) = (was.on, was.into, was.fed);

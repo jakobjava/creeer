@@ -68,6 +68,8 @@ pub(super) struct Bore {
     /// How far the screw's tip is in, and the farthest it was (m).
     fed: f64,
     most: f64,
+    /// The server knows of the hole it is in.
+    told: bool,
     /// How far it was in when it came out at the other side (m).
     through: Option<f64>,
     /// How far the hand went round that is not told yet (m).
@@ -93,6 +95,7 @@ impl Bore {
             taken: None,
             fed: 0.0,
             most: 0.0,
+            told: false,
             through: None,
             gone: 0.0,
             pulled: (0.0, 0.0),
@@ -248,6 +251,7 @@ impl At {
             b.fed = (b.fed - OUT * dt).max(0.0);
             if b.fed <= 0.0 {
                 (b.out, b.most, b.through) = (false, 0.0, None);
+                b.told = false;
                 b.to = self.lie.on;
             }
         }
@@ -272,7 +276,11 @@ impl At {
             into: self.lie.into,
             along: self.facing,
             travel: std::mem::take(&mut b.gone),
-            swept: DVec3::ZERO,
+            swept: if std::mem::replace(&mut b.told, true) {
+                DVec3::ZERO
+            } else {
+                self.lie.into * OVER_BIT
+            },
             narrow: false,
         })
     }

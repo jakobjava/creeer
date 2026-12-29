@@ -19,6 +19,7 @@ fn bore() -> Bore {
         taken: None,
         fed: 0.0,
         most: 0.0,
+        told: false,
         through: None,
         gone: 0.0,
         pulled: (0.0, 0.0),

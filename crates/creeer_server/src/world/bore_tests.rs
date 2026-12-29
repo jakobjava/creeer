@@ -19,6 +19,8 @@ struct Borer {
     ada: EntityId,
     /// The way in, and how long each stroke and tick took (ms).
     into: DVec3,
+    /// The bit is in the wood and was not taken out since.
+    stays: bool,
     took: Vec<f64>,
 }
 
@@ -43,6 +45,7 @@ impl Borer {
             site,
             ada,
             into,
+            stays: false,
             took: Vec::new(),
         }
     }
@@ -79,11 +82,12 @@ impl Borer {
                     into: self.into,
                     along: self.into.any_orthonormal_vector(),
                     travel: TAU * 0.11 * TURNS * 3.0 * DT,
-                    swept: DVec3::ZERO,
+                    swept: if self.stays { DVec3::ZERO } else { self.into },
                     narrow: false,
                 };
                 let began = Instant::now();
                 self.w.stroke(self.ada, &stroke).expect("bores");
+                self.stays = true;
                 self.took(began);
             }
             let began = Instant::now();
@@ -156,6 +160,7 @@ fn taken_out_and_set_in_again_it_goes_on_in_the_same_hole() {
     assert!((0.005..0.018).contains(&deep), "{deep} m deep");
     let ada = b.ada;
     wait(&mut b.w, ada, 60);
+    b.stays = false;
     let on = on + b.site.cog.east * 0.004 - b.site.cog.up() * 0.002;
     b.into = (b.into + b.site.cog.east * 2e-4 - b.site.cog.up() * 1e-4).normalize();
     b.turns(on, 420);
@@ -180,7 +185,12 @@ fn a_loose_board_goes_round_with_the_bit() {
     let (start, mut worst) = (pos + turn * own, 0.0f64);
     // (The player sees it where it was some ticks ago.)
     let mut seen = std::collections::VecDeque::from([start; 3]);
-    for _ in 0..200 {
+    for k in 0..200 {
+        if k == 60 {
+            // (The player's computer stands still for a third of a second.)
+            let ada = b.ada;
+            wait(&mut b.w, ada, 20);
+        }
         let (pos, turn) = b.w.piece_world_pose(b.site.board).expect("posed");
         seen.push_back(pos + turn * own);
         b.turns(seen.pop_front().expect("seen"), 3);

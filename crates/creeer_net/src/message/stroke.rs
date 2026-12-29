@@ -10,7 +10,8 @@ use creeer_math::glam::DVec3;
 /// part told before. An edge that is pushed (ADR-0130) went over the work by `swept` (m) since
 /// then, to `target`; one drawn along its line, not at all. A point (ADR-0134) goes as an edge
 /// that is pushed does; set down, it has not gone yet. A bit (ADR-0157) is set with its tip at
-/// `target` on the face; `travel` is what the hand on its crank has gone round.
+/// `target` on the face; `travel` is what the hand on its crank has gone round, and `swept` nought as
+/// long as it stays in the hole it is in: set anew, it came down onto the wood by that.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub target: Target,

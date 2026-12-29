@@ -17,7 +17,7 @@
 1. **A brace is a thing of parts** (`tools/crank.rs`): a bow of wood with a handle 110 mm off its axis, a pad behind, a twisted steel bit before it. Its row says `crank: Some((off, long))`; whatever has a bit so far off its grip is turned by hand (`Assembly::bit`), with its own radius, pitch and screw. No tool is named in the code.
 2. **The way the mouse goes tells where on its round the hand is** (`work_bore.rs`): going right it is at the top, going down at the right. So a circle is a turn, large or small, round or lopsided, and wherever it began; straight up and down cranks as well; round the other way backs the bit out. From wherever the crank stands it goes on from there and not to where the hand is, and that difference fades by a quarter of what is turned.
 3. **The screw draws it in by its pitch each turn, and the server alone takes wood** (`world/bore.rs`), as much as the hand's force on its way pays for by the wood's own boring energy (`u_bore`), and in bites of 0.8 mm. The last skin thinner than that breaks out.
-4. **It goes on straight where it was set.** Its screw in the wood, it cannot be moved aside. Pulled out and set over a hole of its own width it falls into the middle of that (`SolidBody::hole_at`: the walls felt all round, as a hand would feel them), and goes on as straight as that is.
+4. **It goes on straight where it was set.** Its screw in the wood, it cannot be moved aside, and the client says with each stroke whether it was taken out since (`Stroke::swept`): it is the same hole however far a loose board has turned, or however long nothing was told. Pulled out and set over a hole of its own width it falls into the middle of that (`SolidBody::hole_at`: the walls felt all round, as a hand would feel them), and goes on as straight as that is, its screw in its old thread.
 5. **Wood that nothing holds goes round with the bit**, as hard as that cuts and no faster than it, held where the bit is by the hands; by so much less it is bored. The player is told to hold it fast.
 6. **A hole parts the wood into walls and a core.** The first bite leaves sixteen shares round the hole from face to face, and later ones only shorten the core (`solid/subtract.rs`, `cored`), down to a skin of a tenth of a millimetre.
 7. **Shown:** before it is in, a dashed ring as wide as the bit with a cross where the screw goes. Off the wood the handle hangs to the right, clear of it.
@@ -48,7 +48,7 @@ Tests: `boring_no_joint_of_an_arm_goes_past_a_persons`, `a_brace_bores_a_round_h
 | The crank going to where the hand is at once | It went back a quarter turn as often as forward, whenever the button was pressed |
 | No more told once the bit was as deep as the client thought it could be | One stroke lost, and it stood there for good. Pressed on it now goes on telling |
 | A lying piece seen from 70 cm above it (chosen by eye from six places) | The shoulders come with the eyes: the right hand was off its handle by up to 14 cm. The place was then looked for in 180 by reach and by what the sleeves hide |
-| The hole told only by where the player sees it, on a board that turns | It is seen a tenth of a second late, 5 cm off by then: a new hole beside the old |
+| The hole told only by where the player sees it, on a board that turns | It is seen a tenth of a second late, 5 cm off by then: a new hole beside the old. Told for a quarter of a second without a stop it was then taken for the same: a game that stood still a little longer began the next |
 
 ## Found on the way
 
@@ -59,6 +59,5 @@ The test of what the arms hide while one draws a line (ADR-0134) took the sleeve
 - The bit always goes in square to the face; a lean of it is not steered.
 - An auger on a T-haft has no crank and is not turned by this.
 - What lies behind the piece is neither bored nor marked, and wood does not break out in splinters round the far mouth.
-- Taken out and set in again, its screw starts anew: a turn or two before it cuts.
 - The body's lean on the pad does not press a loose board to the bench.
 - There is one brace, on the staged bench, with one bit of 25 mm. To make one in play, and other bits for it, is content.
