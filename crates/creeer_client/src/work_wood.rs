@@ -186,8 +186,9 @@ impl Lie {
     }
 
     /// Goes with its wood where that has moved since last seen. (A cut gives it a new middle:
-    /// then the blade stays where it is.)
-    pub fn follow(&mut self, c: &Connection) {
+    /// then the blade stays where it is, unless it is `in_it`: what a bit takes moves that by a hair,
+    /// and the wood may turn with it.)
+    pub fn follow(&mut self, c: &Connection, in_it: bool) {
         let (Some(solid), Some(pose)) =
             (c.solids.get(&self.body), c.poses().get(&self.body).copied())
         else {
@@ -196,7 +197,7 @@ impl Lie {
         };
         let revision = solid.revision;
         if let Some((at, turned, seen)) = self.was
-            && seen == revision
+            && (in_it || seen == revision)
         {
             let turn = pose.orientation * turned.inverse();
             self.on = pose.position + turn * (self.on - at);

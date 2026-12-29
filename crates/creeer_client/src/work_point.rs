@@ -30,7 +30,7 @@ const FINGERS: f64 = 0.055;
 /// How far it is rolled onto its side (sine, cosine: 35 degrees).
 const ROLLED: (f64, f64) = (0.574, 0.819);
 /// The eyes on it (m, as `EYES`), and how far it goes before they follow (m).
-pub(crate) const EYES_POINT: DVec3 = DVec3::new(0.31, 0.21, 0.05);
+pub(crate) const EYES_POINT: DVec3 = DVec3::new(0.35, 0.21, 0.05);
 pub(super) const EYES_POINT_UPRIGHT: DVec3 = DVec3::new(0.28, 0.22, 0.05);
 pub(crate) const STILL: f64 = 0.05;
 /// Its place before it draws: a cross, its arms and the gap about the tip (m).

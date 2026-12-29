@@ -104,4 +104,5 @@ pub use renet;
 /// 77 (save v40 unchanged): `DrawnEdge::wide`, a file's (ADR-0151).
 /// 78 (save v40 unchanged): `Command::Knock` (tag 39), what is in hand knocked aside (ADR-0154).
 /// 79 (save v40 unchanged): `Stroke::narrow` and `DrawnEdge::thick`, a file on its edge (ADR-0155).
-pub const PROTOCOL_VERSION: u32 = 79;
+/// 80 (save v40 unchanged): `DrawnEdge::bit`, a brace's, and `Part::twist` (ADR-0157).
+pub const PROTOCOL_VERSION: u32 = 80;

@@ -161,6 +161,7 @@ fn a_gripless_catalogue_tool_is_a_tool_not_a_body_to_drop() {
             half: DVec3::splat(0.05),
             colour: [1, 2, 3],
             mass: 0.5,
+            twist: 0.0,
         }],
         mass: 1.0,
         grip: None,

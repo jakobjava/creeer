@@ -159,6 +159,7 @@ mod tests {
     fn a_look_through_a_frames_gap_is_in_its_outline_and_one_past_it_is_not() {
         let bar = |at: DVec3, half: DVec3| Part {
             mass: 1.0,
+            twist: 0.0,
             at,
             half,
             turn: DQuat::IDENTITY,

@@ -3,6 +3,7 @@
 //! place straight back from the cut is in the bench: the player walked into it and threw it over;
 //! seen 2026-12-25, once taking a tool up led them along it.)
 
+use super::bore::STANDS_BIT;
 use super::standing::STANDS_BEFORE;
 use super::{At, STANDS, STANDS_PUSHED, STEPS};
 use creeer_math::glam::{DQuat, DVec3};
@@ -49,6 +50,7 @@ impl At {
         let up = self.centre.normalize();
         let back = self.gone_round(self.back());
         let (back, (far, left)) = match () {
+            () if self.bore.is_some() => (back, STANDS_BIT),
             () if self.close() => (back, STANDS_PUSHED),
             () if self.stands => (-self.facing, STANDS_BEFORE),
             () => (back, STANDS),

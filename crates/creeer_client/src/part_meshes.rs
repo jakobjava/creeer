@@ -41,6 +41,8 @@ pub struct PartMeshes {
     /// (a broken board's piece, `part_fit.rs`).
     pub built: Option<MeshId>,
     pub built_board: Option<MeshId>,
+    /// Half a turn of a twisted bar (ADR-0157).
+    pub half_turn: Option<MeshId>,
     /// A stone, in its instance's colour (its rock's), speckled; and a coarse-grained rock's,
     /// with its crystals (granite's, G2.11 L2).
     pub stone: Option<MeshId>,
@@ -304,9 +306,10 @@ impl PartMeshes {
 pub fn from_packs(arena: &mut MeshArena) -> PartMeshes {
     let data = crate::content::data();
     let species = creeer_sim::trees::species::load(&data).unwrap_or_default();
-    let meshes = crate::models::palette().map_or_else(PartMeshes::default, |palette| {
+    let mut meshes = crate::models::palette().map_or_else(PartMeshes::default, |palette| {
         PartMeshes::register(arena, &palette, &species)
     });
+    meshes.half_turn = Some(arena.add(&creeer_render::twisted::half_turn()));
     let rocks = creeer_terrain::geology::rocks::RockTable::from_data(&data);
     let materials = creeer_materials::MaterialTable::from_data(&data);
     match (rocks, materials) {

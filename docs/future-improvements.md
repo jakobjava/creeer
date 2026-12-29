@@ -634,7 +634,7 @@ diameter range. Until then hazel stays out of the pack.
 
 | Limit | Why, and what would lift it |
 |---|---|
-| **Saw, knife and scribe** work this way; an awl, dividers and an auger do not yet | They prick, step and turn: each needs its own motion of the hand (ADR-0134). |
+| **Saw, knife, scribe, file and brace** work this way; an awl, dividers and an auger on a T-haft do not yet | They prick and step, and that is turned with both hands: each needs its own motion (ADR-0134, ADR-0157). |
 | **A straight line is only as straight as the hand** | A straight edge or a square that lies on the board, which the point runs along (ADR-0134). Never a snap. |
 | **What stands in a vice is held absolutely** | It cannot slip or be torn out, and neither its weight nor the saw's push reaches the bench (ADR-0149). A grip limited by friction creeps under the solver's tolerance today; first a joint that carries its load to its host without keeping it awake. |
 | **A vice cannot be made in play, nor is it saved** | It is put on the staged bench (ADR-0149). Its parts are ordinary bodies: a recipe and a row in the save. |
@@ -644,6 +644,7 @@ diameter range. Until then hazel stays out of the pack.
 | **A built member parts with 2 cm3 left, and its wood is lost if every element of it breaks at once** | The section of a member is that of its thinnest place, over its whole length, and a piece without an element gets no solid (`split_parts_for_pieces`). Seen in ADR-0150 with a member hanging by 3 cm2; a hinge at the thin place and a piece for each half would mend both. |
 | **The eyes at a sawn standing piece go by rule** | `work_standing.rs` puts them left or right of the frame (ADR-0149); `work_sight.rs` asks what is seen, for blades that are pushed and points only (ADR-0150). |
 | **A file files one face at a time** | It lies flat on a tooth's side or on the floor, whichever is aimed at (ADR-0155). In the corner between them only that one is filed, and both its edges have teeth: a file with a safe edge is to come with the other shapes. |
+| **A bit goes in square to the face, and alone in its piece** | It is not leant, what lies behind the piece is not bored, the far mouth does not splinter, and the body's lean on the pad does not press a loose board to the bench (ADR-0157). |
 | **Taken up from the end of the arms, a piece still starts with a jerk** | From 0.9 m off the first pull is 2.5 m/s (ADR-0156): the strip along the bench's edge bore 15 to 25 % of what breaks it, where it had borne 85 %. |
 | **Walking into a vice aslant is still a hard blow** | 4.1 kN over a tick at the worst of 270 walks, for 6.0 (ADR-0156): the way past its screw is braked for only as one meets it squarely. |
 | **A bench that breaks drops its vice** | The vice is bound to the body the bench was; in pieces, those are new bodies (ADR-0156). It should stay with the piece it is screwed to. |

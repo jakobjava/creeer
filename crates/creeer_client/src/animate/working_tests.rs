@@ -105,7 +105,7 @@ fn hidden(bones: &[Frame64], (work, eyes): (DVec3, DVec3), wide: f64) -> f64 {
             let ray = look * cos + round * sin;
             let behind = sleeves.iter().any(|p| {
                 let ahead = (*p - eyes).dot(ray);
-                ahead > 0.0 && (*p - WORK - EYES - ray * ahead).length() < SLEEVE
+                ahead > 0.0 && (*p - eyes - ray * ahead).length() < SLEEVE
             });
             seen.0 += i32::from(behind);
             seen.1 += 1;
@@ -315,3 +315,6 @@ fn an_empty_hand_lies_flat_on_what_it_rubs() {
 
 #[path = "filing_tests.rs"]
 mod filing;
+
+#[path = "boring_tests.rs"]
+mod boring;

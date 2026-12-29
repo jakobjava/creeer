@@ -164,6 +164,7 @@ pub(super) fn parts(
             half: piece_half(p.piece.form),
             colour: colour(&p.piece.material).unwrap_or([128, 120, 110]),
             mass: p.piece.mass(),
+            twist: p.piece.twist(),
         })
         .collect()
 }

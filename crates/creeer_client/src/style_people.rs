@@ -329,6 +329,7 @@ fn made_view(
                 .colour(&p.piece.material)
                 .unwrap_or([128, 120, 110]),
             mass: p.piece.mass(),
+            twist: p.piece.twist(),
         })
         .collect();
     (parts, DVec3::X * a.swinging().carry - centroid)

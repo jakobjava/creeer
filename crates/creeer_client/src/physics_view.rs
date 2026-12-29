@@ -280,6 +280,28 @@ fn plain_thing(scene: &mut Scene, meshes: &DemoMeshes, origin: DVec3, t: &crate:
                 },
             );
         }
+        Form::Twisted(half, turns) => {
+            // (As many half turns as are nearest, one behind the other: they meet.)
+            let many = (2.0 * turns).round().max(1.0);
+            let long = 2.0 * half.x / many;
+            #[allow(clippy::cast_possible_truncation)] // render-space sizes
+            let scale = Vec3::new(long as f32, 2.0 * half.y as f32, 2.0 * half.y as f32);
+            let mut at = 0.5 * long - half.x;
+            while at < half.x {
+                let frame = Frame64::new(origin + t.centre + t.turn * (DVec3::X * at), t.turn);
+                if let Some(mesh) = meshes.parts.half_turn {
+                    let heat = None;
+                    let bar = Instance {
+                        frame,
+                        scale,
+                        material,
+                        heat,
+                    };
+                    scene.add(mesh, bar);
+                }
+                at += long;
+            }
+        }
         Form::Block(half) | Form::Lump(half) | Form::Piece(half) => {
             add_box(
                 scene,

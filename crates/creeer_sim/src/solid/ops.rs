@@ -121,10 +121,10 @@ impl SolidBody {
         if cells.len() > MAX_VISUAL_CELLS {
             super::shapes::coalesce_cells(cells);
         }
-        if matches!(cut, SolidCut::Kerf { .. }) {
-            super::settle::settle_fine(cells);
-        } else {
-            super::settle::settle_slivers(cells, rc);
+        match cut {
+            SolidCut::Kerf { .. } => super::settle::settle_fine(cells, false),
+            SolidCut::Bore { .. } => super::settle::settle_fine(cells, true),
+            _ => super::settle::settle_slivers(cells, rc),
         }
         // Clipping renumbers cells: severed pairs no longer name faces.
         self.severed.clear();

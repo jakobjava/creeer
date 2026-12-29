@@ -11,7 +11,7 @@ use creeer_math::glam::DMat3;
 use creeer_net::message::{Stroke, Target};
 
 /// The blank stood in the open vice, its middle `up` over the bench's top, a little askew.
-fn stood(up: f64) -> (ServerWorld, BoardSite) {
+pub(crate) fn stood(up: f64) -> (ServerWorld, BoardSite) {
     let (mut w, site) = blank_world(terrain());
     let cog = &site.cog;
     let at = cog.at(VICE_AT + 0.02, TOP_HEIGHT + up, -0.28 - 0.025);

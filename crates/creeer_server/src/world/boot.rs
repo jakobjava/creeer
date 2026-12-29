@@ -56,6 +56,7 @@ impl ServerWorld {
             next_id: 1,
             drag_sessions: drag::DragSessions::new(),
             strokes: stroke::Seats::new(),
+            bores: bore::Bores::new(),
             pared: std::collections::BTreeMap::new(),
             spawn,
             surroundings,

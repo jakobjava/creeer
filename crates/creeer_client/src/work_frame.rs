@@ -57,6 +57,7 @@ impl PlanetView {
             push,
             knocks: None,
             point: (blade.is_point()).then(|| Point::new(&blade, lie.on)),
+            bore: Bore::new(&blade, lie.on),
             place: 0.0,
             meant: 0.0,
             held: false,
@@ -103,7 +104,7 @@ impl PlanetView {
         let look = (camera.forward(), c.avatar()?.position.normalize());
         let (body, on) = (target.aimed.body?, target.aimed.point);
         let lie = laid_on(c, body, on, look, blade.edge.pushed)?;
-        let over = (!blade.edge.pushed && !blade.is_point())
+        let over = (!blade.edge.pushed && !blade.is_point() && blade.edge.bit.is_none())
             .then(|| standing::over(c, &lie, look, blade.edge.wide))
             .flatten();
         Some((blade, over.unwrap_or(lie), over.is_some()))
@@ -148,7 +149,9 @@ impl PlanetView {
                 work.leaving = true;
                 at.held = false;
             }
-            if at.knocks.is_some() {
+            if at.bore.is_some() {
+                strokes.extend(at.bores(dt, c));
+            } else if at.knocks.is_some() {
                 if at.stands {
                     at.stays_with(c);
                 }
@@ -216,7 +219,7 @@ impl PlanetView {
             let gone = at.lie.on - at.watched;
             let on = gone - gone.clamp_length_max(still);
             at.watched += on * (LOOKS_ALONG * dt).min(1.0);
-            if at.close() {
+            if at.close() && !at.bites() {
                 at.keeps_sight((LOOKS_ALONG * dt).min(1.0), c);
             }
             at.round += (at.clears() - at.round) * (LOOKS_ALONG * dt).min(1.0);
@@ -276,6 +279,9 @@ impl PlanetView {
         if self.work.rubs() {
             return;
         }
+        if let Some((at, b)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.bore.as_ref()?))) {
+            return at.draw_hole(b, lines, c);
+        }
         if let Some((at, p)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.point.as_ref()?))) {
             p.draw(lines, c, &at.lie);
             if !at.point_down() && !self.work.leaving {
@@ -299,7 +305,11 @@ impl PlanetView {
             Some(_) if self.work.cutting() && !kerf => return,
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
             None if self.walking => {
-                (self.would_lay(camera).filter(|(b, ..)| !b.palm)).map(|(b, l, _)| {
+                let laid = self.would_lay(camera).filter(|(b, ..)| !b.palm);
+                if let Some((l, bit)) = laid.and_then(|(b, l, _)| Some((l, b.edge.bit?))) {
+                    return bore::ring(lines, c, &l, bit.radius);
+                }
+                laid.map(|(b, l, _)| {
                     let centre = c.avatar().map_or(l.on, |a| a.position);
                     edge(&l, &b, held(&b, &l, camera, centre).1)
                 })
@@ -328,7 +338,11 @@ impl PlanetView {
 fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
     let away = || facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
     if !blade.edge.pushed {
-        let facing = if blade.palm { away() } else { lie.along };
+        let facing = if blade.palm || blade.edge.bit.is_some() {
+            away()
+        } else {
+            lie.along
+        };
         return (facing, None);
     }
     let facing = away();
@@ -345,7 +359,7 @@ impl At {
     fn falls(&mut self, c: &Connection) -> bool {
         if self.fell < FALLS {
             let before = self.lie.on;
-            self.lie.follow(c);
+            self.lie.follow(c, self.bites());
             let down = (before - self.lie.on).dot(self.centre.normalize());
             self.fell = (self.fell + down).max(0.0);
         }

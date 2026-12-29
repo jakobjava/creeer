@@ -56,7 +56,9 @@ pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>, was: &[ConvexCell]) {
 /// The same after a hand's cut, which takes only what it went over: what cannot merge stays, however
 /// small, as long as it hangs on the rest; films and loose crumbs leave as chips. (The last that
 /// held a sawn wedge went as dust, and it fell with millimetres left to saw.)
-pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>) {
+///
+/// With `skin` what is thin stays as well: the last of a hole's floor is held all round.
+pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>, skin: bool) {
     let mut i = 0;
     while i < cells.len() && cells.len() > 1 {
         if cells[i].volume >= SLIVER_VOL {
@@ -76,7 +78,7 @@ pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>) {
             i += 1;
         }
     }
-    drop_crumbs(cells);
+    drop_crumbs(cells, if skin { FILM } else { FUZZ });
 }
 
 /// Whether cells that touch cell `i` hang together by it alone.
@@ -118,7 +120,7 @@ fn thick(cell: &ConvexCell) -> f64 {
 
 /// Fuzz on which nothing hangs is gone, and small cells that hang on nothing but each other, less
 /// than a sliver all together.
-fn drop_crumbs(cells: &mut Vec<ConvexCell>) {
+fn drop_crumbs(cells: &mut Vec<ConvexCell>, fuzz: f64) {
     let small: Vec<bool> = cells.iter().map(|c| c.volume < SLIVER_VOL).collect();
     if cells.len() <= 1 || !small.contains(&true) {
         return;
@@ -147,7 +149,7 @@ fn drop_crumbs(cells: &mut Vec<ConvexCell>) {
         group
     };
     for k in 0..cells.len() {
-        if !small[k] || thick(&cells[k]) >= FUZZ {
+        if !small[k] || thick(&cells[k]) >= fuzz {
             continue;
         }
         let mut on: Vec<usize> = by[k].iter().copied().filter(|b| keep[*b]).collect();

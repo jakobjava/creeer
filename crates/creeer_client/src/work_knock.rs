@@ -143,7 +143,7 @@ impl WorkView {
     /// Whether what is in hand is one to knock with (a point is not, nor the bare
     /// hand; a knife lies on its cheek and pares).
     pub fn may_knock(&self) -> bool {
-        let knocks = |a: &At| !a.blade.is_point() && !a.blade.palm && a.push.is_none();
+        let knocks = |a: &At| !a.blade.is_point() && !a.blade.palm && !a.close();
         !self.leaving && self.at.as_ref().is_some_and(knocks)
     }
 

@@ -146,6 +146,8 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
     };
     let hold = if planet.work.rubs() {
         "Hold, and rub the drawing down"
+    } else if planet.work.bores() {
+        "Hold, and circle the mouse clockwise to turn it"
     } else if planet.work.pushed() {
         "Hold, and push it over the wood"
     } else {
@@ -164,7 +166,7 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
         };
         rows.push(row(Some(over.as_str()), how));
     }
-    if !planet.work.cutting() && !planet.work.draws() {
+    if !planet.work.cutting() && !planet.work.draws() && !planet.work.bores() {
         rows.push(row(Some("Wheel"), "Turn it"));
     }
     rows.push(row(Some(keys[1].as_str()), "Step back"));

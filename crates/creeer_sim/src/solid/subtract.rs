@@ -8,24 +8,101 @@ use creeer_math::glam::DVec3;
 
 pub(super) type Plane = (DVec3, f64);
 
-/// A regular prism has cyclic side planes followed by the two end caps.
-/// If sequential splits make dust, try a partition that keeps the backing
-/// intact and shares the surrounding material between the walls.
+/// Seams match to so much (m).
+const SEAM: f64 = 1e-6;
+
+/// A regular prism has cyclic side planes followed by the two end caps. Bored deeper bite by bite,
+/// it leaves what is about it in one piece from face to face, and only its own core below grows
+/// shorter (`cored`; ADR-0157: capped first, the wood behind the floor was a plate as wide as the
+/// piece, thinner each bite, and went as dust at last). Where that makes dust, successive splits;
+/// if they do too, a partition that keeps the backing intact and shares the surrounding material
+/// between the walls.
 pub(super) fn prism(cell: ConvexCell, planes: &[Plane], surface: FaceSurface) -> Subtraction {
-    if is_disjoint(&cell, planes) {
-        return subtract_k(cell, planes, surface);
+    // (Set in its own hole again it is off by what a place on a planet is rounded to.)
+    let beside = |&(n, d): &Plane| cell.vertices.iter().all(|&v| n.dot(v) >= d - SEAM);
+    if planes.iter().any(beside) {
+        return Subtraction {
+            kept: vec![cell],
+            removed: None,
+            culled: false,
+        };
     }
     let mut result = subtract_k(cell.clone(), planes, surface);
-    if (result.culled
-        || result
-            .kept
-            .iter()
-            .any(|c| c.volume < super::ops::SLIVER_VOL))
-        && let Some(parts) = sectors(cell, planes, surface)
-    {
+    let sliver = |c: &ConvexCell| c.volume < super::ops::SLIVER_VOL;
+    if !result.culled && !result.kept.iter().any(sliver) {
+        return result;
+    }
+    if let Some((kept, removed)) = cored(&cell, planes, surface) {
+        return Subtraction {
+            kept,
+            culled: removed.is_none(),
+            removed,
+        };
+    }
+    if let Some(parts) = sectors(cell, planes, surface) {
         result.kept = parts;
     }
     result
+}
+
+/// `cell` parted into what lies beside the prism, each wall's share as long as the cell is, and
+/// what is left of its core beyond the caps; and what the prism takes, if a bite of it is more than
+/// dust. None if anything that stays is.
+fn cored(
+    cell: &ConvexCell,
+    planes: &[Plane],
+    surface: FaceSurface,
+) -> Option<(Vec<ConvexCell>, Option<ConvexCell>)> {
+    let (walls, caps) = planes.split_at(planes.len() - 2);
+    let mut parts = Vec::with_capacity(planes.len());
+    let mut core = cell.clone();
+    for i in 0..walls.len() {
+        // (A core already there ends at the wall.)
+        let (n, d) = walls[i];
+        if cell.vertices.iter().all(|&v| n.dot(v) <= d + SEAM) {
+            continue;
+        }
+        match beside(cell, walls, i, surface) {
+            SplitHalf::Cell(c) => parts.push(c),
+            SplitHalf::Empty => (),
+            SplitHalf::Culled => return None,
+        }
+        core = match split_cell(&core, n, d, surface).0 {
+            SplitHalf::Cell(c) => c,
+            SplitHalf::Empty | SplitHalf::Culled => return None,
+        };
+    }
+    // (What stands before the mouth first, then what is beyond the floor.)
+    for &(n, d) in caps.iter().rev() {
+        let (inside, outside) = split_fine(&core, n, d, surface);
+        match outside {
+            SplitHalf::Empty => (),
+            SplitHalf::Cell(c) => parts.push(c),
+            SplitHalf::Culled => return None,
+        }
+        core = match inside {
+            SplitHalf::Cell(inner) => inner,
+            SplitHalf::Culled => return Some((parts, None)),
+            SplitHalf::Empty => return None,
+        };
+    }
+    Some((parts, Some(core)))
+}
+
+/// What of `cell` lies beyond wall `i` and farther beyond it than beyond any other. For cyclic
+/// normals its two neighbours bound that; adjacent shares have the same bisector.
+fn beside(cell: &ConvexCell, walls: &[Plane], i: usize, surface: FaceSurface) -> SplitHalf {
+    let (n, d) = walls[i];
+    let mut half = split_cell(cell, n, d, surface).1;
+    for j in [(i + walls.len() - 1) % walls.len(), (i + 1) % walls.len()] {
+        let (m, e) = walls[j];
+        let scale = (m - n).length();
+        let SplitHalf::Cell(piece) = half else {
+            return half;
+        };
+        half = split_cell(&piece, (m - n) / scale, (e - d) / scale, surface).0;
+    }
+    half
 }
 
 fn sectors(
@@ -47,23 +124,10 @@ fn sectors(
             SplitHalf::Culled => return None,
         }
     }
-    for (i, &(n, d)) in walls.iter().enumerate() {
-        // Keep only the region where this wall's signed distance is
-        // positive and maximal. For cyclic normals its two neighbours
-        // bound that sector. Adjacent sectors share the same bisector.
-        let SplitHalf::Cell(mut piece) = split_cell(&cell, n, d, surface).1 else {
+    for i in 0..walls.len() {
+        let SplitHalf::Cell(piece) = beside(&cell, walls, i, surface) else {
             return None;
         };
-        for j in [(i + walls.len() - 1) % walls.len(), (i + 1) % walls.len()] {
-            let (m, e) = walls[j];
-            let scale = (m - n).length();
-            let SplitHalf::Cell(c) =
-                split_cell(&piece, (m - n) / scale, (e - d) / scale, surface).0
-            else {
-                return None;
-            };
-            piece = c;
-        }
         parts.push(piece);
     }
     parts

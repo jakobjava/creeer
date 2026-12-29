@@ -169,7 +169,7 @@ mod stroke;
 pub use knock::Knock;
 pub use laid::{ItemLook, Jaws, Laid, Part, SwingParams};
 pub use marks::Marks;
-pub use stroke::{DrawnEdge, Stroke};
+pub use stroke::{Bit, DrawnEdge, Stroke};
 mod mech;
 pub use mech::{MechBeltView, MechCommand, MechNetState, MechPartView, MechPitmanView, MechSpec};
 pub(crate) mod plastic;

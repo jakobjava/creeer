@@ -9,7 +9,8 @@ use creeer_math::glam::DVec3;
 /// `along` its own line (unit vectors, the world's), `travel` metres back and forth since the
 /// part told before. An edge that is pushed (ADR-0130) went over the work by `swept` (m) since
 /// then, to `target`; one drawn along its line, not at all. A point (ADR-0134) goes as an edge
-/// that is pushed does; set down, it has not gone yet.
+/// that is pushed does; set down, it has not gone yet. A bit (ADR-0157) is set with its tip at
+/// `target` on the face; `travel` is what the hand on its crank has gone round.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stroke {
     pub target: Target,
@@ -60,6 +61,26 @@ pub struct DrawnEdge {
     pub pushed: bool,
     pub wide: f64,
     pub thick: f64,
+    /// It is a bit's point, turned by a crank (ADR-0157): `at` is its screw's tip, `out` the way in.
+    pub bit: Option<Bit>,
+}
+
+/// A bit on a crank: how far out it cuts and how far a turn takes it in, how far its screw goes
+/// before what cuts, how far behind its tip the pad is that it is leant on, and how far from its axis
+/// the hand goes round (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bit {
+    pub radius: f64,
+    pub pitch: f64,
+    pub lead: f64,
+    pub back: f64,
+    pub throw: f64,
+}
+
+impl Bit {
+    fn all(&self) -> [f64; 5] {
+        [self.radius, self.pitch, self.lead, self.back, self.throw]
+    }
 }
 
 impl Encode for DrawnEdge {
@@ -71,6 +92,10 @@ impl Encode for DrawnEdge {
         w.u8(u8::from(self.pushed));
         w.f64(self.wide);
         w.f64(self.thick);
+        w.u8(u8::from(self.bit.is_some()));
+        for x in self.bit.iter().flat_map(Bit::all) {
+            w.f64(x);
+        }
     }
 }
 
@@ -88,6 +113,17 @@ impl Decode for DrawnEdge {
             },
             wide: r.finite()?,
             thick: r.finite()?,
+            bit: match r.u8()? {
+                0 => None,
+                1 => Some(Bit {
+                    radius: r.finite()?,
+                    pitch: r.finite()?,
+                    lead: r.finite()?,
+                    back: r.finite()?,
+                    throw: r.finite()?,
+                }),
+                _ => return Err(r.error("neither a bit nor none")),
+            },
         })
     }
 }

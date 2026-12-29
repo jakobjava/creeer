@@ -4,7 +4,8 @@
 //! dashed line shows where it will cut until it does. The server cuts (`Command::Stroke`), only
 //! where the blade is; here is where it is and how it feels.
 //!
-//! A point is a blade without length (`work_point.rs`), so is an empty hand (`work_palm.rs`).
+//! A point is a blade without length (`work_point.rs`), so is an empty hand (`work_palm.rs`); a
+//! crank's bit goes in where it is set (`work_bore.rs`).
 //!
 //! TO ADD A TOOL: its item tells its blade (`ItemLook::edge`); nothing here names one.
 
@@ -18,8 +19,11 @@ use creeer_sim::reach;
 #[path = "work_wood.rs"]
 mod wood;
 use wood::{Lie, hit_from_above};
+#[path = "work_bore.rs"]
+mod bore;
 #[path = "work_frame.rs"]
 mod frame;
+use bore::Bore;
 #[path = "work_push.rs"]
 mod push;
 use push::Push;
@@ -133,6 +137,8 @@ struct At {
     knocks: Option<Knocks>,
     /// How a point is held and where it goes, if it is one.
     point: Option<Point>,
+    /// How a crank is turned, if it is one.
+    bore: Option<Bore>,
     /// Where the left hand holds the wood down.
     steadied: Option<DVec3>,
     /// Where the eyes look.
@@ -270,6 +276,7 @@ impl WorkView {
             at.kerf.through = false;
             at.press_push();
             at.press_point();
+            at.press_bore();
         }
     }
 
@@ -277,7 +284,7 @@ impl WorkView {
     pub fn wheel(&mut self, notches: f64) {
         let free = !self.cutting();
         // (A point is the same all round.)
-        if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.point.is_none()) {
+        if let Some(at) = (self.at.as_mut()).filter(|a| free && !a.held && a.turns_on_it()) {
             if at.stands {
                 return at.leans(notches);
             }
@@ -297,6 +304,9 @@ impl WorkView {
         let Some(at) = &mut self.at else {
             return;
         };
+        if at.bore.is_some() {
+            return at.bore_to((x, y), c);
+        }
         if at.push.is_some() {
             let by = (at.right() * x - at.facing * y) * LAYING;
             return at.slide(by, c);
@@ -342,6 +352,9 @@ impl WorkView {
         }
         if at.blade.palm {
             return Some(at.palm(smooth(self.leant)));
+        }
+        if let Some(b) = &at.bore {
+            return Some(at.cranks(b, smooth(self.leant)));
         }
         let arm = at.arm(grip);
         let round = (at.push.map(|p| p.round_in_hand(&at.lie, arm))).or_else(|| {

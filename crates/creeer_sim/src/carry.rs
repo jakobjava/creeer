@@ -41,6 +41,9 @@ pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
 /// it in three, "way too quick"). Far under [`STRENGTH`], which it has for one lift.
 pub const DRAWN_FORCE: f64 = 40.0;
 pub const HAND_SPEED: f64 = 3.0;
+/// The force a hand goes round a crank with (N; ADR-0157): 5 to 15 N·m is what a brace of 13 to
+/// 15 cm is turned with for long, 25 for a moment.
+pub const CRANKED_FORCE: f64 = 100.0;
 /// The force a hand pushes a blade over the work with, the body behind it (N; ADR-0130): what
 /// a standing man pushes with one arm at elbow height, of the order of 200 N (an estimate, from
 /// the push strengths ergonomics tables give; paring asks 20 to 50 N of it, end grain most).

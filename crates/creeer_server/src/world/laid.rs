@@ -211,6 +211,7 @@ impl ServerWorld {
             look.grip = Some(a.grip_offset() - centroid);
             look.edge = (a.drawn_edge().map(|e| (e, false)))
                 .or_else(|| a.pushed_edge().map(|e| (e, true)))
+                .or_else(|| a.bit().map(|b| ((b.tip, b.way, b.way, 0.0), false)))
                 .or_else(|| (a.line_point()).map(|(at, way)| ((at, way, way, 0.0), false)))
                 .map(
                     |((at, along, out, length), pushed)| creeer_net::message::DrawnEdge {
@@ -221,6 +222,7 @@ impl ServerWorld {
                         pushed,
                         wide: a.files().unwrap_or(0.0),
                         thick: a.files_on_edge().unwrap_or(0.0),
+                        bit: a.bit().map(told),
                     },
                 );
         }
@@ -245,6 +247,16 @@ impl ServerWorld {
     }
 }
 
+fn told(b: creeer_sim::items::Bit) -> creeer_net::message::Bit {
+    creeer_net::message::Bit {
+        radius: b.radius,
+        pitch: b.pitch,
+        lead: b.lead,
+        back: b.back,
+        throw: b.throw,
+    }
+}
+
 /// Names a made assembly from its physical parts and working end (display only;
 /// no game logic reads this string, LAWS 7).
 pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
@@ -260,7 +272,7 @@ pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
         Some(WorkingEnd::Toothed { length, .. }) if length <= 0.75 => "bow saw",
         Some(WorkingEnd::Toothed { length, .. }) if length <= 1.05 => "frame saw",
         Some(WorkingEnd::Toothed { .. }) => "saw",
-        Some(WorkingEnd::Auger { .. }) if a.mass() >= 0.9 => "brace",
+        Some(WorkingEnd::Auger { .. }) if a.bit().is_some() => "brace",
         Some(WorkingEnd::Auger { .. }) => "auger",
         Some(WorkingEnd::Point { mark: Some(0), .. }) => "scribe",
         Some(WorkingEnd::Point { mark: Some(1), .. }) => "awl",

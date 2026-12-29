@@ -74,6 +74,7 @@ pub struct ServerWorld {
     embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
     strokes: stroke::Seats,
+    bores: bore::Bores,
     pared: std::collections::BTreeMap<EntityId, pare::Pared>,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
@@ -90,6 +91,7 @@ mod bench_stance;
 #[path = "world/bench_tests.rs"]
 mod bench_tests;
 mod boot;
+mod bore;
 mod building;
 mod building_cut;
 mod building_cut_gap;

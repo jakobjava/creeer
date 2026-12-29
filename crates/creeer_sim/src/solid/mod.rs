@@ -18,6 +18,7 @@ mod cavity_tests;
 pub mod clip;
 pub mod codec;
 pub mod disc;
+mod hole;
 pub(crate) mod hulls;
 #[cfg(test)]
 mod kerf_beside_tests;
@@ -394,3 +395,6 @@ fn norm_grain(grain: Option<DVec3>) -> Option<DVec3> {
         .map(DVec3::normalize_or_zero)
         .filter(|g| *g != DVec3::ZERO)
 }
+#[cfg(test)]
+#[path = "bore_tests.rs"]
+mod bore_tests;

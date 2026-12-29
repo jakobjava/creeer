@@ -148,7 +148,7 @@ impl At {
         let Some(kerf) = &mut self.kerf.left else {
             return false;
         };
-        kerf.follow(c);
+        kerf.follow(c, false);
         let across = kerf.along.cross(kerf.into);
         let off = (self.lie.on - kerf.on).dot(across);
         if !c.solids.contains_key(&kerf.body) {

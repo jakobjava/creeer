@@ -3,8 +3,9 @@
 //! (`Running::mouse_moved`, `input`, `wheel`), its frames saved as pictures. So what a player
 //! would see and feel is looked at before anyone is asked to play it (2026-12-23).
 //!
-//! One step a line: `wait 0.5`; `mouse 120 -40 0.3` (pixels, over seconds); `face 0.1 0.9 0`
-//! (the mouse turns the view to that point of the bench: east, up, north); `walk 0.3 -0.9 2` (by the
+//! One step a line: `wait 0.5`; `mouse 120 -40 0.3` (pixels, over seconds);
+//! `circle 150 120 3 4` (the mouse goes round clockwise from the top: half as wide, half as high,
+//! turns, over seconds); `face 0.1 0.9 0` (the mouse turns the view to that point of the bench: east, up, north); `walk 0.3 -0.9 2` (by the
 //! walking keys, to stand there: east, north, within so long); `down Use`, `up Use`,
 //! `tap Take` (actions by their names in the settings file); `wheel -2`; `shot name`;
 //! `film name 2 6` (for seconds, every so many frames); `tell` (what the game says now);
@@ -25,6 +26,7 @@ const FACING: f64 = 400.0;
 enum Step {
     Wait(f64),
     Mouse(f64, f64, f64),
+    Circle((f64, f64), f64, f64),
     Face(DVec3, f64),
     Walk(DVec3, f64),
     Key(Input, bool),
@@ -74,6 +76,11 @@ fn parse(line: &str) -> Result<Option<Vec<Step>>, String> {
     Ok(Some(match what {
         "wait" => vec![Step::Wait(number(0)?)],
         "mouse" => vec![Step::Mouse(number(0)?, number(1)?, number(2)?)],
+        "circle" => vec![Step::Circle(
+            (number(0)?, number(1)?),
+            number(2)?,
+            number(3)?,
+        )],
         "face" => vec![Step::Face(
             DVec3::new(number(0)?, number(1)?, number(2)?),
             number(3).unwrap_or(0.8),
@@ -196,7 +203,11 @@ impl Running {
                 return;
             };
             let lasts = match step {
-                Step::Wait(s) | Step::Mouse(_, _, s) | Step::Face(_, s) | Step::Walk(_, s) => s,
+                Step::Wait(s)
+                | Step::Mouse(_, _, s)
+                | Step::Circle(_, _, s)
+                | Step::Face(_, s)
+                | Step::Walk(_, s) => s,
                 _ => 0.0,
             };
             match step {
@@ -204,6 +215,15 @@ impl Running {
                 Step::Mouse(x, y, s) => {
                     let share = (dt / s.max(dt)).min((s - script.into).max(0.0) / s.max(dt));
                     self.mouse_moved((x * share, y * share));
+                }
+                Step::Circle((wide, high), turns, s) => {
+                    let at = |t: f64| {
+                        let round = std::f64::consts::TAU * turns * (t / s.max(dt)).min(1.0);
+                        let (sin, cos) = creeer_math::det::sin_cos(round);
+                        (wide * sin, -high * cos)
+                    };
+                    let (from, to) = (at(script.into), at(script.into + dt));
+                    self.mouse_moved((to.0 - from.0, to.1 - from.1));
                 }
                 Step::Face(at, s) => {
                     let Some(site) = &script.site else {

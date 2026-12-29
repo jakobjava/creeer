@@ -5,6 +5,7 @@
 //! numbers stay as the recipe's validation datum; nothing runtime reads them —
 //! a spawned tool swings by its pieces, like any made one.
 
+use crank::crank_item;
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
@@ -13,6 +14,7 @@ use pair_legs::pair_legs_item;
 use saw_frame::saw_frame_item;
 use serde::Deserialize;
 
+mod crank;
 mod in_line;
 mod kit_made;
 mod pair_legs;
@@ -70,6 +72,10 @@ pub struct Recipe {
     /// exclusive (checked in [`problems`]); all absent is a blunt head.
     #[serde(default)]
     pub auger: Option<(f64, f64)>,
+    /// It is a crank that turns its bit (ADR-0157): how far from the bit's axis the hand goes
+    /// round, and its handle's length (m). Absent: the bit is a head across its haft.
+    #[serde(default)]
+    pub crank: Option<(f64, f64)>,
     /// The face-mark style its point lays (`crate::solid::marks`
     /// constants), if this row's point is a marker (a scribe/awl): the
     /// blunt head then carries it as its `WorkingEnd::Point` datum.
@@ -174,6 +180,9 @@ impl Recipe {
         }
         if self.in_line {
             return in_line_item(self, haft_rho, head_rho, haft_mass);
+        }
+        if let Some(crank) = self.crank {
+            return crank_item(self, haft_rho, head_rho, haft_mass, crank);
         }
         // A toothed row builds a closed multi-part frame (`saw_frame_item`).
         if let Some(teeth) = self.teeth {

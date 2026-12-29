@@ -347,4 +347,4 @@ impl ServerWorld {
 
 #[cfg(test)]
 #[path = "vice_tests.rs"]
-mod tests;
+pub(crate) mod tests;

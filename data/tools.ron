@@ -95,15 +95,18 @@
     // steel = 1.6 kg at 7850 kg/m³; `carry`/`gyration`/`strike` are the
     // built 4-part frame's (`saw_frame_item`).
     (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.520760, carry_radius: 0.018, gyration: 0.678402, strike: 1.202040, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2)), hold_n: 50000.0, head_dims: (1.2, 0.085, 0.0019982515299113274)),
-    // Bore tools (fix round 1; research g3-shafts S0/S4): a brace crank
-    // (offset handle about 130-150 mm radius in life; modelled hafted like
-    // the drawknife row) fitted with the 25 mm bit, and the bits alone.
+    // Bore tools (fix round 1; research g3-shafts S0/S4). A brace (ADR-0157): the
+    // handle on a bow of beech-like wood with a round pad behind and the 25 mm
+    // bit before it. `crank` states how far its handle is off the axis and how
+    // long that is; the bow's thickness follows from the mass, `head` is the
+    // steel twist and its shank. Any row with a `crank` is turned by hand so. Then
+    // the bits alone, on T-hafts, which have no crank.
     // Pitch is the lead screw's feed per turn (3-6 mm/rev typical); the
     // spoon bit has no lead screw and feeds by push, so it carries the
     // largest pitch. Masses are estimates in the research bands (a brace
     // about 1 kg, bits a few hundred grams); carry/gyration are the built
     // items' as above.
-    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.2, head: 0.7, length: 0.35, grip: 0.05, radius: 0.020, carry: 0.24, carry_radius: 0.018, gyration: 0.255, strike: 0.32, tip: 0.0005, auger: Some((0.0125, 0.004)), hold_n: 50000.0, head_dims: (0.07148190375444884, 0.04467618984653052, 0.027922618654081573)),
+    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.435, head: 0.086350, length: 0.446, grip: 0.147, radius: 0.0155, carry: 0.08359850743666514, carry_radius: 0.0155, gyration: 0.16109036334846108, strike: 0.3074577206706639, tip: 0.0005, auger: Some((0.0125, 0.004)), crank: Some((0.110, 0.100)), hold_n: 50000.0, head_dims: (0.110, 0.025, 0.004)),
     (name: "auger_10", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.4, head: 0.3, length: 0.25, grip: 0.04, radius: 0.015, carry: 0.18, carry_radius: 0.014, gyration: 0.187, strike: 0.226, tip: 0.0005, auger: Some((0.005, 0.003)), hold_n: 50000.0, head_dims: (0.05389359842270715, 0.033683499014191966, 0.021052186883869978)),
     (name: "auger_16", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.38, length: 0.27, grip: 0.04, radius: 0.015, carry: 0.20, carry_radius: 0.014, gyration: 0.208, strike: 0.250, tip: 0.0005, auger: Some((0.008, 0.004)), hold_n: 50000.0, head_dims: (0.058312003409419604, 0.03644500213088725, 0.02277812633180453)),
     (name: "auger_25", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.65, head: 0.5, length: 0.30, grip: 0.05, radius: 0.016, carry: 0.22, carry_radius: 0.015, gyration: 0.228, strike: 0.274, tip: 0.0005, auger: Some((0.0125, 0.005)), hold_n: 50000.0, head_dims: (0.06389792646153442, 0.03993620403845901, 0.024960127524036882)),

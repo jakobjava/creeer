@@ -199,7 +199,11 @@ impl ServerWorld {
                 self.pare(by, (body, stroke), &locked, &edge, (into, along));
                 return Ok(());
             }
-            _ => return Ok(()),
+            ContactProfile::Auger { .. } => {
+                self.bore(by, (body, stroke), &locked, into);
+                return Ok(());
+            }
+            ContactProfile::Blunt { .. } => return Ok(()),
         };
         // (Its middle may be off the wood and the rest of it on; a file's one side of it, too.)
         let aside = along.cross(into) * (0.45 * wide.unwrap_or(0.0));

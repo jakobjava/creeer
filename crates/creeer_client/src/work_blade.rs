@@ -40,7 +40,7 @@ impl Blade {
 
     /// Whether it is a point: an edge without length.
     pub(super) fn is_point(&self) -> bool {
-        self.edge.length <= 0.0
+        self.edge.length <= 0.0 && self.edge.bit.is_none()
     }
 }
 

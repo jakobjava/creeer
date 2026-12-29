@@ -48,13 +48,16 @@ impl People {
     ) {
         // The made tools in hands as their pieces, as the world's made things are drawn.
         let drawn = self.draw(people, dt, ground, scene);
-        let bars = people.iter().filter_map(|p| p.made.as_ref()).flat_map(bars);
-        for ((c, q, half, colour), bar) in drawn.into_iter().zip(bars) {
-            if bar {
+        let forms = people
+            .iter()
+            .filter_map(|p| p.made.as_ref())
+            .flat_map(forms);
+        for ((c, q, half, colour), form) in drawn.into_iter().zip(forms) {
+            if let Some(form) = form {
                 let thing = Thing {
                     centre: c,
                     turn: q,
-                    form: Form::Piece(half),
+                    form,
                     made: Made::Colour(colour),
                     key: 0,
                     age: (0.0, 0.0),
@@ -114,10 +117,15 @@ pub(crate) fn carried(parts: &[creeer_net::message::Part], grip: DVec3) -> Hold 
     }
 }
 
-/// For each piece of a made tool in hand, whether it is a round bar: drawn round, as it is lying
-/// (a knife's handle was a square block, its corners out between the fingers).
-fn bars((parts, _): &(Vec<creeer_net::message::Part>, DVec3)) -> impl Iterator<Item = bool> {
-    (parts.iter()).map(|p| (p.half.y - p.half.z).abs() < 1e-3 * p.half.x)
+/// For each piece of a made tool in hand what it is drawn as if that is no box: a round bar, as it is
+/// lying (a knife's handle was a square block, its corners out between the fingers), a twisted one.
+fn forms(
+    (parts, _): &(Vec<creeer_net::message::Part>, DVec3),
+) -> impl Iterator<Item = Option<Form>> {
+    (parts.iter()).map(|p| {
+        let round = (p.half.y - p.half.z).abs() < 1e-3 * p.half.x;
+        (round || p.twist > 0.0).then(|| crate::part_view::made_form(p))
+    })
 }
 
 /// How far beyond `grip` the handle there goes, toward the tool's working end (its x; m).

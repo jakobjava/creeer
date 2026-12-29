@@ -47,6 +47,7 @@ fn item_messages_read_back_as_written() {
             half: DVec3::new(0.3, 0.015, 0.015),
             colour: [200, 160, 100],
             mass: 0.19,
+            twist: 0.0,
         }],
         mass: 0.2,
         material: "granite".into(),

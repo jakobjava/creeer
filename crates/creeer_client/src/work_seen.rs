@@ -6,7 +6,12 @@ use super::*;
 impl At {
     /// Whether it is worked close to the eyes, its handle short: a blade that is pushed, a point.
     pub(super) fn close(&self) -> bool {
-        self.push.is_some() || self.point.is_some()
+        self.push.is_some() || self.point.is_some() || self.bore.is_some()
+    }
+
+    /// Whether the wheel turns it where it lies: a point and a bit are the same all round.
+    pub(super) fn turns_on_it(&self) -> bool {
+        self.point.is_none() && self.bore.is_none()
     }
 
     /// Where the blade is: on its kerf's floor, or held over the wood.
@@ -36,11 +41,15 @@ impl At {
         grip - (self.eyes() + self.gone_round(self.right()) * ASIDE)
     }
 
-    /// Where the eyes look: at the work; over a point past it on the left, straight the way the
+    /// Where the eyes look: at the work; a little before a bit, so that the hand on its way round is
+    /// seen as well; over a point past it on the left, straight the way the
     /// mouse goes, so that a line drawn away from the player runs up the picture.
     pub(super) fn looks_at(&self) -> DVec3 {
         if self.stands {
             return self.looks_down();
+        }
+        if self.bore.is_some() {
+            return self.watched - self.lie.into * bore::BEFORE_IT;
         }
         let past = self.point.as_ref().map_or(0.0, |_| point::EYES_POINT.z);
         self.watched - self.gone_round(self.right()) * past
@@ -62,6 +71,7 @@ impl At {
         let back = self.facing * (1.0 - rise) - up * rise;
         let from = match (&self.push, &self.point) {
             _ if self.blade.palm => palm::EYES_PALM,
+            _ if self.bore.is_some() => bore::eyes(rise),
             (Some(_), _) => EYES_PUSHED.lerp(EYES_UPRIGHT, rise),
             (_, Some(_)) => point::EYES_POINT.lerp(point::EYES_POINT_UPRIGHT, rise),
             _ => EYES,
@@ -72,6 +82,9 @@ impl At {
     /// The tool where the blade is: its frame's turn and its grip's place.
     pub(super) fn tool(&self) -> (DQuat, DVec3) {
         let e = &self.blade.edge;
+        if let Some(b) = &self.bore {
+            return self.cranked(b);
+        }
         if self.point.is_some() {
             let turn = point::point_turn(e.along, self.lie.into, self.facing);
             return (turn, self.touches() - turn * (e.at - self.blade.grip));

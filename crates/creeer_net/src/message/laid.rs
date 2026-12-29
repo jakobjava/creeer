@@ -35,6 +35,8 @@ pub struct Part {
     pub half: DVec3,
     pub colour: [u8; 3],
     pub mass: f64,
+    /// How often it is twisted over its length (turns): an auger's flat bar (ADR-0157).
+    pub twist: f64,
 }
 
 impl Encode for Part {
@@ -44,6 +46,7 @@ impl Encode for Part {
         w.put(&self.half);
         w.raw(&self.colour);
         w.f64(self.mass);
+        w.f64(self.twist);
     }
 }
 
@@ -57,6 +60,7 @@ impl Decode for Part {
             half,
             colour: [c[0], c[1], c[2]],
             mass: r.finite()?,
+            twist: r.finite()?,
         })
     }
 }

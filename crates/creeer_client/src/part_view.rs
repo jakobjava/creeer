@@ -16,6 +16,8 @@ pub enum Form {
     Block(DVec3),
     Lump(DVec3),
     Piece(DVec3),
+    /// A flat bar along x twisted so many turns (ADR-0157).
+    Twisted(DVec3, f64),
 }
 
 /// What a thing is made of, as drawn.
@@ -76,7 +78,7 @@ pub fn item(
             out.push(Thing {
                 centre: p + q * part.at,
                 turn: q * part.turn,
-                form: Form::Piece(part.half),
+                form: made_form(part),
                 made: Made::Colour(part.colour),
                 key: key.wrapping_mul(31).wrapping_add(k as u64),
                 age: (0.0, 0.0),
@@ -168,6 +170,15 @@ pub fn member(
         age: (0.0, 0.0),
         mass: 0.0,
     })
+}
+
+/// A made thing's piece as it is drawn.
+pub fn made_form(part: &creeer_net::message::Part) -> Form {
+    if part.twist > 0.0 {
+        Form::Twisted(part.half, part.twist)
+    } else {
+        Form::Piece(part.half)
+    }
 }
 
 /// Piece form by box: round wooden rods stay rods, other wood stays blocks, else lumps.

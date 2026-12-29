@@ -25,6 +25,9 @@ pub const BLANK_MIDDLE: (f64, f64) = (0.28, -0.08);
 /// (ADR-0149).
 pub const VICE_AT: f64 = 0.10;
 
+/// Where the brace lies (its handle's middle).
+const BRACE_AT: (f64, f64) = (0.38, 0.27);
+
 /// Where the things are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoardSite {
@@ -48,6 +51,19 @@ pub fn blank_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
     let mouth = bench.at(VICE_AT, TOP_HEIGHT, -0.5 * TOP_WIDTH);
     let vice = w.mount_vice(bench.bench, &vices[0], (mouth, -bench.north));
     site.vice = Some(vice.expect("a vice"));
+    // A brace behind it, for its middle (ADR-0157; beside it the paper laid on the blank lay on that
+    // too, and nothing was rubbed off).
+    let on = (
+        site.cog.at(BRACE_AT.0, TOP_HEIGHT, BRACE_AT.1),
+        site.cog.east,
+        site.cog.up(),
+    );
+    let flat = frame_quat(site.cog.east, -site.cog.north, site.cog.up());
+    let brace = tool_item(&mut w, "brace", on, (0.0, 0.0), flat);
+    site.tools.push(brace);
+    for _ in 0..90 {
+        w.step();
+    }
     (w, site)
 }
 
@@ -121,9 +137,9 @@ mod tests {
         // (A bench's planks broke at their nailed ends as the board was laid on them.)
         let bench = w.index(site.cog.bench).expect("the bench");
         assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
-        // (The pad it stands on, itself, the board and the four tools, a vice's jaw and its two
-        // screws: no piece of it.)
-        let most = if site.vice.is_some() { 10 } else { 7 };
+        // (The pad it stands on, itself, the board and the four tools, a vice's jaw, its two
+        // screws and a brace: no piece of it.)
+        let most = if site.vice.is_some() { 11 } else { 7 };
         assert!(w.ids().len() <= most, "the bench came apart: {:?}", w.ids());
         let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
         for _ in 0..180 {
