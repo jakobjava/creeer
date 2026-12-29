@@ -50,6 +50,9 @@ const MOST_STOOP: f64 = 0.87;
 /// 72°, the chest near the thighs): a stone on the ground before the feet.
 pub(super) const CROUCHED: f64 = 1.25;
 const LOOK_DOWN: f64 = 0.5;
+/// What is this far above the feet is leant to, the hips coming down no further than this (m).
+const STANDS: f64 = 0.7;
+pub(super) const EASED: f64 = 0.06;
 /// How near the hips come to the ankles squatting, beyond the legs' shortest (m).
 const SQUAT_SPARE: f64 = 0.03;
 /// The share of an arm's full reach it holds at easily (the elbow still bent, about 50°): held
@@ -82,7 +85,7 @@ impl State {
             None => (0.0, 0.0),
         };
         let to = self.stoop_to_steady(up, forward);
-        let (lean, drop) = (lean.max(to[0]), drop.max(to[1]));
+        let (lean, drop) = (lean.max(to[0]), drop.max(to[1]).max(self.working.sinks()));
         // Each followed critically damped, stepped exactly (as `hips.rs`).
         for (k, want) in [lean, drop, to[2], to[3]].into_iter().enumerate() {
             let (e, v) = (self.stoop[2 * k] - want, self.stoop[2 * k + 1]);
@@ -146,11 +149,14 @@ impl State {
         }
         let to = reach::stooped(standing, up, held) - standing;
         let full = leaning(to.dot(forward).max(0.0));
+        // (Sunk to what stands hip-high as to the ground, he knelt in the air.)
+        let stands = (held - feet).dot(up) > STANDS;
         let deepest = (deepest() - self.drop).max(0.0);
+        let sinks = |down: f64| if stands { down.min(EASED) } else { down };
         let down = (-to.dot(up) - lowered(full)).clamp(0.0, deepest);
         let short = |share: f64| {
             let (on, lowered) = ahead(share * full);
-            short_of(forward * on - up * (lowered + share * down))
+            short_of(forward * on - up * (lowered + sinks(share * down)))
         };
         let share = if short(1.0) > 0.0 {
             // Even full stoop cannot reach it (e.g. held far out ahead): pick the stoop share that
@@ -168,9 +174,9 @@ impl State {
                 let lean = |k: u32| full + (CROUCHED - full) * f64::from(k) / 12.0;
                 let over = |k: &u32| {
                     let (on, lowered) = ahead(lean(*k));
-                    short_of(forward * on - up * (lowered + down)) <= 0.0
+                    short_of(forward * on - up * (lowered + sinks(down))) <= 0.0
                 };
-                return (lean((0..12).find(over).unwrap_or(12)), down);
+                return (lean((0..12).find(over).unwrap_or(12)), sinks(down));
             }
             best.0
         } else {
@@ -185,7 +191,7 @@ impl State {
             }
             hi
         };
-        (share * full, share * down)
+        (share * full, sinks(share * down))
     }
 
     /// The arms of the drawn `bones` reaching where the hands hold, blended in and out (`dt`
@@ -238,7 +244,7 @@ impl State {
                 forward,
             }
             .arm(self.swivels[side], dt);
-            self.swivels[side] = Some(arm.swivel);
+            self.swivels[side] = Some(arm.at);
             strain = strain.max(arm.strain + arm.short / SHORT_IS);
             blend_arm(&mut bones, side, &arm.bones, w);
         }
@@ -262,9 +268,9 @@ impl State {
         (self.held_for, self.uneasy, self.grounded) = (0.0, 0.0, false);
     }
 
-    /// Chooses the hands' holds on `load` (`grasp_choose.rs`): as it is taken, for how it will
-    /// be carried; again only when the arms cannot hold it so ([`UNEASY`], [`FOR`]: the player
-    /// turned it, or holds it out), or when it comes to the ground with a hand under it.
+    /// Chooses the hands' holds on `load` (`grasp_choose.rs`): as it is taken, for how it will be
+    /// carried; again only when the arms cannot hold it so ([`UNEASY`], [`FOR`]: turned, or held
+    /// out), or when it comes to the ground, or goes into a vice, with a hand under it.
     fn choose_holds(
         &mut self,
         load: &Load,
@@ -288,7 +294,7 @@ impl State {
                 self.uneasy = f64::INFINITY;
             }
         }
-        if !taken && self.uneasy < FOR {
+        if !taken && self.uneasy < FOR && !self.goes_in(load) {
             return;
         }
         let shape = Shape::of(load);

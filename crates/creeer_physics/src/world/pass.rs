@@ -348,18 +348,14 @@ impl World {
         contact.turning = match raw.follows {
             Follows::A => body((member_of[a], a, na)),
             Follows::B => b.map_or(Turning::Frozen, |(b, nb)| body((member_of[b], b, nb))),
-            Follows::Edges(ea, eb) => Turning::Edges {
-                edges: (ea, eb),
-                from: (
+            Follows::Edges(ea, eb) => Turning::crossed(
+                (ea, eb),
+                (
                     orientation(a, na),
                     b.map_or(DQuat::IDENTITY, |(b, nb)| orientation(b, nb)),
                 ),
-                sign: if ea.cross(eb).dot(raw.normal) < 0.0 {
-                    -1.0
-                } else {
-                    1.0
-                },
-            },
+                raw.normal,
+            ),
             Follows::Neither | Follows::ShapeA | Follows::ShapeB => Turning::Frozen,
         };
         contact.radius_a = raw.radius_a;

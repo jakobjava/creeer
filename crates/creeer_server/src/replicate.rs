@@ -15,6 +15,7 @@ use creeer_net::message::Plastic;
 use creeer_net::quant::{BodyState, POSITION_SCALE, Quantised};
 use creeer_physics::structure::Structure;
 use creeer_physics::world::Body;
+use creeer_physics::world::hull::Hull;
 use creeer_physics::world::shape::Shape;
 use std::collections::{HashMap, HashSet};
 
@@ -76,8 +77,25 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
         [(0, shape)] if body.structure.element_count() == 0 => {
             Kind::Body(net_shape(shape), matter(body, joined, colour))
         }
+        // One stiff thing of several shapes (a hooked bar): the hull about them, which a client
+        // draws and aims by; it does not simulate it.
+        shapes if body.structure.node_count() == 1 && shapes.len() > 1 => {
+            Kind::Body(about(shapes), matter(body, true, colour))
+        }
         _ => Kind::Structure(frame(&body.structure, &offsets(&body.structure))),
     }
+}
+
+/// The hull about all of `shapes`, on one node.
+fn about(shapes: &[(usize, Shape)]) -> NetShape {
+    let corners = |shape: &Shape| match shape {
+        Shape::Hull(hull) => hull.vertices().to_vec(),
+        Shape::Box { half } => Hull::cuboid(*half).vertices().to_vec(),
+        Shape::Sphere { radius } => Hull::cuboid(DVec3::splat(*radius)).vertices().to_vec(),
+    };
+    let points: Vec<DVec3> = shapes.iter().flat_map(|(_, s)| corners(s)).collect();
+    let (hull, centre) = Hull::new(&points).expect("shapes make a hull");
+    NetShape::Hull(hull.about(-centre).vertices().to_vec())
 }
 
 /// A shape as clients are told it.
@@ -201,10 +219,12 @@ impl Shapes {
             };
             seen.insert(id);
             // (Asleep ones too: one may have changed since it was last told and then slept.)
-            if tick < told.at + SHAPE_EVERY {
+            let s = &body.structure;
+            // (At once where a piece came off: drawn on as it was, a bench followed its broken
+            // stub about for a tenth of a second.)
+            if tick < told.at + SHAPE_EVERY && s.node_count() == told.nodes.len() {
                 continue;
             }
-            let s = &body.structure;
             let now = offsets(s);
             let (members, broken, _) = members(s);
             let tolerance = SHAPE_TOLERANCE * POSITION_SCALE;

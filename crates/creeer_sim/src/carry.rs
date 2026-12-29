@@ -12,7 +12,7 @@
 //! only 2.4 in speed). Its energy A was 94–179 J, 128 J on average.
 
 use crate::character::{self, bones};
-use creeer_math::glam::{DQuat, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 mod directly;
 pub use directly::{SteeredOut, SteeredPlan, SupportHit, directly, steered_alpha, steered_torque};
@@ -34,6 +34,29 @@ const BODY: f64 = 80.0;
 /// Both arms' mass (kg): upper arm, forearm and hand, 4.94 % of a man's each (de Leva 1996).
 /// The hands' strength moves them too, so even a pebble is lifted no faster than an arm moves.
 pub const ARMS: f64 = 2.0 * 0.0494 * BODY;
+
+/// The force a hand draws a tool with, stroke after stroke, out and back taken together (N), and
+/// the fastest it goes (m/s). Sawing it pushes with 50 to 100 N, and the way back cuts nothing:
+/// a board of 12 cm takes some 15 s, as saws are timed at (ADR-0150; 100 N both ways went through
+/// it in three, "way too quick"). Far under [`STRENGTH`], which it has for one lift.
+pub const DRAWN_FORCE: f64 = 40.0;
+pub const HAND_SPEED: f64 = 3.0;
+/// The force a hand goes round a crank with (N; ADR-0157): 5 to 15 N·m is what a brace of 13 to
+/// 15 cm is turned with for long, 25 for a moment.
+pub const CRANKED_FORCE: f64 = 100.0;
+/// The force a hand pushes a blade over the work with, the body behind it (N; ADR-0130): what
+/// a standing man pushes with one arm at elbow height, of the order of 200 N (an estimate, from
+/// the push strengths ergonomics tables give; paring asks 20 to 50 N of it, end grain most).
+pub const PUSHED_FORCE: f64 = 200.0;
+/// What a hand pushes aside with, the body still (N): some 100 N at elbow height, in and out
+/// (Chaffin's and NASA's arm strengths of a standing man, 60 to 150 N); and what of the arm goes
+/// with it in a knock from the elbow (kg): the hand and a third of the forearm (a rod's inertia at
+/// its end), 0.61 and 1.62 % of a man (de Leva 1996).
+pub const ASIDE_FORCE: f64 = 100.0;
+pub const KNOCKS_WITH: f64 = (0.0061 + 0.0162 / 3.0) * BODY;
+/// What a hand laying a tool down presses or pulls with beyond its weight (N): lightly. (With all
+/// of an arm's strength on what lay in its way, a saw broke a bench's batten; ADR-0129.)
+pub const LAID_WITH: f64 = 40.0;
 
 /// The least two hands spread on what they hold (m: shoulder width on a short load, each
 /// holding at most half the strength; G2.10, ADR-0036): [`hands_span`] widens from here to
@@ -199,6 +222,20 @@ pub fn at_side(centre: DVec3, up: DVec3, facing: DVec3) -> DVec3 {
     // forward).
     let hand = bones::centres()[5] - DVec3::Y * character::heights().0;
     centre + x * hand.x + y * hand.y + z * hand.z
+}
+
+/// The frame of a body facing `facing` (horizontal) about `up`: z the way it faces, y up.
+pub fn facing_frame(facing: DVec3, up: DVec3) -> DQuat {
+    let z = facing
+        .reject_from(up)
+        .normalize_or(up.any_orthonormal_vector());
+    let x = up.cross(z).normalize();
+    DQuat::from_mat3(&DMat3::from_cols(x, up.normalize(), z)).normalize()
+}
+
+/// How a tool carried at the side is turned from the way the body faces: its haft, its x, ahead.
+pub fn tool_ahead() -> DQuat {
+    DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2)
 }
 
 /// How far before the body's axis the hands hold a load at least (m): a forearm.

@@ -4,7 +4,7 @@
 //! in sRGB exactly once.
 
 use super::*;
-use crate::solid_meshes::{ao_height, linear_srgb, trunk_height_mode};
+use crate::solid_meshes::{ao_height, linear_srgb, solid_to_meshes, trunk_height_mode};
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::{Grain, Material};
 use creeer_sim::solid::{SolidBase, SolidBody, StemRing};

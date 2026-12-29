@@ -2,11 +2,14 @@
 //! the server has not yet shown, clamped out of the prediction world itself.
 
 use super::super::Connection;
-use super::{p_avatar, stepped};
-use creeer_math::glam::DVec3;
+use super::{Follow, p_avatar, stepped};
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_net::interp::Pose;
 use std::collections::BTreeMap;
+
+/// What the player steers is drawn ahead of the server's by all their lead after so many ticks.
+const LEADS: f64 = 9.0;
 
 impl Connection {
     /// The player's own load in `poses` moved on by how far the hands' law takes it that the
@@ -43,8 +46,7 @@ impl Connection {
         // surface; where it was blocked by what the prediction world lacks (structures,
         // other players) the drawn load rides in until the server's pose arrives — the
         // one remaining display-only transient (docs/future-improvements.md).
-        pose.position += newest.offset - shown.offset;
-        pose.orientation = (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+        self.led(s, pose, (newest, shown));
         // The proxy itself never penetrates the prediction world: the step above adds the
         // law's travel to the server's pose, and where the law was blocked that travel
         // still carries the drawn load past the surface by the grip spring's lag (the
@@ -72,10 +74,40 @@ impl Connection {
         }
         if let Some(pose) = poses.get_mut(&load) {
             let (newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
-            pose.position += newest.offset - shown.offset;
-            pose.orientation =
-                (newest.turn * shown.turn.conjugate() * pose.orientation).normalize();
+            self.led(s, pose, (newest, shown));
         }
+    }
+
+    /// `pose` moved on from what the server has `shown` to the `newest` steered: over its first
+    /// moments, not all at once. (A board picked up leapt 17 cm from one frame to the next.)
+    fn led(&self, s: &super::Steered, pose: &mut Pose, (newest, shown): (Follow, Follow)) {
+        let part = ((self.drawn_at - s.begun) / LEADS).clamp(0.0, 1.0);
+        let part = part * part * (3.0 - 2.0 * part);
+        pose.position += (newest.offset - shown.offset) * part;
+        let turned = DQuat::IDENTITY.slerp(newest.turn * shown.turn.conjugate(), part);
+        pose.orientation = (turned * pose.orientation).normalize();
+    }
+
+    /// What is drawn from the newest snapshot on by the hands' law alone: the load, the one last
+    /// let go, and the avatar they are drawn from. (Run on at the speed it had, as all else is,
+    /// a tool laid down went up to 0.8 m off its way on a machine that stuttered; ADR-0139.)
+    pub(in crate::client) fn steered_known(&self) -> Vec<EntityId> {
+        // (Thrown, it flies on as all else does, once the letting go is shown.)
+        let applied = self.applied_at(self.drawn_at);
+        let let_go = (self.steered.let_go.as_deref())
+            .filter(|s| s.follows.back().is_some_and(|f| f64::from(f.0) > applied))
+            .and_then(|s| s.load);
+        let mut known: Vec<_> = self.steered.load.into_iter().chain(let_go).collect();
+        if !self.fallen && !known.is_empty() {
+            known.extend(self.welcome.as_ref().map(|w| w.avatar));
+        }
+        known
+    }
+
+    /// Whether what the hands hold is drawn as the player steers it (told by the server that it
+    /// does so: till then it is drawn where it hung).
+    pub fn steers(&self) -> bool {
+        !self.steered.follows.is_empty()
     }
 
     /// How far the player's own load is drawn from where the server has it (m, the world's

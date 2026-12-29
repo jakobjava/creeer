@@ -68,7 +68,7 @@ pub struct DraftPad {
     /// Set by clicking "Stake on Site" or "Clear Stake" inside the pad.
     pub request_stake: bool,
     pub request_clear_stake: bool,
-    /// Set by the Carve strip's Print link: the pattern to print in the world.
+    /// Set by "Take the sheet": the pattern drawn on what comes into the hands.
     pub request_print: Option<RadialPattern>,
 }
 impl Default for DraftPad {
@@ -356,9 +356,9 @@ impl DraftPad {
             });
         }
         let full = ctx.content_rect();
-        // Gently dim the 3D world behind the sheet of paper.
+        // Gently dim the 3D world behind the sheet of paper, and not the paper itself.
         let bg = ctx.layer_painter(egui::LayerId::new(
-            egui::Order::Middle,
+            egui::Order::Background,
             egui::Id::new("paper_dim"),
         ));
         bg.rect_filled(full, 0.0, egui::Color32::from_black_alpha(115));

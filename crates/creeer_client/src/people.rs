@@ -5,7 +5,8 @@
 
 use crate::animate::feet::Ground;
 use crate::animate::hands::{Hands, Hold};
-use crate::animate::{Animator, Body};
+use crate::animate::{Animator, Body, Work};
+use crate::people_held::{carried, in_hand};
 use creeer_art::Palette;
 use creeer_art::model::{Entry, Model};
 use creeer_art::wearable::{Wearable, visible};
@@ -24,10 +25,8 @@ const EYE_AHEAD: f64 = 0.11;
 const LOOK_DOWN_AHEAD: f64 = 0.16;
 const LOOK_DOWN_LIFT: f64 = 0.04;
 
-/// Parts kept on the player's own first-person body (head/face/hair/neck/headgear omitted).
-fn shown_first_person(part: &creeer_art::model_skin::Part) -> bool {
-    !matches!(part.region.as_str(), "head" | "face" | "hair" | "neck")
-}
+/// The own eyes held still, this far off the drawn head's (m) the trunk is before them.
+const LEANT_BY: f64 = 0.1;
 
 /// The grey the player's colour is laid on at half strength (`art-style.md` §3.3, FFF-218;
 /// `art/engineer/outfit.py`).
@@ -58,11 +57,12 @@ pub struct DrawnPerson {
 }
 
 /// Where a bone of the model is drawn from: a segment of the ragdoll, or a finger bone
-/// (`bones::finger_bones`' order).
+/// (`bones::finger_bones`' order), or a shoulder (`people_skin.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Segment(usize),
     Finger(usize),
+    Shoulder(usize),
 }
 
 /// The engineer, registered with a renderer, and his outfits.
@@ -75,8 +75,9 @@ pub struct People {
     bone_of: Vec<Source>,
     /// The fingers at rest, if the model has them.
     hands: Option<Hands>,
-    /// Each outfit's full (third-person) and headless (first-person) meshes.
-    outfits: HashMap<Vec<String>, (OutfitId, OutfitId)>,
+    /// Each outfit's meshes: whole, headless (first person), the arms alone, and
+    /// headless without the trunk.
+    outfits: HashMap<Vec<String>, [OutfitId; 4]>,
     /// Their animation (G1.3g).
     pub(crate) animator: Animator,
     /// The local player's own avatar key (faces `looking` while holding/wielding in third person).
@@ -84,13 +85,25 @@ pub struct People {
     /// The person seen from within (first person, G2.11): drawn without head, neck or headgear,
     /// so the eyes see their own arms, hands and what they hold cleanly.
     pub first_person: Option<u32>,
+    /// What their own hands work at (`work_view.rs`).
+    pub working: Option<Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
-    /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_camera::Eyes`).
+    /// Where their eyes stay, however the body leans under them (ADR-0144).
+    pub stays: Option<DVec3>,
+    /// What of the thing in their hands goes down into a vice (`Load::sunk`).
+    pub sunk: Option<(DVec3, f64)>,
+    /// That person's eyes as last drawn (the camera follows there, G2.11: `planet_eyes::Eyes`).
     eye: Option<DVec3>,
     /// The own body's bones and how its hands hold, as last drawn (`people_measure.rs`).
     own_drawn: Option<(Vec<Frame64>, [Hold; 2])>,
 }
+
+#[path = "people_shown.rs"]
+mod shown;
+
+#[path = "people_skin.rs"]
+mod skin;
 
 #[path = "people_measure.rs"]
 pub(crate) mod measure;
@@ -116,9 +129,9 @@ impl People {
             .find(|e| e.name == "engineer")
             .ok_or("the packs have no engineer")?;
         let bytes = data.binary(&entry.file).map_err(|e| e.to_string())?;
-        let model = Model::read(bytes, &palette)?;
+        let mut model = Model::read(bytes, &palette)?;
         let fingers = finger_bones();
-        let bone_of = (model.bones.iter())
+        let mut bone_of = (model.bones.iter())
             .map(|b| {
                 (SEGMENT_NAMES
                     .iter()
@@ -135,6 +148,8 @@ impl People {
             .filter(|v| v.iter().filter(|s| matches!(s, Source::Segment(_))).count() == 15)
             .ok_or("the engineer's bones are not the ragdoll's segments and the fingers")?;
         let hands = Hands::new(&model.bones);
+        skin::wind_along_the_arms(&mut model)?;
+        bone_of.extend([Source::Shoulder(0), Source::Shoulder(1)]);
         let mut animator = Animator::default();
         if let Some(h) = &hands {
             animator.set_hands(h.clone());
@@ -152,7 +167,10 @@ impl People {
             animator,
             own: None,
             first_person: None,
+            stays: None,
+            sunk: None,
             looking: None,
+            working: None,
             eye: None,
             own_drawn: None,
         };
@@ -169,17 +187,22 @@ impl People {
         if !self.outfits.contains_key(&names) {
             let parts = visible(&self.model, &self.wearables, worn);
             let full = renderer.add_outfit(self.id, &parts);
-            let headless: Vec<_> = (parts.into_iter())
-                .filter(|p| shown_first_person(p))
-                .collect();
-            let first_person = renderer.add_outfit(self.id, &headless);
-            self.outfits.insert(names, (full, first_person));
+            let [headless, hands, leant] = shown::FROM_WITHIN.map(|shown| {
+                let kept: Vec<_> = parts.iter().copied().filter(|p| shown(p)).collect();
+                renderer.add_outfit(self.id, &kept)
+            });
+            self.outfits.insert(names, [full, headless, hands, leant]);
         }
     }
 
     /// The eyes of the person seen from within ([`Self::first_person`]) as last drawn, standing.
     pub fn eye(&self) -> Option<DVec3> {
         self.eye
+    }
+
+    /// Whether the trunk leans in under eyes that stay: they would look into its collar.
+    fn leant(&self) -> bool {
+        (self.stays.zip(self.eye)).is_some_and(|(a, b)| a.distance(b) > LEANT_BY)
     }
 
     /// Person `key`'s feet as last drawn (their footsteps' sound: `sounds.rs`).
@@ -210,12 +233,22 @@ impl People {
             self.animator
                 .swing(p.key, swing, p.swing_pitch.unwrap_or(0.0));
             self.animator.aims(p.key, p.swing_aim);
-            self.animator.holding(p.key, p.holding.as_ref());
+            let mut held = p.holding.clone();
+            if let Some(load) = held.as_mut().filter(|_| self.own == Some(p.key)) {
+                load.sunk = self.sunk;
+            }
+            self.animator.holding(p.key, held.as_ref());
             self.animator.steadying(p.key, p.steadying.as_ref());
             let seen_from = self.first_person == Some(p.key);
             // One's own body faces where the eyes look (head/trunk lead, pelvis follows).
             let face_aim = seen_from || self.own == Some(p.key);
             (self.animator).looking(p.key, self.looking.filter(|_| face_aim));
+            // (Seen from outside, the body stands as it does: only the eyes lean in.)
+            let mut work = self.working.filter(|_| face_aim);
+            work.iter_mut()
+                .filter(|_| !seen_from)
+                .for_each(|w| w.leans = None);
+            self.animator.works(p.key, work);
             let bones = self.animator.bones(p.key, &p.body, dt, ground);
             // Seen from within: omit head/neck/headgear, shift eyes forward looking down.
             let headless = seen_from && matches!(p.body, Body::Standing(..));
@@ -240,23 +273,36 @@ impl People {
             let made = p
                 .made
                 .as_ref()
-                .map(|(parts, grip)| (parts, *grip, haft(parts, *grip)));
+                .map(|(parts, grip)| (parts, *grip, carried(parts, *grip)));
             // The fingers closed on a tool's handle, else as the arms reach what they hold.
             let [held, left] = self.animator.holds(p.key);
             let right = match &made {
-                Some((.., radius)) => Hold::Grip(*radius),
+                Some((.., hold)) => self.animator.grips(p.key, *hold),
                 _ => held,
             };
-            if let (Some((parts, grip, radius)), Some(hands)) = (made, &self.hands) {
-                let frame = bones[5] * hands.grip(0, radius);
+            if let (Some((parts, grip, hold)), Some(hands)) = (made, &self.hands) {
+                let mut frame = bones[5] * hands.shapes()[0].rest(hold);
+                if let Some(work) = work {
+                    let (s, on) = (
+                        self.animator.at_work(p.key),
+                        self.animator.turned(p.key, &work),
+                    );
+                    let turn = frame.rotation.slerp(on.rotation, s);
+                    frame = Frame64::new(frame.position.lerp(on.position, s), turn);
+                }
                 in_hands.extend(in_hand(parts, grip, frame));
             }
             if face_aim {
                 self.own_drawn = Some((bones.clone(), [right, left]));
             }
+            let seen = match work.filter(Work::close) {
+                Some(_) if headless => 2,
+                _ if headless && self.leant() => 3,
+                _ => usize::from(headless),
+            };
             scene
                 .characters
-                .push(self.draw_character(&p.look, &bones, [right, left], headless));
+                .push(self.draw_character(&p.look, &bones, [right, left], seen));
         }
         in_hands
     }
@@ -271,7 +317,7 @@ impl People {
     /// Someone looking `look` with `bones` (the ragdoll's order), the hands held `hold` (right,
     /// left), as the renderer draws them.
     pub fn holding(&self, look: &Look, bones: &[Frame64], hold: [Hold; 2]) -> Character {
-        self.draw_character(look, bones, hold, false)
+        self.draw_character(look, bones, hold, 0)
     }
 
     fn draw_character(
@@ -279,23 +325,22 @@ impl People {
         look: &Look,
         bones: &[Frame64],
         hold: [Hold; 2],
-        headless: bool,
+        seen: usize,
     ) -> Character {
         let start: Vec<String> = STARTING_OUTFIT.iter().map(|&w| w.to_owned()).collect();
-        let (full, first_person) = (self.outfits.get(&look.outfit))
+        let outfit = (self.outfits.get(&look.outfit))
             .or_else(|| self.outfits.get(&start))
-            .copied()
-            .expect("the starting outfit is registered");
-        let outfit = if headless { first_person } else { full };
+            .expect("the starting outfit is registered")[seen];
         let fingers = (self.hands.as_ref()).map_or_else(Vec::new, |h| h.pose(bones, hold));
         Character {
             outfit,
             bones: (self.bone_of.iter())
                 .map(|source| match *source {
-                    Source::Segment(s) => bones.get(s),
-                    Source::Finger(f) => fingers.get(f),
+                    Source::Segment(s) => bones.get(s).copied(),
+                    Source::Finger(f) => fingers.get(f).copied(),
+                    Source::Shoulder(s) => Some(crate::animate::Upper::of(s).unturned(bones)),
                 })
-                .map(|b| b.copied().unwrap_or(Frame64::IDENTITY))
+                .map(|b| b.unwrap_or(Frame64::IDENTITY))
                 .collect(),
             colours: self.colours(look),
             material: Material::dielectric([1.0; 3], 0.8),
@@ -320,81 +365,5 @@ impl People {
             narrow(pick(&self.palette.skin, look.skin)),
             narrow(pick(&self.palette.hair, look.hair)),
         ]
-    }
-}
-
-/// A made tool's grip handle radius (m): the thinnest half extent of the part whose
-/// oriented bounding box is closest to `grip` (clamped to what a hand closes on,
-/// 10–30 mm), 16 mm if it has no parts.
-fn haft(parts: &[creeer_net::message::Part], grip: DVec3) -> f64 {
-    let dist_to = |p: &creeer_net::message::Part| {
-        let local = p.turn.conjugate() * (grip - p.at);
-        (local - local.clamp(-p.half, p.half)).length()
-    };
-    (parts.iter())
-        .min_by(|a, b| dist_to(a).total_cmp(&dist_to(b)))
-        .map_or(0.016, |p| p.half.min_element().clamp(0.010, 0.030))
-}
-
-/// A made tool's pieces (about its centre, `grip` where the hand holds it) placed in a hand's
-/// grip `frame` (`Hands::grip`: +y along the handle, +z towards the working end): its haft (its
-/// x) along the handle, its head (its +y) the working end.
-fn in_hand(
-    parts: &[creeer_net::message::Part],
-    grip: DVec3,
-    frame: Frame64,
-) -> Vec<(DVec3, DQuat, DVec3, [u8; 3])> {
-    let r = DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(
-        DVec3::Y,
-        DVec3::Z,
-        DVec3::X,
-    ));
-    (parts.iter())
-        .map(|p| {
-            let at = frame.transform_point(r * (p.at - grip));
-            (at, frame.rotation * r * p.turn, p.half, p.colour)
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use creeer_art::model_skin::Part;
-
-    fn part(piece: &str, region: &str) -> Part {
-        Part {
-            piece: piece.into(),
-            region: region.into(),
-            level: 0,
-            first: 0,
-            count: 3,
-        }
-    }
-
-    #[test]
-    fn first_person_hides_head_neck_and_headgear_but_keeps_body() {
-        for (piece, region) in [
-            ("body", "head"),
-            ("body", "face"),
-            ("body", "hair"),
-            ("body", "neck"),
-            ("goggles", "head"),
-            ("jacket", "neck"),
-        ] {
-            assert!(
-                !shown_first_person(&part(piece, region)),
-                "{piece}:{region}"
-            );
-        }
-        for (piece, region) in [
-            ("jacket", "torso"),
-            ("jacket", "forearm.R"),
-            ("gloves", "hand.R"),
-            ("boots", "foot.L"),
-            ("base_layer", "torso"),
-        ] {
-            assert!(shown_first_person(&part(piece, region)), "{piece}:{region}");
-        }
     }
 }

@@ -19,7 +19,7 @@ use super::{dense3, kernels};
 use creeer_math::glam::{DMat3, DVec3};
 
 /// Cuts covering fewer blocks than this are processed on one thread (task overhead).
-const GRAIN: usize = 192;
+pub(super) const GRAIN: usize = 192;
 
 /// Inputs shared by all factorisation tasks.
 pub(super) struct FactorInput<'a> {

@@ -22,6 +22,7 @@ mod dense3;
 #[cfg(test)]
 mod kernel_tests;
 mod kernels;
+mod many;
 mod numeric;
 mod ordering;
 mod symbolic;

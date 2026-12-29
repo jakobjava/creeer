@@ -132,4 +132,6 @@ fn state_hash_is_identical_on_every_platform() {
 // last ended (rounding only: every node within 1e-15 m), after 0xcba9_cb79_18fa_1347.
 // And for a member's end-moment pairs split from where its last split left them (F7.6;
 // rounding only: every node within 1.4e-15 m, `split_tests.rs`), after 0x2e18_685c_2719_049e.
-const GOLDEN_STRUCTURE_HASH: u64 = 0x5c89_54c2_3b9a_8b6b;
+// And for a member's limits taken from what it carries where the step began, not from x̂
+// (ADR-0136): with x̂ the previous value (0x5c89_54c2_3b9a_8b6b) came back exactly.
+const GOLDEN_STRUCTURE_HASH: u64 = 0x8af6_9f86_262a_4017;

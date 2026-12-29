@@ -61,6 +61,17 @@ pub enum ContactProfile {
     Auger { radius: f64, pitch: f64 },
 }
 
+impl ContactProfile {
+    /// How wide a file it is (m): teeth over a width more than they are apart rub the wood away under
+    /// all of it, and no kerf of their own guides them (ADR-0151); a saw's are none.
+    pub fn files(&self) -> Option<f64> {
+        match self {
+            Self::Toothed { kerf, pitch, .. } if kerf > pitch => Some(*kerf),
+            _ => None,
+        }
+    }
+}
+
 /// Whether a head engages a dragged/pushed stroke (ADR-00XX round 1):
 /// a marker point (lays marks), a toothed blade or a continuous wedge
 /// — the profiles a streamed aim can work with — and a rotary auger

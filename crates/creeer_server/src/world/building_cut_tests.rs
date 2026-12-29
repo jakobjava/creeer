@@ -35,7 +35,8 @@ pub(super) fn board() -> (ServerWorld, EntityId, EntityId) {
         true,
     );
     w.make_built(id).expect("a member");
-    wait(&mut w, ada, 30);
+    // Until it lies still (dropped on a bank it rocks for a second, by a degree: ADR-0131).
+    wait(&mut w, ada, 90);
     (w, ada, id)
 }
 
@@ -145,9 +146,8 @@ fn an_axe_cuts_a_built_board_through_by_geometry() {
     // blows (chopped 2.77e-5 m³/blow against notch_volume(25 mm, 50 mm)
     // = 4.91e-5 m³), wherever the volume went. Geometry severs when the
     // wedge reaches through the 50 mm depth across the 150 mm width:
-    // measured 5 blows (removed 6.4/19/32/44/56e-6 m³, the wedge prism
-    // 1/2*span*depth^2*tan(half-angle) per blow as it deepens). The
-    // numbers differ because the ligament argument differs, not a tuning.
+    // measured 5 blows (removed 6.4/19/32/44/56e-6 m³, the wedge prism 1/2*span*depth^2*tan(half-angle)
+    // per blow as it deepens). The numbers differ because the ligament argument differs, not a tuning.
     let (mut w, ada, id) = board();
     let virgin_vol = total_volume(&w, id);
     let mut depth = 0.0;

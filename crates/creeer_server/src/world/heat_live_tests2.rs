@@ -43,6 +43,7 @@ pub(super) fn steer_theta(w: &mut ServerWorld, f: &Forge, theta: f64) {
                 turn,
                 steady: false,
             }),
+            facing: DVec3::ZERO,
             ..AvatarInput::default()
         },
     );
@@ -101,6 +102,7 @@ pub(super) fn pump_for_theta(
                     turn: turn_now,
                     steady: true,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

@@ -84,11 +84,10 @@ impl ImplicitSolver {
         };
         self.predict(s, scheme);
         self.work.refer_dashpots(s);
-        // Where Newton starts (the minimum it finds does not depend on it): a Taylor step
-        // x + h·v + h²/2·a with the last acceleration, off by O(h³) for smooth motion. For
-        // a truck crossing a bridge this saves 8 % of the iterations against x + h·v.
-        // (Newmark's x* itself, x + h·v + h²/4·a, is a poor start: it is the minimum only
-        // when the new acceleration is zero.)
+        // Where Newton starts (the minimum does not depend on it): a Taylor step x + h·v + h²/2·a
+        // with the last acceleration, off by O(h³) for smooth motion: 8 % fewer iterations than
+        // x + h·v for a truck on a bridge. (Newmark's own x* is a poor start: it is the minimum
+        // only when the new acceleration is zero.)
         if scheme == Scheme::Newmark {
             let (h, this) = (self.h, &*self);
             let (free_t, free_r) = (&s.free_translation, &s.free_rotation);
@@ -340,22 +339,23 @@ impl ImplicitSolver {
             s,
             Some((&self.acceleration, &self.angular_acceleration, self.h)),
         );
-        let beta = w.beta;
-        w.flow_step = (w.h, beta);
-        let (x_hat, rotations, tau) = (&w.x_hat, &w.rotations, w.tau);
+        w.flow_step = (w.h, w.beta);
+        let (x_hat, rotations, tau, beta) = (&w.x_hat, &w.rotations, w.tau, w.beta);
+        let (x, turn) = (&s.position, |i: usize| DMat3::from_quat(s.orientation[i]));
         s.elements
             .par_iter()
-            .zip(&mut w.s_hat)
+            .zip(w.s_hat.par_iter_mut().zip(&mut w.s_start))
             .zip(w.limits.par_iter_mut().zip(&mut w.built))
             .with_min_len(128)
-            .for_each(|((e, s_hat), (limits, built))| {
+            .for_each(|((e, (s_hat, start)), (limits, built))| {
                 *s_hat = e.measures(x_hat[e.a], rotations[e.a], x_hat[e.b], rotations[e.b]);
-                // The elastic part at x̂: x̂ continues the plastic flow too.
+                // (The elastic part: x̂ continues the plastic flow too.)
                 for (s, rate) in s_hat.iter_mut().zip(&e.flow_rate) {
                     *s -= tau * rate;
                 }
-                // The step's plastic limits, from the axial force at its start (`StepFlows`).
-                *limits = e.limits(s_hat, e.material.damping / beta);
+                // The step's plastic limits, from what it carried at its start (`StepFlows`).
+                *start = e.measures(x[e.a], turn(e.a), x[e.b], turn(e.b));
+                *limits = e.limits(start, e.material.damping / beta);
                 *built = false;
             });
     }

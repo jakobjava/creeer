@@ -363,7 +363,7 @@ pub(super) fn plan(
                 point: hit.point,
                 normal: cleave_normal,
                 kerf: 0.0012,
-                extent: Some(extent),
+                extent: Some(run_on(solid, extent)),
                 // Cleaving opens the wood along the grain: a split face (long grain).
                 surface: FaceSurface::Split,
             });

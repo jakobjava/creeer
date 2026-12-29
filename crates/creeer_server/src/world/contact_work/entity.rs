@@ -207,7 +207,7 @@ impl ServerWorld {
         // A turning disc takes the band of fibrous matter its work has paid for; what breaks
         // by flakes is sized by the contact, as any toothed blow on it is.
         let sized = match ray {
-            WorkRay::Disc { bite, .. } if solid.grain.is_some() => {
+            WorkRay::Disc { bite, .. } | WorkRay::Drawn(bite) if solid.grain.is_some() => {
                 let bite = KerfBite {
                     start: frame.local_point(bite.start),
                     into: frame.local_dir(bite.into),
@@ -218,7 +218,7 @@ impl ServerWorld {
             }
             _ => apply_contact_hot(&mut solid, &law, hot.as_ref(), hit, &contact),
         };
-        let outcome = match sized {
+        let mut outcome = match sized {
             Ok(o) => o,
             Err(why) => {
                 if let Some(by) = by {
@@ -229,6 +229,9 @@ impl ServerWorld {
         };
         if !outcome.changed {
             return Some(ZERO_DONE);
+        }
+        if built {
+            outcome.removed_m3 += solid.settle_member();
         }
         // Archard wear on the working head (sized in `apply_contact_hot`).
         if let Some(entity) = locked.entity {
@@ -305,7 +308,7 @@ impl ServerWorld {
                     },
                     _,
                 ) => "a split runs along the grain".into(),
-                (SolidCut::Plane { .. }, _) => "the kerf deepens".into(),
+                (SolidCut::Plane { .. } | SolidCut::Kerf { .. }, _) => "the kerf deepens".into(),
                 (SolidCut::Bore { .. }, _) => "a hole runs into it".into(),
                 (_, _) => "the pieces lie apart".into(),
             });

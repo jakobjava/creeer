@@ -109,6 +109,7 @@ mod surroundings_tests;
 pub mod tools;
 pub mod trees;
 pub mod universe;
+pub mod vices;
 #[cfg(test)]
 mod wall_damage_tests;
 #[cfg(test)]

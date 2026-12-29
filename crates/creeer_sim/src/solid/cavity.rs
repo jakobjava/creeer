@@ -76,7 +76,7 @@ impl SolidBody {
         if cells.len() > MAX_VISUAL_CELLS {
             super::shapes::coalesce_cells(&mut cells);
         }
-        super::ops::settle_slivers(&mut cells);
+        super::settle::settle_slivers(&mut cells, rc);
         let after: f64 = cells.iter().map(|c| c.volume).sum();
         host.shape = Shape::Cells(cells.into());
         host.severed.clear();

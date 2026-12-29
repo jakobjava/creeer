@@ -96,6 +96,20 @@ impl Player {
         let c = &self.view.session.connection;
         stress.draw(&mut scene, &self.meshes, c, &seen);
         crate::crossings::draw_crossings(&mut lines, &camera, c);
+        crate::mech_view::draw(
+            &mut scene,
+            &mut lines,
+            &self.meshes,
+            &mut self.view.mech.meshes,
+            &mut self.renderer.meshes,
+            c,
+        );
+        crate::solid_view::SolidView::draw_planet(
+            &mut self.view,
+            &mut self.renderer.meshes,
+            &mut scene,
+            1.0 / 60.0,
+        );
         // Everyone, the player too: in first person seen from within (`People::first_person`).
         let drawn = snapshot.people.clone();
         let own_key = (self.view.session.connection.welcome.as_ref()).map(|w| w.avatar.0);
@@ -115,10 +129,10 @@ impl Player {
         self.people.draw(&drawn, settle, &ground, &mut scratch);
         (self.people).draw_with(&drawn, 0.0, &ground, &mut scene, &self.meshes);
         // In first person the eyes where the drawn head's are, as the game puts them (G2.11 A4,
-        // `planet_camera::Eyes`; a frame is long after the last: followed all the way).
+        // `planet_eyes::Eyes`; a frame is long after the last: followed all the way).
         let mut camera = camera;
         if !own {
-            let mut eyes = crate::planet_camera::Eyes::default();
+            let mut eyes = crate::planet_eyes::Eyes::default();
             camera.position = eyes.follow(camera.position, self.people.eye(), 10.0);
         }
         // The game's screen over it, as the player sees it (the site), first person only.
@@ -225,6 +239,17 @@ impl Player {
     pub(crate) fn note(&mut self, text: &str) {
         println!("  {text}");
         let _ = writeln!(self.log, "  {text}");
+    }
+
+    /// Drops the kit's `name` at `at`.
+    pub(crate) fn kit(&mut self, name: &str, at: DVec3) -> Result<(), String> {
+        let data = creeer_data::Data::base();
+        let kit = creeer_sim::items::kit::kit(&data)?;
+        let k = (kit.iter().position(|k| k.name == name)).ok_or(format!("no {name}"))?;
+        let item = u8::try_from(k).map_err(|e| e.to_string())?;
+        self.view
+            .send(creeer_net::message::Command::Kit { item, at });
+        Ok(())
     }
 
     /// The kit's part `name` put down with the palette's button (C open): where it was asked for.

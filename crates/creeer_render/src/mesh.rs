@@ -17,7 +17,7 @@ pub struct MeshData {
 }
 
 impl MeshData {
-    fn push_vertex(&mut self, position: Vec3, normal: Vec3) -> u32 {
+    pub(crate) fn push_vertex(&mut self, position: Vec3, normal: Vec3) -> u32 {
         let index = u32::try_from(self.vertices.len()).expect("mesh too large");
         self.vertices
             .push(MeshVertex::plain(position.to_array(), normal.to_array()));

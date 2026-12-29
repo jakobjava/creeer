@@ -19,6 +19,9 @@ fn checked_head(material: &str) -> Option<String> {
     ok.then(|| material.to_owned())
 }
 
+/// The thinnest shaft there is (its radius, m): what goes into the smallest bit's hole.
+pub(super) const THINNEST: f64 = 0.005;
+
 /// `value` if finite and within `[lo, hi]`, else `None`.
 fn in_range(value: f64, lo: f64, hi: f64) -> Option<f64> {
     (value.is_finite() && (lo..=hi).contains(&value)).then_some(value)
@@ -39,7 +42,7 @@ pub(super) fn finite_or_clamp(value: f64, lo: f64, hi: f64, fallback: f64) -> f6
 pub(super) fn validated_kind(kind: MechKind) -> Option<MechKind> {
     Some(match kind {
         MechKind::Axle { radius, length } => MechKind::Axle {
-            radius: in_range(radius, 0.005, 0.5)?,
+            radius: in_range(radius, THINNEST, 0.5)?,
             length: in_range(length, 0.05, 4.0)?,
         },
         MechKind::Gear { radius, teeth } => MechKind::Gear {

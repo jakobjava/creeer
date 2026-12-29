@@ -95,6 +95,40 @@ impl Contacts {
     }
 }
 
+impl Contacts {
+    /// A face's stiffness between its corners where it presses at `depths` (its points at
+    /// `measured` over curved ground), with its dashpot's exact form (on a plane: Σ c·w·wᵀ
+    /// over the points pressed at the step's start, which damp for the whole step, lifted or
+    /// not: left out of a lifted face's matrix, Newton missed most of a rock's stiffness against
+    /// the ramp, F6); `None` for neither.
+    pub(super) fn face_pair(
+        &self,
+        p: usize,
+        depths: [f64; 4],
+        measured: &[f64],
+    ) -> Option<[[f64; 4]; 4]> {
+        let pressed = depths.iter().chain(measured).any(|d| *d > 0.0);
+        let form = self
+            .face_dashpots
+            .get(p)
+            .map(super::dashpot::FaceDashpot::form)
+            .filter(|f| f.iter().flatten().any(|x| *x != 0.0));
+        let mut pair = match (pressed, form) {
+            (true, _) => {
+                self.patches[p].tangent(depths, measured, self.sigma_at(p, depths, measured))
+            }
+            (false, Some(_)) => [[0.0; 4]; 4],
+            (false, None) => return None,
+        };
+        for (row, add) in pair.iter_mut().zip(form.unwrap_or_default()) {
+            row.iter_mut()
+                .zip(add)
+                .for_each(|(a, b)| *a += b / self.beta);
+        }
+        Some(pair)
+    }
+}
+
 /// A patch's last result: its corner depths and measured ones, energy, corner forces and
 /// the forces at its measured points.
 #[derive(Debug)]

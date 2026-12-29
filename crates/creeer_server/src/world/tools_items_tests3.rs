@@ -158,6 +158,7 @@ pub(super) fn steer_held_turn(w: &mut ServerWorld, ada: EntityId, turn: DQuat, t
                     turn,
                     steady: false,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

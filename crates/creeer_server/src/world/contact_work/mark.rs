@@ -73,14 +73,6 @@ impl ServerWorld {
     }
 }
 
-/// The thickest sheet (m) a prick press passes through to the matter
-/// under it: paper and bast sheet (1–1.5 mm) yes, a board no — geometry,
-/// never a material or item identity (LAWS 7).
-const SHEET_MAX_THICKNESS_M: f64 = 0.003;
-/// The narrowest broad face (m) that still reads as a sheet rather than
-/// a rod or wire: a hand's-breadth panel (20 mm) at least — a 2 mm rod
-/// casts no prick through, however thin.
-const SHEET_MIN_BREADTH_M: f64 = 0.02;
 /// How far past a sheet's face a prick press reaches for the matter
 /// under it (m): the sheet's own thickness plus a laid gap. An awl's
 /// exposed point is centimetres long in life; 12 mm past the face is
@@ -120,10 +112,10 @@ impl ServerWorld {
         way: DVec3,
     ) -> Option<f64> {
         if style == MARK_PRICK {
-            if !is_sheet(&solid) && self.pair_press(by, piece_id, &solid, hit, pose) {
+            if !solid.is_sheet() && self.pair_press(by, piece_id, &solid, hit, pose) {
                 return Some(0.0);
             }
-            if is_sheet(&solid) {
+            if solid.is_sheet() {
                 return self.prick_through(by, piece_id, hit, pose, way);
             }
         }
@@ -326,18 +318,4 @@ impl ServerWorld {
             None => Some(0.0),
         }
     }
-}
-
-/// Whether `solid` is a sheet a prick passes through: planar geometry —
-/// thinnest extent at most [`SHEET_MAX_THICKNESS_M`] with a broad face
-/// (middle extent at least [`SHEET_MIN_BREADTH_M`]), so a thin rod or
-/// wire is no sheet however thin. Pure geometry (LAWS 7).
-fn is_sheet(solid: &SolidBody) -> bool {
-    let Some((lo, hi)) = solid.bounds() else {
-        return false;
-    };
-    let e = hi - lo;
-    let mut ext = [e.x, e.y, e.z];
-    ext.sort_by(|a, b| a.total_cmp(b));
-    ext[0] <= SHEET_MAX_THICKNESS_M && ext[1] >= SHEET_MIN_BREADTH_M
 }

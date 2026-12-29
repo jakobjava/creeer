@@ -241,3 +241,28 @@ fn parallel_and_sequential_results_are_bit_identical() {
     };
     assert_eq!(bits(&results[0]), bits(&results[1]));
 }
+
+/// Units solved many at a time (more than fit side by side, on one thread and on several) have the
+/// bits of each solved alone.
+#[test]
+fn units_solved_together_are_the_same_as_alone() {
+    let mut rng = Rng(11);
+    for (nx, ny) in [(5, 4), (20, 15)] {
+        let (positions, edges) = grid(nx, ny);
+        let (diag, off) = random_spd(&mut rng, positions.len(), &edges);
+        let mut chol = Cholesky::new(SymbolicCholesky::new(&positions, &edges));
+        chol.factor(&diag, &off).expect("matrix is SPD");
+        let nodes = [3, 0, 11, 7, 19, 8];
+        let together = chol.solve_units(&nodes);
+        assert_eq!(together.len(), nodes.len());
+        for (node, columns) in nodes.into_iter().zip(&together) {
+            for (k, column) in columns.iter().enumerate() {
+                let mut alone = vec![DVec3::ZERO; positions.len()];
+                alone[node][k] = 1.0;
+                chol.solve(&mut alone);
+                let bits = |v: &DVec3| v.to_array().map(f64::to_bits);
+                assert!(alone.iter().map(bits).eq(column.iter().map(bits)));
+            }
+        }
+    }
+}

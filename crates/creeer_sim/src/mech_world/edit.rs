@@ -31,7 +31,7 @@ impl MechWorld {
             MechPart {
                 id,
                 kind: MechKind::Axle {
-                    radius: finite_or_clamp(radius, 0.02, 0.25, 0.04),
+                    radius: finite_or_clamp(radius, super::validate::THINNEST, 0.25, 0.04),
                     length: finite_or_clamp(length, 0.2, 4.0, 0.8),
                 },
                 host,

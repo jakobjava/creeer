@@ -96,7 +96,7 @@ impl DraftPad {
                 if ink_link(ui, "Blank", GRAPHITE) {
                     self.with_pattern_edit(|p| p.sector_points.clear());
                 }
-                if ink_link(ui, "Print", RED_PENCIL) {
+                if ink_link(ui, "Take the sheet", RED_PENCIL) {
                     self.request_print = Some(self.effective_pattern().clone());
                     self.open = false;
                 }
@@ -135,9 +135,9 @@ impl DraftPad {
 
             ui.label(RichText::new("|").color(PAPER_EDGE));
             for (slip, label) in [
-                (Slip::Ruler, "Ruler ▾"),
-                (Slip::Page, "Page ▾"),
-                (Slip::Folio, "Folio ▾"),
+                (Slip::Ruler, "Ruler"),
+                (Slip::Page, "Page"),
+                (Slip::Folio, "Folio"),
             ] {
                 let open = self.slip == Some(slip);
                 let col = if open { RED_PENCIL } else { GRAPHITE };

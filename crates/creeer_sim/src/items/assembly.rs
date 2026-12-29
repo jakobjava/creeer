@@ -6,7 +6,7 @@
 
 use super::{Form, Item, Piece, WorkingEnd};
 use creeer_math::det;
-use creeer_math::glam::{DMat3, DQuat, DVec3};
+use creeer_math::glam::{DMat3, DQuat, DVec3, Vec3Swizzles};
 
 /// A part of an assembly: a piece where it sits and how it is turned (the assembly's frame).
 #[derive(Clone, Debug, PartialEq)]
@@ -106,9 +106,103 @@ impl Assembly {
     pub fn grip_offset(&self) -> DVec3 {
         if self.parts.len() > 2 {
             DVec3::ZERO
+        } else if let Some((haft, _)) = self.in_line() {
+            haft.at
         } else {
             DVec3::X * self.swinging().carry
         }
+    }
+
+    /// Its haft and its blade, edged or toothed, if that is set in the haft's end and lies wholly beyond it,
+    /// as a knife's or a chisel's (ADR-0130): held by the haft and pushed, not swung.
+    fn in_line(&self) -> Option<(&Part, &Part)> {
+        let [haft, blade] = self.parts.as_slice() else {
+            return None;
+        };
+        let beyond = blade.at.x - blade.half().x >= haft.at.x + haft.half().x - 1e-3;
+        let toothed = matches!(blade.piece.working, Some(WorkingEnd::Toothed { .. }));
+        let works = blade.piece.edge.is_some() || toothed;
+        (haft.piece.edge.is_none() && works && beyond).then_some((haft, blade))
+    }
+
+    /// Its edge, if it is one pushed across itself: as [`Self::drawn_edge`] tells a saw's.
+    pub fn pushed_edge(&self) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        let (_, blade) = self.in_line()?;
+        let (Form::Block { size }, Some(edge)) = (blade.piece.form, blade.piece.edge) else {
+            return None;
+        };
+        // (Along the haft, as every wedge's edge is: `edge_axis_of`.)
+        let out = blade.turn * DVec3::Y;
+        Some((
+            blade.at + out * (0.5 * size.y),
+            blade.turn * DVec3::X,
+            out,
+            edge.length.min(size.x),
+        ))
+    }
+
+    /// The point it draws lines with, if it has one, in line with its haft and beyond it (a
+    /// scribe's; an awl's only pricks): its tip and the way it points, in the assembly's frame.
+    pub fn line_point(&self) -> Option<(DVec3, DVec3)> {
+        let [haft, head] = self.parts.as_slice() else {
+            return None;
+        };
+        let Some(WorkingEnd::Point { mark: Some(m), .. }) = head.piece.working else {
+            return None;
+        };
+        let (tip, way) = (tip_of(head)?, head.turn * DVec3::X);
+        let beyond = tip.x > haft.at.x + haft.half().x;
+        let in_line = way.x > 1.0 - 1e-9 && (tip - haft.at).yz().length() < 1e-3;
+        (m != crate::solid::MARK_PRICK && beyond && in_line).then_some((tip, way))
+    }
+
+    /// How wide its toothed blade files, if it does (m; `ContactProfile::files`).
+    pub fn files(&self) -> Option<f64> {
+        self.parts.iter().find_map(|p| p.piece.contact().files())
+    }
+
+    /// How thick that is, and so how wide it files turned onto its edge (m).
+    pub fn files_on_edge(&self) -> Option<f64> {
+        let blade = (self.parts.iter()).find(|p| p.piece.contact().files().is_some())?;
+        Some(2.0 * blade.half().min_element())
+    }
+
+    /// Its blade, if it has a toothed one, drawn along what it cuts: the middle of the teeth's
+    /// edge, the way it runs forward from the grip, the way the teeth face (from the middle of
+    /// the whole, across the blade) and its length (m), in the assembly's frame.
+    pub fn drawn_edge(&self) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        let blade = self.parts.iter().find(|p| {
+            matches!(
+                p.piece.contact(),
+                crate::items::ContactProfile::Toothed { .. }
+            )
+        })?;
+        let Form::Block { size } = blade.piece.form else {
+            return None;
+        };
+        let mut axes = [(size.x, DVec3::X), (size.y, DVec3::Y), (size.z, DVec3::Z)];
+        axes.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // (A file's teeth are on its broad sides.)
+        let faces = if blade.piece.contact().files().is_some() {
+            2
+        } else {
+            1
+        };
+        let ((length, along), (deep, out)) = (axes[0], axes[faces]);
+        let towards = |way: DVec3, from: DVec3| {
+            let way = blade.turn * way;
+            way * if way.dot(blade.at - from) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            }
+        };
+        let middle = (self.parts.iter())
+            .map(|p| p.at * p.piece.mass())
+            .sum::<DVec3>()
+            / self.mass();
+        let (along, out) = (towards(along, self.grip_offset()), towards(out, middle));
+        Some((blade.at + out * (0.5 * deep), along, out, length))
     }
 
     /// As swung about its grip (the origin), about the axis across the haft and the head (z).
@@ -210,6 +304,17 @@ impl Assembly {
     pub fn marking_tips(&self) -> Option<[DVec3; 2]> {
         let [i, j] = self.marking_pair()?;
         Some([tip_of(&self.parts[i])?, tip_of(&self.parts[j])?])
+    }
+
+    /// Whether it is one bar bent to a shape: lengths of round bar of one material, unbound.
+    pub fn is_bent_bar(&self) -> bool {
+        let first = self.parts.first();
+        self.parts.len() > 1
+            && self.bindings.is_empty()
+            && (self.parts.iter()).all(|p| {
+                matches!(p.piece.form, Form::Rod { .. })
+                    && first.is_some_and(|f| f.piece.material == p.piece.material)
+            })
     }
 
     /// Sets the two marking legs' tip opening (m) by turning them

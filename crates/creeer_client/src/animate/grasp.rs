@@ -38,6 +38,9 @@ pub struct Load {
     /// Its radius (m) if it is a sphere: the surface is analytic, at that radius from
     /// `centre` (the box about a ball puts a hand a corner's distance off it).
     pub ball: Option<f64>,
+    /// The part of it to go down between a vice's jaws, where no hand holds it: up from there in
+    /// its frame, and how far that way the jaws' top is (m).
+    pub sunk: Option<(DVec3, f64)>,
 }
 
 /// Where a hand holds: how its fingers close, and its hold's frame (where `HandShape::rest`'s
@@ -57,6 +60,11 @@ pub struct Reaching {
 }
 
 impl Load {
+    /// How far a point of it (its frame) is over the jaws it goes into (m; none: into none).
+    pub(super) fn over_jaws(&self, at: DVec3) -> Option<f64> {
+        self.sunk.map(|(up, top)| up.dot(at) - top)
+    }
+
     /// The point held, in the world.
     pub fn held(&self) -> DVec3 {
         self.frame.transform_point(self.grip)
@@ -89,6 +97,24 @@ impl Load {
         let corners = self.box_corners();
         let at = borne::place(centre, up, forward, (&corners, turn), self.one_hand);
         Frame64::new(at - turn * self.grip, turn)
+    }
+}
+
+impl super::State {
+    /// Whether `load` has begun to go into a vice, or is turned to go in otherwise, with a hand
+    /// where the jaws will be.
+    pub(super) fn goes_in(&mut self, load: &Load) -> bool {
+        let same = match (self.sunk, load.sunk) {
+            (Some(a), Some(b)) => a.0.angle_between(b.0) < 0.05 && (a.1 - b.1).abs() < 0.01,
+            (was, now) => was == now,
+        };
+        if same {
+            return false;
+        }
+        self.sunk = load.sunk;
+        (self.chosen.iter().flatten())
+            .filter_map(|c| load.over_jaws(c.frame.position))
+            .any(|over| over < choose::HAND_HALF)
     }
 }
 

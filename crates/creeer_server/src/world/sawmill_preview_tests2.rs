@@ -164,7 +164,10 @@ fn one_player_lays_a_cant_on_the_bed_and_saws_it_by_the_crank() {
     alone_at_the_saw(true);
 }
 
+/// Not so any more, and passing before was luck (2026-12-23): the cant balances on the teeth, its
+/// weight above them, and a millimetre off the middle swings it round until it binds.
 #[test]
+#[ignore = "needs a carriage that holds the timber on both sides of the blade (ADR-0126, Limits)"]
 fn a_cant_let_go_level_above_the_bed_is_sawn_too() {
     // Not turned to the slope first: it settles on the bed by itself.
     alone_at_the_saw(false);

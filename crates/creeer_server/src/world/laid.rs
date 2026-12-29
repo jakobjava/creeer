@@ -31,6 +31,16 @@ pub(super) fn half(item: &Item) -> DVec3 {
     }
 }
 
+/// How far the middle of its box, that it lies by, is off the middle that `item` is a body about
+/// (its own frame, m). (Taken for the same, a knife hopped as it came to rest and as it was taken.)
+pub(super) fn off_middle(item: &Item) -> DVec3 {
+    let Item::Made(a) = item else {
+        return DVec3::ZERO;
+    };
+    let (lo, hi) = a.bounds();
+    (lo + hi) * 0.5 - super::item_bodies::made_hull(a).1
+}
+
 impl ServerWorld {
     /// Lays `item` on the ground under `near`, turned by `turn`: its id.
     pub(crate) fn lay(&mut self, item: Item, near: DVec3, turn: DQuat) -> u64 {
@@ -55,7 +65,8 @@ impl ServerWorld {
         let (at, turn) = (s.position[0], s.orientation[0]);
         let was_deadwood = self.items.deadwood.remove(&id);
         if let Some(item) = self.remove_item(id) {
-            let laid_id = self.lay(item, at, turn);
+            let middle = at + turn * off_middle(&item);
+            let laid_id = self.lay(item, middle, turn);
             if was_deadwood {
                 self.items.deadwood_laid.insert(laid_id);
             }
@@ -98,6 +109,7 @@ impl ServerWorld {
                     && !hollow
                     && still
                     && !self.in_hands(**id)
+                    && !self.is_vice(**id)
                     && !self.aimed_at(**id)
                     && !self.bind_involves(**id)
                     && !self.chamber_matter(**id)
@@ -146,6 +158,13 @@ impl ServerWorld {
                         }
                         _ => Vec::new(),
                     },
+                    grip: match item {
+                        Item::Made(a) => {
+                            let (lo, hi) = a.bounds();
+                            Some(a.grip_offset() - (lo + hi) * 0.5)
+                        }
+                        _ => None,
+                    },
                 })
             })
             .collect();
@@ -170,6 +189,8 @@ impl ServerWorld {
                     head.working.as_ref().and_then(|w| w.mark_style()),
                 )
             }),
+            edge: None,
+            jaws: self.jaws_of(id),
         };
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.
@@ -188,6 +209,22 @@ impl ServerWorld {
             look.word = describe_made(a).to_owned();
             look.parts = super::item_bodies::parts(a, centroid, |m| d?.colour(m));
             look.grip = Some(a.grip_offset() - centroid);
+            look.edge = (a.drawn_edge().map(|e| (e, false)))
+                .or_else(|| a.pushed_edge().map(|e| (e, true)))
+                .or_else(|| a.bit().map(|b| ((b.tip, b.way, b.way, 0.0), false)))
+                .or_else(|| (a.line_point()).map(|(at, way)| ((at, way, way, 0.0), false)))
+                .map(
+                    |((at, along, out, length), pushed)| creeer_net::message::DrawnEdge {
+                        at: at - centroid,
+                        along,
+                        out,
+                        length,
+                        pushed,
+                        wide: a.files().unwrap_or(0.0),
+                        thick: a.files_on_edge().unwrap_or(0.0),
+                        bit: a.bit().map(told),
+                    },
+                );
         }
         Some(look)
     }
@@ -210,6 +247,16 @@ impl ServerWorld {
     }
 }
 
+fn told(b: creeer_sim::items::Bit) -> creeer_net::message::Bit {
+    creeer_net::message::Bit {
+        radius: b.radius,
+        pitch: b.pitch,
+        lead: b.lead,
+        back: b.back,
+        throw: b.throw,
+    }
+}
+
 /// Names a made assembly from its physical parts and working end (display only;
 /// no game logic reads this string, LAWS 7).
 pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
@@ -221,10 +268,11 @@ pub(super) fn describe_made(a: &creeer_sim::items::Assembly) -> &'static str {
         return "tool";
     };
     match head.working {
+        Some(WorkingEnd::Toothed { .. }) if a.files().is_some() => "file",
         Some(WorkingEnd::Toothed { length, .. }) if length <= 0.75 => "bow saw",
         Some(WorkingEnd::Toothed { length, .. }) if length <= 1.05 => "frame saw",
         Some(WorkingEnd::Toothed { .. }) => "saw",
-        Some(WorkingEnd::Auger { .. }) if a.mass() >= 0.9 => "brace",
+        Some(WorkingEnd::Auger { .. }) if a.bit().is_some() => "brace",
         Some(WorkingEnd::Auger { .. }) => "auger",
         Some(WorkingEnd::Point { mark: Some(0), .. }) => "scribe",
         Some(WorkingEnd::Point { mark: Some(1), .. }) => "awl",

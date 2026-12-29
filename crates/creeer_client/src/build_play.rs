@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
 /// The scripts this module plays (`deck`: the site's deck built, `build_play_deck.rs`).
-pub(crate) const SCRIPTS: [&str; 8] = [
+pub(crate) const SCRIPTS: [&str; 9] = [
     "bridge",
     "frame",
     "site",
@@ -29,6 +29,7 @@ pub(crate) const SCRIPTS: [&str; 8] = [
     "deck",
     "hands",
     "strike",
+    "saw",
 ];
 /// Walking speed (m/s), as the game walks.
 const WALK: f64 = 3.0;
@@ -88,7 +89,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "site-walk" | "site-load" => Some(true),
         _ => None,
     };
-    let mut player = Player::start(dir, site)?;
+    let mill = (script == "saw")
+        .then(crate::sawmill_site::view)
+        .transpose()?;
+    let (view, mill) = mill.unzip();
+    let mut player = Player::start(dir, site, view)?;
     // `--until n`: the first n steps only.
     player.until = (args.iter().position(|a| a == "--until"))
         .and_then(|i| args.get(i + 1)?.parse().ok())
@@ -101,6 +106,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "site-load" => crate::build_play_site::on_the_built_bridge(&mut player, false),
         "hands" => crate::build_play_hands::hands(&mut player, args),
         "strike" => crate::build_play_strike::strike(&mut player),
+        "saw" => match &mill {
+            Some(mill) => crate::build_play_saw::saw(&mut player, mill),
+            None => Err("no sawmill".to_owned()),
+        },
         "deck" => match player.site.clone() {
             Some(site) => crate::build_play_deck::deck(&mut player, &site),
             None => Err("no bridge site".to_owned()),
@@ -116,8 +125,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 impl Player {
     /// A singleplayer creative game, or the bridge site as `--bridge` starts it (`site`: with
-    /// *bridge_demo*'s footbridge built across, if true).
-    fn start(dir: PathBuf, site: Option<bool>) -> Result<Self, Box<dyn std::error::Error>> {
+    /// *bridge_demo*'s footbridge built across, if true), or the game `given`.
+    fn start(
+        dir: PathBuf,
+        site: Option<bool>,
+        given: Option<PlanetView>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let at_site = site.is_some();
         let (mut view, site) = match site {
             Some(built) => {
@@ -128,7 +141,10 @@ impl Player {
                 };
                 (view, Some(site))
             }
-            None => (PlanetView::singleplayer(true)?, None),
+            None => (
+                given.map_or_else(|| PlanetView::singleplayer(true), Ok)?,
+                None,
+            ),
         };
         crate::planet_shot_build::play(&mut view, 2.0)?;
         // (On a machine busy with other builds the avatar came after the site's first 2 s.)
@@ -361,17 +377,6 @@ impl Player {
     pub(crate) fn dig(&mut self, brush: Brush) {
         self.view.session.edit(Edit::Dig(brush));
         self.play(0.3, DVec3::ZERO);
-    }
-
-    /// Drops the kit's `name` at `at`.
-    pub(crate) fn kit(&mut self, name: &str, at: DVec3) -> Result<(), String> {
-        let data = creeer_data::Data::base();
-        let kit = creeer_sim::items::kit::kit(&data)?;
-        let k = (kit.iter().position(|k| k.name == name)).ok_or(format!("no {name}"))?;
-        let item = u8::try_from(k).map_err(|e| e.to_string())?;
-        self.view
-            .send(creeer_net::message::Command::Kit { item, at });
-        Ok(())
     }
 
     /// The bodies drawn nearest `at` first (the avatar left out): id and pose.

@@ -11,10 +11,14 @@
 use super::*;
 use creeer_math::glam::DQuat;
 use creeer_net::message::{Hold, Target};
-use creeer_sim::carry;
+use creeer_sim::carry::{self, facing_frame};
 
 /// Below this speed the body keeps facing as it did (m/s).
-pub(super) const TURNING: f64 = 0.3;
+const TURNING: f64 = 0.3;
+/// How fast the body turns the way it goes, at most (rad/s); and the way its player says it
+/// faces, as it is then drawn turning (ADR-0140).
+const TURN: f64 = 8.0;
+const TURN_TOLD: f64 = 3.0;
 /// How far a load clears the body's front, held (m).
 const CLEAR: f64 = 0.01;
 /// The most one hand carries comfortably (kg: men's one-handed carrying, 9–10 kg): a load
@@ -22,6 +26,19 @@ const CLEAR: f64 = 0.01;
 /// `creeer_sim`), takes both hands.
 const ONE_HAND: f64 = 9.0;
 pub(super) use carry::WRIST;
+
+/// How high a tool is lifted off what it lies on before it is drawn in to the side (m: over its own
+/// reach as it turns), and for how long at most (ticks). (Drawn straight in, a saw caught in the
+/// bench it lay on in two of eight takes, and hung there up to 0.94 m from the hand; 2026-12-23.)
+const LIFT: f64 = 0.35;
+const LIFTING: u32 = 75;
+/// What was just taken hold of is held where it lies so long (ticks) for whoever took it to lead
+/// it away: drawn to the body meanwhile, a tool hopped up and back down to where they had it
+/// (ADR-0140), and a board went at the strip on the bench's edge at 0.9 m/s (ADR-0156).
+pub(super) const AWAITS: u32 = 20;
+/// And the first few of them whoever took it: the inputs on their way do not say yet that a player
+/// leads it.
+const TAKEN: u32 = 6;
 
 /// A load carried.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +48,8 @@ pub(super) struct Carry {
     /// The point the hands hold, in the load's node frame (moved along a slender load's axis
     /// hand over hand: `hands.rs`).
     pub(super) grip: DVec3,
+    /// The same as it was taken: a tool's handle.
+    pub(super) taken: DVec3,
     /// Its turn from the way the body faced (`facing_frame`) when taken: kept as the body
     /// turns while the player does not steer it.
     pub(super) turn: DQuat,
@@ -38,11 +57,19 @@ pub(super) struct Carry {
     pub(super) ahead: f64,
     /// The way the body faces (horizontal), and how fast it turns (rad/s, about up).
     pub(super) facing: DVec3,
+    /// The way its player says it faces (zero: not told, the way it goes).
+    pub(super) faces: DVec3,
     pub(super) spin: f64,
     /// Held in one hand (the right), or two.
     pub(super) one_hand: bool,
     /// A made tool, carried in the right hand by the side, its haft forward (G1.6d).
     pub(super) tool: bool,
+    /// A tool on its way to the side is lifted off what it lay on first: how high (m, over the
+    /// body's middle), and for how many ticks yet at most (`hands.rs`).
+    pub(super) lift: Option<(f64, u32)>,
+    /// For how many ticks yet it is held where it was taken, until it is steered (by a player who
+    /// says which way they face).
+    pub(super) waits: u32,
     /// Where the player steers it this tick, if they do.
     pub(super) input: Option<Hold>,
     /// Held still in the world (steady, H): where the grip and how turned.
@@ -77,13 +104,36 @@ pub(super) struct Plan {
     pub(super) there: bool,
 }
 
-/// The frame of a body facing `facing` (horizontal) about `up`: z the way it faces, y up.
-pub(super) fn facing_frame(facing: DVec3, up: DVec3) -> DQuat {
-    let z = facing
-        .reject_from(up)
-        .normalize_or(up.any_orthonormal_vector());
-    let x = up.cross(z).normalize();
-    DQuat::from_mat3(&creeer_math::glam::DMat3::from_cols(x, up.normalize(), z)).normalize()
+impl Carry {
+    /// Aimed, a thing is held at its balance point (its node's centre: the hands find it, as a beam
+    /// is carried by its middle), so it sits steady where it is aimed, never drooping (the user,
+    /// 2026-10-30: "only limit what you can lift"); a tool too, which is aimed only to be taken up
+    /// and put down: by its haft a saw swung about for a second on its way. By themselves the hands
+    /// hold it where it was taken (a pole raised by its end; a tool by its handle, again once it is
+    /// up: ADR-0140).
+    pub(super) fn grips(&mut self) {
+        let grip = match self.input {
+            Some(_) => DVec3::ZERO,
+            None if self.tool => self.taken,
+            None => self.grip,
+        };
+        // (Its plan moves with the grip, to where the hands now hold: else it lurched by the shift.)
+        self.plan.at += self.plan.turn * (grip - self.grip);
+        self.grip = grip;
+    }
+
+    /// The carrier, going `v` (m/s), turns the way it says it faces, or the way it goes.
+    pub(super) fn turns(&mut self, v: DVec3, up: DVec3) {
+        let going = v.reject_from(up);
+        let (want, turn) = match self.faces.reject_from(up).try_normalize() {
+            Some(told) => (told, TURN_TOLD),
+            None if going.length() > TURNING => (going.normalize(), TURN),
+            None => return,
+        };
+        let angle = self.facing.angle_between(want) * up.dot(self.facing.cross(want)).signum();
+        let step = angle.clamp(-turn * DT, turn * DT);
+        self.facing = (DQuat::from_axis_angle(up, step) * self.facing).normalize();
+    }
 }
 
 impl ServerWorld {
@@ -145,22 +195,29 @@ impl ServerWorld {
             Some(_) => carry::forearm(),
             None => self.ahead((load, node), point, i, facing),
         };
+        self.vice_lets_go(id)?;
         self.carrying.insert(
             by,
             Carry {
                 load: id,
                 node,
                 grip,
+                taken: grip,
                 // (A tool's haft, its x, the way the body faces.)
                 turn: match tool {
-                    Some(_) => DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2),
+                    Some(_) => carry::tool_ahead(),
                     None => facing_frame(facing, up).conjugate() * q,
                 },
                 ahead,
                 facing,
+                faces: DVec3::ZERO,
                 spin: 0.0,
                 one_hand,
                 tool: tool.is_some(),
+                // (From lower than its own reach under the side, the way there is up already.)
+                lift: (tool.is_some() && (c - carry::at_side(centre, up, facing)).dot(up) > -LIFT)
+                    .then(|| ((c - centre).dot(up) + LIFT, LIFTING)),
+                waits: AWAITS + TAKEN,
                 input: None,
                 steady: None,
                 plan: Plan {
@@ -192,9 +249,9 @@ impl ServerWorld {
     /// Lets go of the load, if any.
     pub(super) fn let_go(&mut self, by: EntityId) {
         if let Some(c) = self.carrying.remove(&by) {
-            if let (Some(a), Some(b)) = (self.index(by), self.index(c.load)) {
-                self.world.let_collide(a, b);
-            }
+            // (Once it is out of the body's box: `parting.rs`.)
+            self.part((by, c.load));
+            self.vice_takes(c.load);
             self.changed.extend([by, c.load]);
             self.items.changed.insert(by);
             // Nailed while held, it was kept still until now (`building_held.rs`).
@@ -264,9 +321,15 @@ impl ServerWorld {
         }
         // And the loads the hands held passing their bodies meet them again (a world handed
         // over whole, not read from bytes, keeps the pairs let pass).
-        for a in (0..self.players.len()).filter(|&a| avatar(a)) {
+        let avatars: Vec<usize> = (0..self.players.len()).filter(|&a| avatar(a)).collect();
+        for a in avatars {
             for b in (0..self.world.bodies.len()).filter(|b| !parts.contains(b) && *b != a) {
-                self.world.let_collide(a, b);
+                // (Laid down half inside them as it was saved: as `parting.rs` has it.)
+                if self.world.touches_body(b, a, -0.01) {
+                    self.part((self.ids[a], self.ids[b]));
+                } else {
+                    self.world.let_collide(a, b);
+                }
             }
         }
     }

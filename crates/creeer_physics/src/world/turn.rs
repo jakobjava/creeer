@@ -4,8 +4,8 @@
 use super::detect::Found;
 use super::shape::Shape;
 use super::{Body, World, sleep};
-use crate::structure::NodeId;
-use crate::structure::history::NodeState;
+use crate::structure::history::{Before, NodeState};
+use crate::structure::{NodeId, Structure};
 use creeer_math::glam::DQuat;
 
 /// Largest turn of a box within one (sub)step (rad) for deformable groups and hull-hull piles.
@@ -30,6 +30,42 @@ fn substeps(turn: f64, fine: bool) -> usize {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small, clamped
     let n = (turn / limit).ceil() as usize;
     n.clamp(1, cap)
+}
+
+/// How fast (rad/s) each node of a structure may turn on through a step; none for a body without
+/// members. A joint turns on only as far as what holds it turns with it: one struck by itself (a
+/// bench's by an 80 g scribe, 40 rad/s) is stopped within the step.
+#[derive(Debug)]
+pub(super) struct HeldSpins(Option<Vec<f64>>);
+
+impl HeldSpins {
+    /// Those of `s` now.
+    pub fn of(s: &Structure) -> Self {
+        if s.elements.is_empty() {
+            return Self(None);
+        }
+        let own: Vec<f64> = s.angular_velocity.iter().map(|w| w.length()).collect();
+        let mut held = vec![f64::NEG_INFINITY; own.len()];
+        for e in s.elements.iter().filter(|e| !e.broken) {
+            held[e.a] = held[e.a].max(own[e.b]);
+            held[e.b] = held[e.b].max(own[e.a]);
+        }
+        // (Held by nothing any more, it turns as it does.)
+        let least = |(own, held): (&f64, &f64)| if *held < 0.0 { *own } else { own.min(*held) };
+        Self(Some(own.iter().zip(&held).map(least).collect()))
+    }
+
+    /// The spin of `node` of `s`.
+    fn at(&self, s: &Structure, node: NodeId) -> f64 {
+        (self.0.as_ref()).map_or_else(|| s.angular_velocity[node].length(), |held| held[node])
+    }
+
+    /// How fast (m/s) any point of a shape within `radius` of its node may go through a step. (By its
+    /// own spin a joint struck with a scribe, 122 rad/s, swept a metre around it, and the blow was
+    /// solved with forty faces, thirteen of them pressed, ADR-0152.)
+    pub fn sweep(&self, s: &Structure, node: NodeId, radius: f64) -> f64 {
+        s.velocity[node].length() + self.at(s, node) * radius
+    }
 }
 
 impl World {
@@ -59,6 +95,8 @@ impl World {
             let unconverged = std::mem::take(&mut body.solver.unconverged);
             let still_owed = std::mem::take(&mut body.solver.still_owed);
             body.born = unconverged || (body.born && still_owed);
+            // (A blow is over with the first step solved to its end: cut off, its speeds stay.)
+            body.solver.struck &= unconverged;
         }
     }
 
@@ -209,11 +247,16 @@ impl World {
             fine[roots[j.a.0]] = true;
         }
         let mut need = vec![1; self.bodies.len()];
+        let mut spins: Vec<Option<HeldSpins>> = self.bodies.iter().map(|_| None).collect();
         for &(i, node) in &boxes {
-            let spin = self.bodies[i].structure.angular_velocity[node].length();
-            let r = roots[i];
-            let n = &mut need[r];
-            *n = (*n).max(substeps(spin * self.dt, fine[r]));
+            let (s, r) = (&self.bodies[i].structure, roots[i]);
+            let asks = |spin: f64| substeps(spin * self.dt, fine[r]);
+            // (What it did turn is checked after the step.)
+            if asks(s.angular_velocity[node].length()) > need[r] {
+                need[r] = need[r].max(asks(
+                    spins[i].get_or_insert_with(|| HeldSpins::of(s)).at(s, node),
+                ));
+            }
         }
         Plan {
             boxes,
@@ -234,12 +277,14 @@ impl World {
         let h = dt / n as f64;
         let only = self.only.clone();
         let stepped = |i: usize| only.as_ref().is_none_or(|only| only[i]);
-        for (_, b) in self
+        let mut then = Vec::new();
+        for (i, b) in self
             .bodies
             .iter_mut()
             .enumerate()
             .filter(|(i, _)| stepped(*i))
         {
+            then.push((i, Before::of(&b.structure)));
             b.solver.set_time_step(&b.structure, h);
         }
         self.dt = h;
@@ -247,13 +292,9 @@ impl World {
             self.step_once();
         }
         self.dt = dt;
-        for (_, b) in self
-            .bodies
-            .iter_mut()
-            .enumerate()
-            .filter(|(i, _)| stepped(*i))
-        {
-            b.solver.set_time_step(&b.structure, dt);
+        for (i, then) in then {
+            let b = &mut self.bodies[i];
+            b.solver.end_substeps(&b.structure, dt, &then);
         }
     }
 }

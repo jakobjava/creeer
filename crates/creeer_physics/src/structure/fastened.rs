@@ -225,14 +225,14 @@ impl Element {
         self.drawn_share() >= 1.0
     }
 
-    /// The pull (N) the joint's fasteners hold in a step whose elastic measures at its start
-    /// (its velocity reference) are `s_hat`, if its tension is their withdrawal: what they hold
+    /// The pull (N) the joint's fasteners hold in a step whose elastic measures where it began
+    /// are `start`, if its tension is their withdrawal: what they hold
     /// drawn as they are ([`Self::pull_hold`]), lessened by the slip force they carry
     /// (EN 1995-1-1 §8.3.3: (F_ax/R_ax)^e + (F_la/R_la)^e ≤ 1; e = 1 for smooth nails, 2 for
     /// other fasteners). A joint slipping at its peak holds no pull: it draws.
-    pub(crate) fn pull_capacity(&self, s_hat: &[f64; MEASURES]) -> Option<f64> {
+    pub(crate) fn pull_capacity(&self, start: &[f64; MEASURES]) -> Option<f64> {
         let f = self.pulls_out()?;
-        let force = self.stiffness.apply(s_hat);
+        let force = self.stiffness.apply(start);
         // Each plane's shear is its end moments' sum over the length.
         let length = self.rest_length;
         let slip = creeer_math::det::hypot(

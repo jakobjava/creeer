@@ -7,7 +7,7 @@ use creeer_art::model_skin::Bone;
 use creeer_sim::character::bones::{self, SEGMENT_NAMES};
 
 /// The engineer's bones, as the game loads them.
-fn engineer() -> Vec<Bone> {
+pub(super) fn engineer() -> Vec<Bone> {
     let data = crate::content::data();
     let palette = Palette::from_data(&data).expect("palette");
     let bytes = data.binary("models/engineer.glb").expect("the engineer");
@@ -191,7 +191,7 @@ fn a_hand_at_rest_gives_the_frame_a_tool_is_gripped_by() {
 
 /// How the thumb of `hand` lies closed on something (its bends, how far a point is from it):
 /// its joints and tip.
-fn thumb_laid(hand: &Hand, bends: &Bends) -> [DVec3; 4] {
+pub(super) fn thumb_laid(hand: &Hand, bends: &Bends) -> [DVec3; 4] {
     let f = (hand.digits[0]).turned(Frame64::IDENTITY, hand.thumb.turns(bends.base, bends.thumb));
     let h = hand.digits[0].heads;
     let tip = h[2] + (h[2] - h[1]).normalize() * hand.digits[0].tip();

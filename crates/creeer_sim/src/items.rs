@@ -310,6 +310,7 @@ impl Store {
 }
 
 mod assembly;
+mod bit;
 mod bulk;
 pub mod casting;
 mod codec;
@@ -317,6 +318,7 @@ mod contact;
 pub mod pool;
 pub mod pour;
 pub use assembly::{Assembly, Part, Swinging};
+pub use bit::Bit;
 pub use bulk::OUTDOOR_TEMP_K;
 pub use contact::{ContactProfile, WorkingEnd, engages_drag};
 pub mod kit;

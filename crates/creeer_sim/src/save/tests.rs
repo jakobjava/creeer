@@ -93,6 +93,7 @@ pub(super) fn scene() -> Save {
         hearths: Vec::new(),
         slid_partners: Vec::new(),
         bond_drags: Vec::new(),
+        vices: Vec::new(),
     }
 }
 

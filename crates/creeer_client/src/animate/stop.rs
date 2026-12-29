@@ -170,6 +170,14 @@ pub(super) fn strayed(
             && (feet.iter().zip(rest)).any(|(f, (g, _))| !f.down || (f.plant - *g).length() > STRAY)
 }
 
+/// How far foot `f` is off how it would stand (`rest`, the body facing `forward`): 1 where it has
+/// [`strayed`], by its place or by how it points. (By its place alone, turning on the spot the foot
+/// that pointed right stepped again and again, and the hips waited for the other.)
+pub(super) fn astray(f: &Foot, rest: DVec3, forward: DVec3, up: DVec3) -> f64 {
+    let across = signed_angle(up, f.facing, forward, 0.0).abs() / (0.9 * pivot_most());
+    ((f.plant - rest).length() / STRAY).max(across)
+}
+
 /// Stopping: notes each foot that has been in the air since the stop began (`up`).
 pub(super) fn track(up: &mut [bool; 2], feet: &[Foot; 2]) {
     for (up, f) in up.iter_mut().zip(feet) {
@@ -180,11 +188,14 @@ pub(super) fn track(up: &mut [bool; 2], feet: &[Foot; 2]) {
 /// Whether a stop is over: both feet down, and a foot in the air since it began has landed (the
 /// step in hand finished) with neither left far off (else the other closes up in the same stop,
 /// as people take a little more than a step: standing a frame between, it flickered), or both
-/// already stand in place.
+/// already stand in place, or where they stay ([`stays`]: neither is lifted again. It waited for a
+/// landing that never came, and they stood with their hips held by their feet, 45° off the way they
+/// looked).
 pub(super) fn over(feet: &[Foot; 2], rest: &[(DVec3, DVec3); 2], up: [bool; 2]) -> bool {
     let landed = (0..2).any(|s| feet[s].down && up[s]);
     let near = (feet.iter().zip(rest)).all(|(f, (g, _))| (f.plant - *g).length() <= STRAY);
-    feet.iter().all(|f| f.down) && ((landed && near) || settled(feet, rest))
+    let stay = (feet.iter().zip(rest)).all(|(f, (g, _))| stays(f, *g, Some(DVec3::ZERO)));
+    feet.iter().all(|f| f.down) && ((landed && near) || stay || settled(feet, rest))
 }
 
 #[cfg(test)]
@@ -196,6 +207,26 @@ mod tests {
     use super::super::facing::signed_angle;
     use super::*;
     use creeer_math::det;
+
+    #[test]
+    fn a_stop_is_over_once_neither_foot_is_lifted_again() {
+        let up = DVec3::Y;
+        let foot = |z: f64| Foot::planted(DVec3::new(0.1, 0.0, z), up, DVec3::Z);
+        let rest = [(DVec3::new(0.1, 0.0, 0.0), up); 2];
+        // One foot 20 cm behind the other, neither lifted since the stop began: they stand so.
+        assert!(over(&[foot(0.0), foot(-0.2)], &rest, [false; 2]));
+        // Farther, that one still closes up.
+        assert!(!over(&[foot(0.0), foot(-0.4)], &rest, [false; 2]));
+    }
+
+    #[test]
+    fn turning_on_the_spot_the_foot_that_points_wrong_steps() {
+        let (up, at) = (DVec3::Y, DVec3::new(0.1, 0.0, 0.0));
+        let (s, c) = det::sin_cos(30.0f64.to_radians());
+        let twisted = Foot::planted(at, up, DVec3::new(s, 0.0, c));
+        let aside = Foot::planted(at + DVec3::X * 0.1, up, DVec3::Z);
+        assert!(astray(&twisted, at, DVec3::Z, up) > astray(&aside, at, DVec3::Z, up));
+    }
 
     #[test]
     fn a_planted_foot_steps_round_before_the_hip_twists_out() {

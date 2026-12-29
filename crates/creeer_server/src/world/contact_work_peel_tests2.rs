@@ -90,6 +90,7 @@ fn bast_is_recognised_by_pack_law_not_by_name_suffix() {
         parts: Vec::new(),
         mass: 0.1,
         material: "sallow".to_string(),
+        grip: None,
     };
     assert!(
         crate::play::toolmaking::is_bast_in(&laid, &set),

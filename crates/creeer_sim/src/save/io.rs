@@ -22,7 +22,8 @@ impl Save {
             + u64::from(!self.solids.is_empty())
             + u64::from(!self.hearths.is_empty())
             + u64::from(!self.slid_partners.is_empty())
-            + u64::from(!self.bond_drags.is_empty());
+            + u64::from(!self.bond_drags.is_empty())
+            + u64::from(!self.vices.is_empty());
         w.varint(sections);
         let mut meta = Writer::new();
         meta.put(&self.planet);
@@ -84,6 +85,9 @@ impl Save {
         }
         if !self.bond_drags.is_empty() {
             section(&mut w, b"BDRA", &bond_drags_bytes(&self.bond_drags));
+        }
+        if !self.vices.is_empty() {
+            section(&mut w, b"VICE", &vices::vices_bytes(&self.vices));
         }
         w.finish()
     }
@@ -178,6 +182,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
     let mut hots = None;
     let mut htid = None;
     let mut bdra = None;
+    let mut vice = None;
     for _ in 0..r.count(5)? {
         let tag: [u8; 4] = r.raw(4)?.try_into().expect("four bytes");
         let body = r.bytes_with_length()?;
@@ -200,6 +205,7 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
             b"HOTS" => hots = Some(body),
             b"HTID" => htid = Some(body),
             b"BDRA" => bdra = Some(body),
+            b"VICE" => vice = Some(body),
             _ => {} // a later version's: not needed here
         }
     }
@@ -288,6 +294,11 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         Some(b) => io::bond_drags_from(b)?,
         None => Vec::new(),
     };
+    // Bench vices (`VICE`, version 41). Older saves carry no section and load with none.
+    let vices = match vice {
+        Some(b) => vices::vices_from(b)?,
+        None => Vec::new(),
+    };
     // A fallen person's segments are bodies of the world (a ragdoll is never parked).
     let live = |id: &u32| entities.iter().any(|e| e.0 == *id);
     if !people.iter().all(|p| p.parts.iter().all(live)) {
@@ -316,5 +327,6 @@ fn from_sections(bytes: &[u8]) -> Result<Save, SaveError> {
         hearths,
         slid_partners,
         bond_drags,
+        vices,
     })
 }

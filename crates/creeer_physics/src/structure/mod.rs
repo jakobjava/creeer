@@ -9,7 +9,9 @@ use creeer_math::glam::{DMat3, DQuat, DVec3};
 use rayon::prelude::*;
 
 mod added;
+mod alone;
 mod assemble;
+mod blocks;
 mod booked;
 #[cfg(test)]
 mod brittle_tests;
@@ -23,6 +25,8 @@ mod coupling;
 mod dashpot;
 #[cfg(test)]
 mod dashpot_tests;
+mod direction;
+mod draft;
 #[cfg(test)]
 mod dynamics_tests;
 mod element;
@@ -37,6 +41,7 @@ pub mod group;
 mod grow;
 #[cfg(test)]
 mod grow_tests;
+mod guard;
 #[cfg(test)]
 mod hardening_tests;
 mod heat;
@@ -45,7 +50,11 @@ mod heat_tests;
 #[cfg(feature = "profile")]
 mod hessian_check;
 pub mod history;
+#[cfg(feature = "profile")]
+mod joint_check;
 mod lbfgs;
+mod line_search;
+mod local;
 #[cfg(test)]
 mod ltb_tests;
 mod mass;
@@ -74,6 +83,7 @@ mod split;
 mod split_pieces_tests;
 #[cfg(test)]
 mod split_tests;
+mod start;
 pub mod statics;
 mod step;
 mod step_flows;

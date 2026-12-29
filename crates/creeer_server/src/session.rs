@@ -26,9 +26,11 @@ pub use crate::session_mech::{COMMAND_BURST, COMMANDS_PER_SECOND, EDITS_PER_MESS
 
 /// A message waiting to be sent, and the entity it brings into view if it is a spawn.
 #[derive(Debug)]
-struct Queued {
-    bytes: Vec<u8>,
-    spawns: Option<EntityId>,
+pub(crate) struct Queued {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) spawns: Option<EntityId>,
+    /// The body it tells a change of (a cut, new marks): told whole, that has them.
+    pub(crate) changes: Option<EntityId>,
 }
 
 /// One client's session.
@@ -44,7 +46,7 @@ pub struct Session {
     pub inputs: InputQueue,
     sender: Sender,
     pacer: Pacer,
-    outbox: VecDeque<Queued>,
+    pub(crate) outbox: VecDeque<Queued>,
     /// What the client has been sent the spawn of.
     spawned: HashSet<EntityId>,
     /// What it will be, once the queue lets the spawn out.
@@ -62,7 +64,7 @@ pub struct Session {
     trees_told: usize,
     /// Last mechanical revision sent to this client (G3.1).
     mech_rev: u64,
-    commands: f64,
+    allowance: crate::session_mech::Allowance,
 }
 
 impl Session {
@@ -70,7 +72,6 @@ impl Session {
     pub fn new(client: ClientId) -> Self {
         Self {
             client,
-            commands: COMMAND_BURST,
             ..Self::default()
         }
     }
@@ -80,14 +81,9 @@ impl Session {
         self.sender.ack(tick);
     }
 
-    /// Whether it may give a command now (and counts it).
-    pub fn may_command(&mut self) -> bool {
-        if self.commands >= 1.0 {
-            self.commands -= 1.0;
-            true
-        } else {
-            false
-        }
+    /// Whether it may give `command` now (and counts it).
+    pub fn may_command(&mut self, command: &creeer_net::message::Command) -> bool {
+        self.allowance.take(command)
     }
 
     /// Queues a reliable message.
@@ -95,6 +91,7 @@ impl Session {
         self.outbox.push_back(Queued {
             bytes: to_bytes(message),
             spawns: None,
+            changes: None,
         });
     }
 
@@ -202,12 +199,14 @@ impl Session {
             let mut msgs = vec![Queued {
                 bytes: to_bytes(&ServerMessage::Spawn(id, kind)),
                 spawns: Some(id),
+                changes: None,
             }];
             // What an item is, and a made thing's pieces, right after it (G1.6).
             if let Some(look) = world.item_look(id) {
                 msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Item(id, look)),
                     spawns: Some(id),
+                    changes: None,
                 });
             }
             // Its age right after it (G1.3c); unsent with it if it leaves first.
@@ -215,8 +214,13 @@ impl Session {
                 msgs.push(Queued {
                     bytes: to_bytes(&ServerMessage::Age(id, age)),
                     spawns: Some(id),
+                    changes: None,
                 });
             }
+            // (It has every cut and mark on it so far. Sent after it, each cut from before was one
+            // it did not follow: the piece was thrown away and asked for again, 40 times over, as
+            // one sawed; 2026-12-26.)
+            self.outbox.retain(|q| q.changes != Some(id));
             // Replace any earlier unsent spawn for `id` in place so FIFO order with
             // later messages (e.g. `Trees(down)` or `Laid`) is preserved and bursts coalesce.
             if let Some(pos) = self.outbox.iter().position(|q| q.spawns == Some(id)) {
@@ -288,18 +292,6 @@ impl Session {
         }
     }
 
-    /// Queues one solid change message (rule e), if the client has the
-    /// solid: (entity, revision after the cut, encoded `SolidCut`).
-    pub fn solid_cut(&mut self, id: EntityId, revision: u32, cut: Vec<u8>) {
-        if self.has(id) {
-            self.queue(&ServerMessage::SolidCut {
-                entity: id,
-                revision,
-                cut,
-            });
-        }
-    }
-
     /// Queues an entity's changed age (G1.3c), if the client has it.
     pub fn age(&mut self, id: EntityId, age: Age) {
         if self.has(id) {
@@ -328,7 +320,7 @@ impl Session {
     /// snapshot of (network) tick `tick`.
     pub fn send(&mut self, renet: &mut RenetServer, world: &ServerWorld, seconds: f64, tick: u32) {
         self.pacer.refill(seconds);
-        self.commands = (self.commands + COMMANDS_PER_SECOND * seconds).min(COMMAND_BURST);
+        self.allowance.refill(seconds);
         // The round's messages go with this tick's snapshot: said first, once (5 bytes).
         let mut round = Some(to_bytes(&ServerMessage::Round(tick)));
         while let Some(q) = self.outbox.front() {

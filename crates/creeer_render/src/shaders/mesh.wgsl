@@ -137,12 +137,12 @@ fn vs_main(v: VertexIn, i: InstanceIn) -> ModelOut {
         out.part.w = v.grain.x;
     }
     if part {
-        // Open (the screen's occlusion grounds it), worn on its rounded edges, its tone its
-        // instance's, its height above its lowest point.
+        // Open (the screen's occlusion grounds it) but in a narrow cut (`MeshVertex::shaded`),
+        // worn on its rounded edges, its tone its instance's, its height above its lowest point.
         let grain = (v.detail >> 8u) & 0xffu;
         out.token = v.material & 0x7fffu;
         out.masks = vec4<f32>(
-            1.0, part_wear(v.normal, grain), i.color.r, part_height(local, i.rotation, i.scale),
+            out.masks.x, part_wear(v.normal, grain), i.color.r, part_height(local, i.rotation, i.scale),
         );
         out.part = vec4<f32>(f32(grain), f32(part_axis(grain, i.scale)), i.color.g, v.grain.x);
         if grain == GRAIN_END {

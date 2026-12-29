@@ -1,0 +1,328 @@
+diff -ru crates/creeer_physics/src/structure/draft.rs target/agent-tmp/borne_src/structure/draft.rs
+--- crates/creeer_physics/src/structure/draft.rs	2026-12-25 02:31:18.000000000 +0100
++++ target/agent-tmp/borne_src/structure/draft.rs	2026-12-27 00:21:51.910946400 +0100
+@@ -1,9 +1,11 @@
+ //! The first step after a blow: the energy guard's fallback solved beside a draft of the step it is
+ //! sure to refuse (`group.rs`).
+ 
++use super::Structure;
+ use super::group::{Coupling, Member, substep};
+ use super::guard::{ENERGY_SLACK, Energies};
+-use super::solver::Scheme;
++use super::solver::{ImplicitSolver, Scheme};
++use creeer_math::glam::{DQuat, DVec3};
+ 
+ /// A draft this many times over the guard's slack is refused.
+ const SURELY: f64 = 100.0;
+@@ -15,6 +17,9 @@
+     pub converged: bool,
+ }
+ 
++/// Where a search may begin: every member's places and turns.
++pub(super) type Places = Vec<(Vec<DVec3>, Vec<DQuat>)>;
++
+ /// Right after a blow: whether BDF2 gains so much energy (`ended`, from `before`) that the guard is
+ /// sure to refuse it, and then the substep by its fallback, backward Euler, in its place.
+ ///
+@@ -24,32 +29,33 @@
+ /// 0.03 mJ of 1.3 J, and the four rounds after them were for nothing. It is made of copies, beside
+ /// the fallback: that is nearly always wanted (ADR-0135). Which of the two counts hangs on the
+ /// draft's energy alone, not on which is done first. Not refused, the members are where they were,
+-/// and the step is solved to its end as any other.
++/// and the step is solved to its end as any other, from where the draft got to (the error; none if
++/// none was made): begun anew it went through the same rounds again (ADR-0152).
+ pub(super) fn refused(
+     members: &mut [Member<'_>],
+     coupling: &mut dyn Coupling,
+     scheme: Scheme,
+     before: Energies,
+     ended: &(impl Fn(&[Member<'_>], &dyn Coupling, Scheme) -> Energies + Sync),
+-) -> Option<Refused> {
++) -> Result<Refused, Option<Places>> {
+     let mut fresh = false;
+     for (s, v) in members.iter_mut() {
+         fresh |= std::mem::take(&mut v.fresh) && !s.elements.is_empty();
+     }
+     if scheme != Scheme::Bdf2 || !fresh {
+-        return None;
++        return Err(None);
+     }
+-    let mut apart = coupling.copy()?;
++    let mut apart = coupling.copy().ok_or(None)?;
+     let mut copies: Vec<_> = (members.iter())
+         .map(|(s, v)| ((**s).clone(), (**v).clone()))
+         .collect();
+     let unconverged: Vec<bool> = members.iter().map(|(_, v)| v.unconverged).collect();
+     let draft = || {
+         let mut copies: Vec<Member<'_>> = copies.iter_mut().map(|(s, v)| (s, v)).collect();
+-        substep(&mut copies, &mut *apart, scheme, true);
++        substep(&mut copies, &mut *apart, scheme, true, None);
+         ended(&copies, &*apart, scheme)
+     };
+-    let fallback = || substep(members, coupling, Scheme::BackwardEuler, false);
++    let fallback = || substep(members, coupling, Scheme::BackwardEuler, false, None);
+     let (energies, converged) = rayon::join(draft, fallback);
+     let moving = before.1.max(energies.1) + (energies.2 - before.2).abs();
+     if energies.0 > before.0 + SURELY * ENERGY_SLACK * moving {
+@@ -59,7 +65,7 @@
+                 v.take_matrix(drafted);
+             }
+         }
+-        return Some(Refused {
++        return Ok(Refused {
+             energies,
+             converged,
+         });
+@@ -68,5 +74,6 @@
+         v.restore(s);
+         v.unconverged = was;
+     }
+-    None
++    let end = |(s, _): (Structure, ImplicitSolver)| (s.position, s.orientation);
++    Err(Some(copies.into_iter().map(end).collect()))
+ }
+diff -ru crates/creeer_physics/src/structure/group.rs target/agent-tmp/borne_src/structure/group.rs
+--- crates/creeer_physics/src/structure/group.rs	2026-12-26 23:46:52.000000000 +0100
++++ target/agent-tmp/borne_src/structure/group.rs	2026-12-27 00:21:51.873854500 +0100
+@@ -129,12 +129,15 @@
+                 let energy = net(members, energy, scheme, coupling.driven_work());
+                 (energy, active, held)
+             };
+-            let mut refused = if owed > 0.0 {
+-                None
++            let tried = if owed > 0.0 {
++                Err(None)
+             } else {
+                 draft::refused(members, coupling, scheme, (before, active, held), &ended)
+             };
+-            let mut converged = refused.is_none() && substep(members, coupling, scheme, false);
++            let (mut refused, mut converged) = match tried {
++                Ok(refused) => (Some(refused), false),
++                Err(from) => (None, substep(members, coupling, scheme, false, from)),
++            };
+             let t = Instant::now();
+             let (after, active_after, held_after) =
+                 (refused.as_ref()).map_or_else(|| ended(members, coupling, scheme), |r| r.energies);
+@@ -191,7 +194,7 @@
+                         done.converged
+                     } else {
+                         (members.iter_mut()).for_each(|(s, v)| v.restore(s));
+-                        substep(members, coupling, fallback, false)
++                        substep(members, coupling, fallback, false, None)
+                     };
+                     used = fallback;
+                     final_owed = owed_now(members, coupling);
+@@ -234,7 +237,7 @@
+             // 233 GJ in their contacts and threw them apart at kilometres a second (G2.11).
+             solved = converged;
+         } else {
+-            solved = substep(members, coupling, scheme, false);
++            solved = substep(members, coupling, scheme, false, None);
+         }
+         if !solved {
+             coupling.owe_all();
+@@ -295,12 +298,14 @@
+     }
+ }
+ 
+-/// One substep by `scheme`; `draft`: only until the search is near its end (`draft.rs`).
++/// One substep by `scheme`; `draft`: only until the search is near its end; `from`: where one ended,
++/// for this one to begin there (`draft.rs`).
+ pub(super) fn substep(
+     members: &mut [Member<'_>],
+     coupling: &mut dyn Coupling,
+     scheme: Scheme,
+     draft: bool,
++    from: Option<draft::Places>,
+ ) -> bool {
+     let t = Instant::now();
+     let mut start: Vec<(Vec<DVec3>, Vec<DQuat>)> = members
+@@ -347,6 +352,9 @@
+     });
+     members[0].1.timings.predict += t.elapsed();
+     members[0].1.stalled = false;
++    if let Some(from) = from {
++        start = from;
++    }
+     let converged = super::local::near(members, coupling, &mut start, |m, c, start| {
+         super::start::lower(m, c, start);
+         minimise(m, c, scheme, draft)
+diff -ru crates/creeer_physics/src/world/query.rs target/agent-tmp/borne_src/world/query.rs
+--- crates/creeer_physics/src/world/query.rs	2026-12-25 18:03:26.000000000 +0100
++++ target/agent-tmp/borne_src/world/query.rs	2026-12-27 00:21:51.854345800 +0100
+@@ -5,7 +5,7 @@
+ use super::ground;
+ use super::narrow::{pose, shapes, with_static};
+ use super::shape::{Pose, RawContact, Shape};
+-use crate::structure::NodeId;
++use crate::structure::{NodeId, Structure};
+ use creeer_math::glam::{DMat3, DVec3};
+ 
+ /// A contact that held a body in the last step.
+@@ -65,30 +65,32 @@
+         out
+     }
+ 
+-    /// Gives node `node` of body `index` the impulse `impulse` (N·s) at `point` (world): its
+-    /// velocity and spin change at once (along its free axes), the solver's history is
+-    /// forgotten (it moves on from the new state), and it wakes.
++    /// Gives body `index` the impulse `impulse` (N·s) at `point` (world) of node `node`: the
++    /// velocities and spins of what bears it there ([`borne`]) change at once (along their free
++    /// axes), the solver's history is forgotten (it moves on from the new state), and it wakes.
+     pub fn apply_impulse(&mut self, index: usize, node: NodeId, impulse: DVec3, point: DVec3) {
+         let body = &mut self.bodies[index];
+         body.wake();
+         let s = &mut body.structure;
+-        let mass = s.mass[node];
+-        if mass > 0.0 {
+-            s.velocity[node] += impulse / mass * s.free_translation[node];
+-        }
+-        let r = s.orientation[node];
+-        let inertia = DMat3::from_quat(r) * s.inertia[node] * DMat3::from_quat(r).transpose();
+-        if inertia.determinant() > 0.0 {
+-            let torque = (point - s.position[node]).cross(impulse);
+-            s.angular_velocity[node] += inertia.inverse() * torque * s.free_rotation[node];
++        let (ends, middle) = borne(s, node, point);
++        for (node, share) in ends {
++            let impulse = impulse * share;
++            if s.mass[node] > 0.0 {
++                s.velocity[node] += impulse / s.mass[node] * s.free_translation[node];
++            }
++            let inertia = inertia_now(s, node);
++            if inertia.determinant() > 0.0 {
++                let torque = (point - middle).cross(impulse);
++                s.angular_velocity[node] += inertia.inverse() * torque * s.free_rotation[node];
++            }
+         }
+         body.solver.reset_history(&body.structure);
+         (body.solver.struck, body.solver.fresh) = (true, true);
+     }
+ 
+-    /// The mass node `node` of body `index` has against an impulse along unit `direction` at
+-    /// `point` (world; kg): 1/m = 1/M + (r × d)·I⁻¹(r × d), its free axes alone (a fixed node,
+-    /// unmoved by any impulse, infinite).
++    /// The mass body `index` has against an impulse along unit `direction` at `point` (world; kg)
++    /// of node `node`: 1/m = Σ s²·(1/M + (r × d)·I⁻¹(r × d)) over the nodes that bear it, each its
++    /// share s ([`borne`]), their free axes alone (a fixed node, unmoved by any impulse, infinite).
+     pub fn effective_mass(
+         &self,
+         index: usize,
+@@ -97,24 +99,61 @@
+         direction: DVec3,
+     ) -> f64 {
+         let s = &self.bodies[index].structure;
+-        let mass = s.mass[node];
+-        let moved = if mass > 0.0 {
+-            (direction * s.free_translation[node]).dot(direction) / mass
+-        } else {
+-            0.0
+-        };
+-        let r = DMat3::from_quat(s.orientation[node]);
+-        let inertia = r * s.inertia[node] * r.transpose();
+-        let turned = if inertia.determinant() > 0.0 {
+-            let arm = (point - s.position[node]).cross(direction);
+-            arm.dot(inertia.inverse() * arm * s.free_rotation[node])
+-        } else {
+-            0.0
+-        };
+-        1.0 / (moved + turned)
++        let (ends, middle) = borne(s, node, point);
++        let given = ends.map(|(node, share)| {
++            let mass = s.mass[node];
++            let moved = if mass > 0.0 {
++                (direction * s.free_translation[node]).dot(direction) / mass
++            } else {
++                0.0
++            };
++            let inertia = inertia_now(s, node);
++            let turned = if inertia.determinant() > 0.0 {
++                let arm = (point - middle).cross(direction);
++                arm.dot(inertia.inverse() * arm * s.free_rotation[node])
++            } else {
++                0.0
++            };
++            share * share * (moved + turned)
++        });
++        1.0 / (given[0] + given[1])
+     }
+ }
+ 
++/// Node `node`'s moment of inertia as it is turned now (world).
++fn inertia_now(s: &Structure, node: NodeId) -> DMat3 {
++    let r = DMat3::from_quat(s.orientation[node]);
++    r * s.inertia[node] * r.transpose()
++}
++
++/// What bears a push at `point` on node `node`: the two nodes of the member it is on, each by how
++/// near it is, and the place on that member's axis the push turns them about. Between two joints a
++/// beam's push is borne by both (so the whole keeps its momentum and its moment); taken by the
++/// nearer alone, a pole struck between its joints weighed a fortieth of itself, and the joint spun
++/// (ADR-0152). A body of one node bears it there.
++fn borne(s: &Structure, node: NodeId, point: DVec3) -> ([(NodeId, f64); 2], DVec3) {
++    let alone = ([(node, 1.0), (node, 0.0)], s.position[node]);
++    let on = |e: usize| {
++        let (a, b, _) = s.member(e)?;
++        let other = match node {
++            _ if node == a => b,
++            _ if node == b => a,
++            _ => return None,
++        };
++        let (from, along) = (s.position[node], s.position[other] - s.position[node]);
++        let t = ((point - from).dot(along) / along.length_squared()).clamp(0.0, 1.0);
++        let middle = from + along * t;
++        Some((
++            (point - middle).length_squared(),
++            ([(node, 1.0 - t), (other, t)], middle),
++        ))
++    };
++    (0..s.element_count())
++        .filter_map(on)
++        .min_by(|a, b| a.0.total_cmp(&b.0))
++        .map_or(alone, |(_, borne)| borne)
++}
++
+ /// What a body touches now (found from where everything is, not from the last step).
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct Touch {
+diff -ru crates/creeer_physics/src/world/turn.rs target/agent-tmp/borne_src/world/turn.rs
+--- crates/creeer_physics/src/world/turn.rs	2026-12-26 23:34:44.000000000 +0100
++++ target/agent-tmp/borne_src/world/turn.rs	2026-12-27 00:21:51.844343600 +0100
+@@ -45,14 +45,32 @@
+             return Self(None);
+         }
+         let own: Vec<f64> = s.angular_velocity.iter().map(|w| w.length()).collect();
++        let ends =
++            || (s.elements.iter().filter(|e| !e.broken)).flat_map(|e| [(e.a, e.b), (e.b, e.a)]);
++        // The fastest two that hold each.
++        let mut fastest = vec![[(NodeId::MAX, f64::NEG_INFINITY); 2]; own.len()];
++        for (node, by) in ends() {
++            let [first, second] = &mut fastest[node];
++            if by == first.0 {
++                continue;
++            }
++            if own[by] > first.1 {
++                (*first, *second) = ((by, own[by]), *first);
++            } else if own[by] > second.1 {
++                *second = (by, own[by]);
++            }
++        }
++        // No more than what holds it does, and that no more than what else holds that: a blow
++        // between two joints spins both. (Held by nothing, or nothing else, it turns as it does.)
++        let least = |own: f64, held: f64| if held < 0.0 { own } else { own.min(held) };
+         let mut held = vec![f64::NEG_INFINITY; own.len()];
+-        for e in s.elements.iter().filter(|e| !e.broken) {
+-            held[e.a] = held[e.a].max(own[e.b]);
+-            held[e.b] = held[e.b].max(own[e.a]);
++        for (node, by) in ends() {
++            let other = fastest[by][usize::from(fastest[by][0].0 == node)].1;
++            held[node] = held[node].max(least(own[by], other));
+         }
+-        // (Held by nothing any more, it turns as it does.)
+-        let least = |(own, held): (&f64, &f64)| if *held < 0.0 { *own } else { own.min(*held) };
+-        Self(Some(own.iter().zip(&held).map(least).collect()))
++        Self(Some(
++            own.iter().zip(&held).map(|(o, h)| least(*o, *h)).collect(),
++        ))
+     }
+ 
+     /// The spin of `node` of `s`.

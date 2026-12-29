@@ -6,7 +6,11 @@
 //! - **Walking arms** (Murray, Sepic and Barnard 1967, 30 men at 1.54 and 2.14 m/s): the
 //!   shoulder furthest back (24°, 31° fast) at its own side's heel-strike and furthest forward
 //!   (8°) at the other's, so the arm swings mostly behind the body; the elbow never straight,
-//!   bending from 17° to 47° (15° to 55° fast) with the shoulder, about 0.05 s after it.
+//!   bending from 17° to 47° (15° to 55° fast) with the shoulder, just after it.
+//! - **When, and what else moves** is recorded from a person (`recorded.rs`, ADR-0141): the
+//!   shoulder, then the elbow, then the loose hand; the arm drifting out and the forearm in; the
+//!   chest turning against the hips. (One sine for each joint in one plane, on a trunk that never
+//!   turned, walked like a robot: the user, 2026-12-24.)
 //! - **Running arms**: bent near 90° at the elbow (Yegian and Tucker 2019, "straight arm
 //!   walking, bent arm running"), the swing of fast walking.
 //! - **The lean**: 7.3° forward running at 3.4 m/s (Teng and Powers 2014, recreational runners'
@@ -15,10 +19,11 @@
 //!   setting the foot ahead of the body and lowering it, hips and knees bent, the trunk upright
 //!   or forward (Harper et al. 2022, a review of horizontal deceleration).
 
-use super::gait::Gait;
-use super::skeleton::{BACK, ELBOW, NECK, SHOULDER};
+use super::leap::{self, Leap};
+use super::recorded;
+use super::skeleton::{BACK, ELBOW, NECK, SHOULDER, WRIST};
 use creeer_math::det;
-use creeer_math::glam::DQuat;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
 use std::f64::consts::TAU;
 
@@ -48,10 +53,15 @@ const FAST: (f64, Swing) = (
         elbow: (15.0, 55.0),
     },
 );
-/// The elbow follows the shoulder by this (s).
-const ELBOW_LAG: f64 = 0.05;
 /// Running: the elbow's bend about 90°, through fast walking's range either side (degrees).
 const RUN_ELBOW: f64 = 90.0;
+/// Jumping up, an arm leaving the ground, at the top and landing (degrees): ahead, out from the
+/// side, the elbow's bend.
+const ARMS_UP: [[f64; 3]; 3] = [[32.0, 22.0, 12.0], [8.0, 16.0, 12.0], [32.0, 40.0, 30.0]];
+/// And the forearms turned in (rad), as arms hang.
+const ARMS_IN: f64 = 0.45;
+/// Running, the elbows are carried so far out from the sides (degrees).
+const ELBOWS_OUT: f64 = 8.0;
 /// The trunk's lean running (Teng and Powers 2014, at 3.4 m/s) (rad).
 const RUN_LEAN: f64 = 7.3 * std::f64::consts::PI / 180.0;
 /// Standard gravity (m/s²).
@@ -123,31 +133,37 @@ pub fn lean(running: f64, ahead: f64) -> f64 {
 }
 
 /// The upper body's joint turns at `speed`, `running` (0 to 1, as the arms carry themselves),
-/// `phase` through the stride (0: the right foot lands) of `gait`, the trunk leaning `lean`
-/// (the head kept level).
+/// `phase` through the stride (0: the right foot lands), the trunk leaning `lean` (the head kept
+/// level, looking ahead) and turned `twist` to look aside (rad).
 pub fn moving(
     turns: &mut [DQuat; 14],
-    gait: &Gait,
-    speed: f64,
-    running: f64,
+    (speed, running): (f64, f64),
     phase: f64,
     lean: f64,
+    twist: f64,
 ) {
     let s = swing_at(speed, running);
-    let lag = ELBOW_LAG * gait.cadence / 2.0;
-    let (mid, amp) = (0.5 * (s.forward - s.back), 0.5 * (s.forward + s.back));
-    let (mid_e, amp_e) = (0.5 * (s.elbow.0 + s.elbow.1), 0.5 * (s.elbow.1 - s.elbow.0));
+    // Setting off, all of it grows with the speed, as the swing does.
+    let share = (speed / FREE.0).clamp(0.0, 1.0).max(running);
+    let between = |least: f64, most: f64, at: f64| 0.5 * (least + most + (most - least) * at);
     for side in 0..2 {
-        // Since its own side's heel-strike: the right foot lands at 0, the left at a half.
-        #[allow(clippy::cast_precision_loss)] // 0 or 1
-        let since = phase - 0.5 * side as f64;
-        let shoulder = mid - amp * det::cos(TAU * since);
-        let elbow = mid_e - amp_e * det::cos(TAU * (since - lag));
-        turns[SHOULDER[side]] = DQuat::from_rotation_x(-shoulder.to_radians());
+        let arm = recorded::arm(side, phase, running);
+        let shoulder = between(-s.back, s.forward, arm.swing);
+        let elbow = between(s.elbow.0, s.elbow.1, arm.elbow);
+        // Out from the body, and the forearm in towards its middle: mirrored on the left.
+        let mirror = if side == 0 { 1.0 } else { -1.0 };
+        let turn = |angle: f64| (share * angle).to_radians();
+        turns[SHOULDER[side]] = DQuat::from_rotation_x(-shoulder.to_radians())
+            * DQuat::from_rotation_z(-mirror * turn(arm.out + ELBOWS_OUT * running))
+            * DQuat::from_rotation_y(mirror * turn(arm.inward));
         turns[ELBOW[side]] = DQuat::from_rotation_x(-(elbow - rest_elbow()).to_radians());
+        turns[WRIST[side]] = DQuat::from_rotation_x(-turn(arm.wrist));
     }
-    turns[BACK] = DQuat::IDENTITY;
-    turns[NECK] = DQuat::from_rotation_x(-lean);
+    // (Turned aside already to look, the back has that much less left to turn walking.)
+    let left = (1.0 - twist.abs() / super::facing::twist_most(BACK)).max(0.0);
+    let [turned, leant] = recorded::chest(phase, running).map(|a| (share * a).to_radians());
+    turns[BACK] = DQuat::from_scaled_axis(DVec3::new(0.0, left * turned, leant));
+    turns[NECK] = turns[BACK].inverse() * DQuat::from_rotation_x(-lean);
 }
 
 /// Standing: the arms hanging, the elbows a little bent (walking's least bend), leaning `lean`.
@@ -172,12 +188,29 @@ pub fn treading(turns: &mut [DQuat; 14], time: f64) {
     turns[NECK] = DQuat::IDENTITY;
 }
 
-/// In the air: the arms a little out for balance.
-pub fn airborne(turns: &mut [DQuat; 14]) {
+/// In the air: jumping up, the arms swung ahead by the push and coming down out from the sides for
+/// balance; jumping on, the stride's (`moving`), as far as `leap` is one.
+pub(super) fn airborne(
+    turns: &mut [DQuat; 14],
+    leap: &Leap,
+    pace: (f64, f64),
+    lean: f64,
+    twist: f64,
+) {
+    moving(turns, pace, leap.phase(), lean, twist);
+    let u = leap.through();
+    let [ahead, out, elbow] = ARMS_UP.map(|over| leap::through(over, u).to_radians());
     for side in 0..2 {
-        let out = if side == 0 { -0.35 } else { 0.35 };
-        turns[SHOULDER[side]] = DQuat::from_rotation_z(out);
-        turns[ELBOW[side]] = DQuat::from_rotation_x(-0.5);
+        let mirror = if side == 0 { 1.0 } else { -1.0 };
+        let up = [
+            DQuat::from_rotation_x(-ahead)
+                * DQuat::from_rotation_z(-mirror * out)
+                * DQuat::from_rotation_y(mirror * ARMS_IN),
+            DQuat::from_rotation_x(-(elbow - rest_elbow().to_radians())),
+        ];
+        for (joint, up) in [SHOULDER[side], ELBOW[side]].into_iter().zip(up) {
+            turns[joint] = up.slerp(turns[joint], leap.split);
+        }
     }
 }
 

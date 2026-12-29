@@ -42,6 +42,25 @@ pub enum Turning {
     },
 }
 
+/// Edges that cross at less than this (the sine) give a normal that does not turn: twice what a
+/// step may turn a body (`turn.rs`). Their normal is the cross product of nearly parallel
+/// directions, and it swings by the edges' turn over this sine: a bench's struck joint, turned by
+/// 0.7 mrad, had a contact 64 cm away swing to 46 cm deep and hold 40 kJ (ADR-0135).
+const CROSSED: f64 = 0.1;
+
+impl Turning {
+    /// The turning of a contact between crossed `edges` (of A and of B) along `normal`, from the
+    /// orientations of both sides now.
+    pub(crate) fn crossed(edges: (DVec3, DVec3), from: (DQuat, DQuat), normal: DVec3) -> Self {
+        let cross = edges.0.cross(edges.1);
+        if cross.length() < CROSSED {
+            return Self::Frozen;
+        }
+        let sign = if cross.dot(normal) < 0.0 { -1.0 } else { 1.0 };
+        Self::Edges { edges, from, sign }
+    }
+}
+
 /// A turned normal, and the gap's slope by the turn of up to two bodies (member, node,
 /// ∂g/∂θ).
 pub(super) struct Turned {
@@ -87,6 +106,31 @@ impl Contacts {
             }
             Turning::Edges { .. } => self.turned(i, states).map(|t| t.normal),
         }
+    }
+
+    /// The arms at which contact `i`'s normal force turns its two sides at `states`: the points'
+    /// own, and for a turning normal what its turn adds to the gap's slope: a normal that turns
+    /// with B pushes on B at A's point (measured `at`).
+    pub(super) fn push_arms(
+        &self,
+        i: usize,
+        states: &[MemberState<'_>],
+        at: &super::geometry::Geo,
+    ) -> [DVec3; 2] {
+        let mut arms = [at.4, at.5];
+        let Some(turned) = self.turned(i, states) else {
+            return arms;
+        };
+        let c = &self.list[i];
+        for (member, node_, slope) in turned.torques.into_iter().flatten() {
+            let on = |side| super::matrix::node(side) == Some((member, node_));
+            if on(c.a) {
+                arms[0] += turned.normal.cross(slope);
+            } else if on(c.b) {
+                arms[1] -= turned.normal.cross(slope);
+            }
+        }
+        arms
     }
 
     /// The turned normal of contact `i`, if it turns, and the torques of its turning.

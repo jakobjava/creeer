@@ -15,6 +15,7 @@ impl ServerWorld {
         self.people_before();
         self.carry_before();
         self.steady_before();
+        self.vices_before();
         self.chambers_before();
         self.mech_before();
         self.world.step();
@@ -33,7 +34,9 @@ impl ServerWorld {
         self.mech_after();
         self.steady_after();
         self.carry_after();
+        self.parted();
         self.drag_strokes();
+        self.pares_off();
         self.chambers_after();
         self.chambers_reservoir_after();
         let scope = profile::scope("people");

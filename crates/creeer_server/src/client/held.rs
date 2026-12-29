@@ -107,6 +107,7 @@ impl Connection {
             match message {
                 ServerMessage::Despawn(gone) if gone == id => self.apply(message),
                 ServerMessage::SolidCut { entity, .. } if entity == id => {}
+                ServerMessage::Marks(m) if m.entity == id || self.is_piece(m.entity, id) => {}
                 other => self.held.messages.push_back((round, other)),
             }
         }
@@ -152,6 +153,7 @@ impl Connection {
                 revision,
                 cut,
             } => self.solid_cut(entity, revision, &cut),
+            ServerMessage::Marks(marks) => self.solid_marks(&marks),
             _ => {}
         }
     }

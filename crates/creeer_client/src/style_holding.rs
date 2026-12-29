@@ -31,6 +31,7 @@ fn loads() -> [Load; 4] {
         one_hand,
         points: std::sync::Arc::default(),
         ball: None,
+        sunk: None,
     };
     let forward = DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2);
     [

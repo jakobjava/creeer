@@ -7,17 +7,6 @@ use creeer_render::{Camera, DebugLines};
 use creeer_server::client::Connection;
 use creeer_sim::reach;
 
-/// Whether timber-crossing markers should be drawn: only while walking with a
-/// non-tool body held in the hands, never in bench focus.
-pub fn should_draw_crossings(
-    walking: bool,
-    carrying: bool,
-    tool_in_hand: bool,
-    in_bench: bool,
-) -> bool {
-    walking && carrying && !tool_in_hand && !in_bench
-}
-
 /// Draws subtle gold crossing markers at valid timber contacts within reach (brighter near aim).
 pub fn draw_crossings(lines: &mut DebugLines, camera: &Camera, connection: &Connection) {
     let Some(avatar) = connection.avatar() else {
@@ -189,27 +178,4 @@ fn nearest_segment_points(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> (DVec3, DVec3
     let t = ((bb * s + f) / ee).clamp(0.0, 1.0);
     let s = ((bb * t - c) / aa).clamp(0.0, 1.0);
     (a.0 + d1 * s, b.0 + d2 * t)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::should_draw_crossings;
-
-    #[test]
-    fn crossings_only_draw_when_walking_with_a_non_tool_body_outside_bench() {
-        for walking in [false, true] {
-            for carrying in [false, true] {
-                for tool_in_hand in [false, true] {
-                    for in_bench in [false, true] {
-                        let expected = walking && carrying && !tool_in_hand && !in_bench;
-                        assert_eq!(
-                            should_draw_crossings(walking, carrying, tool_in_hand, in_bench),
-                            expected,
-                            "walking={walking} carrying={carrying} tool={tool_in_hand} bench={in_bench}"
-                        );
-                    }
-                }
-            }
-        }
-    }
 }

@@ -168,3 +168,18 @@ fn shape_changes_are_told_past_the_tolerance_and_not_too_often() {
     assert!(shapes.changes(std::iter::empty(), 100).is_empty());
     assert!(shapes.told.is_empty());
 }
+
+/// A piece come off is told in the same tick, however lately the shape was: drawn on whole, the
+/// rest followed its old stubs about.
+#[test]
+fn a_piece_come_off_is_told_at_once() {
+    let mut body = frame();
+    let mut shapes = Shapes::default();
+    let id = EntityId(4);
+    shapes.kind(id, &body, (&Drawn::Thing, false), 0);
+    body.structure = body.structure.piece(&[0, 1, 2, 3, 4, 5]).0;
+    let told = shapes.changes(std::iter::once((id, &body)), 1);
+    assert_eq!(told.len(), 1, "told a tick later");
+    assert_eq!(told[0].1.node_count, 6);
+    assert!(told[0].1.members.is_some());
+}

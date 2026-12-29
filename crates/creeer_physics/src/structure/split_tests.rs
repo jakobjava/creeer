@@ -34,7 +34,7 @@ fn warm_and_cold_splits_find_the_same_plastic_part() {
             let (mut flows, mut built) = ([[Flow::NEVER; MEASURES]; 2], false);
             let mut step = StepFlows {
                 limits: &limits,
-                s_hat: &zero,
+                start: &zero,
                 step: (h, beta),
                 flows: &mut flows,
                 built: &mut built,

@@ -13,7 +13,7 @@ use creeer_building::radial_pattern::{PartKind, RadialPattern};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{PatternPrint, Target};
 use creeer_sim::items::Item;
-use creeer_sim::solid::{FaceSurface, MARK_LINE, MARK_PRICK, SolidBase, SolidBody};
+use creeer_sim::solid::{FaceSurface, MARK_COAL, MARK_PRICK, SolidBase, SolidBody};
 use std::collections::HashSet;
 
 /// Slab top (m, local z of the 350×350×50 mm test slab's upper face).
@@ -169,6 +169,9 @@ pub(super) fn print_paper(
     w.creative = true;
     w.apply(&Command::PrintPattern(print), Some(ada))
         .unwrap_or_else(|why| panic!("the print was refused ({why})"));
+    // It comes into her empty hands (ADR-0148); these tests lay it down themselves.
+    assert!(w.carried(ada).is_some(), "the sheet is not in her hands");
+    w.let_go(ada);
     wait(w, ada, 80);
     let new: Vec<EntityId> = w
         .solids
@@ -211,7 +214,7 @@ fn print_lays_a_paper_sheet_matching_the_pattern() {
         let found = solid
             .marks
             .iter()
-            .filter(|m| m.style == MARK_LINE)
+            .filter(|m| m.style == MARK_COAL)
             .any(|m| (m.a - want).length() <= 0.001 || (m.b - want).length() <= 0.001);
         assert!(
             found,

@@ -127,6 +127,10 @@ mod tests {
             let Some((_, _, blade_len)) = tool.teeth else {
                 continue;
             };
+            // (A file's teeth are on a bar in line with its handle, no frame.)
+            if tool.in_line {
+                continue;
+            }
             seen_saws += 1;
             let crate::items::Item::Made(made) = tool.item(&densities).expect("item") else {
                 panic!("{}: made", tool.name);

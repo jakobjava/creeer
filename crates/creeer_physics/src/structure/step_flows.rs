@@ -2,7 +2,7 @@
 //!
 //! A step's prediction gives each member its limits (`Work::limits`: its capacities over
 //! 1 + γ); a member whose measures stay within them is elastic, and that is all of its flows
-//! an evaluation reads. The flows themselves (`Element::capacities` at ŝ, and the same with
+//! an evaluation reads. The flows themselves (`Element::capacities`, and the same with
 //! their work divided by 1 + γ) are built the first time a measure passes its limit in the
 //! step, from what the step began with: the same flows, bit for bit, as building them all
 //! at its start, which cost a 5,000-member bridge 1.2 kB of memory traffic a member a step.
@@ -15,7 +15,11 @@ use super::solver::Work;
 /// One member's flows in one step.
 pub(crate) struct StepFlows<'a> {
     pub limits: &'a [f64; MEASURES],
-    pub s_hat: &'a [f64; MEASURES],
+    /// The member's elastic measures where the step began: what it carries across lessens what
+    /// it can bend, and what a joint slips by its hold on a pull. (From x̂, ahead by a third of
+    /// the last step's change, 0.04 mm of a nailed end 12 mm long was 230 kN: past all its
+    /// strength, and a sound bench top broke with 1 kN on it, ADR-0136.)
+    pub start: &'a [f64; MEASURES],
     /// The step and β the limits were found with (`Work::flow_step`).
     pub step: (f64, f64),
     /// The flows and the same with their work divided by 1 + γ, if `built`.
@@ -32,7 +36,7 @@ impl StepFlows<'_> {
     ) -> StepFlows<'a> {
         StepFlows {
             limits: &work.limits[index],
-            s_hat: &work.s_hat[index],
+            start: &work.s_start[index],
             step: work.flow_step,
             flows,
             built,
@@ -43,7 +47,7 @@ impl StepFlows<'_> {
     pub(crate) fn get(&mut self, e: &Element) -> &[[Flow; MEASURES]; 2] {
         if !*self.built {
             let (h, beta) = self.step;
-            let caps = e.capacities(self.s_hat, h);
+            let caps = e.capacities(self.start, h);
             let gamma = e.material.damping / beta;
             *self.flows = [caps, caps.map(|f| f.scaled(1.0 + gamma))];
             *self.built = true;
@@ -58,7 +62,7 @@ impl StepFlows<'_> {
             return std::iter::empty::<f64>().sum();
         }
         // A joint's fasteners pulled or pushed back along it (`fastened.rs`).
-        let pull = e.pull_capacity(self.s_hat);
+        let pull = e.pull_capacity(self.start);
         let flows = self.get(e)[0];
         (p.iter().zip(&flows).enumerate())
             .filter(|(_, (p, _))| **p != 0.0)

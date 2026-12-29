@@ -5,13 +5,17 @@
 //! numbers stay as the recipe's validation datum; nothing runtime reads them —
 //! a spawned tool swings by its pieces, like any made one.
 
+use crank::crank_item;
 use creeer_art::model::{Class, Entry};
 use creeer_data::Data;
 use creeer_data::merge::ron_list;
+use in_line::in_line_item;
 use pair_legs::pair_legs_item;
 use saw_frame::saw_frame_item;
 use serde::Deserialize;
 
+mod crank;
+mod in_line;
 mod kit_made;
 mod pair_legs;
 mod problems;
@@ -68,6 +72,10 @@ pub struct Recipe {
     /// exclusive (checked in [`problems`]); all absent is a blunt head.
     #[serde(default)]
     pub auger: Option<(f64, f64)>,
+    /// It is a crank that turns its bit (ADR-0157): how far from the bit's axis the hand goes
+    /// round, and its handle's length (m). Absent: the bit is a head across its haft.
+    #[serde(default)]
+    pub crank: Option<(f64, f64)>,
     /// The face-mark style its point lays (`crate::solid::marks`
     /// constants), if this row's point is a marker (a scribe/awl): the
     /// blunt head then carries it as its `WorkingEnd::Point` datum.
@@ -81,6 +89,11 @@ pub struct Recipe {
     /// mass. Absent on every single-head row.
     #[serde(default)]
     pub legs: Option<(f64, f64)>,
+    /// Its head is set in the end of its haft, in line with it, as a knife's or a chisel's
+    /// blade is: the haft is `length` less the head's (ADR-0130). Absent: across the haft,
+    /// where its balance puts it.
+    #[serde(default)]
+    pub in_line: bool,
     /// Its parts as the kit's pieces by name (haft, head, binding), assembled
     /// through the one `bind_split` path a hand binding takes — a creative
     /// key that hands the tool as a player makes it (row data; no tool is
@@ -164,6 +177,12 @@ impl Recipe {
                 "{}: mass {} kg, head {} kg",
                 self.name, self.mass, self.head
             ));
+        }
+        if self.in_line {
+            return in_line_item(self, haft_rho, head_rho, haft_mass);
+        }
+        if let Some(crank) = self.crank {
+            return crank_item(self, haft_rho, head_rho, haft_mass, crank);
         }
         // A toothed row builds a closed multi-part frame (`saw_frame_item`).
         if let Some(teeth) = self.teeth {

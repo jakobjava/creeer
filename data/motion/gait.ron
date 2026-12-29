@@ -1,0 +1,29 @@
+// The upper body over one stride, walking and running: angles in degrees, each a mean and three
+// waves (cosine, sine) of the stride's phase, 0 where the right foot lands. Made by
+// art/motion/gait_curves.py from Quaternius' Universal Animation Library (CC0), clips
+// Walk_Loop and Jog_Fwd_Loop; read by creeer_client's animate/recorded.rs. Do not edit: change
+// how much of it is used there, or add a gait by adding its clip to the script.
+//
+// turn, lean: the chest against the hips, to its left, its right side down. The arm: swing and
+// elbow run from -1 (furthest back, straightest) to 1; out from the side; inward: the upper
+// arm turned about itself, the forearm towards the middle; wrist: the hand ahead of the forearm.
+(
+    walk: (
+        turn: (mean: 0.000, waves: ((-7.459, -2.494), (0.000, 0.000), (-0.135, -0.295))),
+        lean: (mean: 0.000, waves: ((0.785, 0.238), (0.000, 0.000), (0.019, 0.013))),
+        out: (mean: 17.008, waves: ((-3.462, -0.524), (0.658, 0.383), (-0.073, -0.281))),
+        inward: (mean: 14.955, waves: ((-4.503, -2.268), (0.216, 0.193), (-0.029, -0.035))),
+        wrist: (mean: 16.711, waves: ((-2.948, -10.380), (-0.011, -0.023), (-0.125, -0.005))),
+        swing: (mean: -0.191, waves: ((-0.943, -0.130), (0.190, 0.058), (-0.007, -0.066))),
+        elbow: (mean: -0.051, waves: ((-0.854, -0.500), (-0.022, 0.065), (0.020, -0.004))),
+    ),
+    run: (
+        turn: (mean: 0.000, waves: ((-42.128, 17.426), (0.000, 0.000), (-1.602, -5.186))),
+        lean: (mean: 0.000, waves: ((-5.193, 4.955), (0.000, 0.000), (-1.409, -1.514))),
+        out: (mean: 39.542, waves: ((-1.525, -1.914), (1.281, -0.120), (-0.377, 0.077))),
+        inward: (mean: 27.680, waves: ((1.252, -3.909), (0.090, -0.536), (-1.171, 0.390))),
+        wrist: (mean: 11.755, waves: ((1.136, 0.741), (-0.498, -0.002), (0.137, -0.011))),
+        swing: (mean: -0.136, waves: ((-0.941, 0.149), (0.145, 0.148), (-0.007, -0.082))),
+        elbow: (mean: 0.199, waves: ((-0.830, -0.547), (-0.180, -0.128), (-0.089, 0.041))),
+    ),
+)

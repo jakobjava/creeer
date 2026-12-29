@@ -12,10 +12,11 @@ fn the_catalogue_tools_are_catalogue_tools_with_their_models() {
     );
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
     // The first four keep their indices (play scenes name them by index);
-    // the G3 hand-work, marker and dividers rows append after them (24 in all).
+    // the G3 hand-work, marker and dividers rows append after them (26 in all, the
+    // file last).
     assert_eq!(names[..4], ["pickaxe", "shovel", "axe", "bow_saw"]);
-    assert_eq!(names.len(), 24, "{names:?}");
-    assert_eq!(names[21..], ["scribe", "awl", "dividers"]);
+    assert_eq!(names.len(), 26, "{names:?}");
+    assert_eq!(names[21..], ["scribe", "awl", "dividers", "knife", "file"]);
     // The 5 lb pick mattock's head.
     let pick = &tools[0];
     assert!((pick.head - 5.0 * 0.453_592_37).abs() < 0.01);
@@ -42,6 +43,8 @@ fn a_tool_without_its_model_is_a_problem() {
         auger: None,
         mark: None,
         legs: None,
+        crank: None,
+        in_line: false,
         kit_made: None,
         tip: -1.0,
         hold_n: 50_000.0,
@@ -181,7 +184,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
     let data = Data::base();
     let densities = crate::items::kit::Densities::from_data(&data).expect("densities");
     // (name, catalogue mass kg): the numbers the derivation produces.
-    let want: [(&str, f64); 24] = [
+    let want: [(&str, f64); 26] = [
         ("pickaxe", 3.4),
         ("shovel", 2.2),
         ("axe", 2.1),
@@ -198,7 +201,7 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         ("frame_saw", 2.1),
         ("pit_saw", 2.9),
         ("crosscut_saw", 3.4),
-        ("brace", 1.2),
+        ("brace", 0.435),
         ("auger_10", 0.4),
         ("auger_16", 0.5),
         ("auger_25", 0.65),
@@ -206,6 +209,8 @@ fn shipped_tools_spawn_at_catalogue_masses_and_todays_hold() {
         ("scribe", 0.08081829546217331),
         ("awl", 0.0898815504232087),
         ("dividers", 0.07056038024402972),
+        ("knife", 0.09317460612718677),
+        ("file", 0.17065410612718676),
     ];
     let tools = Recipe::all(&data).expect("tools");
     assert_eq!(tools.len(), want.len());

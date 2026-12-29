@@ -108,6 +108,7 @@ pub(super) fn pump_at(
                     turn: turn_now,
                     steady: true,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );
@@ -137,6 +138,7 @@ pub(super) fn pump_at(
                     turn,
                     steady: false,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

@@ -1,8 +1,7 @@
 //! Every message reads back as written, and bytes that are no message are refused.
 
 use super::*;
-use crate::entity::{Carried, EntityId, Kind};
-use crate::entity::{Frame, Look, Matter, Shape};
+use crate::entity::{Carried, EntityId, Frame, Kind, Look, Matter, Shape};
 use crate::quant::Quantised;
 use inputs::SAME_WALK;
 
@@ -37,6 +36,7 @@ fn client_messages_read_back() {
         thrust: DVec3::new(0.0, if seq % 3 == 0 { 0.5 } else { 0.0 }, -0.25),
         stopping: false,
         hold: None,
+        facing: DVec3::ZERO,
     };
     back(&ClientMessage::Hello {
         protocol: crate::PROTOCOL_VERSION,
@@ -118,6 +118,14 @@ fn client_messages_read_back() {
             },
             on: false,
         },
+        Command::Stroke(crate::message::Stroke {
+            target,
+            into: DVec3::NEG_Y,
+            along: DVec3::X,
+            travel: 0.04,
+            swept: DVec3::new(0.0, 0.0, 0.01),
+            narrow: false,
+        }),
         Command::DragAim { target, held: true },
         Command::DragAim {
             target: Target {
@@ -339,6 +347,7 @@ fn inputs_cost_a_byte_or_two_each() {
                 thrust: DVec3::ZERO,
                 stopping: false,
                 hold: None,
+                facing: DVec3::ZERO,
             }
             .quantised()
         })

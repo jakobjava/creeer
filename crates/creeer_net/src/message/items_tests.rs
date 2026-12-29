@@ -47,9 +47,11 @@ fn item_messages_read_back_as_written() {
             half: DVec3::new(0.3, 0.015, 0.015),
             colour: [200, 160, 100],
             mass: 0.19,
+            twist: 0.0,
         }],
         mass: 0.2,
         material: "granite".into(),
+        grip: Some(DVec3::X * 0.05),
     }]));
     back(&ServerMessage::Note("a flake came off".into()));
     back(&ServerMessage::Item(
@@ -61,6 +63,8 @@ fn item_messages_read_back_as_written() {
             grip: None,
             swing: None,
             drag_engages: false,
+            edge: None,
+            jaws: None,
         },
     ));
     back(&ServerMessage::Item(
@@ -78,6 +82,8 @@ fn item_messages_read_back_as_written() {
                 head: 0.18,
             }),
             drag_engages: true,
+            edge: None,
+            jaws: None,
         },
     ));
 }

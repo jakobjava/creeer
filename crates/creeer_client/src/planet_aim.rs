@@ -4,6 +4,7 @@
 //! he cannot: third-person games trace from the camera and then from the character). In reach
 //! within 2.5 m of his hands (`creeer_sim::reach`), as the server will judge it.
 
+use crate::holding::taking::Of;
 use crate::planet_view::PlanetView;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::{Kind, Shape};
@@ -199,7 +200,8 @@ pub fn struck_member(view: &PlanetView, point: DVec3) -> Option<creeer_net::mess
     }
 }
 
-/// A word for worked matter by what shows on it: timber by its grain, else a block.
+/// A word for worked matter by what shows on it: a sheet, a drawing if there are lines on it;
+/// timber by its grain, else a block.
 pub(crate) fn solid_word(
     connection: &creeer_server::Connection,
     id: creeer_net::entity::EntityId,
@@ -207,7 +209,10 @@ pub(crate) fn solid_word(
     let grained = |s: &creeer_sim::solid::SolidBody| {
         s.grain.is_some() && !crate::solid_paint::own_look(&s.material)
     };
-    if connection.solids.get(&id).is_some_and(|s| !grained(s)) {
+    let solid = connection.solids.get(&id);
+    if let Some(sheet) = solid.filter(|s| s.is_sheet()) {
+        ["drawing", "sheet"][usize::from(sheet.marks.is_empty())]
+    } else if solid.is_some_and(|s| !grained(s)) {
         "block"
     } else {
         "worked timber"
@@ -215,7 +220,7 @@ pub(crate) fn solid_word(
 }
 
 /// A word for what was aimed at: an item by what the server says it is (G1.6), else by its kind.
-fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
+pub(crate) fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
     let Some(id) = aimed.body else {
         return "ground".into();
     };
@@ -256,7 +261,7 @@ impl PlanetView {
         let hit = if self.bench.is_active() {
             target_bench(self, camera)
         } else {
-            target(self, camera)
+            target(self, camera).map(|t| self.within_outline(camera, &t).unwrap_or(t))
         };
         *self.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, hit.clone()));
         hit
@@ -289,10 +294,18 @@ impl PlanetView {
     /// preview alike, 2026-12-10.)
     pub fn grab_or_drop(&mut self, camera: &Camera) {
         use creeer_net::message::{Command, Target};
+        if self.holding.takes_g() {
+            return;
+        }
         if self.carrying() {
             // (Seated in a staked outline, it is let go there.)
             if self.draft.engaged.is_none()
-                && (self.holding).begin_placing(camera, &self.session.connection)
+                && (self.holding).begin_placing_load(camera, &self.session.connection)
+            {
+                return;
+            }
+            if self.tool_in_hand()
+                && (self.holding).begin_placing_tool(camera, &self.session.connection)
             {
                 return;
             }
@@ -304,6 +317,10 @@ impl PlanetView {
             return;
         };
         if let Some(loose) = target.loose {
+            let c = &self.session.connection;
+            if (self.holding).begin_taking(Of::Lying(loose), target.aimed.point, c) {
+                return;
+            }
             self.holding.predict_grab(None, Some(loose));
             self.send(Command::Pick {
                 loose,
@@ -315,6 +332,10 @@ impl PlanetView {
             return;
         };
         let a = target.aimed;
+        // (A tool is taken by its handle: the hand goes there first.)
+        if (self.holding).begin_taking(Of::Body(id), a.point, &self.session.connection) {
+            return;
+        }
         self.holding.predict_grab(Some(id), None);
         let tgt = Target {
             body: a.body,

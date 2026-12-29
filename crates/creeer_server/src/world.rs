@@ -53,7 +53,11 @@ pub struct ServerWorld {
     reports: Vec<strikes::Report>,
     sparks: Vec<strikes::SparkBurst>,
     carrying: std::collections::BTreeMap<EntityId, carry::Carry>,
+    /// Who still has in their body what they let go of, and what (`parting.rs`; not saved: seen
+    /// anew when loaded).
+    parting: std::collections::BTreeSet<(EntityId, EntityId)>,
     steadied: steadying::Steadying, // by free hands (ADR-0128)
+    vices: vice::Vices,             // on benches (ADR-0149)
     /// The bodies that are items, and what each player carries (G1.6a, `items.rs`).
     items: items::Items,
     trees: trees::Trees, // its trees (G1.7); then editable solids (ADR-0046), dug (G1.5), built (G2.3)
@@ -70,6 +74,9 @@ pub struct ServerWorld {
     heat_live: heat_live::HeatLive,
     embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
+    strokes: stroke::Seats,
+    bores: bore::Bores,
+    pared: std::collections::BTreeMap<EntityId, pare::Pared>,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
 mod ageing;
@@ -85,6 +92,7 @@ mod bench_stance;
 #[path = "world/bench_tests.rs"]
 mod bench_tests;
 mod boot;
+mod bore;
 mod building;
 mod building_cut;
 mod building_cut_gap;
@@ -126,6 +134,7 @@ mod drag;
 mod drag_rotary;
 #[cfg(test)]
 mod drag_tests;
+mod drawn_on;
 mod felling;
 pub mod forge_preview;
 #[cfg(test)]
@@ -180,7 +189,10 @@ pub(crate) mod item_bodies;
 mod items;
 #[cfg(test)]
 mod items_tests;
+mod knock;
 mod laid;
+#[cfg(test)]
+mod laying_tests;
 mod locked_head;
 #[cfg(test)]
 mod lod_tests;
@@ -205,9 +217,13 @@ mod making_tests2;
 mod marks_tests;
 mod measured_gear;
 #[cfg(test)]
+mod measured_gear_fixture;
+#[cfg(test)]
 mod measured_gear_tests;
 #[cfg(test)]
 mod measured_gear_tests2;
+#[cfg(test)]
+mod measured_gear_tests3;
 mod mech;
 mod mech_blade;
 #[cfg(test)]
@@ -229,6 +245,8 @@ mod mech_tests;
 #[cfg(test)]
 mod mech_tests2;
 mod nailing;
+mod pare;
+mod parting;
 pub mod people;
 mod persist;
 mod persist_save;
@@ -243,6 +261,7 @@ mod rim_tests;
 #[cfg(test)]
 #[path = "world/rotary_drag_tests.rs"]
 mod rotary_drag_tests;
+mod rub;
 pub mod sawmill_preview;
 #[cfg(test)]
 mod sawmill_preview_tests;
@@ -274,6 +293,7 @@ mod strike_aim_tests;
 #[cfg(test)]
 mod strike_height_tests;
 mod strikes;
+mod stroke;
 mod survival;
 #[cfg(test)]
 mod survival_tests;
@@ -326,8 +346,11 @@ mod trees_tests_f;
 mod trees_tests_g;
 mod twist;
 mod unbuilding;
+mod vice;
 pub use {ageing::Ages, regions::Tag, spawn::spawn_point};
 use {commands::kept, spawn::ground_under};
+#[cfg(test)]
+mod bench_cost_tests;
 #[cfg(test)]
 mod carry_tests;
 mod history;
@@ -339,5 +362,7 @@ mod people_tests;
 mod reach_tests;
 #[cfg(test)]
 mod strike_tests;
+#[cfg(test)]
+mod struck_bench_tests;
 #[cfg(test)]
 pub(crate) mod tests;

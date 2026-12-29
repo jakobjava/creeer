@@ -1,7 +1,6 @@
 //! How a contact's gap is measured within the step (`mod.rs`): against B's plane, a curved
 //! surface, the ground or a shape, found afresh at every evaluation.
 
-use super::super::ground::closest;
 use super::patch::{Patch, weights};
 use super::{Contacts, MATRIX_DEPTH, Side, point};
 use crate::structure::group::MemberState;
@@ -86,7 +85,7 @@ impl Contacts {
                 direction -= st;
             }
             Measure::Ground => {
-                let found = self.ground.as_deref().and_then(|g| closest(g, pa, pb));
+                let found = self.on_ground(pa, pb);
                 if let Some((q, n)) = found {
                     gap = n.dot(pa - q) - c.offset;
                     direction = n;

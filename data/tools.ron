@@ -95,15 +95,18 @@
     // steel = 1.6 kg at 7850 kg/m³; `carry`/`gyration`/`strike` are the
     // built 4-part frame's (`saw_frame_item`).
     (name: "crosscut_saw", model: "bow_saw", haft_material: "birch_green", head_material: "steel_hardened", mass: 3.4, head: 1.6, length: 1.45, grip: 0.10, radius: 0.019, carry: 0.520760, carry_radius: 0.018, gyration: 0.678402, strike: 1.202040, tip: 0.0005, teeth: Some((0.0025, 0.004, 1.2)), hold_n: 50000.0, head_dims: (1.2, 0.085, 0.0019982515299113274)),
-    // Bore tools (fix round 1; research g3-shafts S0/S4): a brace crank
-    // (offset handle about 130-150 mm radius in life; modelled hafted like
-    // the drawknife row) fitted with the 25 mm bit, and the bits alone.
+    // Bore tools (fix round 1; research g3-shafts S0/S4). A brace (ADR-0157): the
+    // handle on a bow of beech-like wood with a round pad behind and the 25 mm
+    // bit before it. `crank` states how far its handle is off the axis and how
+    // long that is; the bow's thickness follows from the mass, `head` is the
+    // steel twist and its shank. Any row with a `crank` is turned by hand so. Then
+    // the bits alone, on T-hafts, which have no crank.
     // Pitch is the lead screw's feed per turn (3-6 mm/rev typical); the
     // spoon bit has no lead screw and feeds by push, so it carries the
     // largest pitch. Masses are estimates in the research bands (a brace
     // about 1 kg, bits a few hundred grams); carry/gyration are the built
     // items' as above.
-    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 1.2, head: 0.7, length: 0.35, grip: 0.05, radius: 0.020, carry: 0.24, carry_radius: 0.018, gyration: 0.255, strike: 0.32, tip: 0.0005, auger: Some((0.0125, 0.004)), hold_n: 50000.0, head_dims: (0.07148190375444884, 0.04467618984653052, 0.027922618654081573)),
+    (name: "brace", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.435, head: 0.086350, length: 0.446, grip: 0.147, radius: 0.0155, carry: 0.08359850743666514, carry_radius: 0.0155, gyration: 0.16109036334846108, strike: 0.3074577206706639, tip: 0.0005, auger: Some((0.0125, 0.004)), crank: Some((0.110, 0.100)), hold_n: 50000.0, head_dims: (0.110, 0.025, 0.004)),
     (name: "auger_10", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.4, head: 0.3, length: 0.25, grip: 0.04, radius: 0.015, carry: 0.18, carry_radius: 0.014, gyration: 0.187, strike: 0.226, tip: 0.0005, auger: Some((0.005, 0.003)), hold_n: 50000.0, head_dims: (0.05389359842270715, 0.033683499014191966, 0.021052186883869978)),
     (name: "auger_16", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.5, head: 0.38, length: 0.27, grip: 0.04, radius: 0.015, carry: 0.20, carry_radius: 0.014, gyration: 0.208, strike: 0.250, tip: 0.0005, auger: Some((0.008, 0.004)), hold_n: 50000.0, head_dims: (0.058312003409419604, 0.03644500213088725, 0.02277812633180453)),
     (name: "auger_25", model: "pickaxe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.65, head: 0.5, length: 0.30, grip: 0.05, radius: 0.016, carry: 0.22, carry_radius: 0.015, gyration: 0.228, strike: 0.274, tip: 0.0005, auger: Some((0.0125, 0.005)), hold_n: 50000.0, head_dims: (0.06389792646153442, 0.03993620403845901, 0.024960127524036882)),
@@ -125,4 +128,17 @@
     // 0.05548838024402972 kg; carry/gyration/strike are the built assembly's
     // (legs closed), solved from the same rod+block geometry.
     (name: "dividers", model: "axe", haft_material: "steel_hardened", head_material: "steel_hardened", mass: 0.07056038024402972, head: 0.015072, length: 0.20, grip: 0.01, radius: 0.01, carry: 0.07077561380326072, carry_radius: 0.01, gyration: 0.09221705804359197, strike: 0.1800173602739469, tip: 0.0005, legs: Some((0.18, 0.0025)), hold_n: 50000.0, head_dims: (0.02, 0.012, 0.008)),
+    // A carver's knife (ADR-0130): a blade 95 mm long, 20 mm wide and 2.7 mm thick on a 110 mm
+    // birch handle, ground to 20 deg, as the common Scandinavian carving knives are (their listed
+    // blades run 80-100 mm by 18-22 mm by 2.5-2.7 mm; an estimate, no one knife's numbers). The
+    // blade is set in line with the handle: held by it and pushed over the wood, never swung.
+    (name: "knife", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.09317460612718677, head: 0.04027050000000001, length: 0.205, grip: 0.055, radius: 0.0135, carry: 0.09930097879207025, carry_radius: 0.0135, gyration: 0.11565818551538226, strike: 0.20524375751773793, tip: 0.00001, edge: Some((20.0, 0.095)), in_line: true, hold_n: 50000.0, head_dims: (0.095, 0.020, 0.0027)),
+    // A file (ADR-0151): an edge float, as planemakers and joiners flatten the bottom of a narrow gap
+    // with: a flat bar 200 x 15 x 5 mm with single-cut teeth, 8 to the inch (Lie-Nielsen's floats:
+    // 3.2 mm apart), on the knife's handle. It cuts with its broad sides, and turned over with its
+    // 5 mm edges (ADR-0155: the teeth's width is the broad side's, the edge's follows from the bar).
+    // The bar's size is an estimate. It is a blade with teeth like a saw's, wider than those are apart: that is what
+    // lets it go over the wood where the hand takes it, no kerf guiding it.
+    // TO ADD ANOTHER (a rasp, a broad cheek float): a row like this, its own width, pitch and length.
+    (name: "file", model: "axe", haft_material: "birch_green", head_material: "steel_hardened", mass: 0.17065410612718676, head: 0.11775000000000001, length: 0.31, grip: 0.055, radius: 0.0135, carry: 0.1619487890692623, carry_radius: 0.0135, gyration: 0.1844073110188375, strike: 0.3100907125342518, tip: 0.0001, teeth: Some((0.015, 0.0032, 0.2)), in_line: true, hold_n: 50000.0, head_dims: (0.2, 0.015, 0.005)),
 ]

@@ -12,6 +12,8 @@ use crate::items::ContactProfile;
 use creeer_materials::{HotWork, MatterLaw};
 use creeer_math::glam::DVec3;
 pub use kerf::{KerfBite, apply_kerf, sawing_energy};
+pub use shave::{Bite, THICKEST};
+pub use snap::{Snap, bears, breaks, weakest};
 
 /// What touches the matter in one contact (ARCHITECTURE §2): the striking
 /// profile, the head's hardness (Pa) and the pair friction (dimensionless,
@@ -71,7 +73,10 @@ mod flake_geom;
 mod hot;
 mod kerf;
 mod patch;
+mod shave;
 mod sizing;
+mod snap;
+mod snap_section;
 mod stroke;
 
 #[cfg(test)]
@@ -256,3 +261,7 @@ impl VecFallback for DVec3 {
 #[cfg(test)]
 #[path = "work_bite_flake_tests.rs"]
 mod bite_flake_tests;
+
+#[cfg(test)]
+#[path = "work_snap_tests.rs"]
+mod snap_tests;

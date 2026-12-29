@@ -279,9 +279,13 @@ impl Connection {
         if let Some(drawn) = got_snapshot {
             self.reconcile_newest(&drawn);
         }
-        self.drawn_at = self
+        self.playback.knows(self.steered_known());
+        let played = self
             .playback
             .advance(dt.as_secs_f64() * f64::from(TICK_RATE), &self.receiver);
+        // Before the oldest snapshot that one is drawn as it is: its tick is what is seen.
+        let oldest = self.receiver.snapshots().next().map(|s| f64::from(s.tick));
+        self.drawn_at = oldest.map_or(played, |t| played.max(t));
         self.apply_drawn();
         self.steered_advance();
         if let Some(p) = &mut self.predicted {
@@ -322,6 +326,9 @@ impl Connection {
 
     /// Asks the world for something.
     pub fn command(&mut self, command: Command) {
+        if matches!(command, Command::Grab(_)) {
+            self.steered.reached = Some(self.drawn_at);
+        }
         if let Some((_, commands)) = &mut self.recording {
             commands.push(command.clone());
         }
@@ -372,9 +379,14 @@ mod draw;
 mod grabbed;
 mod held;
 mod hold;
+mod in_vice;
+mod laying;
+mod marks;
 mod place;
 mod receive;
 mod spot;
+pub use in_vice::InVice;
+pub use laying::Laying;
 pub use spot::Rests;
 mod steered;
 #[cfg(test)]

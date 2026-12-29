@@ -23,6 +23,7 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 use creeer_sim::solid::work::{Contact, KerfBite};
 use creeer_sim::solid::{FaceSurface, SolidBody, SolidCut, SolidHit};
+mod cast;
 mod entity;
 mod frames;
 mod lay;
@@ -57,6 +58,11 @@ pub(super) struct WorkDone {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum WorkRay {
     Past,
+    /// As `Past`, of a head driven in (a blow): it wedges on the walls of a slit narrower than
+    /// itself. An edge slid along its own groove (a stroke) does not.
+    Driven,
+    /// Past, taking the band of kerf (world) a drawn blade's work has paid for (`stroke.rs`).
+    Drawn(KerfBite),
     /// `bite`: the band of kerf (world) the disc's work has paid for (ADR-0126).
     Disc {
         centre: DVec3,
@@ -248,7 +254,7 @@ impl ServerWorld {
             energy,
             impulse,
             locked,
-            WorkRay::Past,
+            WorkRay::Driven,
             None,
             WorkLay::Hand,
         )

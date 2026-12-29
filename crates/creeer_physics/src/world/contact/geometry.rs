@@ -50,9 +50,9 @@ impl Kept {
 }
 
 /// The members' positions and orientations, every coordinate: what the geometry is a
-/// function of.
-fn key(states: &[MemberState<'_>]) -> Vec<f64> {
-    let mut key = Vec::new();
+/// function of. Written over `key`, an older one.
+fn key(states: &[MemberState<'_>], mut key: Vec<f64>) -> Vec<f64> {
+    key.clear();
     for s in states {
         for p in s.position {
             key.extend([p.x, p.y, p.z]);
@@ -94,7 +94,7 @@ impl Contacts {
         {
             return geometry.clone();
         }
-        let key = key(states);
+        let key = key(states, kept.take().map_or_else(Vec::new, |(key, _)| key));
         let at: Vec<Geo> = (0..self.list.len())
             .map(|i| self.gap_and_slip(i, states))
             .collect();

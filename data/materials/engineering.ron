@@ -551,6 +551,7 @@ sources: "EN 338 (C24), EN 1995-1-2 (charring), Forest Products Laboratory Wood 
         id: "paper",
         name: "Paper sheet (cellulose fibre)",
         kind: Wood,
+        look: Some("plastic"), // The palette's pale warm white (#d8d2c4): no timber.
         density: "750 kg/m^3",
         youngs_modulus: "1.5 GPa",
         shear_modulus: "0.1 GPa",

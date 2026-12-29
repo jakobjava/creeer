@@ -12,8 +12,8 @@
 //! replicated shape's own inertia tensor for its turn — so a load aimed into a post or
 //! the ground is drawn stopped the frame it is aimed there, and the server's pose, when
 //! it arrives, agrees with the drawn one instead of snapping back. What the prediction
-//! world does not have (structures, other players) has no shape there to stop at (see
-//! `docs/future-improvements.md`).
+//! world does not have (other players, what lies loose on a structure) has no shape there to stop
+//! at (see `docs/future-improvements.md`).
 //!
 //! (Drawn at the newest hold at once, the load jumped there and the server's came on behind at
 //! the hands' speed, drawn up to 2.5 m apart as the view swept from the ground to the sky; and a
@@ -66,8 +66,12 @@ pub(crate) struct Steered {
     /// The steering of what was last let go: drawn on by it until the server's own letting go
     /// is what is shown (`steered/drawn.rs`).
     let_go: Option<Box<Steered>>,
+    /// The tick drawn when the law was started ([`Connection::steered_start`]).
+    begun: f64,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
+    /// The tick drawn when the player last reached for something to take (`hold.rs`).
+    pub(super) reached: Option<f64>,
 }
 
 /// The shared steered law stepped on from `from` towards `hold` (none, or held steady: not
@@ -342,6 +346,7 @@ impl Connection {
         let grip = self.steered.grip;
         let one_hand = self.steered.one_hand;
         let avatar = p_avatar(self).unwrap_or((DVec3::ZERO, DVec3::ZERO, DVec3::Y));
+        let begun = self.drawn_at;
         let s = &mut self.steered;
         while s.pending.get(1).is_some_and(|p| f64::from(p.0) <= applied) {
             s.pending.pop_front();
@@ -350,6 +355,7 @@ impl Connection {
             return;
         };
         s.follows.push_back((seq, start));
+        s.begun = begun;
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
             let supports = match self.predicted.as_ref() {
@@ -365,7 +371,7 @@ impl Connection {
     }
 
     /// The input the server had applied at tick `tick` of the timeline drawn (fractional: one a
-    /// tick between the snapshots that say).
+    /// tick between the snapshots that say; past the newest, its).
     fn applied_at(&self, tick: f64) -> f64 {
         let mut before: Option<(f64, f64)> = None;
         for s in self.receiver().snapshots() {
@@ -378,7 +384,7 @@ impl Connection {
             }
             before = Some((t, l));
         }
-        before.map_or(0.0, |(t, l)| l + (tick - t).max(0.0))
+        before.map_or(0.0, |(_, l)| l)
     }
 
     /// The timeline drawn moved on: what the server has applied for good is forgotten (one

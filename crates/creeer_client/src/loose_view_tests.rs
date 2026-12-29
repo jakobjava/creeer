@@ -46,6 +46,7 @@ fn a_point_on_a_loose_thing_names_its_matter() {
             material: "granite".into(),
             parts: Vec::new(),
             mass: 1.0,
+            grip: None,
         },
     );
     let member = view

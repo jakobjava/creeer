@@ -163,6 +163,21 @@ pub(crate) fn own_look(material: &str) -> bool {
     .any(|m| m == material)
 }
 
+/// How much paler wood is where an edge has just been over it (a part's tone, 0 to 1).
+const FRESH: f32 = 0.4;
+
+impl SolidPaint {
+    /// The cut wood's material where an edge has just been: the same wood and grain, a little
+    /// paler.
+    pub(crate) fn fresh(&self) -> Material {
+        let mut wood = self.cut_material;
+        if self.cut_token.is_some() {
+            wood.base_color[0] = (wood.base_color[0] + FRESH).min(1.0);
+        }
+        wood
+    }
+}
+
 #[cfg(test)]
 mod look_tests {
     #[test]

@@ -73,6 +73,10 @@ impl SolidBody {
             m.a += delta;
             m.b += delta;
         }
+        for s in &mut self.shaved {
+            s.from += delta;
+            s.to += delta;
+        }
         self.grain_origin += delta;
         self.materialize();
         let Shape::Cells(rc) = &self.shape else {

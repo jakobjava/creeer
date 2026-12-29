@@ -89,4 +89,20 @@ pub use renet;
 /// 68 (save v39 unchanged): `Carried::steadies`, what the free hand holds down while the other
 /// strikes it (its hands' byte 3 or 4, the body's or the lying thing's id after the grip;
 /// ADR-0128).
-pub const PROTOCOL_VERSION: u32 = 68;
+/// 69 (save v39 unchanged): `Command::Stroke` (tag 38), a blade drawn along a line on something,
+/// and `ItemLook::edge`, where that blade is on the tool (ADR-0129).
+/// 70 (save v40): `SolidSpec` trails the shavings taken off its faces; `Stroke::swept` and
+/// `DrawnEdge::pushed`, an edge pushed over the work (ADR-0130).
+/// 71 (save v40 unchanged): `ServerMessage::Marks` (tag 25), what is new of the lines on a solid.
+/// 73 (save v40 unchanged): `Laid::grip`, where a hand holds a tool that lies on the ground
+/// (ADR-0144).
+/// 74 (save v40 unchanged: older ones read as they were): marks of styles 3 and 4, charcoal and
+/// its smudge; `Command::Stroke` with nothing in hand rubs a drawn sheet down, and what
+/// `Command::PrintPattern` makes comes into the hands (ADR-0148).
+/// 75 (save v40 unchanged): `ItemLook::jaws`, a vice's (ADR-0149).
+/// 76 (save v40 unchanged): a cut leaves other cells, thin wood stays on (ADR-0150).
+/// 77 (save v40 unchanged): `DrawnEdge::wide`, a file's (ADR-0151).
+/// 78 (save v40 unchanged): `Command::Knock` (tag 39), what is in hand knocked aside (ADR-0154).
+/// 79 (save v40 unchanged): `Stroke::narrow` and `DrawnEdge::thick`, a file on its edge (ADR-0155).
+/// 80 (save v40 unchanged): `DrawnEdge::bit`, a brace's, and `Part::twist` (ADR-0157).
+pub const PROTOCOL_VERSION: u32 = 80;

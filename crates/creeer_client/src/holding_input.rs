@@ -47,7 +47,7 @@ impl Holding {
 
     /// Scroll wheel: holds the part out, moves it closer or farther, and all the way in has the
     /// body carry it again (or rolls it smoothly while `Q` is
-    /// held). Returns whether it consumed the scroll.
+    /// held; or, being put down, turned the way it is to lie). Returns whether it consumed the scroll.
     pub fn wheel(&mut self, notches: f64) -> bool {
         if !self.holding() {
             return false;
@@ -56,7 +56,9 @@ impl Holding {
             return true;
         }
         let gain = if self.fine { FINE } else { 1.0 };
-        if self.turning {
+        if self.placing.is_some() {
+            self.turns_round(notches * gain);
+        } else if self.turning {
             self.pending_roll += notches * ROLL_NOTCH * gain;
         } else if !self.out {
             // Away from the body: held out where the player aims. (In: it is already.)

@@ -9,8 +9,9 @@
 //! straight as it goes. Half of the hand's turn is the forearm's own (the radius turns about
 //! the ulna along its whole length), so the wrist is never wrung.
 
-use super::skeleton::bend_and_turn;
-use super::skeleton::{Chain, ELBOW, SHOULDER, about, limb, then};
+use super::skeleton::{Chain, ELBOW, SHOULDER, about, bend_and_turn, limb, then};
+use super::winding::Shoulder;
+use super::wrist::{TURN, Wrist};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -19,20 +20,25 @@ use creeer_sim::character::bones;
 const ELBOW_MOST: f64 = 2.5;
 /// Outward elbow flare share (relative to the sagittal elbow-down direction).
 const POLE_OUT: f64 = 0.3;
-/// The most the wrist bends towards the palm or back, and to either side, and the forearm
-/// turns either way from thumb up (rad): 70°, 30° and 80°. (Goniometer norms: 74° and 67°, 29°
-/// and 39°; about 80° and 85°.)
-pub const WRIST: f64 = 1.22;
-pub const SIDEWAYS: f64 = 0.52;
-pub const TURN: f64 = 1.40;
+/// The most the upper arm turns about itself either way, off the least way from hanging to where
+/// it is (rad: 80°, of about 90° each way).
+const ARM_TURN: f64 = 1.40;
+/// Before the chest from the shoulder (m, the trunk's frame): where a hand always comes.
+const BEFORE: DVec3 = DVec3::new(0.0, -0.25, 0.35);
 /// How far the elbow swings in (to the trunk) and out from where it hangs (rad).
-const SWIVEL: (f64, f64) = (-0.7, 1.5);
+pub(super) const SWIVEL: (f64, f64) = (-0.7, 1.5);
 /// How fast it swings there (rad/s).
-const SWINGING: f64 = 6.0;
+pub(super) const SWINGING: f64 = 6.0;
+/// How fast each of the wrist's and forearm's joints turns at most (rad/s), and how soon a hand
+/// that stopped short of a hold comes all the way to it (1/s).
+const FLICKING: f64 = 10.0;
+const COMING: f64 = 4.0;
+/// How fast an arm goes from one way of holding to another at most (rad/s, any of its bones).
+const RUSHING: f64 = 20.0;
 /// The places on its circle tried.
-const TRIED: u32 = 23;
+pub(super) const TRIED: u32 = 23;
 /// The forearm's share of the hand's turn.
-const FOREARM: f64 = 0.5;
+pub(super) const FOREARM: f64 = 0.5;
 /// The trunk's half breadth and depth with a jacket on and half a sleeve beside it (m).
 const TRUNK: (f64, f64) = (0.20, 0.155);
 
@@ -45,8 +51,21 @@ pub struct Arm {
     pub short: f64,
     /// How uneasy it is: about 1 with one joint at its range, more past it.
     pub strain: f64,
-    /// Where the elbow is on its circle (rad out from where it hangs).
+    /// Where the elbow is on its circle, and the wrist.
+    pub at: Bent,
+}
+
+/// Where an arm's joints were: the elbow on its circle (rad out from where it hangs), the
+/// wrist, and how much of the way from before the chest to the hold the hand came.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bent {
     pub swivel: f64,
+    wrist: Wrist,
+    came: f64,
+    /// Where it held, in the trunk.
+    pub(super) held: DVec3,
+    /// The upper arm in the trunk, the forearm on it and the hand on that.
+    turns: [DQuat; 3],
 }
 
 /// What an arm reaches for: where the torso is drawn, its hand's hold's frame at rest
@@ -59,14 +78,6 @@ pub struct Reached<'a> {
     pub held: Frame64,
     pub up: DVec3,
     pub forward: DVec3,
-}
-
-/// The hand off the forearm: bent towards the palm (or back), sideways, and turned (rad).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Wrist {
-    bend: f64,
-    side: f64,
-    turn: f64,
 }
 
 /// How deep `p` is in the trunk of a drawn `torso`, a sleeve's half thickness counted (0 clear;
@@ -82,7 +93,7 @@ pub fn in_trunk(torso: &Frame64, p: DVec3) -> f64 {
 
 impl Reached<'_> {
     /// Its joints at rest: shoulder, elbow, wrist.
-    fn joints(&self) -> [DVec3; 3] {
+    pub(super) fn joints(&self) -> [DVec3; 3] {
         let joints = bones::joints();
         let e = ELBOW[self.side];
         [joints[SHOULDER[self.side]].2, joints[e].2, joints[e + 1].2]
@@ -96,7 +107,7 @@ impl Reached<'_> {
 
     /// As [`Self::limb`], with the forearm's end at `w` at rest (a hand held rigid on it) at
     /// `wrist`.
-    fn limb_to(&self, w: DVec3, wrist: DVec3, swivel: f64) -> ([Frame64; 2], DVec3) {
+    pub(super) fn limb_to(&self, w: DVec3, wrist: DVec3, swivel: f64) -> ([Frame64; 2], DVec3) {
         let [s, e, _] = self.joints();
         let shoulder = self.torso.transform_point(s);
         let chain = Chain::new(s, e, w);
@@ -108,18 +119,22 @@ impl Reached<'_> {
         let way = wrist - shoulder;
         // Below the line from shoulder to wrist (back when hanging, down when reaching ahead,
         // forward when reaching up), and out from it by the swivel.
-        let below = left.cross(way).try_normalize().unwrap_or(-self.up);
+        // (Straight across, left or right of that line is no way at all: down.)
+        let line = way.try_normalize().unwrap_or(-self.up);
+        let level = line.dot(left);
+        let below = (left.cross(line) - self.up.reject_from(line) * level * level)
+            .try_normalize()
+            .unwrap_or(-self.up);
         let pole = below + out * POLE_OUT;
         let hinge = way.cross(pole).try_normalize().unwrap_or(left);
-        let line = way.try_normalize().unwrap_or(-self.up);
         // (Out: the sense about the line that takes the pole towards `out`.)
-        let sense = line.cross(below).dot(out).signum();
+        let sense = left.dot(out);
         let hinge = DQuat::from_axis_angle(line, swivel * sense) * hinge;
         limb([s, e, w], bend, (shoulder, wrist), hinge, -self.up)
     }
 
     /// The hand turned `turn` off the forearm `fore`: its parts.
-    fn wrist(&self, fore: &Frame64, turn: DQuat) -> Wrist {
+    pub(super) fn wrist(&self, fore: &Frame64, turn: DQuat) -> Wrist {
         let (along, across, palm) = self.axes();
         // (Bent where the forearm's turn has carried the wrist: about the axes at rest, a palm
         // turned down bent 70° to the side.)
@@ -132,27 +147,29 @@ impl Reached<'_> {
     }
 
     /// The turn off the forearm `fore` whose parts are `w`.
-    fn turned(&self, fore: &Frame64, w: Wrist) -> DQuat {
+    pub(super) fn turned(&self, fore: &Frame64, w: Wrist) -> DQuat {
         let (along, across, palm) = self.axes();
         let swing = DQuat::from_scaled_axis(across * w.bend + palm * w.side);
         (fore.rotation * DQuat::from_axis_angle(along, w.turn) * swing).normalize()
     }
 
     /// At rest: along the forearm, across the palm (the wrist bends about it) and out of it.
-    fn axes(&self) -> (DVec3, DVec3, DVec3) {
+    pub(super) fn axes(&self) -> (DVec3, DVec3, DVec3) {
         let [_, e, w] = self.joints();
         let along = (w - e).normalize();
-        let across = (self.rest.rotation * DVec3::Y)
-            .reject_from(along)
-            .normalize_or(DVec3::Z);
+        // (The hand's own, whatever it holds and how; the way the hold's lies.)
+        let across = DVec3::Z.reject_from(along).normalize();
+        let across = across * (self.rest.rotation * DVec3::Y).dot(across).signum();
         (along, across, along.cross(across))
     }
 
     /// How uneasy the arm is with its wrist at `wrist` and its hand turned `turn`, the elbow
     /// `swivel` out: near nothing at ease, about 1 with a joint at its range.
     fn strain(&self, wrist: DVec3, turn: DQuat, swivel: f64) -> f64 {
-        let ([_, fore], reached) = self.limb(wrist, swivel);
+        let ([upper, fore], reached) = self.limb(wrist, swivel);
         let w = self.wrist(&fore, turn);
+        let shoulder = Shoulder::of(self.side, self.torso.rotation, upper.rotation);
+        let (arm, past) = (shoulder.turned, shoulder.past());
         // (At ease within about two thirds of the range: past it, uneasy ever faster.)
         let share = |x: f64, most: f64| {
             let s = x.abs() / most;
@@ -163,11 +180,37 @@ impl Reached<'_> {
             .map(|t| in_trunk(self.torso, elbow.lerp(reached, t)))
             .into_iter()
             .fold(0.0, f64::max);
-        share(w.bend, WRIST)
-            + share(w.side, SIDEWAYS)
+        share(w.share(), 1.0)
             + share(w.turn, TURN)
+            + share((arm.abs() - 0.7 * ARM_TURN).max(0.0), 0.3 * ARM_TURN)
             + 0.35 * swivel * swivel
             + 25.0 * trunk
+            + 20.0 * past
+    }
+
+    /// Whether no joint is past a person's range, the elbow `swivel` out.
+    pub(super) fn able(&self, swivel: f64) -> bool {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        let ([upper, fore], _) = self.limb(self.wrist_at(turn), swivel);
+        let w = self.wrist(&fore, turn);
+        let shoulder = Shoulder::of(self.side, self.torso.rotation, upper.rotation);
+        shoulder.past() <= 0.0
+            && w.share() <= 1.0
+            && w.turn.abs() <= TURN
+            && shoulder.turned.abs() <= ARM_TURN
+    }
+
+    /// Whether its shoulder goes where the hand holds, the elbow `swivel` out.
+    pub(super) fn goes(&self, swivel: f64) -> bool {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        let ([upper, _], _) = self.limb(self.wrist_at(turn), swivel);
+        Shoulder::of(self.side, self.torso.rotation, upper.rotation).past() <= 0.0
+    }
+
+    /// How uneasy it is with the elbow `swivel` out.
+    pub(super) fn uneasy(&self, swivel: f64) -> f64 {
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        self.strain(self.wrist_at(turn), turn, swivel)
     }
 
     /// The wrist's place with the hand turned `turn`.
@@ -175,17 +218,34 @@ impl Reached<'_> {
         self.held.position + turn * (self.joints()[2] - self.rest.position)
     }
 
-    /// The least strain it can be held with, and the elbow's place for it, `tried` places tried.
+    /// The least strain it can be held with, and the elbow's place for it, `tried` places tried,
+    /// and between them where the strain about the best is least. (From one place to the next
+    /// alone, the elbow of a hand moving went in jerks of 0.1 rad.)
     pub fn easiest(&self, tried: u32) -> (f64, f64) {
         let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
         let wrist = self.wrist_at(turn);
         let step = (SWIVEL.1 - SWIVEL.0) / f64::from(tried - 1);
-        (0..tried)
-            .map(|k| {
-                let s = SWIVEL.0 + step * f64::from(k);
-                (self.strain(wrist, turn, s), s)
-            })
-            .fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a })
+        let at = |k: u32| SWIVEL.0 + step * f64::from(k);
+        let strain = |k: u32| self.strain(wrist, turn, at(k));
+        let (mut best, mut before, mut sides) = ((f64::MAX, 0), f64::MAX, [f64::MAX; 2]);
+        for k in 0..tried {
+            let now = strain(k);
+            if k == best.1 + 1 {
+                sides[1] = now;
+            }
+            if now < best.0 {
+                (best, sides) = ((now, k), [before, f64::MAX]);
+            }
+            before = now;
+        }
+        let (least, k) = best;
+        let (down, up) = (sides[0] - least, sides[1] - least);
+        let off = if sides[0] < f64::MAX && sides[1] < f64::MAX && down + up > 0.0 {
+            0.5 * (down - up) / (down + up)
+        } else {
+            0.0
+        };
+        (least, at(k) + step * off)
     }
 
     /// The forearm's ends (elbow, wrist) with the elbow `swivel` out, and how far short of where
@@ -198,132 +258,123 @@ impl Reached<'_> {
         ([elbow, reached], (wrist - reached).length())
     }
 
-    /// The arm placed so the hand holds there, the elbow having been `was` out `dt` ago (at
-    /// once where it is easiest, if it was nowhere).
-    pub fn arm(&self, was: Option<f64>, dt: f64) -> Arm {
+    /// Whether the hand gets there with the elbow `swivel` out: the arm long enough, and the
+    /// shoulder not turned past a person's.
+    pub fn reaches(&self, swivel: f64) -> bool {
+        let arm = self.placed(swivel, None);
+        let shoulder = Shoulder::of(self.side, self.torso.rotation, arm.bones[0].rotation);
+        arm.short < 1e-3 && shoulder.past() <= 0.0
+    }
+
+    /// The arm placed so the hand holds there, its joints having been as `was` `dt` ago (at
+    /// once where it is easiest, if it was nowhere). Where its shoulder does not go it stops
+    /// short: as far from before the chest towards it as the arm goes.
+    pub fn arm(&self, was: Option<Bent>, dt: f64) -> Arm {
         let (_, best) = self.easiest(TRIED);
         let swivel = was.map_or(best, |was| {
-            was + (best - was).clamp(-SWINGING * dt, SWINGING * dt)
+            was.swivel + (best - was.swivel).clamp(-SWINGING * dt, SWINGING * dt)
         });
-        let mut turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
-        let strain = self.strain(self.wrist_at(turn), turn, swivel);
-        // The hand turned as far as its joints let it, about where it holds: the forearm moves
-        // with the wrist, so twice over.
-        for _ in 0..3 {
-            let ([_, fore], _) = self.limb(self.wrist_at(turn), swivel);
-            let w = self.wrist(&fore, turn);
-            let within = Wrist {
-                bend: w.bend.clamp(-WRIST, WRIST),
-                side: w.side.clamp(-SIDEWAYS, SIDEWAYS),
-                turn: w.turn.clamp(-TURN, TURN),
-            };
-            if w == within {
-                break;
-            }
-            turn = self.turned(&fore, within);
-        }
-        let wrist = self.wrist_at(turn);
-        let ([upper, fore], reached) = self.limb(wrist, swivel);
-        let [_, e, w] = self.joints();
-        let own = FOREARM * self.wrist(&fore, turn).turn;
-        let fore = then(
-            &fore,
-            &about(e, DQuat::from_axis_angle((w - e).normalize(), own)),
-        );
-        Arm {
-            bones: [upper, fore, Frame64::new(reached - turn * w, turn)],
-            short: (wrist - reached).length(),
-            strain,
-            swivel,
-        }
+        self.with_elbow(swivel, was, dt)
     }
-}
 
-impl Reached<'_> {
-    /// The arm swinging what its hand holds: where it holds at `held`'s place, the hand in line
-    /// with the forearm but bent back `cock` (rad), the palm turned towards `to` as far as the
-    /// forearm turns it (`held`'s own turn is not looked at).
-    pub fn swung(&self, to: DVec3, cock: f64, swivel: f64) -> Arm {
-        let [_, e, w] = self.joints();
-        let (along, _, palm) = self.axes();
-        let (mut turn, mut out) = (0.0, None);
-        for _ in 0..5 {
-            let wrist = Wrist {
-                bend: cock,
-                side: 0.0,
-                turn,
-            };
-            let off = self.turned(&Frame64::IDENTITY, wrist);
-            let end = w + off * (self.rest.position - w);
-            let ([upper, fore], reached) = self.limb_to(end, self.held.position, swivel);
-            out = Some((upper, fore, off, (self.held.position - reached).length()));
-            // Turned about the forearm until the palm looks that way.
-            let to = (fore.rotation.inverse() * to).reject_from(along);
-            let about = palm.cross(to).dot(along);
-            let want = creeer_math::det::atan2(about, palm.dot(to));
-            // (Facing the other way altogether, not turned at all: held at the end of its range,
-            // the hand flipped from one end to the other as the way it faced went by.)
-            let most = 0.9 * TURN;
-            turn = if want.abs() <= most {
-                want
-            } else {
-                let past = (std::f64::consts::PI - want.abs()) / (std::f64::consts::PI - most);
-                most * past * want.signum()
-            };
+    /// The same with its elbow `swivel` out.
+    pub(super) fn with_elbow(&self, swivel: f64, was: Option<Bent>, dt: f64) -> Arm {
+        let wrist = was.map(|was| (was.wrist, FLICKING * dt));
+        let easy = self.torso.transform_point(self.joints()[0]) + self.torso.rotation * BEFORE;
+        let placed = |t: f64| {
+            let held = Frame64::new(easy.lerp(self.held.position, t), self.held.rotation);
+            let mut arm = Self { held, ..*self }.placed(swivel, wrist);
+            arm.short += (self.held.position - held.position).length();
+            arm.at.came = t;
+            arm.at.held = self.torso.inverse().transform_point(self.held.position);
+            arm
+        };
+        let past =
+            |arm: &Arm| Shoulder::of(self.side, self.torso.rotation, arm.bones[0].rotation).past();
+        let most = was.map_or(1.0, |was| (was.came + COMING * dt).min(1.0));
+        let mut arm = placed(most);
+        if past(&arm) > 0.0 {
+            let (mut lo, mut hi) = (0.0, most);
+            for _ in 0..8 {
+                let mid = 0.5 * (lo + hi);
+                let end = if past(&placed(mid)) > 0.0 {
+                    &mut hi
+                } else {
+                    &mut lo
+                };
+                *end = mid;
+            }
+            arm = placed(lo);
         }
-        let (upper, fore, off, short) = out.expect("solved");
-        let hand = (fore.rotation * off).normalize();
-        let wrist = fore.transform_point(w);
-        let own = DQuat::from_axis_angle(along, FOREARM * turn);
+        self.no_faster(&mut arm, was.map(|was| was.turns), dt);
+        let turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        arm.strain = self.strain(self.wrist_at(turn), turn, swivel);
+        arm
+    }
+
+    /// `arm` as far on its way from where its joints were (`was`) as an arm goes in `dt`.
+    fn no_faster(&self, arm: &mut Arm, was: Option<[DQuat; 3]>, dt: f64) {
+        let [a, b, c] = arm.bones.map(|b| b.rotation);
+        let mut turns = [
+            self.torso.rotation.inverse() * a,
+            a.inverse() * b,
+            b.inverse() * c,
+        ]
+        .map(DQuat::normalize);
+        if let Some(was) = was {
+            // (Each bone's turn in the trunk: its own joint's and those above it.)
+            let (mut from, mut to, mut most) = (DQuat::IDENTITY, DQuat::IDENTITY, 0.0f64);
+            for k in 0..3 {
+                (from, to) = ((from * was[k]).normalize(), (to * turns[k]).normalize());
+                most = most.max(from.angle_between(to));
+            }
+            if most > RUSHING * dt {
+                let mut parent = *self.torso;
+                for (k, at) in self.joints().into_iter().enumerate() {
+                    turns[k] = was[k].slerp(turns[k], RUSHING * dt / most).normalize();
+                    parent = then(&parent, &about(at, turns[k]));
+                    arm.bones[k] = parent;
+                }
+            }
+        }
+        arm.at.turns = turns;
+    }
+
+    /// The arm with its elbow `swivel` out and its hand turned as far as its joints let it, and
+    /// from where the wrist `was` no more than so far (rad), about where it holds.
+    fn placed(&self, swivel: f64, was: Option<(Wrist, f64)>) -> Arm {
+        let mut turn = (self.held.rotation * self.rest.rotation.inverse()).normalize();
+        let (wanted, mut wrist) = (turn, Wrist::default());
+        let mut limb = self.limb(self.wrist_at(turn), swivel);
+        // (The forearm moves with the wrist, so some times over.)
+        for _ in 0..5 {
+            let to = self.wrist(&limb.0[1], wanted).within();
+            wrist = was.map_or(to, |(was, most)| was.towards(to, most));
+            turn = self.turned(&limb.0[1], wrist);
+            limb = self.limb(self.wrist_at(turn), swivel);
+        }
+        let ([upper, fore], reached) = limb;
+        let short = (self.wrist_at(turn) - reached).length();
+        // (Off the forearm where it came to be: never past its range.)
+        let turn = self.turned(&fore, wrist);
+        let [_, e, w] = self.joints();
+        let own = DQuat::from_axis_angle((w - e).normalize(), FOREARM * wrist.turn);
         Arm {
             bones: [
                 upper,
                 then(&fore, &about(e, own)),
-                Frame64::new(wrist - hand * w, hand),
+                Frame64::new(reached - turn * w, turn),
             ],
             short,
             strain: 0.0,
-            swivel,
+            at: Bent {
+                swivel,
+                wrist,
+                came: 1.0,
+                held: DVec3::ZERO,
+                turns: [DQuat::IDENTITY; 3],
+            },
         }
-    }
-}
-
-/// Arm `side`'s hand turned off its forearm no further than a wrist and forearm go (blended
-/// between two poses, each within them, it can be past both); `rest` its hold's frame at rest.
-pub fn within_range(bones: &mut [Frame64], side: usize, rest: Frame64) {
-    let [upper, fore, hand] = [[3, 4, 5], [9, 10, 11]][side];
-    let arm = Reached {
-        side,
-        torso: &Frame64::IDENTITY,
-        rest,
-        held: rest,
-        up: DVec3::Y,
-        forward: DVec3::Z,
-    };
-    let [_, e, w] = arm.joints();
-    let along = (w - e).normalize();
-    // The forearm as its elbow alone bends it.
-    let (elbow, wrist) = (
-        bones[fore].transform_point(e),
-        bones[fore].transform_point(w),
-    );
-    let bent = DQuat::from_rotation_arc(
-        (bones[upper].rotation * along).normalize(),
-        (wrist - elbow).normalize(),
-    );
-    let turn = (bent * bones[upper].rotation).normalize();
-    let straight = Frame64::new(elbow - turn * e, turn);
-    let was = arm.wrist(&straight, bones[hand].rotation);
-    let now = Wrist {
-        bend: was.bend.clamp(-WRIST, WRIST),
-        side: was.side.clamp(-SIDEWAYS, SIDEWAYS),
-        turn: was.turn.clamp(-TURN, TURN),
-    };
-    if was != now {
-        let turn = arm.turned(&straight, now);
-        let own = DQuat::from_axis_angle(along, FOREARM * now.turn);
-        bones[fore] = then(&straight, &about(e, own));
-        bones[hand] = Frame64::new(wrist - turn * w, turn);
     }
 }
 

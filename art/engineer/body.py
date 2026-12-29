@@ -256,6 +256,38 @@ SEGMENTS = ["pelvis", "torso", "head"] + [
 WAIST, NECK_BASE = 1.083, 1.53
 # How far above the hip joints (m) the thighs' weight gives way to the pelvis's.
 HIP_FADE = 0.05
+# How far off its bone (m) the upper arm's skin begins and ends giving way to the trunk's. (Nearer,
+# 6 to 12 cm, the ribs keep stiller, but a raised arm opens the armpit: ADR-0128.)
+ARM_REACH = (0.08, 0.14)
+
+
+def _off(p, a, b):
+    """How far `p` is from the line from `a` to `b`."""
+    way = b - a
+    along = min(max((p - a).dot(way) / way.length_squared, 0.0), 1.0)
+    return (p - a - way * along).length
+
+
+def leave_the_trunk(body, weights):
+    """The trunk's skin the trunk's: the upper arm's weight gives way to the torso's `ARM_REACH`
+    off the arm's bone, in the segments' `weights` and in the limbs' that lower the arms
+    (`pose`). Bone heat gave the arm a third of the ribs' and the shoulder blade's: lowering the
+    arms pressed a 2 cm groove into the ribs, and an arm raised in the game dragged them up to
+    107 mm along and folded them (the user, 2026-12-23)."""
+    for side, tag in ((1, "L"), (-1, "R")):
+        chain = [joint(n, side) for n in ("shoulder", "elbow", "wrist", "fingertip")]
+        upper, torso = weights[f"upper_arm.{tag}"], weights["torso"]
+        limb = body.data.attributes[f"w_arm.{tag}"].data
+        for v in body.data.vertices:
+            off, *beyond = (_off(v.co, a, b) for a, b in zip(chain, chain[1:]))
+            if off > min(beyond):
+                continue  # The forearm's and the hand's (a thumb's tip is 9 cm off its bone).
+            t = min(max((off - ARM_REACH[0]) / (ARM_REACH[1] - ARM_REACH[0]), 0.0), 1.0)
+            gone = t * t * (3.0 - 2.0 * t)
+            moved = upper[v.index] * gone
+            upper[v.index] -= moved
+            torso[v.index] += moved
+            limb[v.index].value *= 1.0 - gone
 
 
 def weigh_segments(body):
@@ -297,6 +329,7 @@ def weigh_segments(body):
             moved = thigh[v.index] * t * t * (3.0 - 2.0 * t)
             thigh[v.index] -= moved
             pelvis[v.index] += moved
+    leave_the_trunk(body, weights)
     for name in SEGMENTS:
         attr = body.data.attributes.new(f"s.{name}", "FLOAT", "POINT")
         attr.data.foreach_set("value", weights[name])

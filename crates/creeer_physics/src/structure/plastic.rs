@@ -119,13 +119,13 @@ impl Element {
         !self.is_joint() && self.material.elongation <= 0.0
     }
 
-    /// What each measure carries before it flows in a step from elastic measures `s_hat`,
+    /// What each measure carries before it flows in a step from elastic measures `start`,
     /// with damping `gamma`: the capacities over 1 + γ, the scaled flows' (`Flow::scaled`)
     /// bit for bit.
-    pub(crate) fn limits(&self, s_hat: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
-        let mut limits = self.capacity_values(s_hat).0.map(|c| c / (1.0 + gamma));
+    pub(crate) fn limits(&self, start: &[f64; MEASURES], gamma: f64) -> [f64; MEASURES] {
+        let mut limits = self.capacity_values(start).0.map(|c| c / (1.0 + gamma));
         // A joint's fasteners pull out before its bearing flows (`fastened.rs`).
-        if let Some(pull) = self.pull_capacity(s_hat) {
+        if let Some(pull) = self.pull_capacity(start) {
             limits[0] = limits[0].min(pull / (1.0 + gamma));
         }
         limits
@@ -171,7 +171,7 @@ impl Element {
             return [0.0; MEASURES];
         }
         // A joint's fasteners pulling out (`fastened.rs`), their hold scaled as the flows are.
-        let pull = (self.pull_capacity(flows.s_hat))
+        let pull = (self.pull_capacity(flows.start))
             .map(|c| c / (1.0 + self.material.damping / flows.step.1));
         let flows = &flows.get(self)[1];
         let k = |m: usize, n: usize| self.stiffness.entry(m, n);
@@ -267,8 +267,13 @@ impl Element {
 impl Structure {
     /// Makes the plastic flow of the last step permanent (the capacities, damping and
     /// velocity reference the step used are in `work`) and breaks members strained past the
-    /// material's elongation at break.
-    pub(super) fn yield_members(&mut self, work: &super::solver::Work) -> (Yielding, Vec<usize>) {
+    /// material's elongation at break. If the solve has not `arrived`, brittle members, which can
+    /// only break, are left as they are: what strains them may be its error (`group.rs`).
+    pub(super) fn yield_members(
+        &mut self,
+        work: &super::solver::Work,
+        arrived: bool,
+    ) -> (Yielding, Vec<usize>) {
         let rotations: Vec<_> = self
             .orientation
             .iter()
@@ -284,7 +289,7 @@ impl Structure {
             .enumerate()
             .with_min_len(128)
             .map(|(index, (e, s_hat))| {
-                if e.broken {
+                if e.broken || (!arrived && e.brittle()) {
                     return (Yielding::default(), false);
                 }
                 let s = e.measures(position[e.a], rotations[e.a], position[e.b], rotations[e.b]);
@@ -365,21 +370,6 @@ impl Structure {
                     n * n + (my * my + mz * mz).sqrt()
                 });
                 ends.fold((sigma[1] / caps[1]).abs(), f64::max)
-            })
-            .collect()
-    }
-
-    /// Each member's end nodes, a radius to draw it with, and whether it is broken.
-    pub fn members(&self) -> Vec<(usize, usize, f64, bool)> {
-        self.elements
-            .iter()
-            .map(|e| {
-                (
-                    e.a,
-                    e.b,
-                    e.section.extent[0].max(e.section.extent[1]),
-                    e.broken,
-                )
             })
             .collect()
     }

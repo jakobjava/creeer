@@ -362,3 +362,38 @@ fn the_bench_is_one_geometry_through_parts_fastenings_folio_and_staging() {
         wa.len()
     );
 }
+
+#[test]
+fn the_starter_bench_folio_draws_the_bench() {
+    let folio = Folio::starter_bench();
+    let top = folio
+        .sheets
+        .iter()
+        .find(|s| s.plane == SheetPlane::Top)
+        .expect("a top plan");
+    let slabs = top
+        .members
+        .iter()
+        .filter(|m| m.part_name.as_deref() == Some("bench top slab"))
+        .count();
+    assert_eq!(slabs, bench::TOP_SLABS);
+    let m = &top.members[0];
+    assert!(
+        (top.offset + 0.5 * m.thickness - bench::TOP_HEIGHT).abs() < 1e-9,
+        "folio top at {:.3} m",
+        top.offset + 0.5 * m.thickness
+    );
+    assert!(
+        top.members
+            .iter()
+            .any(|m| m.part_name.as_deref() == Some("bench hook batten")),
+        "the hook batten is drawn"
+    );
+    let legs = folio
+        .sheets
+        .iter()
+        .flat_map(|s| &s.members)
+        .filter(|m| m.part_name.as_deref() == Some("bench leg"))
+        .count();
+    assert!(legs >= 8, "legs drawn on the elevations: {legs}");
+}

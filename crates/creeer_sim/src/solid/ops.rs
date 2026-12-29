@@ -1,6 +1,6 @@
 //! Geometric cutting on [`SolidBody`]: convex subtraction, bark peeling, coalescing.
 
-use super::clip::{ConvexCell, FaceSurface};
+use super::clip::{ConvexCell, ConvexFace, FaceSurface};
 use super::ops_planes::{bore_planes, plane_slab, wedge_planes};
 use super::subtract::{Plane, subtract_k};
 use super::{MAX_VISUAL_CELLS, RevisionGap, Shape, SolidBody, SolidCut};
@@ -19,7 +19,7 @@ pub struct CutResult {
 
 /// Sliver threshold (m³): after a change, cells under 2 cm³ merge into a
 /// convex face-neighbour or leave as dust (rule g; `MIN_CELL_VOL` culls
-/// below this). Per-material pack data replaces it later. One-cell exempt.
+/// below this; `settle.rs`). Per-material pack data replaces it later.
 pub const SLIVER_VOL: f64 = 2e-6;
 
 impl SolidBody {
@@ -76,6 +76,18 @@ impl SolidBody {
                 };
                 subtract_convex(cells, &planes, aabb, *surface, subtract_k)
             }
+            SolidCut::Kerf {
+                point,
+                normal,
+                kerf,
+                extent,
+                surface,
+            } => {
+                let Some((planes, aabb)) = plane_slab(*point, *normal, *kerf, Some(*extent)) else {
+                    return CutResult::default();
+                };
+                subtract_convex(cells, &planes, aabb, *surface, super::subtract::slab)
+            }
             SolidCut::Peel {
                 point,
                 radius,
@@ -109,13 +121,18 @@ impl SolidBody {
         if cells.len() > MAX_VISUAL_CELLS {
             super::shapes::coalesce_cells(cells);
         }
-        settle_slivers(cells);
+        match cut {
+            SolidCut::Kerf { .. } => super::settle::settle_fine(cells, false),
+            SolidCut::Bore { .. } => super::settle::settle_fine(cells, true),
+            _ => super::settle::settle_slivers(cells, rc),
+        }
         // Clipping renumbers cells: severed pairs no longer name faces.
         self.severed.clear();
         let after: f64 = cells.iter().map(|c| c.volume).sum();
         self.shape = Shape::Cells(work.into());
         // Marks on the wood this cut took go with their cells.
         self.prune_marks();
+        self.prune_shaved();
         self.revision = self.revision.wrapping_add(1);
         CutResult {
             removed_volume: (before - after).max(0.0),
@@ -178,6 +195,29 @@ fn subtract_convex(
     (changed, bark_removed)
 }
 
+/// Whether `face` has its middle within `reach` of `point`, taken as far along it as `point` is, or
+/// a corner. (By its middle and corners alone, a blow between them on a pole's 1.6 m faces found no
+/// bark there: ADR-0152.)
+fn face_near(cell: &ConvexCell, face: &ConvexFace, point: DVec3, reach: f64) -> bool {
+    let at = |k: usize| cell.vertices[face.ring[k % face.ring.len()]];
+    let corners = || (0..face.ring.len()).map(at);
+    #[allow(clippy::cast_precision_loss)]
+    let middle = corners().sum::<DVec3>() / face.ring.len() as f64;
+    // The way it is longest.
+    let along = (0..face.ring.len())
+        .map(|k| at(k + 1) - at(k))
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .map_or(DVec3::ZERO, DVec3::normalize_or_zero);
+    let far = |p: DVec3| (p - middle).dot(along);
+    let (lo, hi) = corners().fold((0.0_f64, 0.0_f64), |(lo, hi), c| {
+        (lo.min(far(c)), hi.max(far(c)))
+    });
+    let beside = middle + along * far(point).clamp(lo, hi);
+    corners()
+        .chain([beside])
+        .any(|p| p.distance_squared(point) <= reach * reach)
+}
+
 /// Shaves `depth` m off front-facing `Bark` faces within `radius` of
 /// `point`, only inside the `point ± radius` box (C4): never infinite
 /// across a cell, never the far side of a thin plate. Returns
@@ -188,7 +228,6 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
     }
     let lo = point - DVec3::splat(radius);
     let hi = point + DVec3::splat(radius);
-    let r2 = radius * radius;
     let box_planes: Vec<Plane> = vec![
         (DVec3::X, hi.x),
         (DVec3::NEG_X, -lo.x),
@@ -212,16 +251,8 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
             .iter()
             .filter(|f| f.surface == FaceSurface::Bark)
             .filter(|f| f.normal.dot(point - cell.centroid) > 0.0)
-            .filter_map(|f| {
-                #[allow(clippy::cast_precision_loss)]
-                let fc =
-                    f.ring.iter().map(|&v| cell.vertices[v]).sum::<DVec3>() / f.ring.len() as f64;
-                let near = fc.distance_squared(point) <= r2
-                    || f.ring
-                        .iter()
-                        .any(|&v| cell.vertices[v].distance_squared(point) <= r2);
-                near.then_some((f.normal, f.offset))
-            })
+            .filter(|f| face_near(&cell, f, point, radius))
+            .map(|f| (f.normal, f.offset))
             .collect();
         if targets.is_empty() {
             next.push(cell);
@@ -256,34 +287,4 @@ fn apply_peel(cells: &mut Vec<ConvexCell>, point: DVec3, radius: f64, depth: f64
     }
     *cells = next;
     (changed, bark_area)
-}
-
-/// Rule (g): cells under [`SLIVER_VOL`] merge into a convex face-neighbour
-/// (first in index order, deterministic) or leave as dust. Dropped volume
-/// is inside the caller's removed accounting, so mass is conserved.
-pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>) {
-    if cells.len() <= 1 {
-        return;
-    }
-    let mut i = 0;
-    while i < cells.len() {
-        if cells[i].volume >= SLIVER_VOL {
-            i += 1;
-            continue;
-        }
-        let merged = (0..cells.len())
-            .find(|&j| j != i && super::shapes::try_merge_convex(&cells[i], &cells[j]).is_some());
-        match merged {
-            Some(j) => {
-                let (a, b) = if i < j { (i, j) } else { (j, i) };
-                let combined =
-                    super::shapes::try_merge_convex(&cells[a], &cells[b]).expect("just merged");
-                cells[a] = combined;
-                cells.remove(b);
-            }
-            None => {
-                cells.remove(i);
-            }
-        }
-    }
 }

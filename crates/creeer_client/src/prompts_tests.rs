@@ -162,7 +162,7 @@ fn holding_a_part_offers_the_holding_keys_by_the_hands_and_fastening_at_the_cros
     );
     assert_eq!(
         p.hands[0].verb,
-        "Put down where you aim (hold: keep aiming)"
+        "Put down where you aim (hold: aim and turn it)"
     );
 }
 
@@ -250,4 +250,68 @@ fn flying_a_click_is_the_sandbox_tools() {
     let p = prompts(&seen);
     assert_eq!(p.aimed[0].verb, "dig at the crosshair");
     assert_eq!(p.hands[0].action, Action::WalkOrFly);
+}
+
+/// With a blade in hand, whatever a click cannot do is said before it is tried (the user, before
+/// the board: "how to focus?", 2026-12-24).
+#[test]
+fn with_a_blade_it_is_told_whether_a_click_leans_in_and_why_not() {
+    let at = |in_reach, to_lay, what| {
+        prompts(&Seen {
+            hands: Some("saw".into()),
+            tool: true,
+            blade: true,
+            to_lay,
+            aimed: Some(Aimed {
+                what,
+                ..pole(in_reach, 1.0)
+            }),
+            ..walking()
+        })
+    };
+    let wood = at(true, true, What::Thing);
+    assert!(wood.state.is_empty());
+    assert_eq!(wood.aimed[0].action, Action::Use);
+    assert_eq!(wood.aimed[0].verb, "Lean in and lay the blade on it");
+    let line = prompts(&Seen {
+        point: true,
+        ..Seen {
+            hands: Some("scribe".into()),
+            tool: true,
+            blade: true,
+            to_lay: true,
+            aimed: Some(pole(true, 1.0)),
+            ..walking()
+        }
+    });
+    assert_eq!(line.aimed[0].verb, "Lean in to draw a line on it");
+    let bench = at(true, false, What::Thing);
+    assert_eq!(bench.state, ["not on this: aim at a loose piece of wood"]);
+    assert!(actions(&bench.aimed).iter().all(|a| *a != Action::Use));
+    let far = at(false, false, What::Thing);
+    assert_eq!(far.state, ["too far to work on: step closer"]);
+    // (Walking about with the saw, the ground is not remarked on.)
+    assert!(at(true, false, What::Ground).state.is_empty());
+}
+
+#[test]
+fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
+    let seen = Seen {
+        hands: Some("bow saw".into()),
+        tool: true,
+        blade: true,
+        placing: Some(true),
+        aimed: Some(pole(true, 1.0)),
+        ..walking()
+    };
+    let p = prompts(&seen);
+    assert_eq!(actions(&p.hands), [Action::Take, Action::Slide]);
+    assert!(p.state.is_empty() && p.aimed.is_empty());
+    // At a vice with something in it: told why it does not go there, and that it is kept.
+    let p = prompts(&Seen {
+        vice_taken: true,
+        ..seen
+    });
+    assert_eq!(p.state, ["something is in the way there"]);
+    assert_eq!(p.hands[0].verb, "Let go: keep it in hand");
 }

@@ -146,6 +146,29 @@ fn whatever_it_does_no_joint_goes_past_a_persons() {
         }
         seen.say(name, &mut faults);
     }
+    // Jumping standing, walking and running, and off a ledge, and landing.
+    for (name, speed, push) in [
+        ("jumping", 0.0, 2.8),
+        ("jumping walking", 1.4, 2.8),
+        ("jumping running", 4.0, 2.8),
+        ("stepping off a ledge", 1.4, 0.0),
+    ] {
+        let (mut a, mut seen, mut at) = (animator(), Seen::default(), centre());
+        let (mut climb, mut high) = (0.0, if push > 0.0 { 0.0 } else { 0.4 });
+        for k in 0..360 {
+            let jumps = push > 0.0 && k % 97 == 90;
+            at += DVec3::Z * speed * DT;
+            let below = if push > 0.0 || at.z > 1.0 { 0.0 } else { 0.4 };
+            climb = if jumps { push } else { climb - 9.8 * DT };
+            high += climb * DT;
+            if high <= below {
+                (high, climb) = (below, 0.0);
+            }
+            at.y = centre().y + high;
+            seen.look(&a.bones(KEY, &Body::Standing(at, DQuat::IDENTITY), DT, &Flat));
+        }
+        seen.say(name, &mut faults);
+    }
     // Carrying, the eyes anywhere.
     for (name, mut thing) in things() {
         for pitch in [-1.4, -0.7, 0.0, 0.7] {
@@ -221,8 +244,61 @@ fn whatever_it_does_no_joint_goes_past_a_persons() {
         }
         seen.say(&format!("striking at {at}"), &mut faults);
     }
+    putting_down(&mut faults);
     for f in &faults {
         println!("FAULT {f}");
     }
     assert!(faults.is_empty(), "{} faults, as printed", faults.len());
+}
+
+/// Things put down on the ground, a table and a steep bed: brought there in the hands and held
+/// there a moment, straight ahead and a little aside, near and far, turned as they were carried.
+fn putting_down(faults: &mut Vec<String>) {
+    let mut things = things().to_vec();
+    let cant = load(
+        DVec3::new(0.36, 0.05, 0.04),
+        Vec::new(),
+        DVec3::ZERO,
+        DQuat::IDENTITY,
+        true,
+    );
+    things.push(("cant", Load { id: 20, ..cant }));
+    for (name, thing) in things {
+        for (at, tilt) in [
+            (DVec3::new(0.0, 0.05, 0.6), 0.0),
+            (DVec3::new(-0.3, 0.05, 0.5), 0.0),
+            (DVec3::new(0.3, 0.05, 0.5), 0.0),
+            (DVec3::new(0.0, 0.8, 0.6), 0.0),
+            (DVec3::new(-0.3, 0.8, 0.5), 0.0),
+            (DVec3::new(0.3, 0.8, 0.5), 0.0),
+            (DVec3::new(0.0, 1.1, 0.6), -1.05),
+            (DVec3::new(0.2, 1.1, 0.6), -1.05),
+            (DVec3::new(0.0, 1.5, 0.6), 0.0),
+        ] {
+            for yaw in [0.0, 0.5, -0.5] {
+                let (mut carried, mut thing) = (thing.clone(), thing.clone());
+                let (mut a, mut seen) = (animator(), Seen::default());
+                let shoulders = creeer_sim::reach::shoulders(centre(), DVec3::Y);
+                for k in 0..150 {
+                    let trunk = a.trunk(KEY).unwrap_or(DVec3::Z);
+                    let borne = carried.borne(centre(), DVec3::Y, trunk);
+                    carried.frame = borne;
+                    let turn =
+                        DQuat::from_rotation_y(yaw) * DQuat::from_rotation_x(tilt) * borne.rotation;
+                    let part = ((f64::from(k) * DT - 0.5) / 0.4).clamp(0.0, 1.0);
+                    thing.frame = Frame64 {
+                        position: borne.position.lerp(at, part),
+                        rotation: borne.rotation.slerp(turn, part),
+                    };
+                    a.looking(KEY, Some((at - shoulders).normalize()));
+                    a.holding(KEY, Some(&thing));
+                    seen.look(&a.bones(KEY, &Body::Standing(centre(), DQuat::IDENTITY), DT, &Flat));
+                }
+                seen.say(
+                    &format!("putting a {name} down at {at} turned {yaw}"),
+                    faults,
+                );
+            }
+        }
+    }
 }

@@ -89,13 +89,13 @@ fn emit_entity_frame(view: &mut PlanetView, arena: &mut MeshArena) -> Scene {
     scene
 }
 
-fn mesh_ids_of(view: &PlanetView, id: EntityId) -> [Option<MeshId>; 5] {
+fn mesh_ids_of(view: &PlanetView, id: EntityId) -> [Option<MeshId>; 6] {
     let c = view
         .solids
         .entities
         .get(&(id, id.0))
         .expect("the entity is cached");
-    [c.bark, c.cut, c.natural, c.marks, c.chalk_marks]
+    [c.bark, c.cut, c.natural, c.marks, c.chalk_marks, c.fresh]
 }
 
 fn swap_entity_spec(view: &mut PlanetView, id: EntityId, bytes: Vec<u8>) {

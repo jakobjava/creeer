@@ -40,6 +40,8 @@ pub struct Aimed {
     pub pocketable: bool,
     /// A container one looks into.
     pub container: bool,
+    /// A bench to work at: it stays where it is.
+    pub bench: bool,
     /// A stone (a tool's head).
     pub stone: bool,
 }
@@ -63,6 +65,20 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// If it is being put down: whether it is aimed yet, G held.
+    pub placing: Option<bool>,
+    /// And at a vice that has something in its way there.
+    pub vice_taken: bool,
+    /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
+    /// is on is wood to lay it on.
+    pub blade: bool,
+    pub to_lay: bool,
+    /// What the hands hold is a sheet: laid down, not built with.
+    pub sheet: bool,
+    /// The hands are empty, and what the crosshair is on is a drawing to rub down.
+    pub rubs: bool,
+    /// That blade is a point, which draws lines.
+    pub point: bool,
     /// The aimed body and the held working end accept a continuous stroke.
     pub stroke: bool,
     /// A swing of the player's own is in progress (its arm raised or falling, seen): no
@@ -113,13 +129,29 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
+    if let Some(aiming) = seen.placing {
+        // (Nothing else is told of what it is put on: it is not worked on now.)
+        if aiming && seen.vice_taken {
+            out.state.push("something is in the way there".to_owned());
+            out.hands
+                .push(prompt(Action::Take, "Let go: keep it in hand"));
+        } else if aiming {
+            out.hands.push(prompt(Action::Take, "Let go: put it down"));
+            out.hands.push(prompt(Action::Slide, "Turn it round"));
+        }
+        return out;
+    }
     // (The kinematic placement prompts are gone with the placement carry: what the
     // hands hold is steered, and laid down by letting go — below.)
     if seen
         .aimed
         .is_some_and(|a| !a.in_reach && a.what != What::Ground)
     {
-        out.state.push("too far".to_owned());
+        out.state.push(if seen.blade {
+            "too far to work on: step closer".to_owned()
+        } else {
+            "too far".to_owned()
+        });
     }
     if let Some(a) = seen.aimed.filter(|a| a.in_reach) {
         aimed(seen, a, &mut out);
@@ -127,8 +159,19 @@ pub fn prompts(seen: &Seen) -> Prompts {
     if let Some(word) = &seen.hands {
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
         if seen.tool {
-            add(Action::Take, "Focus / leave work surface");
-            add(Action::ToolAway, "Put down");
+            if seen.blade {
+                add(Action::Take, "Put down (hold: aim and turn it)");
+            } else {
+                add(Action::Take, "Focus / leave work surface");
+                add(Action::ToolAway, "Put down");
+            }
+            return out;
+        }
+        if seen.sheet {
+            add(
+                Action::Take,
+                "Lay it down where you aim (hold: aim and turn it)",
+            );
             return out;
         }
         if seen.pinned {
@@ -138,7 +181,10 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Brace, "Unbrace (move again)");
             add(Action::Take, "Put down");
         } else {
-            add(Action::Take, "Put down where you aim (hold: keep aiming)");
+            add(
+                Action::Take,
+                "Put down where you aim (hold: aim and turn it)",
+            );
         }
         if seen.holding && !seen.braced {
             add(Action::Slide, "Hold out / draw in");
@@ -174,12 +220,26 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let fasten = format!("Fasten ({fastener})");
     // (A part to build with is laid and fastened, not swung: G2.11 Q, a stringer carried to the
     // gully offered to dig the ground with it.)
-    let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part);
+    let armed = seen.tool || (seen.hands.is_some() && !seen.hands_part && !seen.sheet);
     let empty = seen.hands.is_none();
     let mut add = |action, verb: &str| out.aimed.push(prompt(action, verb));
     // A click: strike with what is in hand, or dig. What the strike does is the wood's
     // answer, seen as it happens; no prompt names it beforehand (law 8, ADR-0053).
     match a.what {
+        _ if seen.blade => {
+            if seen.to_lay {
+                let lay = [
+                    "Lean in and lay the blade on it",
+                    "Lean in to draw a line on it",
+                ];
+                add(Action::Use, lay[usize::from(seen.point)]);
+            } else if a.what != What::Ground {
+                // (Beside the board the crosshair is on the bench, and a click did nothing: the
+                // user asked how to begin, 2026-12-24.)
+                out.state
+                    .push("not on this: aim at a loose piece of wood".to_owned());
+            }
+        }
         // Also on what the hands hold, aimed at while braced: a graze along
         // it peels its bark (GS-14); the strike is the only peel there is.
         What::Thing | What::Tree if armed && !seen.swinging => {
@@ -193,10 +253,11 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             );
         }
         What::Ground if armed && !seen.swinging => add(Action::Use, "Dig"),
+        What::Thing if seen.rubs => add(Action::Use, "Rub it down onto what is under it"),
         What::Ground if empty && !seen.swinging => add(Action::Use, "Dig with your hands"),
         _ => {}
     }
-    if a.what == What::Thing && empty {
+    if a.what == What::Thing && empty && !a.bench {
         // Heavy or not is felt in the reaching; its kilograms are not known by sight
         // (law 8, ADR-0053), so no number is shown here.
         match a.mass {

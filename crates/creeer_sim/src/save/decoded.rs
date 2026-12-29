@@ -68,7 +68,14 @@ fn write_decoded_references() {
         // v7's F7 machines are refused at decode (amounts 3 vs kept 10), so
         // it has no today's-format reference to renew; skip refused fixtures.
         if let Ok(save) = Save::from_bytes(bytes) {
-            std::fs::write(reference(name), save.to_bytes()).unwrap();
+            // The reference as it was, read by today's code, is the same save: only what the
+            // format adds is new, or it is not written over.
+            let before = std::fs::read(reference(name)).unwrap();
+            let was = Save::from_bytes(&before).expect("the reference reads");
+            let now = save.to_bytes();
+            assert!(was.to_bytes() == now, "{name} reads otherwise than it did");
+            println!("{name}: {} bytes, {} now", before.len(), now.len());
+            std::fs::write(reference(name), now).unwrap();
         }
     }
 }

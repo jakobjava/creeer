@@ -230,6 +230,16 @@ fn severed_fragments_inherit_only_the_marks_on_their_own_wood() {
     assert_eq!(frags.len(), 2, "two fragments");
     let mut inherited: Vec<Mark> = frags.iter().flat_map(|f| f.marks.iter().copied()).collect();
     inherited.sort_by(|a, b| a.a.x.total_cmp(&b.a.x));
+    // (To a hundredth of a millimetre: a line goes up to a micrometre into the kerf.)
+    let near = |x: f64| (x * 1e5).round() / 1e5;
+    for m in &mut inherited {
+        (m.a.x, m.b.x) = (near(m.a.x), near(m.b.x));
+    }
+    let line = |a: f64, b: f64| Mark {
+        a: on_top(a, 0.05),
+        b: on_top(b, 0.05),
+        style: MARK_LINE,
+    };
     assert_eq!(
         inherited,
         vec![
@@ -238,14 +248,55 @@ fn severed_fragments_inherit_only_the_marks_on_their_own_wood() {
                 b: left_dot,
                 style: MARK_PRICK
             },
+            line(-0.02, -0.001),
+            line(0.001, 0.02),
             Mark {
                 a: right_dot,
                 b: right_dot,
                 style: MARK_PRICK
             },
         ],
-        "each fragment keeps only its own dot; the kerf-crossing line is gone"
+        "each fragment keeps its own dot and its own end of the line; the kerf took the rest"
     );
+}
+
+/// A line drawn along a curve lies where the curve went, however short the parts it was told in
+/// and however far it goes; drawn straight it is one line (ADR-0134).
+#[test]
+fn a_curve_is_kept_as_it_was_drawn() {
+    for (step, radius) in [(0.001, 0.1), (0.0003, 0.05), (0.004, 0.06)] {
+        let mut solid = slab("spruce_green");
+        let at = |s: f64| {
+            let (sin, cos) = creeer_math::det::sin_cos(s / radius);
+            on_top(radius * sin - 0.05, radius * (1.0 - cos) - 0.05)
+        };
+        let many = 100;
+        for k in 0..many {
+            let s = step * f64::from(k);
+            solid.lay_mark(at(s), at(s + step), MARK_LINE);
+        }
+        let off = |p: DVec3, m: &Mark| {
+            let long = m.b - m.a;
+            let t = ((p - m.a).dot(long) / long.length_squared()).clamp(0.0, 1.0);
+            (p - (m.a + long * t)).length()
+        };
+        let worst = (0..=many)
+            .map(|k| {
+                let p = at(step * f64::from(k));
+                (solid.marks.iter())
+                    .map(|m| off(p, m))
+                    .fold(f64::MAX, f64::min)
+            })
+            .fold(0.0, f64::max);
+        println!(
+            "{} parts of {step} m round {radius} m: {} marks, {:.3} mm off",
+            many,
+            solid.marks.len(),
+            worst * 1e3
+        );
+        assert!(worst < 0.0005, "{worst} m off its curve");
+        assert!(solid.marks.len() < 60, "{} marks", solid.marks.len());
+    }
 }
 
 #[test]

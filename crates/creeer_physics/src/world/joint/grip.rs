@@ -111,6 +111,16 @@ fn springs(g: &GroupGrip, at: &Pose, beta: f64) -> [Spring; 4] {
     ]
 }
 
+impl GroupGrip {
+    /// Moves its places in the world by `by` (`local.rs`).
+    pub(super) fn shifted(&mut self, by: DVec3) {
+        self.grip.target += by;
+        for pose in [&mut self.hat, &mut self.start].into_iter().flatten() {
+            pose.point += by;
+        }
+    }
+}
+
 impl Joints {
     /// Adds a grip (its side numbered as the group's members; `rigid`: whether it is a rigid
     /// body).

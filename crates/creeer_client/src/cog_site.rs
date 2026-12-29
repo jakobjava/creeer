@@ -44,7 +44,8 @@ pub(crate) fn start_at_bench(
     // at `set_spawn` from now on, as a scene played elsewhere than the spawn does).
     let feet = world.ground_under(bench_stand(&site));
     world.set_spawn(feet);
-    hosted(world, site)
+    let view = hosted(world, &site)?;
+    Ok((view, site))
 }
 
 /// Where the player stands at the bench's front, on the ground's level.
@@ -53,15 +54,15 @@ pub fn bench_stand(site: &CogSite) -> DVec3 {
 }
 
 /// `world` hosted in this process, the player walking in first person, mid-morning.
-fn hosted(
+pub(crate) fn hosted(
     world: creeer_server::ServerWorld,
-    site: CogSite,
-) -> Result<(PlanetView, CogSite), String> {
+    site: &CogSite,
+) -> Result<PlanetView, String> {
     let mut view = PlanetView::hosting(world)?;
     view.walking = true;
     view.first_person = true;
     view.day_fraction = crate::planet_shot::day_for_sun(&view, site.ground.normalize(), SUN);
-    Ok((view, site))
+    Ok(view)
 }
 
 /// The camera at the player's eyes where they start, looking at the clamped blank on the bench.
@@ -197,8 +198,7 @@ mod tests {
         let blank_top = site.at(c_local.x, c_local.y + CogSite::SLAB_THICK * 0.5, c_local.z);
         cam = crate::planet_camera::place(eye, (blank_top - eye).normalize());
         let away = crate::planet_camera::place(cam.position, -cam.forward());
-        view.act(Action::Take, &away);
-        assert!(!view.bench.is_active());
+        assert!(!view.try_enter_bench(&away) && !view.bench.is_active());
         let target = view.aimed_now(&cam).unwrap();
         assert_eq!(
             target.aimed.body,
@@ -211,8 +211,9 @@ mod tests {
             target.aimed.body
         ));
         let before = view.session.connection.stance_seq;
-        view.act(Action::Take, &cam);
-        assert!(view.bench.is_active());
+        // (The bench view itself, which Take opens for a blade worked by aiming; a saw leans in
+        // over its line instead, ADR-0129: checked at the end.)
+        assert!(view.try_enter_bench(&cam) && view.bench.is_active());
         wait(&mut view, &|v| v.session.connection.stance_seq != before);
         let c = &view.session.connection;
         assert_eq!(c.stance.as_ref().map(|s| s.body), Some(site.slab));
@@ -238,8 +239,7 @@ mod tests {
         let bench_target = view.aimed_now(&bench_cam).expect("aims at bench top");
         assert_eq!(bench_target.aimed.body, Some(site.bench));
         let before = view.session.connection.stance_seq;
-        view.act(Action::Take, &bench_cam);
-        assert!(view.bench.is_active(), "predicted focus on built bench");
+        assert!(view.try_enter_bench(&bench_cam) && view.bench.is_active());
         wait(&mut view, &|v| v.session.connection.stance_seq != before);
         let c = &view.session.connection;
         assert_eq!(c.stance.as_ref().map(|s| s.body), Some(site.bench));
@@ -250,6 +250,11 @@ mod tests {
         wait(&mut view, &|v| v.session.connection.stance_seq != before);
         assert!(view.session.connection.stance.is_none());
         assert_eq!(view.session.connection.own_load(), Some(held));
+        // Take with the saw in hand puts it down where aimed: no bench view.
+        let _ = view.follow_bench(&mut tmp, 0.25, (cam.position, cam.forward()));
+        assert!(!view.bench.is_active());
+        view.act(Action::Take, &bench_cam);
+        assert!(!view.bench.is_active() && view.holding.holding());
     }
 
     /// Walking up against the workbench must never freeze the avatar in the
@@ -353,7 +358,7 @@ mod tests {
         let blank_top = site.at(sc.x, sc.y + CogSite::SLAB_THICK * 0.5, sc.z);
         cam = crate::planet_camera::place(eye, (blank_top - eye).normalize());
         let before = view.session.connection.stance_seq;
-        assert!(view.act(Action::Take, &cam) && view.bench.is_active());
+        assert!(view.try_enter_bench(&cam) && view.bench.is_active());
         let start = std::time::Instant::now();
         while view.session.connection.stance_seq == before {
             assert!(start.elapsed() < std::time::Duration::from_secs(20));

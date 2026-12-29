@@ -4,7 +4,7 @@
 //! from those bodies and merged into the one compound body here, wherever
 //! the bodies were parked. One migration place, beside `migrate_saved_parts`.
 
-use super::build::{body_for_compound, compound_mass, compound_pieces};
+use super::build::{body_for_compound, compound_mass, compound_pieces, keep_piece_hulls};
 use super::*;
 use creeer_math::glam::DMat3;
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,6 +86,11 @@ impl ServerWorld {
                 self.solids
                     .prev_motion
                     .insert(root, (s.velocity[0], s.angular_velocity[0]));
+            }
+            // The ground under a loose compound is judged by its pieces' hulls: it must lie as
+            // it did before the save (a standing tree keeps its own, `trees_rooted_body.rs`).
+            if !root_body.structure.is_anchored() {
+                keep_piece_hulls(&mut self.solids, &pieces);
             }
             self.refresh_compound_cache(root);
             return;

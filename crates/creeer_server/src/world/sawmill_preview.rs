@@ -79,7 +79,10 @@ impl SawmillSite {
     pub fn on_bed(&self, up_slope: f64, above: f64, along: f64) -> (DVec3, DQuat) {
         let (up_bed, out) = stage::bed_axes(self.east, self.up());
         let at = up_bed * up_slope + out * (BED_OFF + above) + self.north * along;
-        (self.saw_centre() + at, frame_quat(up_bed, out, self.north))
+        (
+            self.saw_centre() + at,
+            stage::bed_turn(self.east, self.up(), self.north),
+        )
     }
     /// Every unanchored raw stock piece and comparison hand tool staged at the site.
     pub fn free_items(&self) -> Vec<(&'static str, EntityId)> {
@@ -147,7 +150,8 @@ impl ServerWorld {
             let cmd = MechCommand::MountAxle {
                 host: Some(frame_host),
                 at: at(x, SHAFT_Y, z),
-                axis: north,
+                // (South: cranked forward, the teeth meet what lies on the bed going down.)
+                axis: -north,
                 radius: 0.045,
                 length,
             };
@@ -155,8 +159,15 @@ impl ServerWorld {
             last_part_id(w)
         };
         let attach = |w: &mut Self, axle: u32, spec: MechSpec, along: f64| -> u32 {
-            w.apply_mech(&MechCommand::Attach { axle, spec, along }, None)
-                .expect("attach");
+            w.apply_mech(
+                &MechCommand::Attach {
+                    axle,
+                    spec,
+                    along: -along,
+                },
+                None,
+            )
+            .expect("attach");
             last_part_id(w)
         };
         // 3-shaft step-up drivetrain: 24T→8T spur gears (3:1) + 0.16→0.08 belt (2:1) = 6:1.
@@ -219,7 +230,7 @@ impl ServerWorld {
             cant_sz,
             "spruce_c24",
             cut,
-            at(1.02, 0.04, -0.02),
+            at(0.75, 0.04, -0.63),
             q,
             false,
         );
@@ -228,7 +239,7 @@ impl ServerWorld {
             cant_sz,
             "spruce_c24",
             cut,
-            at(1.22, 0.04, -0.02),
+            at(0.93, 0.04, -0.63),
             q,
             false,
         );
@@ -245,7 +256,7 @@ impl ServerWorld {
         );
         let mut log_body = body_of(
             &log_item,
-            at(0.48, 0.09, -0.58),
+            at(-1.155, 0.09, 0.66),
             self.items.densities.as_ref(),
         );
         log_body.structure.orientation[0] = q;
@@ -257,7 +268,7 @@ impl ServerWorld {
             DVec3::new(0.22, 0.14, 0.24),
             "granite",
             nat,
-            at(1.04, 0.07, -0.68),
+            at(1.05, 0.07, 0.72),
             q,
             false,
         );

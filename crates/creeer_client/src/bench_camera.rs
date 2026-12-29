@@ -177,7 +177,7 @@ fn frame_boxes(
 }
 
 /// Measures `id`'s top surface at `point`, if it qualifies as a work surface.
-fn measure_top(
+pub(crate) fn measure_top(
     c: &creeer_server::Connection,
     id: EntityId,
     pose: Pose,

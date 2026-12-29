@@ -36,6 +36,8 @@ pub struct SolidSpec {
     /// Marks laid on its faces (save v32+; older payloads decode empty —
     /// no pre-marks solid ever carried one).
     pub marks: Vec<super::marks::Mark>,
+    /// Shavings taken off its faces (save v40+; older payloads decode empty).
+    pub shaved: Vec<super::Shaved>,
     /// Alloy constituent fractions (pool names by mass share) for a solid
     /// born from a frozen pool (save v33+; older payloads decode empty —
     /// no pre-casting solid was ever an alloy casting).
@@ -62,6 +64,7 @@ impl SolidBody {
             pith: self.pith.clone(),
             heat: self.heat,
             marks: self.marks.clone(),
+            shaved: self.shaved.clone(),
             alloy: self.alloy.clone(),
             cooling_rate_k_s: self.cooling_rate_k_s,
             grain_origin: self.grain_origin,
@@ -80,6 +83,7 @@ impl SolidBody {
             external: spec.external,
             heat: spec.heat,
             marks: spec.marks,
+            shaved: spec.shaved,
             alloy: spec.alloy,
             cooling_rate_k_s: spec.cooling_rate_k_s,
             grain_origin: spec.grain_origin,
@@ -240,6 +244,7 @@ impl Encode for SolidSpec {
         w.f64(self.cooling_rate_k_s);
         w.put(&self.grain_origin);
         w.u32(self.paint_seed);
+        w.put(&self.shaved);
     }
 }
 
@@ -320,6 +325,18 @@ impl Decode for SolidSpec {
         } else {
             (DVec3::ZERO, 0)
         };
+        // Save v40+: trailing shavings, 80 bytes each.
+        let shaved = if r.version() >= 40 {
+            let shaved = (0..r.count(80)?)
+                .map(|_| r.get())
+                .collect::<Result<Vec<super::Shaved>, DecodeError>>()?;
+            if shaved.len() > super::MAX_SHAVED {
+                return Err(r.error("more shavings than a solid may carry"));
+            }
+            shaved
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             shape,
             material,
@@ -330,6 +347,7 @@ impl Decode for SolidSpec {
             pith,
             heat,
             marks,
+            shaved,
             alloy,
             cooling_rate_k_s,
             grain_origin,

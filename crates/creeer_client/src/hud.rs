@@ -73,14 +73,10 @@ pub(crate) fn draw(
     }
     crate::inventory_ui::window(ctx, planet, camera, &game.bindings);
     planet.draft.pad.window(ctx);
-    // A pattern the pad's Print link queued prints at the crosshair (the
-    // stake reach, 14 m) — and only there: no aim point, no command.
+    // A sheet taken from the pad comes into the hands (ADR-0148); with those full it lies at
+    // their feet.
     if planet.draft.pad.request_print.is_some() {
-        let at = planet
-            .session
-            .connection
-            .aim(camera.position, camera.forward(), 14.0)
-            .map(|h| h.point);
+        let at = planet.session.connection.avatar().map(|a| a.position);
         if let Some(print) = planet.draft.pad.print_at(at) {
             planet.send(creeer_net::message::Command::PrintPattern(print));
         }
@@ -93,7 +89,11 @@ pub(crate) fn draw(
         let take = game.bindings.name(Action::Take);
         crate::kit_ui::window(ctx, &mut screen.kit, (planet, camera), &take);
     }
-    if screen.menu.is_none() {
+    if screen.menu.is_none() && planet.work.is_active() {
+        work_hints(ctx, planet, game);
+        crate::hud_feedback::refusal(ctx, &planet.session.connection);
+    } else if screen.menu.is_none() && !planet.draft.pad.open {
+        // (Not over the drawing pad: the paper is all there is to see.)
         let target = planet.aimed_now(camera);
         crate::hud_feedback::draw(ctx, &planet.session.connection, &screen.failed);
         let (seen, name) = crate::hud_seen::seen(planet, target.as_ref());
@@ -119,12 +119,59 @@ pub(crate) fn draw(
     if let Some(why) = planet.session.disconnected() {
         disconnected_note(ctx, why);
     }
-    crate::inventory_ui::vitals(ctx, &planet.session.connection);
-    if !game.controls_seen && screen.menu.is_none() {
+    if !planet.draft.pad.open {
+        crate::inventory_ui::vitals(ctx, &planet.session.connection);
+    }
+    if !game.controls_seen && screen.menu.is_none() && !planet.draft.pad.open {
         first_hint(ctx, game);
     }
     profiler.window(ctx, Some(&mut planet.session.connection));
     request
+}
+
+/// At work (`work_view.rs`): what the hand can do, low on the screen, out of the work's way.
+fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("work"),
+    ));
+    let keys = [Action::Use, Action::Back].map(|a| game.bindings.name(a));
+    let look = game.bindings.name(Action::Look);
+    let over = game.bindings.name(Action::StandOrLay);
+    let row = |key, text| Row {
+        key,
+        text,
+        colour: TEXT,
+        size: BODY,
+    };
+    let hold = if planet.work.rubs() {
+        "Hold, and rub the drawing down"
+    } else if planet.work.bores() {
+        "Hold, and circle the mouse clockwise to turn it"
+    } else if planet.work.pushed() {
+        "Hold, and push it over the wood"
+    } else {
+        "Hold, and draw with the mouse"
+    };
+    let mut rows = vec![row(Some(keys[0].as_str()), hold)];
+    rows.push(row(Some("Mouse"), "Where"));
+    if planet.work.may_knock() {
+        rows.push(row(Some(look.as_str()), "Hold, and push it aside"));
+    }
+    if let Some(narrow) = planet.work.files() {
+        let how = if narrow {
+            "Turn it flat"
+        } else {
+            "Turn it on its edge"
+        };
+        rows.push(row(Some(over.as_str()), how));
+    }
+    if !planet.work.cutting() && !planet.work.draws() && !planet.work.bores() {
+        rows.push(row(Some("Wheel"), "Turn it"));
+    }
+    rows.push(row(Some(keys[1].as_str()), "Step back"));
+    let low = ctx.content_rect().center_bottom() - egui::vec2(0.0, 52.0);
+    paint::strips(&painter, low, &rows, 900.0);
 }
 
 /// Until the player has opened the controls once: how to, at the top of the screen.

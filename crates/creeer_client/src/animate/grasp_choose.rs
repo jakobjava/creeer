@@ -13,7 +13,7 @@ use creeer_sim::carry::hands_span;
 
 /// Half a gloved hand's breadth across the knuckles (m: men's hand breadth about 85–90 mm):
 /// a hand stays that far within a load's ends.
-const HAND_HALF: f64 = 0.045;
+pub(super) const HAND_HALF: f64 = 0.045;
 /// From the knuckles back to the middle of the palm (m).
 const PALM_MID: f64 = 0.045;
 /// The turns of the hand about the palm's normal tried: so many either way, so far apart (rad).
@@ -137,8 +137,16 @@ impl Sought<'_> {
             };
             return (vec![load.centre + axis * t], Some(axis));
         }
+        // (Half in a vice, the middle of its sides is down at the jaws: higher up on them, too.)
+        let higher = load.sunk.map(|(up, top)| {
+            let mid = 0.5 * (top + self.shape.support(up));
+            load.grip + up * (mid - up.dot(load.grip)).max(0.0)
+        });
         if load.one_hand {
-            return (vec![load.grip], None);
+            return (
+                [Some(load.grip), higher].into_iter().flatten().collect(),
+                None,
+            );
         }
         // Both hands: from its middle out towards this hand's side.
         let toward = back * out;
@@ -226,6 +234,10 @@ impl Sought<'_> {
             let edge = HAND_HALF * (1.0 - above * above).max(0.0).sqrt();
             fault += GROUND * ((edge - clear) / HAND_HALF).max(0.0);
         }
+        // Nor one between a vice's jaws: the arm went through the front one; 2026-12-26.
+        if let Some(over) = self.load.over_jaws(on) {
+            fault += GROUND * ((HAND_HALF - over) / HAND_HALF).max(0.0);
+        }
         // The fingers from where the arm comes from, on along the surface, turned about.
         let from = (self.body.torso).transform_point(DVec3::new(
             if self.side == 0 { -0.2 } else { 0.2 },
@@ -266,6 +278,9 @@ impl Sought<'_> {
             let down = self.frame.rotation.inverse() * -self.body.up;
             let clear = self.shape.support(down) - down.dot(on + z * FINGERS);
             fault += GROUND * (-clear / FINGERS).max(0.0);
+        }
+        if let Some(over) = self.load.over_jaws(on + z * FINGERS) {
+            fault += GROUND * (-over / FINGERS).max(0.0);
         }
         let x = -m * self.palm;
         let y = z.cross(x);

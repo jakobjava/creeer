@@ -11,11 +11,12 @@
 //! drops. (G1.4f's soft arms, 445 N/m applied as the step's load, rang a 15 kg box at 0.87 Hz:
 //! the user saw what they held float, lag, spin and pass through them.)
 
-use super::carry::{Carry, TURNING, WRIST, facing_frame};
+use super::carry::{AWAITS, Carry, WRIST};
 use super::*;
 use creeer_math::glam::{DMat3, DQuat};
 use creeer_physics::world::grip::Grip;
 use creeer_physics::world::joint::ARM;
+use creeer_sim::carry::facing_frame;
 use creeer_sim::{carry, reach};
 
 #[path = "hands_plan.rs"]
@@ -28,8 +29,6 @@ mod plan;
 /// away from it, or it was pulled away) for how many ticks (half a second) before it drops.
 const OUT_OF_REACH: f64 = 0.35;
 const TORN: u32 = 30;
-/// How fast the body turns the way it goes, at most (rad/s): as the drawn body turns.
-const TURN: f64 = 8.0;
 /// A slender load (`carry::SLENDER`) held at its end and too long to follow the hands is moved
 /// along hand over hand at this speed (m/s).
 const HAND_OVER_HAND: f64 = 0.5;
@@ -62,6 +61,9 @@ impl ServerWorld {
                 continue;
             }
             self.hold(i, b, by);
+            if (self.carrying.get(&by)).is_some_and(|c| c.tool && c.input.is_none()) {
+                self.leads_round(b);
+            }
         }
     }
 
@@ -92,16 +94,7 @@ impl ServerWorld {
         let busy = self.building.under_way.contains_key(&by);
         let pinned = self.building.pinned.contains(&by);
         let c = self.carrying.get_mut(&by).expect("a carrier");
-        // Aimed, a thing is held at its balance point (its node's centre: the hands find it, as a
-        // beam is carried by its middle), so it sits steady where it is aimed, never drooping
-        // (the user, 2026-10-30: "only limit what you can lift"); a tool by its haft. By
-        // themselves the hands hold it where it was taken (a pole raised by its end).
-        // (Its plan moved with the grip, to where the hands now hold: else it lurched by the
-        // shift.)
-        if c.input.is_some() && !c.tool && c.grip != DVec3::ZERO {
-            c.plan.at -= c.plan.turn * c.grip;
-            c.grip = DVec3::ZERO;
-        }
+        c.grips();
         // Aimed, long timbers (>= 1.5 m) and heavier loads (>= 3 kg) use both hands for leverage;
         // light sticks, branches, and stones stay naturally in the right hand.
         let radius = (self.world.bodies[b].shapes.iter())
@@ -111,14 +104,7 @@ impl ServerWorld {
         if c.input.is_some() && !c.tool && two_hands {
             c.one_hand = false;
         }
-        // The body turns the way it goes, no faster than it is drawn turning.
-        let going = v.reject_from(up);
-        if going.length() > TURNING {
-            let want = going.normalize();
-            let angle = c.facing.angle_between(want) * up.dot(c.facing.cross(want)).signum();
-            let step = angle.clamp(-TURN * DT, TURN * DT);
-            c.facing = (DQuat::from_axis_angle(up, step) * c.facing).normalize();
-        }
+        c.turns(v, up);
         let l = &self.world.bodies[b].structure;
         let held = l.position[c.node] + l.orientation[c.node] * c.grip;
         let steered = c.input.is_some();
@@ -161,7 +147,9 @@ impl ServerWorld {
             (a, 0.0, v + c.plan.velocity)
         };
         let c = self.carrying.get(&by).expect("a carrier");
-        let strength = if one_hand {
+        let strength = if steered && c.tool {
+            mass * gravity.length() + carry::LAID_WITH
+        } else if one_hand {
             0.5 * carry::STRENGTH
         } else {
             carry::STRENGTH
@@ -263,10 +251,24 @@ impl ServerWorld {
             // lifted 4 cm off them and the nail found nothing to fasten (G2.10).
             _ if still => *c.steady.get_or_insert((held, held_turn)),
             // (The player steers the load's own place and turn; the hands hold it at the grip.)
-            Some(h) => (centre + h.offset + h.turn * c.grip, h.turn),
+            Some(h) => {
+                // (Led away by whoever took it, it is lifted already.)
+                (c.waits, c.lift) = (0, None);
+                (centre + h.offset + h.turn * c.grip, h.turn)
+            }
+            // (Only who says which way they face leads what they took: a client's player.)
+            None if c.waits > AWAITS || c.waits > 0 && c.faces != DVec3::ZERO => {
+                c.waits -= 1;
+                return *c.steady.get_or_insert((held, held_turn));
+            }
             None => {
+                c.steady = None;
                 let at = if c.tool {
-                    carry::at_side(centre, up, c.facing)
+                    let side = carry::at_side(centre, up, c.facing);
+                    if let Some(first) = Self::taken_up(c, (centre, up), side, (held, held_turn)) {
+                        return first;
+                    }
+                    side
                 } else {
                     carry::held_out(centre, up, c.facing, c.ahead)
                 };
@@ -304,6 +306,34 @@ impl ServerWorld {
             return (target, turn);
         }
         (reach::within_arms(centre, up, target), turn)
+    }
+
+    /// Where a tool being taken up is brought first: straight up as it lay, then over to the
+    /// `side` at that height; none once it is nearly there.
+    fn taken_up(
+        c: &mut Carry,
+        (centre, up): (DVec3, DVec3),
+        side: DVec3,
+        (held, held_turn): (DVec3, DQuat),
+    ) -> Option<(DVec3, DQuat)> {
+        /// So near its height it goes over, and so near the side it comes down (m).
+        const RISEN: f64 = 0.06;
+        const BESIDE: f64 = 0.2;
+        let (high, left) = c.lift?;
+        let aside = (held - side).reject_from(up);
+        if left == 0 || aside.length() < BESIDE {
+            c.lift = None;
+            return None;
+        }
+        c.lift = Some((high, left - 1));
+        let over = |p: DVec3| centre + (p - centre).reject_from(up) + up * high;
+        let risen = (held - centre).dot(up) > high - RISEN;
+        Some(if risen {
+            let turn = facing_frame(c.facing, up) * c.turn;
+            (reach::within_arms(centre, up, over(side)), turn)
+        } else {
+            (reach::within_arms(centre, up, over(held)), held_turn)
+        })
     }
 
     /// After the step: each carrier's hands' pull (the body bears it next step), and a load

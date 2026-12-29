@@ -114,6 +114,8 @@ pub enum ServerMessage {
         revision: u32,
         cut: Vec<u8>,
     },
+    /// What is new of the lines drawn on a solid (ADR-0134).
+    Marks(super::Marks),
     /// The working stance held for this player (bench view, ADR 00XX): its measured
     /// surface, or none when left/refused/moved out of. Owner only, on every change.
     Stance(Option<super::StanceView>),
@@ -285,6 +287,10 @@ impl Encode for ServerMessage {
                 w.u32(*revision);
                 w.bytes_with_length(cut);
             }
+            Self::Marks(marks) => {
+                w.u8(25);
+                w.put(marks);
+            }
             Self::Stance(stance) => {
                 w.u8(23);
                 w.put(stance);
@@ -386,6 +392,7 @@ impl Decode for ServerMessage {
                 normal: r.get()?,
                 energy_j: r.finite()?,
             },
+            25 => Self::Marks(r.get()?),
             _ => return Err(r.error("unknown server message")),
         })
     }

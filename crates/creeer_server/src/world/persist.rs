@@ -217,6 +217,8 @@ impl ServerWorld {
             .cloned()
             .collect();
         this.heat_live.inward.restore_partners(partners);
+        // Bench vices back on their benches (`VICE`, version 41): gripped and wound as saved.
+        this.restore_vices(save.vices);
         this
     }
 }

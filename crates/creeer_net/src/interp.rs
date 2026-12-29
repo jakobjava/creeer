@@ -70,6 +70,7 @@ pub struct Pose {
 }
 
 mod clock;
+mod easing;
 
 pub use clock::Playback;
 

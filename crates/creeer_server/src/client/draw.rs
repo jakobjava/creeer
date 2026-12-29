@@ -243,6 +243,26 @@ mod tests {
         assert_eq!(conn.pose_samples(), 3, "and reuses it");
     }
 
+    /// What is told as seen is what was drawn: before the first snapshot that one is drawn, and
+    /// a player who acts at once upon joining is not refused for a tick it never saw.
+    #[test]
+    fn nothing_is_seen_before_the_first_snapshot() {
+        use crate::server::tests::{Game, still};
+        let mut game = Game::new(crate::world::tests::world());
+        game.join("ada", None);
+        let mut told = 0;
+        for _ in 0..30 {
+            game.run(1, still);
+            let c = &game.clients[0].0;
+            if let Some(oldest) = c.receiver().snapshots().next() {
+                told += 1;
+                let (seen, oldest) = (c.drawn_at(), f64::from(oldest.tick));
+                assert!(seen >= oldest, "seen at {seen}, first told at {oldest}");
+            }
+        }
+        assert!(told > 10, "snapshots came");
+    }
+
     /// The same, beside a predicted avatar with a welcome (the bare-connection test above
     /// has neither): the stamp's predicted-tick/since and steered live-hold fields move the
     /// sample exactly when they move, and not between asks.

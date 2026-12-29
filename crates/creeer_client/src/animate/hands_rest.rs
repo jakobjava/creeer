@@ -3,6 +3,7 @@
 //! `Hands::grip`), or the palm's skin at the fingers' roots, which lies on the surface held
 //! (`Hold::Fitted`, `Hold::Open`; ADR-0128).
 
+use super::pinch::Pinched;
 use super::{FINGER, Hands, Hold};
 use creeer_math::Frame64;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
@@ -20,6 +21,8 @@ pub struct HandShape {
     pub palm: DVec3,
     pub across: DVec3,
     pub down: DVec3,
+    /// Where it has a handle held as a pencil is.
+    pub pinched: Pinched,
 }
 
 impl HandShape {
@@ -32,7 +35,15 @@ impl HandShape {
         let down = (knuckles - wrist).normalize();
         let across = DVec3::Z.reject_from(down).normalize();
         let palm = across.cross(down) * if side == 0 { 1.0 } else { -1.0 };
+        let index = knuckles + across * 0.03;
+        let pinched = Pinched {
+            knuckle: index + across * FINGER,
+            beside: across,
+            pad: index + down * 0.035 + palm * 0.055,
+            faces: (palm - down).normalize(),
+        };
         Self {
+            pinched,
             wrist,
             knuckles,
             palm,
@@ -45,6 +56,12 @@ impl HandShape {
     /// the fingers; the palm's skin at the fingers' roots), its +y across the palm past the index
     /// finger, its +z down the hand (`Hands::grip`'s).
     pub fn rest(&self, hold: Hold) -> Frame64 {
+        if let Hold::Pinch(radius) = hold {
+            return self.pinched.frame(radius, self.down);
+        }
+        if let Hold::Slant(radius) = hold {
+            return self.slanted(radius);
+        }
         let y = self.across;
         let z = self.down.reject_from(y).normalize();
         let x = y.cross(z);
@@ -52,9 +69,19 @@ impl HandShape {
             Hold::Grip(radius) => {
                 self.knuckles - self.down * radius + self.palm * (radius + FINGER)
             }
-            Hold::Fitted(_) | Hold::Open | Hold::Relaxed => self.knuckles + self.palm * PALM_SKIN,
+            Hold::Pinch(_) | Hold::Slant(_) | Hold::Fitted(_) | Hold::Open | Hold::Relaxed => {
+                self.knuckles + self.palm * PALM_SKIN
+            }
         };
         Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, y, z)))
+    }
+
+    /// The hold's frame of an open hand lying flat at `at` on a surface of `normal`, its fingers
+    /// pointing `fingers` way.
+    pub fn flat_on(&self, at: DVec3, normal: DVec3, fingers: DVec3) -> Frame64 {
+        let z = (fingers.reject_from(normal)).normalize_or(normal.any_orthonormal_vector());
+        let x = normal * -self.palm_sign();
+        Frame64::new(at, DQuat::from_mat3(&DMat3::from_cols(x, z.cross(x), z)))
     }
 
     /// Which way the palm faces along the hold's frame's x: +1 or −1 (the left hand is the
@@ -75,6 +102,7 @@ impl Hands {
             palm: h.palm,
             across: h.across,
             down: h.down,
+            pinched: h.pinched(),
         })
     }
 }

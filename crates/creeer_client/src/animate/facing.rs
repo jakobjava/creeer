@@ -52,6 +52,8 @@ const SQUARE: f64 = 0.05;
 /// within it the arms reach aside to the load, as before (was `holding.rs`'s FACING).
 pub(super) const LOAD_DEADBAND: f64 = 0.52;
 
+/// Gone down farther than this for something (m), the pelvis turns all the way to it.
+const LOW: f64 = 0.3;
 /// Bent to what the free hand steadies, the pelvis follows it only beyond this (rad: 20°); and
 /// nearer than this to its middle (m), what it stands over has no way to face.
 const WORK_DEADBAND: f64 = 0.35;
@@ -155,7 +157,11 @@ impl State {
             // Once it turns, it comes all the way round, as people square up to what they turn
             // to: left at the comfortable share, every further glance that way took another
             // step (2026-12-21, the user: "the feet and the legs also keep moving").
-            self.squaring = err.abs() > if self.squaring { SQUARE } else { comfort };
+            // Nor does anyone go down to the ground for something twisted aside from it (the hand
+            // stopped 3 cm short of it, one time in twenty).
+            let low = (self.working.at.filter(|_| self.working.on)).is_some_and(|w| w.down > LOW);
+            let square = self.squaring || low;
+            self.squaring = err.abs() > if square { SQUARE } else { comfort };
             let comfort = if self.squaring { 0.0 } else { comfort };
             let excess = err - err.clamp(-comfort, comfort);
             self.turning_to = excess;

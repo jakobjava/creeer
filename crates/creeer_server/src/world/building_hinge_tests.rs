@@ -131,6 +131,7 @@ pub(super) fn swing_leaf(
                     turn: r * q0,
                     steady: false,
                 }),
+                facing: DVec3::ZERO,
                 ..AvatarInput::default()
             },
         );

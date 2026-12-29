@@ -21,6 +21,8 @@ pub struct Laid {
     /// Its matter's name in the packs (empty for loose matter): what a blow on it
     /// sounds on, never its word.
     pub material: String,
+    /// A made tool: where a hand holds it, about its centre (as `ItemLook::grip`).
+    pub grip: Option<DVec3>,
 }
 
 /// A piece of a made thing as drawn: where it sits in the thing's frame (about its centre), how
@@ -33,6 +35,8 @@ pub struct Part {
     pub half: DVec3,
     pub colour: [u8; 3],
     pub mass: f64,
+    /// How often it is twisted over its length (turns): an auger's flat bar (ADR-0157).
+    pub twist: f64,
 }
 
 impl Encode for Part {
@@ -42,6 +46,7 @@ impl Encode for Part {
         w.put(&self.half);
         w.raw(&self.colour);
         w.f64(self.mass);
+        w.f64(self.twist);
     }
 }
 
@@ -55,6 +60,7 @@ impl Decode for Part {
             half,
             colour: [c[0], c[1], c[2]],
             mass: r.finite()?,
+            twist: r.finite()?,
         })
     }
 }
@@ -70,6 +76,7 @@ impl Encode for Laid {
         w.put(&self.parts);
         w.f64(self.mass);
         text(w, &self.material);
+        w.put(&self.grip);
     }
 }
 
@@ -87,6 +94,7 @@ impl Decode for Laid {
             parts: r.get()?,
             mass: r.finite()?,
             material: read_text(r)?,
+            grip: r.get()?,
         })
     }
 }
@@ -140,6 +148,41 @@ pub struct ItemLook {
     /// `items::engages_drag` on its head piece): the minimum profile
     /// fact the client needs to stream aims only for heads that drag.
     pub drag_engages: bool,
+    /// Its blade, if it has one that is drawn along what it cuts (a saw's).
+    pub edge: Option<super::DrawnEdge>,
+    /// The jaws it closes, if it is a vice's (ADR-0149).
+    pub jaws: Option<Jaws>,
+}
+
+/// A vice's jaw: half its length (x), height (y) and thickness (z, away from the bench's edge),
+/// how far from the edge it stands open, how far to either side of its middle there is room between
+/// its screws, and how deep there is over them (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jaws {
+    pub half: DVec3,
+    pub opens: f64,
+    pub between: f64,
+    pub over: f64,
+}
+
+impl Encode for Jaws {
+    fn encode(&self, w: &mut Writer) {
+        w.put(&self.half);
+        w.f64(self.opens);
+        w.f64(self.between);
+        w.f64(self.over);
+    }
+}
+
+impl Decode for Jaws {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            half: r.get()?,
+            opens: r.finite()?,
+            between: r.finite()?,
+            over: r.finite()?,
+        })
+    }
 }
 
 impl Encode for ItemLook {
@@ -151,6 +194,8 @@ impl Encode for ItemLook {
         w.put(&self.grip.unwrap_or_default());
         w.put(&self.swing);
         w.put(&self.drag_engages);
+        w.put(&self.edge);
+        w.put(&self.jaws);
     }
 }
 
@@ -165,6 +210,8 @@ impl Decode for ItemLook {
             grip: held.then_some(grip),
             swing: r.get()?,
             drag_engages: r.get()?,
+            edge: r.get()?,
+            jaws: r.get()?,
         })
     }
 }

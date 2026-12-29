@@ -25,6 +25,7 @@ pub mod skin;
 pub mod terrain;
 pub mod tree_foliage;
 pub mod tree_mesh;
+pub mod twisted;
 pub mod vertex;
 
 pub use atmosphere::{Atmosphere, SeaSurface, Sky};

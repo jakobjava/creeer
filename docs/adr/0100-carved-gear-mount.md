@@ -196,3 +196,26 @@ where the analytic contour would draw a tip at both.
   from matter.
 - A client that has not yet received a mounted gear's solid draws the
   analytic contour at the measured numbers until the cells arrive.
+
+## Addendum 2026-12-29: a cog as a player really cuts it
+
+The gears measured so far were put together from ideal cells. One cut from a square blank by the game's own cuts, each gap a little aslant and not quite as deep as the next, its hole bored last, was refused: "bore is not one circle", by 4 to 8 mm, though the hole was as round as a bit makes it. The hole was told by the corners of the cells round it, and those of a piece much cut meet behind its walls.
+
+- **The hole is felt from the inside** (`gear_bore.rs`): from its middle to where matter begins, all round; three times roughly to find the middle, then by degrees. It must be round to 1 mm as before, with no more than 40 degrees open in one stretch. It may lie up to its own radius off the wheel's centre of mass.
+- **A refusal tells** whether there is matter in the middle, how much of the wall is open, or how far it is from round.
+- **A shaft may be as thin as 10 mm** (`edit.rs`; a save could always hold one). It was made 40 mm thick at least, whatever was asked for, so nothing went into the hole of the 25 mm bit.
+
+| Measured (twelve and eight teeth, four hands, the hole bored first, last, and by bites) | |
+|---|---|
+| Teeth | all right |
+| A 25 mm hole | 24.94 mm, whenever it was bored; its middle, up to 9 mm off the cog's, within 0.1 mm |
+| Pitch radius | within 3 mm of what is drawn, for a hand off by 1 mm and 1.5 degrees |
+| Two of them set as far apart as they measure | turn each other as -12 to 8, within 2 % |
+| Time for 78 cells, for 300 | 0.6 to 1.0 ms, 3.1 ms |
+
+| Tried | Why not |
+|---|---|
+| Corners far off the circle left out, and the circle fitted again (a free worker's) | Holds for a hole bored first; bored last there are more false corners than true ones |
+| 360 ways each of the four times | 7 ms for 300 cells |
+
+Tests: `measured_gear_tests3.rs`; the realistic cog and the finding are a free worker's (`cog-mount`).

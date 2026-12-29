@@ -65,6 +65,9 @@ pub enum Refactoring {
     EveryIteration,
 }
 
+/// A search for the minimum that ends with more than this many tolerances to go has not arrived.
+pub(super) const STALLED: f64 = 100.0;
+
 /// Steps one [`Structure`] in time. Keeps the factorisation and the integration history.
 #[derive(Clone, Debug)]
 pub struct ImplicitSolver {
@@ -89,6 +92,12 @@ pub struct ImplicitSolver {
     /// Whether a substep since this was last cleared ended its solve at `max_iterations`,
     /// unconverged (`group.rs`; the world clears it, not saved).
     pub unconverged: bool,
+    /// Whether the last solve's search ended [`STALLED`] short of the minimum (a group's first).
+    pub(super) stalled: bool,
+    /// Struck, and no step since solved to its end (`start.rs`; the world sets and clears it).
+    pub(crate) struck: bool,
+    /// Whether it was struck and no step has been tried since (`draft.rs`; not saved).
+    pub(crate) fresh: bool,
     /// Whether this body's group ended its step still holding unresolved owed overlap energy
     /// (`group.rs`, `turn.rs`; not saved).
     pub still_owed: bool,
@@ -96,6 +105,8 @@ pub struct ImplicitSolver {
     pub refactoring: Refactoring,
     /// Factorisations computed so far.
     pub factorisations: u32,
+    /// The scheme whose β the matrix was built with (`factor.rs`).
+    pub(super) factor_scheme: Scheme,
     /// Node orientations when the matrix was built.
     pub(super) factor_orientation: Vec<DQuat>,
     /// Whether the matrix was built at the current shape (else at the rest shape), the node
@@ -104,13 +115,15 @@ pub struct ImplicitSolver {
     pub(super) factor_current: bool,
     pub(super) factor_position: Vec<DVec3>,
     pub(super) factor_broken: Vec<bool>,
+    /// Whether that matrix is still to be made (`refactor_later`).
+    pub(super) factor_due: bool,
     /// Scratch: each node's rotation since then.
     pub(super) turns: Vec<DMat3>,
     /// Blocks at nodes in the factorised matrix: all (contacts, air, water); air's and water's.
     pub(super) contact_blocks: Vec<(usize, DMat3)>,
     pub(super) air_blocks: Vec<(usize, DMat3)>,
     pub(super) chol: Cholesky,
-    /// The factor at the unit translations a coupled solve asked for (`coupled.rs`).
+    /// The factor at the unit blocks a coupled solve asked for (`coupled.rs`).
     pub(super) unit_columns: Vec<(usize, [Vec<DVec3>; 3])>,
     pub(super) previous_x: Vec<DVec3>,
     pub(super) previous_v: Vec<DVec3>,
@@ -154,6 +167,8 @@ pub(super) struct Work {
     /// How far ahead of the start the velocity reference x̂ lies (s): 0 for backward Euler,
     /// h/3 for BDF2, h/2 for Newmark. The plastic offsets are extrapolated as far.
     pub tau: f64,
+    /// Where the places here are taken from (`local.rs`; the world's origin but in the search).
+    pub origin: DVec3,
     pub x_hat: Vec<DVec3>,
     pub q_hat: Vec<DQuat>,
     /// Predicted positions x* and orientations q*.
@@ -179,31 +194,32 @@ pub(super) struct Work {
     pub frame_torque: Vec<DVec3>,
     /// Element measures at (x̂, q̂), for damping.
     pub s_hat: Vec<[f64; MEASURES]>,
+    /// The same where the step began, for the limits and flows (`Element::limits`).
+    pub s_start: Vec<[f64; MEASURES]>,
     /// What each element's measures carry before they flow in this step: its capacities over
     /// 1 + γ, as the member's series damper sees them (`Element::limits`). Below them a member
     /// is elastic, and its evaluation reads nothing else of its flows.
     pub limits: Vec<[f64; MEASURES]>,
     /// How each element flows plastically during this step (`flow.rs`), and the same with
     /// their work divided by 1 + γ: built when a measure first passes its limit in the step
-    /// (`StepFlows`), where `built` says so. Built for every member at every step, 1.2 kB a
-    /// member, they were most of what a bridge's step moved through memory, and with several
-    /// structures stepping at once memory is what a step waits for.
+    /// (`StepFlows`), where `built` says so. (Always built, 1.2 kB a member, they were most of
+    /// what a bridge's step moved through memory.)
     pub flows: Vec<[[super::flow::Flow; MEASURES]; 2]>,
     pub built: Vec<bool>,
     /// The step and β the limits were found with, to build the flows with.
     pub flow_step: (f64, f64),
     /// Each element's rate-lifted flows as its last evaluation in this step found them (w per
     /// measure, `Flow::increment_from`): where the next one's Newton starts. Emptied as each
-    /// substep begins, so a step does not depend on the steps before it (a loaded world goes on
-    /// bit for bit).
+    /// substep begins (a loaded world goes on bit for bit).
     pub flow_guess: Vec<super::plastic::Guess>,
     pub rotations: Vec<DMat3>,
     /// Newton direction (translation blocks, then rotation blocks).
     pub direction: Vec<DVec3>,
     pub trial_x: Vec<DVec3>,
     pub trial_q: Vec<DQuat>,
-    /// Elastic energy of the structure's current state (kept up to date by the minimisation).
+    /// Elastic energy of the structure's current state (kept by the minimisation), and its whole G.
     pub current_elastic: f64,
+    pub current_own: f64,
     /// Per-element results, summed per node afterwards in a fixed order.
     pub element_energy: Vec<[f64; 2]>,
     pub element_force: Vec<[DVec3; 4]>,
@@ -244,13 +260,18 @@ impl ImplicitSolver {
             last_yielding: super::Yielding::default(),
             plastic_work: 0.0,
             unconverged: false,
+            stalled: false,
+            struck: false,
+            fresh: false,
             still_owed: false,
             refactoring: Refactoring::WhenSlow,
             factorisations: 0,
+            factor_scheme: scheme,
             factor_orientation: vec![DQuat::IDENTITY; n],
             factor_current: false,
             factor_position: Vec::new(),
             factor_broken: Vec::new(),
+            factor_due: false,
             turns: vec![DMat3::IDENTITY; n],
             contact_blocks: Vec::new(),
             air_blocks: Vec::new(),
@@ -295,6 +316,7 @@ impl ImplicitSolver {
                 coriolis: vec![DVec3::ZERO; n],
                 frame_torque: vec![DVec3::ZERO; n],
                 s_hat: vec![[0.0; MEASURES]; structure.element_count()],
+                s_start: vec![[0.0; MEASURES]; structure.element_count()],
                 // Until a step sets them: members that never flow.
                 limits: vec![[f64::INFINITY; MEASURES]; structure.element_count()],
                 flows: vec![[[super::flow::Flow::NEVER; MEASURES]; 2]; structure.element_count()],
@@ -317,18 +339,6 @@ impl ImplicitSolver {
         solver.factorisations = 0;
         solver.initial_accelerations(structure);
         Some(solver)
-    }
-
-    pub(super) fn beta(&self) -> f64 {
-        self.beta_for(self.scheme)
-    }
-
-    pub(super) fn beta_for(&self, scheme: Scheme) -> f64 {
-        match scheme {
-            Scheme::BackwardEuler => self.h,
-            Scheme::Bdf2 => 2.0 * self.h / 3.0,
-            Scheme::Newmark => 0.5 * self.h,
-        }
     }
 
     /// Forgets the history of earlier steps (BDF2 and Newmark use it): after the velocities
