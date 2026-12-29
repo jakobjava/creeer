@@ -157,6 +157,9 @@ impl PlanetView {
                 }
                 knock = at.swung(dt, c);
             } else {
+                if at.narrow {
+                    at.feels_behind(c);
+                }
                 // The wood under the whole blade: it rests on the highest of it.
                 let under = at.lie.under(c, at.blade.size());
                 at.deep = under.map(|(_, d)| d.max(0.0));

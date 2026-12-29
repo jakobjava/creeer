@@ -120,7 +120,7 @@ impl At {
         if into.dot(up) < if files { LEANT } else { -LEANT } {
             self.lie.into = into;
         }
-        if files {
+        if files && !self.narrow {
             self.lie = self.lie.felt_near();
         }
     }
@@ -138,6 +138,10 @@ impl At {
         let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
         // (Nothing is over a blade in line with its handle; from the other side the arm is cramped.)
         if self.blade.in_line() {
+            // (Turned onto its edge, they stay where they are.)
+            if self.narrow {
+                return ROUND.copysign(self.round);
+            }
             // (On a side that looks to the right it is seen from there.)
             return if leant < -HIDES { -ROUND } else { ROUND };
         }

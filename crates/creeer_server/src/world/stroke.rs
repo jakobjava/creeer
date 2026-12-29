@@ -33,6 +33,10 @@ const LOOKED: f64 = 0.45;
 /// it is where the way in is farther than 15 degrees from straight down (its cosine; ADR-0155).
 const BACK: f64 = 8.0e-3;
 const LEVEL: f64 = 0.966;
+/// On its edge and within 60 degrees of straight down (the cosine) it is in a corner: its wood is
+/// looked for from as far behind it as is free, from so near it on (m).
+const STEEP: f64 = 0.5;
+const NEAR: f64 = 0.4e-3;
 
 /// A blade that cuts what stands in a vice, or an upright edge, goes on past it over the bench so
 /// far at the least (m), and is stopped by what is there; and how far off the piece and the cut's floor that is looked for (m).
@@ -71,6 +75,12 @@ struct Under {
     /// Where along the blade there is any (m along `along` from `on`), and half as long.
     middle: f64,
     half: f64,
+}
+
+/// How far behind a blade that is on `solid` at `on` nothing of that is (m).
+fn free_behind(solid: &SolidBody, on: DVec3, into: DVec3) -> f64 {
+    let met = solid.raycast(on - into * NEAR, -into, LOOKED);
+    met.map_or(LOOKED, |hit| hit.distance.max(BACK))
 }
 
 /// The wood under a blade laid on `solid` through `on` along `along`, felt over all its width if it
@@ -231,10 +241,12 @@ impl ServerWorld {
             owed: 0.0,
             tick: self.tick,
             narrow: stroke.narrow,
-            behind: if wide.is_some() && into.dot(up) > -LEVEL {
-                BACK
-            } else {
-                LOOKED
+            behind: match wide {
+                Some(_) if stroke.narrow && into.dot(up) < -STEEP => {
+                    free_behind(&solid, own * (at - pos), own * into)
+                }
+                Some(_) if into.dot(up) > -LEVEL => BACK,
+                _ => LOOKED,
             },
         };
         // Laid by its kerf, the blade is in it.

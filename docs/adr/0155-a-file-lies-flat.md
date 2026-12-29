@@ -47,4 +47,32 @@ Tests: `tick_budget_a_file_flat_on_a_tooths_side_files_that_side_only`, `aimed_a
 ## Open
 
 - Both edges have teeth; there is no safe edge.
-- Pushed into a corner it files only the face it lies on.
+- Flat on a face it files only that, in a corner too; on its edge only what is under the edge.
+- Nothing stops the edge at a depth: filed on past the corner it goes on into the blank.
+
+## Added 2026-12-29: into the corner at a side's foot
+
+Two saw cuts that cross leave a gap that ends in a point, with no floor and no corners. Films from a player's commands: aimed anywhere in such a gap the file lay flat on one side, and turned onto its edge there (R) it sawed a slot sideways into the tooth, 5 mm high. Nobody wants that.
+
+| Found | For us |
+|---|---|
+| Dovetail sockets: the end grain in the corners is cut with skew or fishtail chisels, then the walls are pared ([Fine Woodworking](https://www.finewoodworking.com/2020/05/12/a-quick-way-to-clean-up-half-blind-dovetails)); corners are cut from above and from the side, the flat back of the chisel riding on the finished face as its guide (both from the summary of a search; the pages were not opened) | The finished side guides the tool, which cuts at its foot |
+
+Not found: anything on filing the foot of a wooden gear's tooth.
+
+1. **On a side, R stands the file along it**: it is not turned in the hand, its broad face stays on the side, and its edge is pressed down into the corner. Flat again, it lies on that side; in its own slot, on the wall the player sees.
+2. A side is what leans up to 53 degrees from upright: a piece stands turned in the vice, and one side of a gap slopes by 40.
+3. On a floor or the top R turns it where it is, as before.
+4. Pressed down a side, its wood is looked for from as far behind as is free, by the client and the server: the gap's other side leans over the corner.
+
+| Measured | |
+|---|---|
+| 5 mm wide floors filed down both sides, from 43 to 66 mm deep | flat within 0.3 and 0.2 mm, right up to the side; the sides moved by under 0.02 mm; worst tick 2.0 ms |
+| 13 places on both sides of a gap, one side sloping 37 degrees | goes along the side, comes down into the corner, and lies flat again |
+
+Tests: `tick_budget_a_file_pressed_down_a_side_clears_the_corner_at_its_foot`, `aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it`.
+
+| Tried | Why not |
+|---|---|
+| A side only up to 30 degrees from upright | The gap's other side slopes more in a piece turned in the vice: the slot into the tooth again |
+| Flat again on the nearer wall | In its own slot both are as near: it took now one, now the other, and the eyes swung round |

@@ -84,7 +84,8 @@ impl At {
     /// A file at work goes aside with the hand as well, `by` over the wood, up to what stands there.
     pub(super) fn drifts(&mut self, by: DVec3, c: &Connection) {
         // (Up to the floor on a gap's side, and to the side on its floor.)
-        let by = if self.lie.on_a_side() {
+        let side = self.on_a_side();
+        let by = if side {
             by.normalize_or_zero() * self.over_low(c, by)
         } else {
             by
@@ -94,7 +95,7 @@ impl At {
         let here = self.deep.unwrap_or(0.0);
         let free =
             (to.under(c, self.blade.size())).is_some_and(|(_, deep)| here - deep < STANDS_BY);
-        let free = free && (!to.on_a_side() || self.stays_on_it(c, &to));
+        let free = free && (!side || self.stays_on_it(c, &to));
         if free && reach::within(self.centre, self.centre.normalize(), to.on) {
             self.lie.on = to.on;
         }

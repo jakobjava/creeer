@@ -157,6 +157,15 @@ impl Lie {
         self
     }
 
+    /// Its wood is looked for from as far behind it as nothing is.
+    pub(super) fn felt_free(mut self, c: &Connection) -> Self {
+        let from = self.on - self.into * OVER_IT;
+        let met = cast(c, from, -self.into, LOOKED);
+        let free = met.map_or(LOOKED, |(_, p, _)| p.distance(from));
+        self.behind = free.max(BACK);
+        self
+    }
+
     /// Whether it lies on a side.
     pub(super) fn on_a_side(&self) -> bool {
         self.behind < LOOKED

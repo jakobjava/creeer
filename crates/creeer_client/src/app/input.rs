@@ -70,7 +70,7 @@ impl Running {
         if action == Action::StandOrLay
             && let Some(p) = self.planet.as_mut().filter(|p| p.work.files().is_some())
         {
-            return !pressed || p.work.turns_over();
+            return !pressed || p.work.turns_over(&p.session.connection);
         }
         if e.context == Context::Holding {
             return self.holding().is_some_and(|h| h.key(action, pressed));

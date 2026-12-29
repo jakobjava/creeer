@@ -132,6 +132,83 @@ fn tick_budget_a_file_takes_the_spike_off_a_gaps_floor() {
     assert!(f.worst < 5.0, "{:.2} ms", f.worst);
 }
 
+/// Two cuts that cross leave no floor. Stood along either side on its edge and pressed down into the
+/// corner, a file makes one square to that side, right up to it, and the side stays as it was sawn.
+/// (Turned onto its edge it sawed a slot into the tooth; seen in a film, 2026-12-29.)
+#[test]
+fn tick_budget_a_file_pressed_down_a_side_clears_the_corner_at_its_foot() {
+    /// How near the side its middle is (m).
+    const OFF: f64 = 0.5 * WIDE + 0.2e-3;
+    let mut f = Filer::before_the_gap();
+    let (s, k) = det::sin_cos(LEANS);
+    let cog = f.site.cog.clone();
+    let (up, east) = (cog.up(), cog.east);
+    for side in [-1.0, 1.0] {
+        // Down the side, and off it into the gap.
+        let into = -up * k - east * (side * s);
+        let off = up * s - east * (side * k);
+        let feels = |f: &Filer, from: DVec3, way: DVec3| {
+            let (pos, turn) = (f.w.piece_world_pose(f.site.board)).expect("posed");
+            let own = turn.conjugate();
+            let solid = &f.w.solids.bodies[&f.site.board];
+            (solid.raycast(own * (from - pos), own * way, 0.3)).map_or(f64::MAX, |hit| hit.distance)
+        };
+        // (Where the side is, half way down.)
+        let from = f.top - up * 0.04;
+        let half = from + east * (side * feels(&f, from, east * side));
+        let foot = |f: &Filer, x: f64| feels(f, half + off * x, into);
+        let highest = |f: &Filer| {
+            let row = |r: i32| foot(f, OFF + 0.2 * WIDE * f64::from(r));
+            (-2..=2).map(row).fold(f64::MAX, f64::min)
+        };
+        let walls =
+            |f: &Filer| [0.0, 0.01, 0.02].map(|x| feels(f, half + off * 0.004 + into * x, -off));
+        // (The saw's cut goes on beside the side: to its end what stands beside it has to go.)
+        let (first, sawn, before) = (highest(&f), foot(&f, 0.4e-3), walls(&f));
+        let mut strokes = 0;
+        while highest(&f) < sawn - 0.3e-3 {
+            strokes += 1;
+            assert!(strokes < 1500, "no deeper than {} m", highest(&f) - first);
+            #[allow(clippy::cast_precision_loss)]
+            let seen = f.w.tick as f64;
+            let stroke = Stroke {
+                target: Target {
+                    body: Some(f.site.board),
+                    at: half + off * OFF + into * highest(&f),
+                    seen,
+                },
+                into,
+                along: cog.north,
+                travel: 0.015,
+                swept: DVec3::ZERO,
+                narrow: true,
+            };
+            let began = Instant::now();
+            f.w.stroke(f.ada, &stroke).expect("filed");
+            wait(&mut f.w, f.ada, 1);
+            f.worst = f.worst.max(began.elapsed().as_secs_f64() * 1e3);
+        }
+        // (From just beside the side to the file's other edge.)
+        let floor = [0.4e-3, 1.5e-3, 2.7e-3, 4.0e-3, 5.0e-3].map(|x| foot(&f, x));
+        let flat = floor.iter().fold(f64::MIN, |a, b| a.max(*b))
+            - floor.iter().fold(f64::MAX, |a, b| a.min(*b));
+        let (after, cells) = (walls(&f), f.w.solids.bodies[&f.site.board].cells().len());
+        println!(
+            "side {side}: {strokes} strokes, {first:.4} to {sawn:.4} m; floor within {:.2} mm; side {before:.5?} -> {after:.5?} m; {cells} cells, worst {:.2} ms",
+            1e3 * flat,
+            f.worst
+        );
+        assert!(flat < 0.6e-3, "the corner's floor {floor:.5?}");
+        for (was, is) in before.iter().zip(after) {
+            assert!((is - was).abs() < 0.25e-3, "the side was filed: {was} {is}");
+        }
+        assert!(cells < 64, "{cells} cells");
+    }
+    assert_eq!(f.w.solids.bodies.len(), 1, "it came apart");
+    #[cfg(not(debug_assertions))]
+    assert!(f.worst < 5.0, "{:.2} ms", f.worst);
+}
+
 /// Over a cleft narrower than it is, its middle over nothing, a file rubs down both sides.
 /// (Its middle line met no wood, and it took none; seen 2026-12-26.)
 #[test]

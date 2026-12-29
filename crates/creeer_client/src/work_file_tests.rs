@@ -95,6 +95,7 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
     /// Where the cuts begin either side of the gap's middle, how far apart they are, and how deep (m).
     const BEGINS: f64 = 0.018;
     const SAWN: f64 = 0.075;
+    const SLOPES: (f64, f64) = (0.044, 0.65);
     let mut p = Player::joined();
     p.takes(BLANK);
     let blank = p.view.session.connection.own_load().expect("the blank");
@@ -114,9 +115,11 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
     let edge = c.aim(over, -up, 1.0).expect("its edge").point;
     let whole = c.solids.get_mut(&blank).expect("the blank");
     for side in [-1.0, 1.0] {
-        let (s, k) = det::sin_cos(LEANS);
+        // (One side as a piece stood on its corner has it.)
+        let (begins, leans) = if side > 0.0 { SLOPES } else { (BEGINS, LEANS) };
+        let (s, k) = det::sin_cos(leans);
         let into = -up * k - east * (side * s);
-        let begins = own * (edge + east * (side * BEGINS) - pose.position);
+        let begins = own * (edge + east * (side * begins) - pose.position);
         whole.apply(SolidCut::Kerf {
             point: begins,
             normal: own * out.cross(into),
@@ -176,7 +179,7 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
         let camera = crate::planet_view::place(on.point + off * 0.6, -off);
         p.view.begin_work(&camera);
         let lies = |p: &Player| p.view.work.at.as_ref().map(|a| (a.lie, a.narrow));
-        let Some(_) = lies(&p).filter(|(l, _)| l.into.dot(up) > -0.5) else {
+        let Some(_) = lies(&p).filter(|(l, _)| l.into.dot(up) > -0.75) else {
             continue;
         };
         sides += 1;
@@ -223,15 +226,42 @@ fn aimed_anywhere_at_what_stands_in_the_vice_a_file_is_laid_across_it() {
             assert!(aside < 1e-3, "it slid {aside} m aside");
             assert!(reached[1] - reached[0] > 0.05, "not drawn: {reached:.3?}");
         }
-        for narrow in [true, false] {
-            let was = p.view.work.at.as_ref().expect("at work").tool().0;
-            assert!(p.view.work.turns_over());
-            let (lie, is) = lies(&p).expect("at work");
-            let turned = p.view.work.at.as_ref().expect("at work").tool().0;
-            let quarter = std::f64::consts::FRAC_PI_2;
-            assert!((was.angle_between(turned) - quarter).abs() < 1e-6 && is == narrow);
-            assert!(lie.into.dot(up) > -0.5);
+        // Onto its edge it stays flat along the side, pressed down it, and comes down into the corner;
+        // flat again it lies on that side (a sawn one is not even: within 2.5 mm of where it lay).
+        let tool = |p: &Player| p.view.work.at.as_ref().expect("at work").tool().0;
+        let (was, held) = (lies(&p).expect("at work").0, tool(&p));
+        for _ in 0..60 {
+            p.view.work_frame(0.01, &camera);
         }
+        assert!(p.view.work.turns_over(&p.view.session.connection));
+        let (lie, narrow) = lies(&p).expect("at work");
+        assert!(narrow && lie.into.dot(up) < -0.75, "pressed {:?}", lie.into);
+        assert!(
+            lie.into.dot(was.into).abs() < 1e-9,
+            "not along the side it lay on"
+        );
+        assert!(
+            held.angle_between(tool(&p)) < 1e-6,
+            "it was turned in the hand"
+        );
+        for _ in 0..60 {
+            p.view.work_frame(0.01, &camera);
+        }
+        let foot = lies(&p).expect("at work").0;
+        let down = (foot.on - lie.on).dot(lie.into);
+        assert!(
+            down > 5e-3,
+            "it did not come down into the corner: {down} m"
+        );
+        assert!(p.view.work.turns_over(&p.view.session.connection));
+        let (lie, narrow) = lies(&p).expect("at work");
+        let off = (lie.on - was.on).dot(was.into);
+        assert!(
+            !narrow && lie.into.dot(was.into) > 0.998 && off.abs() < 2.5e-3,
+            "flat again {off} m off the side, into {:?}, not {:?}",
+            lie.into,
+            was.into
+        );
     }
     println!("{sides} on a side");
     assert!(sides > 5, "{sides} sides only");
