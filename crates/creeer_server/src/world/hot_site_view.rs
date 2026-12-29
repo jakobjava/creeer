@@ -75,7 +75,7 @@ pub(super) fn cone_patches(
         let r1 = r * (1.0 - z1 / h);
         let zm = 0.5 * (z0 + z1);
         let rm = r * (1.0 - zm / h);
-        let slant = ((r0 - r1).powi(2) + (z1 - z0).powi(2)).sqrt();
+        let slant = ((r0 - r1) * (r0 - r1) + (z1 - z0) * (z1 - z0)).sqrt();
         let band = PI * (r0 + r1) * slant / sectors as f64;
         for k in 0..sectors {
             let a0 = k as f64 / sectors as f64 * 2.0 * PI;

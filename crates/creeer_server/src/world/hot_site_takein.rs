@@ -51,9 +51,7 @@ impl ServerWorld {
         let (mass, heat, row_name): (f64, SolidHeat, String) =
             if let Some(solid) = self.solids.bodies.get(&id) {
                 let row = densities.material(&solid.material)?;
-                let Some(re) = row.reaction.as_ref() else {
-                    return None;
-                };
+                let re = row.reaction.as_ref()?;
                 if spark_catch_eligible(solid, re) {
                     return None;
                 }
@@ -63,9 +61,7 @@ impl ServerWorld {
                     return None;
                 }
                 let row = densities.material(&p.material)?;
-                let Some(re) = row.reaction.as_ref() else {
-                    return None;
-                };
+                let re = row.reaction.as_ref()?;
                 if re.born_char >= 0.5
                     && re.ignition_surface.is_finite()
                     && p.form.extents()[2] <= MAX_EMBER_THICK_M
