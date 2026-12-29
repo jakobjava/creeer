@@ -201,3 +201,28 @@ impl ServerWorld {
         ));
     }
 }
+
+impl ServerWorld {
+    /// Whether some open vessel's or mould's cavity mouth lies under `at`'s
+    /// horizontal position: the pot is held over it (the mouth footprint is
+    /// the cavity's top-face rectangle, any height).
+    pub(super) fn over_mould(&self, at: DVec3, source_id: EntityId) -> bool {
+        for (id, item) in &self.items.bodies {
+            if *id == source_id {
+                continue;
+            }
+            let Some(inner) = inner_dims(item) else {
+                continue;
+            };
+            let Some(i) = self.index(*id) else {
+                continue;
+            };
+            let s = &self.world.bodies[i].structure;
+            let local = s.orientation[0].conjugate() * (at - s.position[0]);
+            if local.abs().x <= inner.x * 0.5 + 1e-9 && local.abs().z <= inner.z * 0.5 + 1e-9 {
+                return true;
+            }
+        }
+        false
+    }
+}

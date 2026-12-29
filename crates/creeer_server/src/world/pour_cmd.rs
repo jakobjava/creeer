@@ -134,7 +134,10 @@ impl ServerWorld {
 
         // The pour must be over a mould or an open vessel: some cavity along
         // the stream's path, or under its landing point.
-        if receptacle.is_none() && !self.stream_passes_a_cavity(&stream, up, g, source_id) {
+        if receptacle.is_none()
+            && !self.over_mould(stream.lip, source_id)
+            && !self.stream_passes_a_cavity(&stream, up, g, source_id)
+        {
             return Err("not over the mould".into());
         }
 

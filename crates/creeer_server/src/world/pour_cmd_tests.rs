@@ -247,3 +247,121 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
     assert!(law.yield_strength > 50.0e6 && law.ultimate > law.yield_strength);
 }
 
+
+#[test]
+fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
+    let mut w = world();
+    let densities = w.items.densities.clone().expect("densities loaded");
+    let ada = w.avatar_of("ada");
+    let feet = w.ground_under(w.spawn());
+    let up = feet.normalize();
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+    put(&mut w, ada, feet);
+    wait(&mut w, ada, 10);
+
+    // 1. Cold solid metal refuses: frozen in the pot, nothing moves.
+    let cold_charge = bronze_bulk(0.4, 293.15, &densities);
+    assert_eq!(cold_charge.phase_fraction_solid, 1.0);
+    let cold_crucible = spawn_hollow(
+        &mut w,
+        "fired_clay",
+        DVec3::splat(0.09),
+        0.008,
+        feet + east * 0.45 + up * 0.75,
+        Some(cold_charge),
+    );
+    let bar_mould = spawn_hollow(
+        &mut w,
+        "fired_clay",
+        DVec3::new(0.30, 0.08, 0.08),
+        0.008,
+        feet + east * 0.65 + up * 0.04,
+        None,
+    );
+    hold(&mut w, ada, cold_crucible);
+    let err = w
+        .apply(&Command::Pour { target: bar_mould }, Some(ada))
+        .expect_err("cold solid must refuse to pour");
+    assert!(err.contains("frozen in the pot"), "unexpected refusal: {err}");
+    assert_eq!(contained_mass(&w, bar_mould), 0.0);
+    assert!((contained_mass(&w, cold_crucible) - 0.4).abs() < 1e-12);
+    w.let_go(ada);
+
+    // 2. Molten but upright: not tilted, nothing moves.
+    let hot_crucible = spawn_hollow(
+        &mut w,
+        "fired_clay",
+        DVec3::splat(0.09),
+        0.008,
+        feet + east * 0.45 + up * 0.75,
+        Some(bronze_bulk(0.4, 1400.0, &densities)),
+    );
+    hold(&mut w, ada, hot_crucible);
+    let err = w
+        .apply(&Command::Pour { target: bar_mould }, Some(ada))
+        .expect_err("upright pot must refuse");
+    assert!(err.contains("not tilted"), "unexpected refusal: {err}");
+    assert_eq!(contained_mass(&w, bar_mould), 0.0);
+    assert!((contained_mass(&w, hot_crucible) - 0.4).abs() < 1e-12);
+
+    // 3. Tilted but held away from any mould: not over the mould, nothing moves.
+    let idx = w.index(hot_crucible).expect("body");
+    let upright0 = w.world.bodies[idx].structure.orientation[0];
+    let open0 = upright0 * DVec3::Y;
+    let dir = (up * (-0.9) + east * 0.3).normalize();
+    let arc = DQuat::from_rotation_arc(open0, dir);
+    let tilt_turn = arc * upright0;
+    steer_held_turn(&mut w, ada, tilt_turn, 10);
+    let far_mould = spawn_hollow(
+        &mut w,
+        "fired_clay",
+        DVec3::new(0.30, 0.08, 0.08),
+        0.008,
+        feet + east * 6.0 + up * 0.04,
+        None,
+    );
+    let err = w
+        .apply(&Command::Pour { target: far_mould }, Some(ada))
+        .expect_err("away from the mould must refuse");
+    assert!(err.contains("not over the mould"), "unexpected refusal: {err}");
+    assert_eq!(contained_mass(&w, far_mould), 0.0);
+    assert!((contained_mass(&w, hot_crucible) - 0.4).abs() < 1e-12);
+    // 4. A cavity that fills refuses cleanly with zero mass lost or created.
+    let idx2 = w.index(hot_crucible).expect("body");
+    let s2 = &w.world.bodies[idx2].structure;
+    let centre2 = s2.position[0];
+    let upv2 = character::plumb(&w.world, centre2);
+    let inner2 = crate::world::pour_cmd::inner_dims(&w.items.bodies[&hot_crucible]).unwrap();
+    let st2 = crate::world::pour_geo::pour_stream(
+        centre2,
+        s2.orientation[0],
+        inner2,
+        0.4 / 8000.0,
+        upv2,
+        0.8,
+        9.80665,
+    )
+    .expect("tilted pot spills");
+    let (landing2, _) = w.stream_landing(&st2, upv2, 9.80665, idx2, hot_crucible, w.index(ada).unwrap());
+    let tiny_mould = spawn_hollow(
+        &mut w,
+        "fired_clay",
+        DVec3::splat(0.04),
+        0.005,
+        DVec3::new(landing2.x, landing2.y + 0.02, landing2.z),
+        None,
+    );
+    for _ in 0..80 {
+        if w.apply(&Command::Pour { target: tiny_mould }, Some(ada)).is_err() {
+            break;
+        }
+    }
+    let full_err = w
+        .apply(&Command::Pour { target: tiny_mould }, Some(ada))
+        .expect_err("full mould must refuse");
+    assert!(full_err.contains("full"), "unexpected refusal: {full_err}");
+    assert!(
+        ((contained_mass(&w, hot_crucible) + contained_mass(&w, tiny_mould)) - 0.4).abs() < 1e-12,
+        "mass strictly conserved after cavity fills"
+    );
+}
