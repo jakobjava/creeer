@@ -33,8 +33,8 @@
 //! what the bed and gas themselves gain or lose. Units: m3/s, m2, W, J, K.
 
 use super::hot_site_data::ReductionTable;
-use super::hot_site_view::{BedView, VesselView};
 use super::hot_site_reduce::{ReduceOutcome, ReductionBook};
+use super::hot_site_view::{BedView, VesselView};
 use creeer_materials::MaterialTable;
 use creeer_math::det;
 use creeer_sim::hearth::{Heap, Hearth, HearthOutput};
@@ -250,16 +250,17 @@ impl HotSite {
         let mut contact_j = 0.0;
         if alloy || self.reduction.is_some() {
             let bed_k = out.bed_temperature_k;
-            let (q_rad_w, q_contact_w) = match (&self.vessel_view, &self.bed_view, self.heap.is_some()) {
-                (Some(vv), Some(bv), true) => self.view_exchange(vv, bv, bed_k, charge0, table),
-                _ => (
-                    self.crucible_emissivity
-                        * STEFAN_BOLTZMANN
-                        * self.exchange_area_m2
-                        * (det::pow(bed_k, 4.0) - det::pow(charge0, 4.0)),
-                    0.0,
-                ),
-            };
+            let (q_rad_w, q_contact_w) =
+                match (&self.vessel_view, &self.bed_view, self.heap.is_some()) {
+                    (Some(vv), Some(bv), true) => self.view_exchange(vv, bv, bed_k, charge0, table),
+                    _ => (
+                        self.crucible_emissivity
+                            * STEFAN_BOLTZMANN
+                            * self.exchange_area_m2
+                            * (det::pow(bed_k, 4.0) - det::pow(charge0, 4.0)),
+                        0.0,
+                    ),
+                };
             let q_w = q_rad_w;
             contact_j = q_contact_w * dt;
             let q_formula_j = q_w * dt;

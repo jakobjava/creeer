@@ -1,4 +1,3 @@
-
 //! Fuel laid on a bed joins it by hand: a lump of charcoal laid on or let
 //! fall onto burning fuel must join it with its own mass, temperature and
 //! size, by touching it, through the ordinary put-down and let-go commands,
@@ -9,13 +8,13 @@
 //! and char ride with it, and the bed's write-back carries the mass up
 //! (Law 3: nothing vanishes, nothing comes from nothing).
 
+use super::ignition::{MAX_EMBER_THICK_M, spark_catch_eligible};
 use super::*;
-use creeer_sim::fuel::{FuelLump, equiv_radius};
-use creeer_sim::heat_state::SolidHeat;
-use super::ignition::{spark_catch_eligible, MAX_EMBER_THICK_M};
-use creeer_sim::hearth::HearthLump;
-use creeer_sim::items::Item;
 use creeer_net::entity::EntityId;
+use creeer_sim::fuel::{FuelLump, equiv_radius};
+use creeer_sim::hearth::HearthLump;
+use creeer_sim::heat_state::SolidHeat;
+use creeer_sim::items::Item;
 
 /// One laid fuel body: its id, mass, heat state and burnable row's name.
 struct Laid {
@@ -38,7 +37,12 @@ impl ServerWorld {
         if self.carrying.values().any(|c| c.load == id) {
             return None;
         }
-        if self.solids.bonds.iter().any(|b| b.stem == id || b.branch == id) {
+        if self
+            .solids
+            .bonds
+            .iter()
+            .any(|b| b.stem == id || b.branch == id)
+        {
             return None;
         }
         if self.is_rooted_root(self.compound_root_of(id)) {
@@ -110,7 +114,12 @@ impl ServerWorld {
     }
 
     /// `laid` into burning bed `bed`'s site hearth, as its own lump.
-    fn join_laid_fuel(&mut self, bed: EntityId, laid: Laid, densities: &creeer_sim::items::kit::Densities) {
+    fn join_laid_fuel(
+        &mut self,
+        bed: EntityId,
+        laid: Laid,
+        densities: &creeer_sim::items::kit::Densities,
+    ) {
         let Some(row) = densities.material(&laid.row_name).cloned() else {
             return;
         };

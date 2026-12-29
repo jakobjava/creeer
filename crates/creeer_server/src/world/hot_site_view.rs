@@ -1,4 +1,3 @@
-
 //! Where a vessel stands on the hearth decides how the bed heats it
 //! (task: radiation falls with distance and with what faces what; pushed
 //! into the coals it takes contact and buried-surface heat). View factors
@@ -53,9 +52,21 @@ pub(super) fn box_faces(centre: DVec3, half: DVec3, turn: DQuat) -> Vec<Face> {
 
 /// Bed-skin patches of the cone standing on base `base` along `up`, base
 /// radius `r`, height `h`: `rings` rings by `sectors` sectors.
-pub(super) fn cone_patches(base: DVec3, up: DVec3, r: f64, h: f64, rings: usize, sectors: usize) -> Vec<Face> {
+pub(super) fn cone_patches(
+    base: DVec3,
+    up: DVec3,
+    r: f64,
+    h: f64,
+    rings: usize,
+    sectors: usize,
+) -> Vec<Face> {
     let mut out = Vec::new();
-    let e1 = if up.dot(DVec3::X).abs() < 0.9 { up.cross(DVec3::X) } else { up.cross(DVec3::Y) }.normalize();
+    let e1 = if up.dot(DVec3::X).abs() < 0.9 {
+        up.cross(DVec3::X)
+    } else {
+        up.cross(DVec3::Y)
+    }
+    .normalize();
     let e2 = up.cross(e1);
     for i in 0..rings {
         let z0 = h * i as f64 / rings as f64;
@@ -173,7 +184,11 @@ impl HotSite {
         let mut buried_area = 0.0;
         for f in &faces {
             let fvb = face_to_bed(f, &patches);
-            let f_bed_face = if a_bed > 0.0 { f.area_m2 * fvb / a_bed } else { 0.0 };
+            let f_bed_face = if a_bed > 0.0 {
+                f.area_m2 * fvb / a_bed
+            } else {
+                0.0
+            };
             let ex = grey_exchange(a_bed, e_bed, f.area_m2, e_c, f_bed_face);
             q_rad += ex * STEFAN_BOLTZMANN * (det::pow(bed_k, 4.0) - det::pow(charge_k, 4.0));
             if inside_cone(f.centre, base, up, cone.radius_m, cone.height_m) {
@@ -195,8 +210,8 @@ impl HotSite {
         let lump_m = heap.lump_m.max(1e-6);
         let between = e_bed / (2.0 - e_bed);
         let k_eff = k_bed + 4.0 * between * STEFAN_BOLTZMANN * det::pow(bed_k, 3.0) * lump_m;
-        let q_contact = (contact_area * k_bed / lump_m + buried_area * k_eff / lump_m)
-            * (bed_k - charge_k);
+        let q_contact =
+            (contact_area * k_bed / lump_m + buried_area * k_eff / lump_m) * (bed_k - charge_k);
         (q_rad, q_contact)
     }
 }

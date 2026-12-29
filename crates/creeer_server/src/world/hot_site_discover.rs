@@ -283,7 +283,10 @@ impl ServerWorld {
             .iter()
             .map(|e| self.site_parked(e.solid))
             .collect();
-        let views: Vec<(Option<super::hot_site_view::VesselView>, Option<super::hot_site_view::BedView>)> = self
+        let views: Vec<(
+            Option<super::hot_site_view::VesselView>,
+            Option<super::hot_site_view::BedView>,
+        )> = self
             .hot
             .entries
             .iter()
