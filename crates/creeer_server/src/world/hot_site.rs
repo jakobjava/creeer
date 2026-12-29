@@ -33,6 +33,7 @@
 //! what the bed and gas themselves gain or lose. Units: m3/s, m2, W, J, K.
 
 use super::hot_site_data::ReductionTable;
+use super::hot_site_view::{BedView, VesselView};
 use super::hot_site_reduce::{ReduceOutcome, ReductionBook};
 use creeer_materials::MaterialTable;
 use creeer_math::det;
@@ -166,6 +167,9 @@ pub struct HotSite {
     pub(super) crucible_emissivity: f64,
     /// The bed's shape when it lies loose (ADR-0127).
     pub(super) heap: Option<Heap>,
+    /// Where the vessel stands (task: heated by where it really stands).
+    pub(super) vessel_view: Option<VesselView>,
+    pub(super) bed_view: Option<BedView>,
 }
 
 impl HotSite {
@@ -194,6 +198,8 @@ impl HotSite {
             exchange_area_m2,
             crucible_emissivity,
             heap: None,
+            vessel_view: None,
+            bed_view: None,
         }
     }
 
@@ -241,11 +247,21 @@ impl HotSite {
         // specific heat, which the reduction step re-prices each step).
         let alloy = self.charge.mass() > 0.0 && self.charge.alloy_enthalpy(table).is_some();
         let mut exchange_j = 0.0;
+        let mut contact_j = 0.0;
         if alloy || self.reduction.is_some() {
-            let q_w = self.crucible_emissivity
-                * STEFAN_BOLTZMANN
-                * self.exchange_area_m2
-                * (det::pow(out.bed_temperature_k, 4.0) - det::pow(charge0, 4.0));
+            let bed_k = out.bed_temperature_k;
+            let (q_rad_w, q_contact_w) = match (&self.vessel_view, &self.bed_view, self.heap.is_some()) {
+                (Some(vv), Some(bv), true) => self.view_exchange(vv, bv, bed_k, charge0, table),
+                _ => (
+                    self.crucible_emissivity
+                        * STEFAN_BOLTZMANN
+                        * self.exchange_area_m2
+                        * (det::pow(bed_k, 4.0) - det::pow(charge0, 4.0)),
+                    0.0,
+                ),
+            };
+            let q_w = q_rad_w;
+            contact_j = q_contact_w * dt;
             let q_formula_j = q_w * dt;
             // Positive exchange is intercepted booked radiation (capped at
             // what the bed booked leaving); negative is the charge's own
@@ -258,10 +274,14 @@ impl HotSite {
             if exchange_j < 0.0 {
                 self.warm_bed(-exchange_j);
             }
+            if contact_j != 0.0 {
+                self.warm_bed(-contact_j);
+            }
         }
+        let landed_j = exchange_j + contact_j;
         if alloy {
             // The curve was just built, so the landing cannot refuse.
-            let landed = self.charge.add_enthalpy_j(table, exchange_j);
+            let landed = self.charge.add_enthalpy_j(table, landed_j);
             debug_assert!(landed.is_some(), "pool curve built above");
         } else if self.reduction.is_some() {
             let (mass, cp) = {
@@ -269,7 +289,7 @@ impl HotSite {
                 (b.mass, b.specific_heat)
             };
             if mass > 0.0 && cp > 0.0 {
-                self.charge.bulk_mut().temperature += exchange_j / (mass * cp);
+                self.charge.bulk_mut().temperature += landed_j / (mass * cp);
             }
         }
         // (3) Conversion at the post-exchange charge temperature (S3;
