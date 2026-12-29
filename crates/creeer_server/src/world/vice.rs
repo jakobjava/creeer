@@ -13,6 +13,8 @@ use creeer_math::glam::DQuat;
 use creeer_physics::structure::Support;
 use creeer_sim::vices::Measures;
 
+#[path = "vice_hands.rs"]
+mod hands;
 #[path = "vice_mount.rs"]
 mod mount;
 #[path = "vice_save.rs"]
@@ -163,6 +165,7 @@ impl ServerWorld {
         });
         for v in &mut vices {
             self.vice_step(v);
+            self.lets_in(v);
         }
         self.vices = vices;
     }
@@ -327,20 +330,24 @@ impl ServerWorld {
         Some((Frame64::new(on, turn), far - near))
     }
 
-    /// `id` is to be taken: out of the vice that holds it, unless it is one itself.
+    /// `id` is to be taken: out of the vice that holds it and all else there, unless it is one itself.
     pub(super) fn vice_lets_go(&mut self, id: EntityId) -> Result<(), String> {
         if self.is_vice(id) {
             return Err("it is fixed to the bench".into());
         }
-        let mut by = Vec::new();
+        let mut out = Vec::new();
         for v in &mut self.vices {
-            let many = v.holds.len();
-            v.holds.retain(|h| h.id != id);
-            if v.holds.len() < many {
-                by = v.parts.iter().copied().chain([v.host.0]).collect();
+            if v.holds.iter().any(|h| h.id == id) {
+                let by: Vec<_> = v.parts.iter().copied().chain([v.host.0]).collect();
+                // (The jaw is opened for it: whatever else was between them is held by nothing.)
+                out.extend(
+                    std::mem::take(&mut v.holds)
+                        .iter()
+                        .map(|h| (by.clone(), h.id)),
+                );
             }
         }
-        if !by.is_empty() {
+        for (by, id) in out {
             self.frees(&by, id);
         }
         Ok(())

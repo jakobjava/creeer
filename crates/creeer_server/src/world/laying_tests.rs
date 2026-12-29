@@ -43,6 +43,7 @@ fn a_saw_is_lifted_from_the_hip_and_laid_flat_on_the_bench() {
             offset,
             turn,
             steady: false,
+            lays: false,
         });
         w.steer(
             ada,
@@ -259,6 +260,7 @@ fn laid((x, z): (f64, f64), round: f64, over: bool, stands: (f64, f64)) -> Ended
                 offset,
                 turn,
                 steady: false,
+                lays: false,
             });
             let input = AvatarInput {
                 hold,

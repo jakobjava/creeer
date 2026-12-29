@@ -138,3 +138,38 @@ Thought of and not built: a grip limited by friction (creeps under the solver's 
 | Saving `seen` and re-standing from it | **Rejected**: recomputed from the restored bench it is the same frame, and a stale saved one would re-stand the jaw every tick after a load. |
 | Refusing the whole save when a vice names a body that is not there | **Rejected**: a bench that broke in play is dropped by `vices_before` every tick already; the load does the same instead of making the save unloadable. |
 | Saving the jaw's clamp in the vice section | **Rejected**: `WRLD` already holds every body's supports bit for bit. |
+
+## Addendum 2026-12-29: out, turned and in again leaves the bench alone
+
+The user: "the clamp sometimes gets so buggy i cant even use it anymore. it entire table is wobbeling, i cant let go, evrything is vibrating and i cant put the work piece in anymore ... i just took the piece out to rotate it differently". Replayed from a player's commands, out, look off, back, turn, in, some 13 times by each of 8 to 16 players: within four rounds or so in most of them the bench was dragged off or its vice torn away.
+
+| What happened | Why | Now |
+|---|---|---|
+| Looked away past the bench's end, the piece went through the bench's corner | it was held straight at its place on the ground there | what goes far down goes across first, as high as it is |
+| It struck that corner at 6.8 m/s | the hands had it wherever it was meant at the speed their grip can reach | it is brought at 2 m/s and turned at 3.5 rad/s (`paced`) |
+| Caught on a screw it rattled there, and the bench with it | 287 N, half a man's lift, on 0.7 kg | the hands put a thing down with what it weighs, what brings it to speed and 40 N more (`laid_with`, told by `Hold::lays`): 103 N for the blank, all they have for a beam |
+| Turned on its way in it jammed between the jaw and the bench | both stand against it | what goes in passes the jaw, the screws and the bench till it is clear of them, as what is gripped does (`vice_hands.rs`) |
+| An offcut held on beside a piece taken out kept the vice shut | only the piece taken was let go | the jaw is opened: all that was between falls |
+
+### Prior work
+
+Nothing was looked up: each is a fault of ours, found by its trace.
+
+### Measured
+
+| | |
+|---|---|
+| 208 rounds (16 players, 13 each) | the jaw moved by under 0.01 mm in every one |
+| Rounds before the vice was off its place, as it was | 2 to 9 in 7 of 8 |
+
+Tests: `a_piece_taken_out_of_the_vice_turned_and_put_back_leaves_the_bench_alone`, `what_else_is_between_the_jaws_falls_as_one_is_taken_out`.
+
+### Measured and rejected
+
+| Tried alone | Result |
+|---|---|
+| The piece passing the jaw as it goes in | 3 of 8 still broke the bench |
+| And across before down | 1 of 8 to 1 of 2 |
+| And the hands' force limited | 2 of 8: 125 N over 40 cm is 6 m/s still |
+| All but the force | 5 of 16 |
+| The force limited for all that is steered, not only what is put down | bellows could not be pumped, nor a part lifted from under others |

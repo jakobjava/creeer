@@ -87,6 +87,26 @@ fn taken_it_comes_out_and_the_vice_opens() {
     assert!(!w.in_vice(site.board));
 }
 
+/// Taken out, it leaves nothing behind that is held: the jaw is opened for it. (An offcut held on
+/// beside it, nothing went in any more.)
+#[test]
+fn what_else_is_between_the_jaws_falls_as_one_is_taken_out() {
+    let (mut w, site) = stood(0.0);
+    let other = site.tools[1];
+    let mut vices = std::mem::take(&mut w.vices);
+    let held = vices[0].holds[0].clone();
+    vices[0].holds.push(Held { id: other, ..held });
+    w.grips(&vices[0], other);
+    w.vices = vices;
+    let fast = |w: &ServerWorld| {
+        let i = w.index(other).expect("there");
+        w.world.bodies[i].structure.held_fast(0)
+    };
+    assert!(fast(&w) && w.in_vice(other));
+    w.vice_lets_go(site.board).expect("out");
+    assert!(!fast(&w) && !w.in_vice(other));
+}
+
 /// The blank in the vice and Ada before it, the saw in her hand.
 fn sawyer() -> (ServerWorld, BoardSite, EntityId) {
     let (mut w, site) = stood(0.0);

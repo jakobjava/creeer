@@ -19,6 +19,8 @@ const THERE: f64 = 0.012;
 /// How steeply it comes down on its place (rise over run), and the most it is over it (m).
 const COMES_DOWN: f64 = 0.5;
 const OVER: f64 = 0.15;
+/// And so steeply from high over it.
+const ACROSS: f64 = 5.0;
 /// Moving slower than this (m/s) it has come to rest: there, or against what is in its way.
 const STILL: f64 = 0.03;
 /// So nearly turned as it is to lie (rad), and turning slower than this (rad/s), likewise.
@@ -69,6 +71,8 @@ pub(crate) struct Placing {
     /// Between the jaws of a vice, if it is to go there.
     vice: Option<InVice>,
     at_vice: vice::AtVice,
+    /// Where it was last held, off the body (m), and how turned.
+    brought: Option<(DVec3, DQuat)>,
     /// Let go there, until the server has it so: the hands stay meanwhile.
     done: bool,
     /// Since when it goes there, and where it was last seen and when.
@@ -123,6 +127,7 @@ impl Holding {
             round: round::Round::new(turn, camera.forward()),
             vice: connection.in_vice((eye, way), so.0),
             at_vice: vice::AtVice::default(),
+            brought: None,
             since: now,
             seen: (spot, turn, now),
             last: now,
@@ -292,7 +297,14 @@ impl Holding {
         let spot = p.over_way();
         // Brought over its place and down on it, never dragged there along the ground.
         let aside = (at - p.spot).reject_from(up).length();
-        let over_it = up * (COMES_DOWN * (aside - THERE).max(0.0)).min(OVER);
+        // (Far down it goes across first, as high as it is: straight from over a vice to the ground
+        // beside the bench it was dragged through the bench's corner, and the bench with it.)
+        let aside = (aside - THERE).max(0.0);
+        let high = (at - p.spot).dot(up).max(0.0);
+        let over_it = up
+            * (COMES_DOWN * aside)
+                .min(OVER)
+                .max((ACROSS * aside).min(high));
         // A tool goes by a hand's way there, and lies there when that is done.
         let over_it = over_it + up * p.round.over;
         let mut to = (spot + over_it - avatar, p.round.turn);
@@ -327,7 +339,10 @@ impl Holding {
         if let Some(held) = held {
             (to, p.laying) = (held, None);
             tries = (MOST, 2 * MOST);
+        } else if !p.tool && p.laying.is_none() {
+            to = round::paced(p.brought.unwrap_or((at - avatar, turned)), to, dt);
         }
+        p.brought = Some(to);
         p.round.held = to;
         // The server's own has come there too: drawn ahead of it, let go now it would fall from
         // where the server still has it (10 cm up, on a busy machine).
@@ -350,6 +365,7 @@ impl Holding {
             offset: to.0,
             turn: to.1,
             steady: false,
+            lays: true,
         };
         self.placing = Some(p);
         Some(hold)

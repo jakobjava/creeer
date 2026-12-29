@@ -61,6 +61,7 @@ fn steered_from(game: &Game, ada: EntityId, id: EntityId) -> Hold {
         offset: poses[&id].position - poses[&ada].position,
         turn: poses[&id].orientation,
         steady: false,
+        lays: false,
     }
 }
 

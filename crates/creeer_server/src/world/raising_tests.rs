@@ -169,6 +169,7 @@ pub(super) fn reachable_hold(
         offset: at - body - turn * grip,
         turn,
         steady: false,
+        lays: false,
     }
 }
 

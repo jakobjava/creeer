@@ -130,6 +130,7 @@ pub(super) fn swing_leaf(
                     offset: want - centre(w, ada),
                     turn: r * q0,
                     steady: false,
+                    lays: false,
                 }),
                 facing: DVec3::ZERO,
                 ..AvatarInput::default()

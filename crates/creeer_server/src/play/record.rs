@@ -64,11 +64,11 @@ impl Encode for Act {
         for x in self.thrust.to_array() {
             w.f64(x);
         }
-        // The hold exactly, alike: its offset, its turn, steady.
+        // The hold exactly, alike: its offset, its turn, steady or put down.
         match &self.hold {
             None => w.u8(0),
             Some(h) => {
-                w.u8(1 + u8::from(h.steady));
+                w.u8(if h.lays { 3 } else { 1 + u8::from(h.steady) });
                 for x in h.offset.to_array().into_iter().chain(h.turn.to_array()) {
                     w.f64(x);
                 }
@@ -98,7 +98,7 @@ impl Decode for Act {
         }
         let hold = match r.u8()? {
             0 => None,
-            k @ (1 | 2) => {
+            k @ 1..=3 => {
                 let mut v = [0.0; 7];
                 for x in &mut v {
                     *x = r.f64()?;
@@ -107,6 +107,7 @@ impl Decode for Act {
                     offset: DVec3::new(v[0], v[1], v[2]),
                     turn: DQuat::from_xyzw(v[3], v[4], v[5], v[6]),
                     steady: k == 2,
+                    lays: k == 3,
                 })
             }
             _ => return Err(r.error("not a hold")),

@@ -29,6 +29,7 @@ fn tick(w: &mut ServerWorld, ada: EntityId, hold: Option<(DVec3, DQuat)>) -> Dur
         offset: at - me,
         turn,
         steady: false,
+        lays: false,
     });
     let input = AvatarInput {
         hold,

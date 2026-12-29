@@ -107,6 +107,7 @@ pub(super) fn pump_at(
                     offset: centre_now - ada_at,
                     turn: turn_now,
                     steady: true,
+                    lays: false,
                 }),
                 facing: DVec3::ZERO,
                 ..AvatarInput::default()
@@ -137,6 +138,7 @@ pub(super) fn pump_at(
                     offset: centre - ada_at,
                     turn,
                     steady: false,
+                    lays: false,
                 }),
                 facing: DVec3::ZERO,
                 ..AvatarInput::default()

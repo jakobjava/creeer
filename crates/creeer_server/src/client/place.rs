@@ -154,6 +154,7 @@ impl Connection {
             offset: centre - avatar.position,
             turn,
             steady,
+            lays: false,
         })
     }
 

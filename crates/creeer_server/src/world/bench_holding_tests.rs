@@ -62,6 +62,7 @@ fn steer_step(w: &mut ServerWorld, ada: EntityId, offset: DVec3, turn: DQuat, wo
                 offset,
                 turn,
                 steady: false,
+                lays: false,
             }),
             facing: DVec3::ZERO,
             ..AvatarInput::default()

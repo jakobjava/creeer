@@ -283,6 +283,7 @@ fn made_tool_in_hand_is_not_steered_or_braced_by_holding() {
         offset: DVec3::X,
         turn: DQuat::IDENTITY,
         steady: true,
+        lays: false,
     };
     let tool_view = ItemView {
         text: "bow frame".into(),

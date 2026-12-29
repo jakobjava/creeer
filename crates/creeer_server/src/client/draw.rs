@@ -286,6 +286,7 @@ mod tests {
             offset: DVec3::new(0.4, 0.0, 0.5),
             turn: DQuat::IDENTITY,
             steady: false,
+            lays: false,
         }));
         let before = c.pose_samples();
         for _ in 0..5 {

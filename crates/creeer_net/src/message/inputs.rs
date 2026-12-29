@@ -21,7 +21,8 @@ pub(super) const SAME_WALK: u8 = 2;
 const NEXT: u8 = 4;
 const THRUST: u8 = 8;
 const STOPPING: u8 = 16;
-/// Something held and steered (G2.10); unchanged from the input before; held steady.
+/// Something held and steered (G2.10); unchanged from the input before; held steady, or without
+/// the first of these flags put down (ADR-0149).
 const HOLDING: u8 = 32;
 const SAME_HOLD: u8 = 64;
 const STEADY: u8 = 128;
@@ -62,20 +63,22 @@ fn turn_of(v: DVec3) -> DQuat {
 
 /// A hold as the server reads it: its offset and turn quantised.
 pub(crate) fn as_read(hold: Option<Hold>) -> Option<Hold> {
-    quantised(hold).map(|(offset, turn, steady)| Hold {
+    quantised(hold).map(|(offset, turn, (steady, lays))| Hold {
         offset: offset.value(OFFSET_SCALE),
         turn: turn_of(turn.value(TURN_SCALE)),
         steady,
+        lays,
     })
 }
 
-/// A hold as written: its offset and turn quantised, and whether steady.
-fn quantised(hold: Option<Hold>) -> Option<(Quantised, Quantised, bool)> {
+/// A hold as written: its offset and turn quantised, and whether steady or put down (what is held
+/// steady is not).
+fn quantised(hold: Option<Hold>) -> Option<(Quantised, Quantised, (bool, bool))> {
     hold.map(|h| {
         (
             Quantised::new(h.offset, OFFSET_SCALE),
             Quantised::new(vector_of(h.turn), TURN_SCALE),
-            h.steady,
+            (h.steady, h.lays && !h.steady),
         )
     })
 }
@@ -100,10 +103,13 @@ pub(super) fn write_inputs(w: &mut Writer, inputs: &[AvatarInput]) {
             | if next { NEXT } else { 0 }
             | if push == thrust { 0 } else { THRUST }
             | if input.stopping { STOPPING } else { 0 }
-            | if hold.is_some() { HOLDING } else { 0 }
+            | hold.map_or(0, |(_, _, how)| match how {
+                (true, _) => HOLDING | STEADY,
+                (_, true) => STEADY,
+                _ => HOLDING,
+            })
             | if same_hold { SAME_HOLD } else { 0 }
-            | if turned { FACES } else { 0 }
-            | if hold.is_some_and(|h| h.2) { STEADY } else { 0 };
+            | if turned { FACES } else { 0 };
         w.u8(flags);
         if !next {
             w.varint(u64::from(input.seq.wrapping_sub(seq)));
@@ -159,10 +165,7 @@ pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, Decode
         if flags & THRUST != 0 {
             thrust = Quantised::read(r, thrust)?;
         }
-        let holding = flags & HOLDING != 0;
-        if flags & STEADY != 0 && !holding {
-            return Err(r.error("a hold's flags without a hold"));
-        }
+        let holding = flags & (HOLDING | STEADY) != 0;
         if holding && flags & SAME_HOLD == 0 {
             held = (Quantised::read(r, held.0)?, Quantised::read(r, held.1)?);
         }
@@ -172,7 +175,8 @@ pub(super) fn read_inputs(r: &mut Reader<'_>) -> Result<Vec<AvatarInput>, Decode
         let hold = holding.then(|| Hold {
             offset: held.0.value(OFFSET_SCALE),
             turn: turn_of(held.1.value(TURN_SCALE)),
-            steady: flags & STEADY != 0,
+            steady: flags & (HOLDING | STEADY) == HOLDING | STEADY,
+            lays: flags & (HOLDING | STEADY) == STEADY,
         });
         inputs.push(AvatarInput {
             seq,
@@ -225,6 +229,7 @@ mod tests {
                 offset: DVec3::X,
                 turn: DQuat::IDENTITY,
                 steady: false,
+                lays: false,
             }),
             ..faces(3, DVec3::X)
         };
@@ -254,6 +259,7 @@ mod tests {
             offset: DVec3::new(0.31, 1.27, -0.44),
             turn: DQuat::from_axis_angle(DVec3::new(1.0, 2.0, -0.5).normalize(), 2.9),
             steady: true,
+            lays: false,
         };
         let inputs = [
             AvatarInput {
@@ -278,7 +284,24 @@ mod tests {
         let back = read[1].hold.expect("held");
         assert!((back.offset - hold.offset).length() < 1e-3);
         assert!(back.turn.angle_between(hold.turn) < 3e-4, "{back:?}");
-        assert!(back.steady);
+        assert!(back.steady && !back.lays);
+        for (steady, lays) in [(false, true), (false, false)] {
+            let input = AvatarInput {
+                seq: 1,
+                hold: Some(Hold {
+                    steady,
+                    lays,
+                    ..hold
+                }),
+                ..AvatarInput::default()
+            };
+            let mut w = Writer::default();
+            write_inputs(&mut w, &[input]);
+            let bytes = w.finish();
+            let read = read_inputs(&mut Reader::new(&bytes)).unwrap();
+            let back = read[0].hold.expect("held");
+            assert_eq!((back.steady, back.lays), (steady, lays));
+        }
         assert_eq!(read[2].hold, None);
         // Unchanged, a hold costs its flags alone.
         let mut once = Writer::default();

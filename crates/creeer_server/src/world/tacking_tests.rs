@@ -64,6 +64,7 @@ pub(super) fn held_where_it_lies(
             offset: s.position[0] - centre(w, ada),
             turn: s.orientation[0],
             steady,
+            lays: false,
         }),
         ..AvatarInput::default()
     }

@@ -349,5 +349,7 @@ mod file;
 mod knock_tests;
 #[path = "work_line_tests.rs"]
 mod line_tests;
+#[path = "work_vice_out_tests.rs"]
+mod out_tests;
 #[path = "work_take_tests.rs"]
 mod take_tests;

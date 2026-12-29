@@ -274,6 +274,7 @@ fn shaft_chamber_forms_from_crank_matter_and_routes() {
                     offset: mid - ada_at,
                     turn,
                     steady: false,
+                    lays: false,
                 }),
                 facing: DVec3::ZERO,
                 ..AvatarInput::default()

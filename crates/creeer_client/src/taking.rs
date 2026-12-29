@@ -366,5 +366,6 @@ fn steers(offset: DVec3, turn: DQuat) -> Hold {
         offset,
         turn,
         steady: false,
+        lays: false,
     }
 }

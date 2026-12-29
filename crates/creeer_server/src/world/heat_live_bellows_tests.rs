@@ -226,6 +226,7 @@ fn hinged_built_boards_form_a_live_chamber_and_pump() {
                     offset: want - adaat,
                     turn: r * q0,
                     steady: false,
+                    lays: false,
                 }),
                 facing: DVec3::ZERO,
                 ..AvatarInput::default()

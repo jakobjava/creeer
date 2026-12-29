@@ -149,10 +149,11 @@ impl ServerWorld {
         let c = self.carrying.get(&by).expect("a carrier");
         let strength = if steered && c.tool {
             mass * gravity.length() + carry::LAID_WITH
-        } else if one_hand {
-            0.5 * carry::STRENGTH
         } else {
-            carry::STRENGTH
+            let most = if one_hand { 0.5 } else { 1.0 } * carry::STRENGTH;
+            let laid = c.input.is_some_and(|h| h.lays);
+            let laid = laid.then(|| carry::laid_with(mass, gravity.length(), one_hand));
+            laid.map_or(most, |l| l.min(most))
         };
         // Its weight and the plan's acceleration held up as planned: the target raised by
         // what the spring then pulls with (capped with the rest). When resting on a support,

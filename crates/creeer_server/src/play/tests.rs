@@ -31,6 +31,7 @@ fn a_recording_reads_back_as_written() {
                         offset: DVec3::new(0.3, 1.2, -0.7),
                         turn: creeer_math::glam::DQuat::from_rotation_y(0.4),
                         steady: true,
+                        lays: false,
                     }),
                     commands: vec![Command::Crate(DVec3::X), Command::Edit(edits.to_bytes())],
                 },

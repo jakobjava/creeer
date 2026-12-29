@@ -47,6 +47,8 @@ pub struct Hold {
     pub turn: DQuat,
     /// Held still where it is (H): the view and the other hand free.
     pub steady: bool,
+    /// Being put down: with no more force than that takes, whatever is in its way (ADR-0149).
+    pub lays: bool,
 }
 
 /// From a client to the server.

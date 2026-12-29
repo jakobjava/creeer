@@ -127,6 +127,15 @@ pub const LIGHT_FASTEST: f64 = 5.5;
 pub const LIGHT_TURN: f64 = 16.0;
 pub const LIGHT_BRAKE: f64 = 80.0;
 
+/// The most the hands bring a load of `mass` (kg) with to where it is put down (N): what it weighs
+/// under `g` (m/s²), what brings it to speed and to rest as they plan it, and [`LAID_WITH`] beyond
+/// that for what it meets. (With all the strength of an arm on a blank of 0.7 kg that hung on a
+/// vice's screw it rattled there and threw the bench about; ADR-0149.)
+pub fn laid_with(mass: f64, g: f64, one_hand: bool) -> f64 {
+    let brake = if one_hand { LIGHT_BRAKE } else { STEERED_BRAKE };
+    mass * (g + brake) + LAID_WITH
+}
+
 /// One step of `dt` s moving a steered hold from `from` towards `to`, at most `fastest`
 /// (m/s) with smooth deceleration at `brake` (m/s²) as it arrives so parts land gently.
 pub fn steered_move_step_with(from: DVec3, to: DVec3, dt: f64, fastest: f64, brake: f64) -> DVec3 {

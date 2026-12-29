@@ -25,6 +25,7 @@ impl Connection {
             offset: at - avatar.position + facing.cross(up) * aside,
             turn,
             steady: false,
+            lays: false,
         })
     }
 

@@ -244,7 +244,7 @@ impl Steered {
                 mix(hold.turn.y.to_bits());
                 mix(hold.turn.z.to_bits());
                 mix(hold.turn.w.to_bits());
-                mix(u64::from(hold.steady as u8));
+                mix(u64::from(hold.steady as u8) + 2 * u64::from(hold.lays as u8));
             }
             None => mix(0x9e37_79b9_7f4a_7c15),
         }
