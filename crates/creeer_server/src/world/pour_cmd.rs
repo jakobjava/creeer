@@ -150,7 +150,7 @@ impl ServerWorld {
         let mut dst_bulk_idx: Option<usize> = None;
         let mut receptacle_out: Option<Bulk> = None;
         let mut spill_out: Option<Bulk> = None;
-        let mut moved_kg = 0.0;
+        let moved_kg;
         match dst {
             Some((id, dst_inner)) => {
                 dst_id = Some(id);

@@ -291,7 +291,7 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
         DVec3::new(-0.23, 0.40, 0.0),
         DVec3::new(0.0, 0.45, -0.3),
         DVec3::new(0.45, 0.40, -0.2),
-        DVec3::new(0.56, 0.22, -0.04),
+        DVec3::new(0.6672, 0.22, -0.06),
     ];
     s.wait(20.0);
     s.take(pot);
@@ -301,9 +301,52 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
         still > 0.9 * all,
         "it stays molten on the way: {still} of {all} kg"
     );
+    // Tip the pot over the mould before the pulses.
+    let tilt_turn = creeer_math::glam::DQuat::from_xyzw(0.13468159379562084, -0.32110773854758107, -0.9324401993346928, -0.09646742041854156);
+    {
+        let held = s.w.carried(s.me).expect("pot held");
+        let idx = s.w.index(held).expect("body");
+        let centre = s.w.world.bodies[s.w.index(s.me).expect("ada")].structure.position[0];
+        for _ in 0..60 {
+            let pos = s.w.world.bodies[idx].structure.position[0];
+            s.w.steer(
+                s.me,
+                &creeer_net::message::AvatarInput {
+                    hold: Some(creeer_net::message::Hold {
+                        offset: pos - centre,
+                        turn: tilt_turn,
+                        steady: false,
+                    }),
+                    ..creeer_net::message::AvatarInput::default()
+                },
+            );
+            s.tick();
+        }
+    }
     // Y held down: a pulse each quarter second.
     let mut pulses = 0;
-    while s.ask(&Command::Pour { target: mould }).is_ok() {
+    {
+        let centre = s.w.world.bodies[s.w.index(s.me).expect("ada")].structure.position[0];
+        let held = s.w.carried(s.me).expect("pot held");
+        let idx = s.w.index(held).expect("body");
+        for _ in 0..5 {
+            let pos = s.w.world.bodies[idx].structure.position[0];
+            s.w.steer(s.me, &creeer_net::message::AvatarInput { hold: Some(creeer_net::message::Hold { offset: pos - centre, turn: tilt_turn, steady: false }), ..creeer_net::message::AvatarInput::default() });
+            s.tick();
+        }
+    }
+    loop {
+        {
+            let centre = s.w.world.bodies[s.w.index(s.me).expect("ada")].structure.position[0];
+            let held = s.w.carried(s.me).expect("pot held");
+            let idx = s.w.index(held).expect("body");
+            for _ in 0..5 {
+                let pos = s.w.world.bodies[idx].structure.position[0];
+                s.w.steer(s.me, &creeer_net::message::AvatarInput { hold: Some(creeer_net::message::Hold { offset: pos - centre, turn: tilt_turn, steady: false }), ..creeer_net::message::AvatarInput::default() });
+                s.tick();
+            }
+        }
+        if !s.ask(&Command::Pour { target: mould }).is_ok() { break; }
         s.wait(0.25);
         pulses += 1;
         assert!(pulses < 200, "the pot empties");

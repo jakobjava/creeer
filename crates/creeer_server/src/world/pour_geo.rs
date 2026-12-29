@@ -17,6 +17,8 @@ pub struct PourStream {
     pub lip: DVec3,
     /// Which way it leaves, horizontally outward over the rim (unit).
     pub outward: DVec3,
+    /// Its initial direction: over the rim and down (unit).
+    pub exit_dir: DVec3,
     /// Its exit speed (m/s): `C_d * sqrt(2 g h)` over the lip.
     pub exit_speed_m_s: f64,
     /// Vertical head of liquid above the lip (m).
@@ -194,9 +196,11 @@ pub fn pour_stream(
     } else {
         outward.normalize()
     };
+    let exit_dir = (outward * 0.02 - up).normalize();
     Some(PourStream {
         lip,
         outward,
+        exit_dir,
         exit_speed_m_s: discharge * (2.0 * g * head).sqrt(),
         head_m: head,
     })

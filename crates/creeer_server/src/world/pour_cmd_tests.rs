@@ -8,7 +8,7 @@ use super::super::tests::world;
 use super::super::trees_tests::{put, wait};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::message::{AvatarInput, Command, Hold};
+use creeer_net::message::Command;
 use super::super::tools_items_tests3::steer_held_turn;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::items::pool::LiquidPool;
@@ -47,16 +47,6 @@ fn spawn_hollow(
     id
 }
 
-fn spawn_solid_block(w: &mut ServerWorld, material: &str, size: DVec3, at: DVec3) -> EntityId {
-    let densities = w.items.densities.clone().expect("densities loaded");
-    let rho = densities.of(material).expect("material density");
-    let piece = Piece::solid(material, rho, Form::Block { size });
-    let item = Item::Piece(piece, Vec::new());
-    let body = body_of(&item, at, Some(&densities));
-    let id = w.add_unlifted(body);
-    w.items.bodies.insert(id, item);
-    id
-}
 
 fn hold(w: &mut ServerWorld, who: EntityId, item_id: EntityId) {
     let idx = w.index(item_id).expect("item body exists");
@@ -117,11 +107,7 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
         feet + east * 0.45 + up * 0.75,
         Some(charge.clone()),
     );
-    if let Some(Item::Piece(_, inside)) = w.items.bodies.get(&crucible) {
-    }
     hold(&mut w, ada, crucible);
-    if let Some(Item::Piece(_, inside)) = w.items.bodies.get(&crucible) {
-    }
     // Tip the pot: the melt must leave over its rim's lowest point.
     let idx = w.index(crucible).expect("body");
     let upright0 = w.world.bodies[idx].structure.orientation[0];
@@ -130,8 +116,6 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
     let arc = DQuat::from_rotation_arc(open0, dir);
     let tilt_turn = arc * upright0;
     steer_held_turn(&mut w, ada, tilt_turn, 10);
-    if let Some(Item::Piece(_, inside)) = w.items.bodies.get(&crucible) {
-    }
 
 
     // Where the stream lands: the mould goes under that point.
@@ -164,8 +148,6 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
     let enthalpy_before = contained_enthalpy(&w, crucible, &densities)
         + contained_enthalpy(&w, bar_mould, &densities);
 
-    if let Some(Item::Piece(_, inside)) = w.items.bodies.get(&crucible) {
-    }
     // Single partial pour pulse conserves mass and enthalpy exactly.
     w.apply(&Command::Pour { target: bar_mould }, Some(ada))
         .expect("first pour pulse succeeds");
@@ -192,8 +174,6 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
         "plain-English note without percentage: {notes:?}"
     );
 
-    if let Some(Item::Piece(_, inside)) = w.items.bodies.get(&crucible) {
-    }
     // Continue pouring until the mould is full or the crucible empties.
     let mut pulses = 1;
     while pulses < 120 {

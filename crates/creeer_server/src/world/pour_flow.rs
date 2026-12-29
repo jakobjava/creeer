@@ -7,7 +7,7 @@ use creeer_sim::heat_state::AMBIENT_K;
 use creeer_net::entity::EntityId;
 use creeer_sim::items::casting::alloy_curve;
 use creeer_sim::items::pool::LiquidPool;
-use creeer_sim::items::Bulk;
+use creeer_sim::items::{Bulk, Item};
 use super::pour_geo::PourStream;
 use super::pour_cmd::{inner_dims, STREAM_DT_S};
 
@@ -27,14 +27,24 @@ impl ServerWorld {
         let mut t = STREAM_DT_S;
         while t < 4.0 {
             let p = stream.lip
-                + stream.outward * stream.exit_speed_m_s * t
+                + stream.exit_dir * stream.exit_speed_m_s * t
                 - up * (0.5 * g * t * t);
             if self.cavity_at(p, source_id).is_some() {
                 return (p, None);
             }
             let above = p + up * 0.02;
             if let Some(h) = self.world.ray(above, -up, 0.07, Some(skip)) {
-                if h.body.is_some_and(|(i, _)| i == avatar_i) {
+                let hit_id = h.body.and_then(|(i, _)| self.ids().get(i).copied());
+                let matter = hit_id.is_some_and(|id| {
+                    self.items.bodies.contains_key(&id) || self.solids.bodies.contains_key(&id)
+                });
+                if h.body.is_some_and(|(i, _)| i == avatar_i)
+                    || hit_id.is_some_and(|id| {
+                        self.avatars().contains(&id)
+                            || self.people.contains_key(&id)
+                            || (!matter)
+                    })
+                {
                     t += STREAM_DT_S;
                     continue;
                 }
@@ -68,7 +78,7 @@ impl ServerWorld {
         let mut t = STREAM_DT_S;
         while t < 4.0 {
             let p = stream.lip
-                + stream.outward * stream.exit_speed_m_s * t
+                + stream.exit_dir * stream.exit_speed_m_s * t
                 - up * (0.5 * g * t * t);
             if self.cavity_at(p, source_id).is_some() {
                 return true;
@@ -203,25 +213,15 @@ impl ServerWorld {
 }
 
 impl ServerWorld {
-    /// Whether some open vessel's or mould's cavity mouth lies under `at`'s
-    /// horizontal position: the pot is held over it (the mouth footprint is
-    /// the cavity's top-face rectangle, any height).
     pub(super) fn over_mould(&self, at: DVec3, source_id: EntityId) -> bool {
         for (id, item) in &self.items.bodies {
-            if *id == source_id {
-                continue;
-            }
-            let Some(inner) = inner_dims(item) else {
-                continue;
-            };
-            let Some(i) = self.index(*id) else {
-                continue;
-            };
+            if *id == source_id { continue; }
+            let Item::Piece(piece, _) = item else { continue; };
+            let creeer_sim::items::Form::Block { size } = piece.form else { continue; };
+            let Some(i) = self.index(*id) else { continue; };
             let s = &self.world.bodies[i].structure;
             let local = s.orientation[0].conjugate() * (at - s.position[0]);
-            if local.abs().x <= inner.x * 0.5 + 1e-9 && local.abs().z <= inner.z * 0.5 + 1e-9 {
-                return true;
-            }
+            if local.abs().x <= size.x * 0.5 + 1e-9 && local.abs().z <= size.z * 0.5 + 1e-9 { return true; }
         }
         false
     }
