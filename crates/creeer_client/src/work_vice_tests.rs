@@ -347,5 +347,7 @@ fn the_line_of_a_cut_let_go_of_goes_on_from_its_floor() {
 mod file;
 #[path = "work_knock_tests.rs"]
 mod knock_tests;
+#[path = "work_line_tests.rs"]
+mod line_tests;
 #[path = "work_take_tests.rs"]
 mod take_tests;

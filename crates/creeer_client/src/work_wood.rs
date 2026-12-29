@@ -20,6 +20,8 @@ const NEAR: f64 = 0.8;
 /// The cut line: its dashes and their gaps (m), how far off the wood it is drawn (m), and its
 /// colour.
 const DASH: f64 = 0.006;
+/// So many of them down a face at most.
+const DOWN: f64 = 64.0;
 const OFF: f64 = 0.0006;
 const COLOUR: [f32; 4] = [1.0, 0.03, 0.01, 1.0];
 /// Drawn as this many lines side by side, this far apart (m), to be seen from the eyes.
@@ -171,6 +173,15 @@ impl Lie {
         self.behind < LOOKED
     }
 
+    /// How far down its way in its own wood goes, from where it lies (m).
+    fn foot(&self, c: &Connection) -> Option<f64> {
+        let (lo, hi) = c.solids.get(&self.body)?.bounds()?;
+        let pose = *c.poses_shared().get(&self.body)?;
+        let into = pose.orientation.inverse() * self.into;
+        let middle = pose.position + pose.orientation * (0.5 * (lo + hi));
+        Some((middle - self.on).dot(self.into) + (0.5 * (hi - lo)).dot(into.abs()))
+    }
+
     /// The wood it would rest on at `at`.
     pub(super) fn meets(&self, c: &Connection, at: DVec3) -> Option<(EntityId, DVec3, DVec3)> {
         cast(
@@ -299,53 +310,57 @@ pub(super) fn ring(lines: &mut DebugLines, pose: &Frame64, rim: &[DVec3]) {
     }
 }
 
+/// The `k`th dash of a line whose places on the wood are `at` (counted in dashes). An end over a cut
+/// that crosses the line is at the cut's near side. (The dash was left out, and the line down a face
+/// ended there; the user, 2026-12-29.)
+fn dash(at: impl Fn(f64) -> Option<DVec3>, k: i32) -> Option<[DVec3; 2]> {
+    let k = f64::from(k);
+    let from = [0.0, 0.25, 0.5].into_iter().find_map(|s| at(k + s))?;
+    let to = [1.0, 0.75, 0.5].into_iter().find_map(|s| at(k + s))?;
+    Some([from, to])
+}
+
 /// The dashed line a blade `length` long lying so will cut: over the wood (over its `kerf`, if it
 /// is in one), and down its near and far faces.
 pub fn line(lines: &mut DebugLines, c: &Connection, lie: &Lie, length: f64, kerf: bool) {
     let deep = |p: DVec3| (p - lie.on).dot(lie.into);
     #[allow(clippy::cast_possible_truncation)] // some hundred dashes
     let many = (0.5 * length / DASH) as i32;
-    let at = |k: i32| {
-        let from = lie.on + lie.along * (DASH * f64::from(k));
-        lie.meets(c, from)
+    let over = |k: f64| {
+        let (_, p, n) = lie
+            .meets(c, lie.on + lie.along * (DASH * k))
             .filter(|(id, p, _)| *id == lie.body || deep(*p).abs() < LEVEL)
-            .filter(|(_, _, n)| n.dot(lie.into) < -SIDE)
-            .map(|(_, p, n)| {
-                let up = if kerf { deep(p).max(0.0) } else { 0.0 };
-                (p - lie.into * up, n * OFF)
-            })
+            .filter(|(_, _, n)| n.dot(lie.into) < -SIDE)?;
+        let up = if kerf { deep(p).max(0.0) } else { 0.0 };
+        Some(p - lie.into * up + n * OFF)
     };
     let mut ends: Option<[DVec3; 2]> = None;
     for k in -many..many {
-        let (a, b) = (at(k), at(k + 1));
-        if let (Some(a), Some(b)) = (a, b) {
+        if let Some([a, b]) = dash(over, k) {
             if k.rem_euclid(2) == 0 {
-                draw(lines, a.0 + a.1, b.0 + b.1, lie);
+                draw(lines, a, b, lie);
             }
-            ends = Some(ends.map_or([a.0, b.0], |[first, _]| [first, b.0]));
+            ends = Some(ends.map_or([a, b], |[first, _]| [first, b]));
         }
     }
-    let Some([near, far]) = ends else {
+    let (Some([near, far]), Some(foot)) = (ends, lie.foot(c)) else {
         return;
     };
     for (end, out) in [(near, -lie.along), (far, lie.along)] {
-        let mut begun = false;
-        for k in (0..64).step_by(2) {
-            let down = |k: i32| {
-                // (From a hair inside the wood itself: just on the edge a look passes by it, and
-                // so it did for a cut leant 45 degrees, its line drawn off the wood.)
-                let from = end + lie.into * (OFF + DASH * f64::from(k)) + out * 0.05;
-                cast(c, from, -out, 0.08)
-                    .filter(|(id, ..)| *id == lie.body)
-                    .map(|(_, p, n)| p + n * OFF)
-            };
-            // (Through a kerf nothing is met: the line goes on from its floor.)
-            match (down(k), down(k + 1)) {
-                (Some(a), Some(b)) => draw(lines, a, b, lie),
-                _ if begun => break,
-                _ => continue,
+        // (From a hair inside the wood itself: just on the edge a look passes by it, and so it did
+        // for a cut leant 45 degrees, its line drawn off the wood. Through a kerf nothing is met.)
+        let end = end + lie.into * (2.0 * OFF) + out * 0.05;
+        let down = |k: f64| {
+            cast(c, end + lie.into * (DASH * k), -out, 0.08)
+                .filter(|(id, ..)| *id == lie.body)
+                .map(|(_, p, n)| p + n * OFF)
+        };
+        #[allow(clippy::cast_possible_truncation)] // as many as are drawn
+        let last = ((foot - deep(end)) / DASH).clamp(0.0, DOWN) as i32;
+        for k in (0..=last).step_by(2) {
+            if let Some([a, b]) = dash(down, k) {
+                draw(lines, a, b, lie);
             }
-            begun = true;
         }
     }
 }
