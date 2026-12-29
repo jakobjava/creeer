@@ -1,5 +1,10 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
+//! **Version 41** (ADR-0149 addendum): as 40, plus optional `VICE` â€” every bench vice as a save
+//! keeps it: its host bench and part, its mouth, its measures, its parts, how far open it is,
+//! how far it is wound to what it holds, and what it holds and how, by entity id as the other
+//! sections do. Older saves carry no section and load with no vices (their jaw and screws come
+//! back loose bodies); a newer save refuses cleanly in an older game.
 //! **Version 40** (ADR-0130): as 39, plus each `SOLI` spec trails the shavings taken off its faces (protocol 70; older decode none).
 //! **Version 39**: `SOLI` specs trail `grain_origin` and `paint_seed` (protocol 64; older decode zero).
 //! **Version 38** (GS-9 rooted materialisation): as 37, plus trailing `TREE` roots (tree, rooted compound root entity, last notch height (m), root anchor in the root piece frame (m)) so a touched standing stem comes back as the rooted compound it was played on; `TREE` cuts and the `SOLI` standing specs are written empty (a standing stem's shape rides `SOLI` bodies like every solid's) and `TREE` trunks writes 0 (no static trunk tail any more). Older saves' standing specs and cut summaries migrate at load into rooted compounds (the one migration place, server `persist`).
@@ -96,15 +101,18 @@ pub use hots::SavedHearth;
 pub mod solids;
 pub use solids::SavedSolids;
 mod trees;
+mod vices;
 pub use items::SavedItems;
 pub use machines::SavedMachine;
 pub use mech::SavedMech;
 use park::{park_bytes, park_from};
 pub use people::SavedPerson;
 pub use trees::SavedTrees;
+pub use vices::SavedHeld;
+pub use vices::SavedVice;
 
-/// The version this game writes (40: `SolidSpec` shavings, ADR-0130; see header).
-pub const VERSION: u32 = 40;
+/// The version this game writes (41: bench vices, ADR-0149 addendum; see header).
+pub const VERSION: u32 = 41;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).
@@ -162,6 +170,10 @@ pub struct Save {
     /// drag areas its bonds were born with; older saves carry none and load cold-gated
     /// (their bonds price wind at zero drag until re-born).
     pub bond_drags: Vec<(u32, u32, f64)>,
+    /// Every bench vice of the world (`VICE`, version 41, ADR-0149 addendum): a vice lives only
+    /// in the running world today, so a save without it comes back with its jaw and screws loose
+    /// bodies and what it held fallen out. Older saves carry no section and load with none.
+    pub vices: Vec<SavedVice>,
 }
 
 /// A body parked far from every player, with what the world keeps of it.
@@ -233,6 +245,7 @@ fn from_v1(bytes: &[u8]) -> Result<Save, SaveError> {
         hearths: Vec::new(),
         slid_partners: Vec::new(),
         bond_drags: Vec::new(),
+        vices: Vec::new(),
     })
 }
 

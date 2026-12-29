@@ -74,7 +74,67 @@ Thought of and not built: a grip limited by friction (creeps under the solver's 
 ## Not good yet
 
 - What stands in the vice cannot slip or be pulled out by force, and its weight and the saw's push do not reach the bench.
-- A vice cannot be made in play yet, nor is it saved.
+- A vice cannot be made in play yet (it is saved: see the addendum below).
 - The gap's floor is left a little hollow or with a sliver: that is the knife's.
 - A loose wedge sawn on is sawn to dust where it lies; a hand would push it out.
 - After walking away and turning right round, the eyes sway by 10 cm for two seconds.
+
+## Addendum 2026-12-28: a vice and what it holds survive saving and loading
+
+- **Status:** Built. Before it, `Vices` was not in the save: after loading a game its jaw and
+  screws came back loose bodies and the piece in it fell out (the "Not good yet" bullet above;
+  the row in `docs/future-improvements.md` moves with this addendum). Making a vice in play is
+  still not part of this.
+
+### Prior work
+
+| Found | For us |
+|---|---|
+| Save sections by tag with per-section codecs (`creeer_sim/src/save/*`, ADR-0107 and its neighbours): optional, written iff every field is default, unknown sections skipped, a needed-but-missing one an error, broken bytes refused loudly with where | **Taken as the pattern.** `VICE` rides version 41 exactly so: gated on the vice list, decoded by `save/vices.rs`, ids as the other sections hold them (`u32` entity ids). |
+| ADR-0107's standing rule: adding a field to a saved struct whose section presence is gated by an `is_empty` predicate requires adding it to the predicate | The section's only field is the list; an empty world writes no section, so a vice-less save keeps its bytes apart from the version. |
+| The save-fixture rule (save/tests.rs): a change to how a version is written that would not read its fixture is a new version with a migration | Version 40 -> 41; the five `assert_eq!(super::VERSION, 40)` pins move with it, the decoded references renew by `write_decoded_references` (every one differs only in the version byte, checked byte by byte), and the old fixtures themselves are untouched. |
+
+### Decision
+
+1. **What is saved** (`crates/creeer_sim/src/save/vices.rs`): the host bench and the part of it
+   the vice is on, its mouth off that part, its measures whole, its jaw and screws by entity id,
+   how far open it is, how far it is wound to what it holds (`grips`), and what it holds and how:
+   off the mouth, how it lies flat there, and the shape revision it was gripped at. The mouth as
+   last seen in the world is not saved: the bench comes back where it was, so it is recomputed
+   from the host on load, which also keeps the jaw from being re-stood every tick after a load
+   (no tick costs more than before).
+2. **Older saves load as before**: no section, no vices â€” their jaw and screws come back loose
+   bodies exactly as before, nothing else changes. A newer save refuses cleanly in an older game
+   (the version bump).
+3. **Broken section bytes refuse loudly** as the other sections do: counts beyond the bytes,
+   non-finite measures, frames that are no rotation, text that is not UTF-8 â€” `Damaged` with
+   where it stopped. A vice whose bench is gone is not broken bytes but a broken world: it is
+   dropped as a tick without the bench leaves it, and what it held is freed.
+4. **On load** (`vice.rs::restore_vices`): gripped again as mount grips its parts and as
+   `vice_takes` grips what it holds â€” `Support::Clamped` where it was clamped (already in
+   `WRLD`), the let-pass pairs re-let (they are not saved; `persist.rs` re-lets the hinged
+   severed ones the same way), the jaw wound from where it was. `vices_before` then goes on as
+   uninterrupted: the saved revisions keep `worked_in` from re-deriving what is still whole.
+5. **Version 41** header in `save.rs`, pins in the fixture tests, references renewed. No
+   protocol change; no tick cost (restore is load-time only, and `seen` recomputed keeps the
+   per-tick `moved` false where the bench has not moved).
+
+### Measured
+
+| | |
+|---|---|
+| Blank sawn once, saved, loaded | held at the same place within the test's 0.01 mm gate, on load and after 60 ticks with the saw going on |
+| Taken out after load by the hands, vice opens, put back | gripped again, jaw wound, `holds.len() == 1` |
+| Jaws told a joining client before vs after load | equal (`item_look(jaw).jaws`) |
+| Sawing in the vice after a load, worst tick | within the 5 ms budget (`tick_budget_sawing_after_load`) |
+| Vice-less save bytes vs before | identical apart from the version byte; no empty section is written (ADR-0107 gate) |
+| Decoded references | all 20 renewed; byte 8 (the version) the only difference, verified per file |
+
+### Measured and rejected
+
+| Tried | Result |
+|---|---|
+| Always writing `VICE`, empty or not | **Rejected** (ADR-0107's own rejection): changes every genuinely empty save's bytes for no gain over the exact predicate. |
+| Saving `seen` and re-standing from it | **Rejected**: recomputed from the restored bench it is the same frame, and a stale saved one would re-stand the jaw every tick after a load. |
+| Refusing the whole save when a vice names a body that is not there | **Rejected**: a bench that broke in play is dropped by `vices_before` every tick already; the load does the same instead of making the save unloadable. |
+| Saving the jaw's clamp in the vice section | **Rejected**: `WRLD` already holds every body's supports bit for bit. |

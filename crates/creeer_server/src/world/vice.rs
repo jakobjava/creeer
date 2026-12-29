@@ -15,6 +15,8 @@ use creeer_sim::vices::Measures;
 
 #[path = "vice_mount.rs"]
 mod mount;
+#[path = "vice_save.rs"]
+mod save;
 
 /// Let go of so nearly level with the edge (the cosine: 25 degrees), a piece is drawn flat to it.
 const NEARLY: f64 = 0.9;
@@ -345,6 +347,9 @@ impl ServerWorld {
     }
 }
 
+#[cfg(test)]
+#[path = "vice_save_tests.rs"]
+mod save_tests;
 #[cfg(test)]
 #[path = "vice_tests.rs"]
 pub(crate) mod tests;

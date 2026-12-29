@@ -198,6 +198,7 @@ impl ServerWorld {
             },
             slid_partners,
             bond_drags,
+            vices: self.saved_vices(),
         }
     }
 
