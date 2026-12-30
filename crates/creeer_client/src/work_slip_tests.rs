@@ -25,6 +25,41 @@ fn seen(p: &Player, blank: EntityId) -> Profile {
     c.solids[&blank].profile(&seen, 0.2)
 }
 
+/// Looks at `at` till they are where they go, however busy the machine. (Not there yet, they stood on
+/// the bench's other side with the knife, or away from it.)
+fn arrives(p: &mut Player, at: [f64; 3]) {
+    for _ in 0..40 {
+        p.looks(at, 0.4);
+        let me = p.view.session.connection.avatar().expect("avatar").position;
+        let to = p.goes.expect("a place");
+        let off = p.site.at(to[0], to[1], to[2]) - me;
+        if off.reject_from(p.site.up()).length() < 0.06 {
+            return p.looks(at, 0.6);
+        }
+    }
+    panic!("never got there");
+}
+
+/// In a corner it may lie, but not fast: pushed the right one of eight ways it comes out. (The edge got
+/// into the piece sawn out of the gap, and no push moved it from there.)
+fn comes_away(p: &mut Player) {
+    let on = |p: &Player| p.view.work.at.as_ref().expect("at work").lie.on;
+    let lay = on(p);
+    p.view.work.press(false, &p.view.session.connection);
+    for k in 0..8 {
+        let (y, x) = creeer_math::det::sin_cos(std::f64::consts::FRAC_PI_4 * f64::from(k));
+        for _ in 0..8 {
+            (p.view.work).mouse((14.0 * x, 14.0 * y), &p.view.session.connection);
+            p.looks(FACE, FRAME);
+        }
+        if (on(p) - lay).length() > 2e-3 {
+            println!("(away by way {k})");
+            return;
+        }
+    }
+    panic!("the edge stays at {lay} however it is pushed");
+}
+
 /// How far from the surface there was the deepest wood is that is gone (m), and where.
 fn deepest(was: &Profile, is: &Profile) -> (f64, DVec2) {
     let mut worst = (0.0, DVec2::ZERO);
@@ -38,6 +73,9 @@ fn deepest(was: &Profile, is: &Profile) -> (f64, DVec2) {
     }
     worst
 }
+
+/// Unchanged for so many frames, a stroke has come to all it does.
+const STILL: u32 = 60;
 
 /// "The knife kinda slipped and made a big big cut" (the user, 2026-12-30): beside a gap, a thin slit
 /// into the solid wood. Pushed any way and fast, in and about a gap sawn by hand and held as thick as it
@@ -61,23 +99,42 @@ fn a_knife_that_slips_at_a_gap_takes_no_more_than_a_shaving() {
     p.looks([-0.6, 0.0, -0.4], 1.5);
     p.view.grab_or_drop(&p.camera([-0.6, 0.0, -0.4]));
     p.view.holding.release_placing();
-    p.looks([-0.6, 0.0, -0.4], 1.5);
+    // (Till the saw is out of the hand: asked too soon, that was put down again for the knife.)
+    for _ in 0..40 {
+        p.looks([-0.6, 0.0, -0.4], 0.4);
+        if !p.view.carrying() {
+            break;
+        }
+    }
+    assert!(!p.view.carrying(), "the saw is in the hand still");
     p.goes = Some([-0.05, 0.0, -0.85]);
-    p.looks(KNIFE, 1.5);
+    arrives(&mut p, KNIFE);
     p.takes(KNIFE);
     p.goes = Some(BEFORE_IT);
-    p.looks(FACE, 1.6);
+    arrives(&mut p, FACE);
     assert!(p.view.begin_work(&p.camera(FACE)), "no knife at it");
     p.looks(FACE, 1.0);
     p.view.work.wheel(9.0);
     let mut dice = Dice(5);
     let (mut worst, mut cuts, mut was) = (0.0_f64, 0, seen(&p, blank));
+    let (mut lay, mut stays) = (DVec3::ZERO, 0);
     for k in 0..110 {
         // (To some place in the wood about the gap; as the mouse has it: right, and down.)
-        let lie = p.view.work.at.as_ref().expect("at work").lie;
+        let at = p.view.work.at.as_ref().expect("at work");
+        let (on, held) = (at.lie.on, at.file.as_ref().expect("a knife"));
+        stays = if (on - lay).length() < 2e-4 {
+            stays + 1
+        } else {
+            0
+        };
+        lay = on;
+        if stays == 3 {
+            comes_away(&mut p);
+            continue;
+        }
         let to = [0.05 * dice.throw(), 0.02 + 0.06 * dice.throw()];
-        let to = p.site.at(FACE[0] + to[0], FACE[1] + to[1], FACE[2]) - lie.on;
-        let by = DVec2::new(to.dot(p.site.east), -to.dot(p.site.up())).normalize_or(DVec2::X);
+        let to = p.site.at(FACE[0] + to[0], FACE[1] + to[1], FACE[2]) - on;
+        let by = DVec2::new(to.dot(held.right), -to.dot(held.up)).normalize_or(DVec2::X);
         let fast = 14.0 + 12.0 * dice.throw();
         p.view.work.press(k % 3 != 0, &p.view.session.connection);
         let taking = |p: &Player| {
@@ -97,7 +154,19 @@ fn a_knife_that_slips_at_a_gap_takes_no_more_than_a_shaving() {
             had = has;
         }
         p.view.work.press(false, &p.view.session.connection);
-        p.looks(FACE, 0.2);
+        // (Till the world has told what came of it, however busy the machine: else that counts as
+        // the next stroke's.)
+        let turned = |p: &Player| p.view.session.connection.solids[&blank].revision;
+        let mut still = (0, turned(&p));
+        while shavings > 0 && still.0 < STILL {
+            p.looks(FACE, FRAME);
+            let now = turned(&p);
+            still = if now == still.1 {
+                (still.0 + 1, now)
+            } else {
+                (0, now)
+            };
+        }
         let is = seen(&p, blank);
         let (deep, at) = deepest(&was, &is);
         cuts += usize::from(deep > 0.0);

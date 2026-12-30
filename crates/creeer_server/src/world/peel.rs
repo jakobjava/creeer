@@ -40,6 +40,13 @@ pub(super) struct Peeling {
     over: bool,
 }
 
+impl Peeling {
+    /// Whether the hand is farther than it is cut.
+    fn is_due(&self) -> bool {
+        !self.over && self.far > self.done + TELLS
+    }
+}
+
 impl ServerWorld {
     /// Avatar `by` pushes the edge in hand on over `body`, as `stroke` tells: set down at its target,
     /// lying `along`, the wood `into` from there, for a shaving `travel` thick; `swept` so far since.
@@ -61,7 +68,10 @@ impl ServerWorld {
             c.tick = self.tick;
             return;
         }
-        self.peelings.remove(&by);
+        // (What the hand has gone of the last is cut first: pushed on at once, it was left standing.)
+        if let Some(mut last) = self.peelings.remove(&by).filter(Peeling::is_due) {
+            self.peels_on(by, &mut last);
+        }
         let mut begun = || {
             let toward = stroke.swept.try_normalize()?;
             let (was, piece, pos, turn) = self.peeled_of(body, at, into)?;
@@ -125,9 +135,8 @@ impl ServerWorld {
 
     /// The shavings being taken, as far as the hands have gone.
     pub(super) fn peels(&mut self) {
-        let due = |c: &Peeling| !c.over && c.far > c.done + TELLS;
         let due: Vec<EntityId> = (self.peelings.iter())
-            .filter(|(_, c)| due(c))
+            .filter(|(_, c)| c.is_due())
             .map(|(by, _)| *by)
             .collect();
         for by in due {

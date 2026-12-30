@@ -34,6 +34,19 @@ The user's picture: beside a sawn gap a thin slit into the solid wood, with a sm
 
 Now 0 of 4389 go deeper than they are held to, and the longest slit is 0.1 mm. Played with a player's own commands, 110 fast sloppy strokes in and about a gap sawn by hand: before, 5.9 mm deep with the second stroke; now no shaving over 0.95 mm. Tests: `among_teeth_it_goes_no_deeper_than_it_is_held_to`, `a_knife_that_slips_at_a_gap_takes_no_more_than_a_shaving`.
 
+## The knife that stayed (2026-12-30)
+
+The played test of the slip (`work_slip_tests.rs`), run eleven at once, found a knife that stayed at one spot for up to 70 strokes, however it was pushed.
+
+- Sawn right, the wedge of a gap lies loose in it. A shaving off the blank went on through that piece, and the edge was in the middle of it at its end. **A shaving ends where its edge meets another piece** (`Held::stops`).
+- An edge in the wood was lifted out one way only, toward the open side of what it last lay along, and no farther than 5 mm. **Now it comes out the shortest of 24 ways** if that one is not near. In a corner it still lies still when pushed into that; pushed the right one of eight ways it comes out (tested).
+- Shavings of 0 to 0.5 mm before a wall were begun one after the other: shorter than 1 mm none is.
+- Begun anew at once, the rest of the last shaving, up to 4.5 mm, was never cut. The server cuts it first.
+- The nearest surface was asked at one spot of each edge, a fiftieth of its length in from its end, whether other wood lies on it: 6 mm off on a blank. Faces open to the hand were passed over, and the test's own ruler told 4.65 mm for a shaving 1 mm thick. Now the open stretch of each edge is asked (`Profile::open`).
+- The way was told with more corners than it needs. From each as far on as one line does, within the same 0.06 mm: over 16 rows of 300 shavings 71 parts at the most for 88, 50 for 62 in the mean, and the worst tick of forty shavings 3.85 ms for 4.69.
+
+66 played runs of it under full load since: none stays, none deeper than 1.2 mm.
+
 ## Measured
 
 | | |
@@ -59,6 +72,7 @@ Tests: `a_knife_goes_as_the_hand_goes`, `the_wheel_says_how_thick_a_knifes_shavi
 | Every crumb beside the way kept, down to 0.01 mm3 | Twice to fourteen times the cells; now only those thicker than 0.05 mm |
 | Calling every two cells joined that touch at all | Flakes touched along an edge, with no area: moving the piece to its new middle let go of them, and it was in two |
 | A dragged wedge for hewing a square billet's corners off (before the shaving) | It scores a groove along its way, as it should, and grooves 10 mm apart leave the ridges between them. The old test for it passed only because one stroke broke 239 g of the 840 off, by the fault mended in ADR-0158. (Switched off by the user's decision, 2026-12-30; `corner_shaving_tests.rs` asks the same of the shaving.) Biting where the ray meets the wood: 194 g gone, in three pieces. Opening no farther back than the way in is free: no change. Strokes set closer: it passes only as the billet falls to pieces, 0.6 kg gone |
+| Taking a knife as stuck when four pushes leave it where it is (the test) | In a corner it rightly stays while it is pushed into that |
 | Beginning at the floor and asking there whether there is wood | Beside an end there was none, and it did not bite |
 
 | Ending the way after 3 mm of air, not 6 | The wood stayed in more and smaller parts, 98 for 70 |

@@ -7,10 +7,10 @@ use super::super::super::{FaceSurface, SolidBody};
 use super::super::Seen;
 use super::tests::{THICK, thrown, wood};
 use super::*;
-use creeer_math::glam::DVec3;
+use creeer_math::{det, glam::DVec3};
 
-/// A rim with teeth 6 mm wide and 12 mm high, `gaps` between them (m), seen along its thickness.
-fn toothed(gaps: &[f64]) -> (SolidBody, Seen) {
+/// A rim with teeth 6 mm wide and `high`, `gaps` between them (m), seen along its thickness.
+fn toothed(gaps: &[f64], high: f64) -> (SolidBody, Seen) {
     let (_, seen) = wood();
     let long = gaps.iter().sum::<f64>() + 0.006 * (gaps.len() + 1) as f64;
     let part = |x: (f64, f64), y: (f64, f64)| {
@@ -19,10 +19,10 @@ fn toothed(gaps: &[f64]) -> (SolidBody, Seen) {
         cell_box(mid, half, FaceSurface::CutWood).expect("wood")
     };
     let left = -0.5 * long;
-    let mut cells = vec![part((left, -left), (-0.030, -0.012))];
+    let mut cells = vec![part((left, -left), (-0.018 - high, -high))];
     let mut x = left;
     for k in 0..=gaps.len() {
-        cells.push(part((x, x + 0.006), (-0.012, 0.0)));
+        cells.push(part((x, x + 0.006), (-high, 0.0)));
         x += 0.006 + gaps.get(k).copied().unwrap_or(0.0);
     }
     (
@@ -88,7 +88,7 @@ fn among_teeth_it_goes_no_deeper_than_it_is_held_to() {
                 6.5e-3 + 5.5e-3 * wide
             }
         });
-        let (solid, seen) = toothed(&gaps);
+        let (solid, seen) = toothed(&gaps, 0.012);
         let p = DVec2::new(0.024 * dice(), -0.007 + 0.009 * dice());
         let toward = DVec2::new(dice(), dice());
         let (far, takes) = (0.012 + 0.012 * dice(), 1.05e-3 + 0.95e-3 * dice());
@@ -114,4 +114,57 @@ fn among_teeth_it_goes_no_deeper_than_it_is_held_to() {
         over * 1e3
     );
     assert!(many > 4000, "{many} only");
+}
+
+/// How far `p`, in the wood, is from the air: tried in rings.
+fn from_air(of: &Profile, p: DVec2) -> f64 {
+    let ring = |r: f64| {
+        (0..720).any(|k| {
+            let (s, c) = det::sin_cos(std::f64::consts::TAU * f64::from(k) / 720.0);
+            let q = p + DVec2::new(c, s) * r;
+            // (Where two parts meet there is no air.)
+            [-3e-6, 0.0, 3e-6]
+                .iter()
+                .all(|d| !of.has(q + DVec2::new(*d, 0.7 * d)))
+        })
+    };
+    let steps = (1..200).map(|r| 2.5e-5 * f64::from(r));
+    steps.into_iter().find(|r| ring(*r)).unwrap_or(1.0)
+}
+
+/// The surface told as the nearest to a place in the wood is that, on long edges with other wood on
+/// part of them too. (Whether an edge is covered was asked a fiftieth of its length in from its end:
+/// 6 mm off on a blank, and faces open to the hand were passed over; the user's blank, 2026-12-30.)
+#[test]
+fn the_nearest_surface_is_told_on_long_edges_too() {
+    const HIGH: f64 = 0.2;
+    let mut seed = 9_u64;
+    let mut dice = || thrown(&mut seed);
+    let (mut many, mut worst) = (0, 0.0_f64);
+    for _ in 0..40 {
+        let (mut solid, seen) = toothed(&[1.6e-3, 5e-3, 9e-3], HIGH);
+        for _ in 0..30 {
+            let mut place = || DVec2::new(0.024 * dice(), -HIGH * f64::from(dice() > 0.0));
+            let near = place() + DVec2::new(0.0, 0.009 * dice());
+            let toward = DVec2::new(dice(), dice());
+            let was = solid.profile(&seen, 0.2);
+            let on = was.nearest(near, 0.004);
+            let laid = on.and_then(|s| Shaving::of(&was, s.at, toward, Set::to(1e-3)));
+            let cut = laid.and_then(|l| solid.peeled(&Peeled::of(seen, &l, 0.02)));
+            solid = cut.map_or(solid, |c| c.0);
+            let is = solid.profile(&seen, 0.2);
+            for _ in 0..10 {
+                let q = near + DVec2::new(0.006 * dice(), 0.006 * dice());
+                let air = if is.has(q) { from_air(&is, q) } else { 1.0 };
+                if air < 4e-3 {
+                    let told = is.nearest(q, 1.0).map_or(1.0, |s| (s.at - q).length());
+                    many += 1;
+                    worst = worst.max((told - air).abs());
+                }
+            }
+        }
+    }
+    println!("{many} places, {:.2} mm wrong at most", worst * 1e3);
+    assert!(many > 1500, "{many} places only");
+    assert!(worst < 1.5e-4, "{worst} m wrong");
 }

@@ -30,6 +30,9 @@ const BITES: f64 = 3.0e-3;
 const BEGAN: f64 = 4.0e-3;
 /// What it has just cut may still be drawn uncut: it is lifted out of that, no higher than this (m).
 const LIFTS: f64 = 5.0e-3;
+/// In anything else it comes out the shortest of so many ways round, no farther than this (m).
+const WAYS: i32 = 24;
+const ALL_THROUGH: f64 = 0.05;
 
 /// How a knife is in the hand, seen along it.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +74,20 @@ pub(super) fn nearest(
     (wood.iter())
         .filter_map(|(id, of)| Some((*id, of.nearest(p, within)?)))
         .min_by(|a, b| off(a).total_cmp(&off(b)))
+}
+
+/// The way out for an edge that is in the wood, toward `out` if that is near, else the shortest. (Lifted
+/// that one way only, in a piece that lay in the gap beside it, it stayed there however the hand went.)
+fn out_of(bar: &Across, round: &[Outline], out: DVec2) -> DVec2 {
+    let far = |way: DVec2, most: f64| Some((way, bar.clears(round, way, most)?));
+    let round_it =
+        (0..WAYS).map(|k| turned(out, std::f64::consts::TAU / f64::from(WAYS) * f64::from(k)));
+    let least = far(out, LIFTS).or_else(|| {
+        (round_it.filter_map(|way| far(way, ALL_THROUGH))).min_by(|a, b| a.1.total_cmp(&b.1))
+    });
+    least.map_or(DVec2::ZERO, |(way, far)| {
+        way * if far > 0.0 { far + SKIN } else { 0.0 }
+    })
 }
 
 impl Knife {
@@ -188,8 +205,7 @@ impl Held {
         let mut k = self.knife?;
         let step = self.comes_by(dt);
         let mut bar = Across::edge(DVec2::ZERO);
-        let up = bar.clears(&round.of, k.out, LIFTS).unwrap_or(0.0);
-        bar.at += k.out * if up > 0.0 { up + SKIN } else { 0.0 };
+        bar.at += out_of(&bar, &round.of, k.out);
         self.slides(&mut bar, &round.of, step);
         k.went = (k.went * (1.0 - FORGETS * dt).max(0.0) + step).clamp_length_max(2.0 * FACES);
         if k.held {

@@ -154,3 +154,41 @@ fn tick_budget_a_tooths_side_shaved_anyhow() {
     #[cfg(not(debug_assertions))]
     assert!(worst < 5.0, "{worst:.2} ms");
 }
+
+/// Pushed on at once for the next, the hand has cut all it went of the last. (A new one was begun in
+/// its place, and up to 4.5 mm of a shaving were left standing.)
+#[test]
+fn the_next_shaving_waits_for_the_rest_of_the_last() {
+    let gone = |both: bool| {
+        let mut all = gap_of(0.092, 2);
+        let (begins, down, into) = side(&all);
+        let (w, site, ada) = &mut all;
+        let before = w.solids.bodies[&site.board].mass();
+        let mut tells = |from: f64| {
+            #[allow(clippy::cast_precision_loss)]
+            let target = Target {
+                body: Some(site.board),
+                at: begins + down * from,
+                seen: w.tick as f64,
+            };
+            let stroke = Stroke {
+                target,
+                into,
+                along: site.cog.north,
+                travel: 3e-4,
+                swept: down * 0.010,
+                narrow: true,
+            };
+            w.stroke(*ada, &stroke).expect("pushed");
+        };
+        tells(0.0);
+        if both {
+            tells(0.020);
+        }
+        wait(w, *ada, 8);
+        before - w.solids.bodies[&site.board].mass()
+    };
+    let (one, two) = (gone(false), gone(true));
+    println!("{:.3} g, {:.3} g", 1e3 * one, 1e3 * two);
+    assert!(one > 0.0 && two > 1.5 * one, "{one} kg and {two} kg");
+}

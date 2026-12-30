@@ -13,6 +13,8 @@ use creeer_sim::solid::peel::Laid;
 
 /// Pushed more squarely at a face than this it does not bite (the cosine).
 const SQUARE: f64 = 0.5;
+/// Nor where there is but so much to go before a wall (m): it began one after the other that was none.
+const SHORT: f64 = 1.0e-3;
 /// How soon it is on its way then (1/s); and it stays there pushed off the wood no more than so (a slope).
 const COMES_TO: f64 = 12.0;
 const SLANT: f64 = 0.8;
@@ -92,7 +94,7 @@ impl Held {
         let from = was + self.world(s.at);
         self.at = now;
         // (Pressed squarely on a face it does not bite.)
-        let shaving = shaving.filter(|s| s.at(0.0).1.dot(toward) > SQUARE)?;
+        let shaving = shaving.filter(|s| s.at(0.0).1.dot(toward) > SQUARE && s.long() > SHORT)?;
         let off = self.at - from;
         let gone = DVec2::new(off.dot(self.right), off.dot(self.up)).dot(shaving.at(0.0).1);
         let gone = gone.clamp(0.0, shaving.long());
@@ -115,6 +117,20 @@ impl Held {
         })
     }
 
+    /// How far the shaving goes if, going `on` farther, its edge meets another piece than it is taken
+    /// off. (It went on through one that lay in the gap, and the edge was in the middle of that.)
+    fn stops(&self, round: &Round, t: &Taking, on: f64) -> Option<f64> {
+        let there = |gone: f64| {
+            let off = t.from + self.world(t.shaving.at(gone).0) - self.at;
+            DVec2::new(off.dot(self.right), off.dot(self.up))
+        };
+        let others = (round.whose.iter().zip(&round.of)).filter(|(whose, _)| **whose != t.body);
+        let others: Vec<_> = others.map(|(_, of)| of.clone()).collect();
+        let (from, to) = (there(t.gone), there((t.gone + on).min(t.shaving.long())));
+        let met = Across::edge(from).meets(&others, to - from)?;
+        Some(t.gone + (on * met.share - SKIN).max(0.0))
+    }
+
     /// A frame of a shaving: the edge goes on along it as far as the hand does.
     fn takes(&mut self, dt: f64, round: &Round, t: &mut Taking) {
         let Some(mut k) = self.knife else { return };
@@ -124,7 +140,8 @@ impl Held {
         let (on, off) = (step.dot(way), step.dot(out));
         t.back = (t.back - on).max(0.0);
         let on = if t.back > 0.0 { 0.0 } else { on.max(0.0) };
-        t.gone = (t.gone + on).min(t.shaving.long());
+        let stops = self.stops(round, t, on);
+        t.gone = stops.unwrap_or((t.gone + on).min(t.shaving.long()));
         // (Pushed on a little slantwise off the wood it follows that: it came off and bit again all along.)
         t.off = (t.off * (1.0 - FORGETS * dt).max(0.0) + off - SLANT * on.max(0.0)).max(0.0);
         let (at, way) = t.shaving.at((t.gone - t.back).max(0.0));
@@ -138,7 +155,7 @@ impl Held {
         k.went = way * FACES;
         k.turns(dt, &round.of, at, self.angle.notch());
         self.knife = Some(k);
-        let done = t.gone >= t.shaving.long();
+        let done = stops.is_some() || t.gone >= t.shaving.long();
         t.ends |= done || t.off > OFF_IT || t.back > BACK;
     }
 

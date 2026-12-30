@@ -67,8 +67,8 @@ pub(super) struct Held {
     /// The middle of it where it is over the work, and the ways it is seen by (the world).
     pub at: DVec3,
     along: DVec3,
-    right: DVec3,
-    up: DVec3,
+    pub right: DVec3,
+    pub up: DVec3,
     /// How far it is rolled from lying with its broad side down (rad), and which of its sides is
     /// pressed on, so many quarters on from that.
     angle: Angle,

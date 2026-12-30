@@ -69,22 +69,55 @@ impl Profile {
     /// The surface nearest to `p`, no farther than `within` (m).
     pub fn nearest(&self, p: DVec2, within: f64) -> Option<Surface> {
         let mut best: Option<(f64, Surface)> = None;
-        for o in &self.0 {
+        for (k, o) in self.0.iter().enumerate() {
             for (a, b) in o.0.iter().zip(o.0.iter().cycle().skip(1)) {
-                let long = *b - *a;
-                let share = ((p - *a).dot(long) / long.length_squared().max(1e-18)).clamp(0.0, 1.0);
-                // (A hair in from its ends: there it is another's as well.)
-                let at = *a + long * share;
-                let inside = *a + long * share.clamp(0.02, 0.98);
-                let normal = -long.perp().normalize_or_zero();
-                let far = (p - at).length();
-                let covered = || self.has(inside + normal * JOINT);
-                if far <= within && best.is_none_or(|b| far < b.0) && !covered() {
-                    best = Some((far, Surface { at, normal }));
+                let long = (*b - *a).length();
+                let way = (*b - *a) / long.max(1e-12);
+                let share = (p - *a).dot(way);
+                let far = |on: f64| (*a + way * on - p).length();
+                let nearer = |far: f64| far <= within && best.is_none_or(|b| far < b.0);
+                if long < 1e-9 || !nearer(far(share.clamp(0.0, long))) {
+                    continue;
+                }
+                let normal = -way.perp();
+                let open = self.open(k, (*a, way, long), normal);
+                let on = (open.into_iter())
+                    .map(|(from, to)| share.clamp(from, to))
+                    .min_by(|a, b| far(*a).total_cmp(&far(*b)));
+                if let Some(on) = on.filter(|on| nearer(far(*on))) {
+                    let at = *a + way * on;
+                    best = Some((far(on), Surface { at, normal }));
                 }
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// From where to where along the edge of outline `k` that goes `long` along `way` from `a`, facing
+    /// `normal`, no other lies on it. (Asked at but one place of it, an edge covered there was passed
+    /// over, and the surface found was up to 4 mm farther; measured 2026-12-30.)
+    fn open(
+        &self,
+        k: usize,
+        (a, way, long): (DVec2, DVec2, f64),
+        normal: DVec2,
+    ) -> Vec<(f64, f64)> {
+        let mut covers: Vec<_> = (self.0.iter().enumerate())
+            .filter(|(other, _)| *other != k)
+            .filter_map(|(_, o)| o.along(a + normal * JOINT, way))
+            .filter(|(from, to)| *to > 0.0 && *from < long)
+            .collect();
+        covers.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // (Shorter than that it is but where two meet.)
+        let least = (2.0 * JOINT).min(0.5 * long);
+        let (mut open, mut end) = (Vec::new(), 0.0_f64);
+        for (from, to) in covers.into_iter().chain([(long, long)]) {
+            if from - end > least {
+                open.push((end, from));
+            }
+            end = end.max(to);
+        }
+        open
     }
 
     /// How high the wood is that begins under `level` (m along `out`), where an edge that goes `way`
