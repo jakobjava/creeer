@@ -8,6 +8,7 @@
 //! everything follows the piece's geometry (`Form::Block` + `wall`), the
 //! pool's own bulk density and the local vertical.
 
+use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
 
 /// One pour pulse's stream, from the held vessel's lip.
@@ -100,9 +101,8 @@ pub fn volume_below_plane(corners: [DVec3; 8], n: DVec3, s: f64) -> f64 {
         order.sort_by(|a, b| {
             let pa = uniq[*a] - cen;
             let pb = uniq[*b] - cen;
-            pa.dot(w)
-                .atan2(pa.dot(u))
-                .partial_cmp(&pb.dot(w).atan2(pb.dot(u)))
+            det::atan2(pa.dot(w), pa.dot(u))
+                .partial_cmp(&det::atan2(pb.dot(w), pb.dot(u)))
                 .unwrap()
         });
         let m = order.len();
@@ -187,7 +187,7 @@ pub fn pour_stream(
     let lip = lowest_rim(rim, up);
     let s = free_surface(corners, up, liquid_m3);
     let head = s - up.dot(lip);
-    if !(head > 0.0) {
+    if head <= 0.0 {
         return None;
     }
     let outward = (lip - centre).reject_from(up);
@@ -196,7 +196,7 @@ pub fn pour_stream(
     } else {
         outward.normalize()
     };
-    let exit_dir = (outward * 0.1 - up).normalize();
+    let exit_dir = (outward * 0.135 - up).normalize();
     Some(PourStream {
         lip,
         outward,
