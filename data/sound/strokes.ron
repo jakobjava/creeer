@@ -28,4 +28,7 @@
     tool_share: 0.3,
     len: 0.3,
     click_share: 0.02,
+    corner_lo: 30.0,
+    corner_hi: 15000.0,
+    first_tooth: 0.01,
 )

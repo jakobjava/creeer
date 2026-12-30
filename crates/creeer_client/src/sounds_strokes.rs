@@ -29,9 +29,12 @@ pub fn stroke(
     mass: Option<f64>,
     tool: Option<Body<'_>>,
     (at, along): (DVec3, DVec3),
+    key: u64,
     seed: u64,
 ) -> Option<VoiceSpec> {
-    let matter = lib.matter(material).unwrap_or_else(|| lib.structures());
+    let Some(matter) = lib.matter(material) else {
+        return None; // an unknown material is data error, never a silent default (law 2)
+    };
     let solid = Body::boxed(matter, half, (centre, turn), mass);
     let s = Stroke {
         speed,
@@ -41,8 +44,40 @@ pub fn stroke(
         width: kerf.max(1e-6),
     };
     if pitch > 0.0 {
-        Some(toothed(lib, &solid, tool.as_ref(), &s, (at, along), seed))
+        Some(toothed(
+            lib,
+            &solid,
+            tool.as_ref(),
+            &s,
+            (at, along),
+            key,
+            seed,
+        ))
     } else {
-        Some(edged(lib, &solid, tool.as_ref(), &s, (at, along), seed))
+        Some(edged(
+            lib,
+            &solid,
+            tool.as_ref(),
+            &s,
+            (at, along),
+            key,
+            seed,
+        ))
     }
+}
+
+/// The lead calls this where a fire's quantities are known; no caller yet (dead until then).
+#[allow(dead_code)]
+/// A fire's sound from what it gives off: `heat` W, its gas `flow` kg/s, its fuel `moisture`
+/// (share of dry mass), heard from `at` under `key` (to stop or retune it); `flow` in kg/s derives
+/// from bellows m3/s or the draught's m/s by the gas's density.
+pub fn fire_sound(
+    lib: &Library,
+    heat: f64,
+    flow: f64,
+    moisture: f64,
+    at: DVec3,
+    key: u64,
+) -> creeer_audio::voice::VoiceSpec {
+    creeer_audio::fire::fire(lib, heat, flow, moisture, at, key)
 }

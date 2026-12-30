@@ -11,11 +11,11 @@ use creeer_math::glam::DVec3;
 /// heard from `at`.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
-    pub fn fire(lib: &Library, heat: f64, flow: f64, moisture: f64, at: DVec3, key: u64) -> VoiceSpec {
+pub fn fire(lib: &Library, heat: f64, flow: f64, moisture: f64, at: DVec3, key: u64) -> VoiceSpec {
     let f = lib.fire;
-    let share = (heat / 1000.0).sqrt().clamp(0.0, 4.0);
-    let flow_share = (flow / f.flow_ref).clamp(0.0, 4.0);
-    let hiss = (f.hiss * (1.0 + 3.0 * flow_share)).min(20_000.0);
+    let share = (heat / f.kw).sqrt().clamp(0.0, f.heat_clamp);
+    let flow_share = (flow / f.flow_ref).clamp(0.0, f.flow_clamp);
+    let hiss = (f.hiss * (1.0 + 3.0 * flow_share)).min(crate::modes::HIGHEST);
     let level = pressure(f.level) * share;
     VoiceSpec {
         at,
@@ -31,7 +31,7 @@ use creeer_math::glam::DVec3;
         excite: Excite::Fire {
             heat: heat as f32,
             flow: flow_share as f32,
-            moisture: moisture.clamp(0.0, 2.0) as f32,
+            moisture: moisture.clamp(0.0, f.moisture_clamp) as f32,
             hiss: hiss as f32,
             roar: f.roar as f32,
             roar_f: f.roar_f as f32,

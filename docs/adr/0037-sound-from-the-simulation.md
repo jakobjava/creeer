@@ -155,7 +155,13 @@ the flame's low roar). What is taken, at the model level the brief itself states
    from moisture and heat). Pressure as the square root of each quantity; twice the heat 3 dB,
    measured 3.01 dB.
 3. **Constants** in `data/sound/strokes.ron` and `data/sound/fire.ron`, validated with the rest of
-   the sound data (`Library::check`); the materials' own crack exponents carry the tears.
+   the sound data (`Library::check`); the materials' own crack exponents carry the tears. The ear's
+   band clamps (`corner_lo`, `corner_hi`), the first tooth's delay (`first_tooth`, the begin ramp
+   that keeps the onset clickless), the fire's kilowatt reference and its clamps (`kw`,
+   `heat_clamp`, `flow_clamp`, `moisture_clamp`) are data fields now. What stays in code is the
+   rub calibration itself (the contact's fluctuation at a hundredth of the force, the same shape
+   `happenings::rub` already calibrates by) and the fallback `1e-6` Pa per watt at a metre, marked
+   estimates where they sit.
 
 ### Measured and rejected
 

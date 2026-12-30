@@ -29,14 +29,13 @@ impl Voice {
         let mut out = roar_u * whole * roar_f * share.sqrt()
             + hiss_u * whole * hiss_f * flow.clamp(0.0, 16.0).sqrt() * share.sqrt();
         // A pop: a pulse of its contact's length, as an impulse of that area (as a grain's click).
-        if !self.stopping
-            && self.rng.unit() < crackle * moisture.clamp(0.0, 2.0) * share.sqrt() * self.dt
+        if !self.stopping && self.rng.unit() < crackle * moisture.max(0.0) * share.sqrt() * self.dt
         {
             let amp = 0.5 + self.rng.unit();
             let pop = amp
                 * whole
                 * (1.0 - roar_f - hiss_f).max(0.0)
-                * moisture.clamp(0.0, 1.0).sqrt()
+                * moisture.max(0.0).sqrt()
                 * share.sqrt();
             let x = pop * self.spec.click.contact / self.dt;
             out += self.radiate.run(self.contact.run(x)) * self.spec.click.gain;

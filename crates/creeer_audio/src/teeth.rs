@@ -42,13 +42,16 @@ fn vibration(m: &Matter) -> f64 {
 /// The impulse one tooth carries: the force sustained over its period, or, by energy, what the
 /// stroke's vibration share gives a tooth of the solid's effective mass (J = sqrt(2·m·E)).
 fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
+    if rate <= 0.0 {
+        return 0.0; // no tooth passes: nothing to carry
+    }
     if let Some(e) = s.energy {
         let teeth = (len / s.spacing.max(1e-6)).ceil().max(1.0);
         let per = e * vibration(solid.matter) / teeth;
         let m = solid.mass.max(1e-6);
         (2.0 * m * per).sqrt()
     } else {
-        s.force_of(len) / rate.max(1e-6)
+        s.force_of(len) / rate
     }
 }
 
@@ -56,12 +59,13 @@ fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
 /// each carrying `tooth` N·s, ringing the solid and, where it has one, the tool's own body.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
-    pub fn toothed(
+pub fn toothed(
     lib: &Library,
     solid: &Body<'_>,
     tool: Option<&Body<'_>>,
     s: &Stroke,
     (at, along): (DVec3, DVec3),
+    key: u64,
     seed: u64,
 ) -> VoiceSpec {
     let st = &lib.strokes;
@@ -88,11 +92,12 @@ fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
         rate: rate as f32,
         jitter: st.jitter as f32,
         tooth: tooth as f32,
+        first_tooth: st.first_tooth as f32,
     };
     VoiceSpec {
         at,
         bus: Bus::Effects,
-        key: 0,
+        key,
         modes,
         click,
         excite,
@@ -105,19 +110,20 @@ fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
 /// speed, and shavings tear away as bursts of micro-fractures through the solid's own modes.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
-    pub fn edged(
+pub fn edged(
     lib: &Library,
     solid: &Body<'_>,
     tool: Option<&Body<'_>>,
     s: &Stroke,
     (at, along): (DVec3, DVec3),
+    key: u64,
     seed: u64,
 ) -> VoiceSpec {
     let st = &lib.strokes;
     // Its severance power is the force times the speed: at rest it severs nothing (silence).
     let force = s.force_of(st.len) * s.speed.max(0.0).sqrt();
-    let corner = (s.speed / st.rough).clamp(30.0, 15_000.0);
-    let band = ((corner - 30.0) / corner).clamp(0.0, 1.0);
+    let corner = (s.speed / st.rough).clamp(st.corner_lo, st.corner_hi);
+    let band = ((corner - st.corner_lo) / corner).clamp(0.0, 1.0);
     let tear_rate = st.tear_per * s.speed * s.width.max(1e-6);
     // The solid rung by its own severance noise, along the cut; tears carry its force between
     // them through the solid's modes.
@@ -147,10 +153,11 @@ fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
     VoiceSpec {
         at,
         bus: Bus::Effects,
-        key: 0,
+        key,
         modes,
         click,
         excite,
+        // The rub calibration (happenings): the contact's fluctuation at a hundredth of the force.
         peak: (modes.peak() * force * 0.01 * band + click.reach() as f64 * force) as f32,
         seed,
     }

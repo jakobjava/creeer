@@ -1,5 +1,6 @@
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 use super::*;
+use crate::analysis::spectrum;
 use crate::offline::alone;
 
 const RATE: f32 = 48_000.0;
@@ -62,5 +63,27 @@ fn no_fire_no_sound() {
     assert!(
         s.iter().all(|x| x.abs() < 1e-9),
         "a fire without heat sounds"
+    );
+}
+
+#[test]
+fn more_gas_flow_brightens_the_hiss() {
+    let l = lib();
+    let centroid = |flow: f64| -> f64 {
+        let s = alone(
+            crate::fire::fire(&l, 1000.0, flow, 0.5, DVec3::ZERO, 3),
+            RATE,
+            0.8,
+        );
+        let sp = spectrum(&s, RATE);
+        let tot: f64 = sp.iter().map(|(f, x)| f * x * x).sum::<f64>();
+        let w: f64 = sp.iter().map(|(_, x)| x * x).sum::<f64>();
+        tot / w
+    };
+    let slow = centroid(0.01);
+    let fast = centroid(0.1);
+    assert!(
+        fast > 1.2 * slow,
+        "more flow should brighten the hiss: {slow:.0} to {fast:.0} Hz centroid"
     );
 }

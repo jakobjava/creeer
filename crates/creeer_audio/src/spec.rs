@@ -63,7 +63,12 @@ pub enum Excite {
     Wind { speed: f32, level: f32 },
     /// Until stopped: a toothed thing working a solid: `rate` teeth a second pass it, each
     /// carrying `tooth` N·s, their spacing uneven by `jitter` (a share of the period).
-    Teeth { rate: f32, jitter: f32, tooth: f32 },
+    Teeth {
+        rate: f32,
+        jitter: f32,
+        tooth: f32,
+        first_tooth: f32,
+    },
     /// Until stopped: an edge severing smoothly: contact noise of `force` N at `corner` Hz, and
     /// `tear_rate` shavings a second tearing away, each `tear_level` N·s of micro-fracture.
     Sever {
@@ -138,7 +143,9 @@ fn formula_peak(modes_peak: f32, click_reach: f32, excite: &Excite) -> f32 {
         Excite::Creak { level, .. } => modes_peak * level,
         Excite::Wind { level, .. } => *level,
         Excite::Teeth { tooth, .. } => modes_peak * tooth + click_reach * tooth,
+        // The rub calibration (happenings): the contact's fluctuation at a hundredth of the force.
         Excite::Sever { force, .. } => modes_peak * force * 0.01 + click_reach * force,
+        // Fallback estimate only: 1e-6 Pa per watt at a metre (ADR-0037 addendum, constants).
         Excite::Fire { heat, .. } => *heat * 1e-6,
         Excite::Blow | Excite::Grains { .. } => modes_peak + click_reach,
     }

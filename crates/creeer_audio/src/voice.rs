@@ -115,7 +115,10 @@ impl Voice {
             wait,
             grains: Grains::default(),
             creak: Creaking::default(),
-            teeth: 0.01,
+            teeth: match spec.excite {
+                Excite::Teeth { first_tooth, .. } => first_tooth.max(0.0),
+                _ => 0.0,
+            },
             level: 0.0,
             stopping: false,
         };

@@ -14,6 +14,9 @@ pub struct Strokes {
     pub tool_share: f64,
     pub len: f64,
     pub click_share: f64,
+    pub corner_lo: f64,
+    pub corner_hi: f64,
+    pub first_tooth: f64,
 }
 
 impl Strokes {
@@ -34,6 +37,13 @@ impl Strokes {
             || self.len <= 0.0
             || !self.click_share.is_finite()
             || !(0.0..=1.0).contains(&self.click_share)
+            || !self.corner_lo.is_finite()
+            || !self.corner_hi.is_finite()
+            || self.corner_lo < 20.0
+            || self.corner_hi <= self.corner_lo
+            || self.corner_hi > 20_000.0
+            || !self.first_tooth.is_finite()
+            || !(0.0..=1.0).contains(&self.first_tooth)
         {
             return Err("sound/strokes.ron: a field out of range".into());
         }
@@ -52,6 +62,10 @@ pub struct FireData {
     pub crackle: f64,
     pub level: f64,
     pub flow_ref: f64,
+    pub kw: f64,
+    pub heat_clamp: f64,
+    pub flow_clamp: f64,
+    pub moisture_clamp: f64,
     pub pop_gain: f64,
     pub pop_contact: f64,
     pub pop_corner: f64,
@@ -82,6 +96,17 @@ impl FireData {
         db("level", self.level, 0.0, 200.0)?;
         if !self.flow_ref.is_finite() || self.flow_ref <= 0.0 {
             return Err("sound/fire.ron: flow_ref must be above 0".into());
+        }
+        if !self.kw.is_finite()
+            || self.kw <= 0.0
+            || !self.heat_clamp.is_finite()
+            || self.heat_clamp <= 0.0
+            || !self.flow_clamp.is_finite()
+            || self.flow_clamp <= 0.0
+            || !self.moisture_clamp.is_finite()
+            || self.moisture_clamp <= 0.0
+        {
+            return Err("sound/fire.ron: the clamps must be above 0".into());
         }
         db("pop_gain", self.pop_gain, 0.0, 1e6)?;
         db("pop_contact", self.pop_contact, 1e-8, 1.0)?;

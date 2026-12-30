@@ -22,7 +22,7 @@ fn plank<'l>(l: &'l Library) -> Body<'l> {
 
 fn saw(l: &Library, s: &Stroke) -> VoiceSpec {
     let solid = plank(l);
-    crate::teeth::toothed(l, &solid, None, s, (DVec3::ZERO, DVec3::X), 7)
+    crate::teeth::toothed(l, &solid, None, s, (DVec3::ZERO, DVec3::X), 1, 7)
 }
 
 /// The spectrum's loudest bin in a band about `rate`: its frequency.
@@ -93,7 +93,6 @@ fn twice_the_energy_is_so_much_louder() {
         (db - 3.0).abs() < 0.5,
         "twice the energy came out {db:.2} dB louder, expected 3 dB"
     );
-    println!("energy doubling {db} dB");
 }
 
 #[test]
@@ -109,7 +108,7 @@ fn silence_at_rest() {
         width: 0.003,
     };
     let a = alone(
-        crate::teeth::toothed(&l, &solid, None, &still, (DVec3::ZERO, DVec3::X), 7),
+        crate::teeth::toothed(&l, &solid, None, &still, (DVec3::ZERO, DVec3::X), 1, 7),
         RATE,
         0.5,
     );
@@ -125,7 +124,7 @@ fn silence_at_rest() {
         width: 0.002,
     };
     let b = alone(
-        crate::teeth::edged(&l, &solid, None, &edge, (DVec3::ZERO, DVec3::X), 7),
+        crate::teeth::edged(&l, &solid, None, &edge, (DVec3::ZERO, DVec3::X), 1, 7),
         RATE,
         0.5,
     );
@@ -139,7 +138,7 @@ fn silence_at_rest() {
         width: 0.003,
     };
     let c = alone(
-        crate::teeth::toothed(&l, &solid, None, &limp, (DVec3::ZERO, DVec3::X), 7),
+        crate::teeth::toothed(&l, &solid, None, &limp, (DVec3::ZERO, DVec3::X), 1, 7),
         RATE,
         0.5,
     );
@@ -213,7 +212,7 @@ fn the_edge_hisses_brighter_as_it_moves_faster() {
             width: 0.002,
         };
         let a = alone(
-            crate::teeth::edged(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 7),
+            crate::teeth::edged(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 1, 7),
             RATE,
             0.8,
         );
