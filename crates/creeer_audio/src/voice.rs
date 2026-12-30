@@ -67,30 +67,6 @@ pub struct Voice {
     pub stopping: bool,
 }
 
-/// Brings noise LP'd at `corner` Hz to unit RMS (bandwidth 1.11·corner of half rate).
-fn unit_noise(corner: f32, rate: f32) -> f32 {
-    let rate = sane_rate(rate);
-    let corner = if corner.is_finite() {
-        corner.max(0.0)
-    } else {
-        0.0
-    };
-    let kept = (2.22 * corner.min(0.45 * rate) / rate).min(1.0);
-    if kept > 0.0 && kept.is_finite() {
-        3f32.sqrt() / kept.sqrt()
-    } else {
-        1.0
-    }
-}
-
-/// A per-second ease as a per-sample coefficient: `1 − exp(−per_second/rate)`. The
-/// continuous levels used to ease by 0.002 (rub/creak) and 0.0005 (wind) *per sample* —
-/// at 48 kHz those are 96/s and 24/s, the values kept here so 48 kHz behaviour is
-/// unchanged while 8 kHz fades take the same seconds (m17).
-fn ease_coeff(per_second: f32, rate: f32) -> f32 {
-    1.0 - (-per_second / sane_rate(rate)).exp()
-}
-
 /// The mean of a power law of `exponent` capped at 1000 (`Rng::power_law`).
 #[allow(clippy::float_cmp)] // the singularity at exactly 2 is the branch's whole point
 fn mean_energy(exponent: f32) -> f32 {
@@ -100,78 +76,6 @@ fn mean_energy(exponent: f32) -> f32 {
         return 1.0 + m.ln();
     }
     (t - 1.0) * (m.powf(2.0 - t) - 1.0) / (2.0 - t) + m * m.powf(1.0 - t)
-}
-
-/// The filters a spec wants at `rate`, built fresh (also `set_rate`'s retune path).
-struct Built {
-    contact: Biquad,
-    radiate: Biquad,
-    noise: Biquad,
-    roar: Biquad,
-    noisy: f32,
-    roar_noisy: f32,
-    gust_k: f32,
-    gust_norm: f32,
-}
-
-fn build_filters(spec: &VoiceSpec, rate: f32) -> Built {
-    let contact = Biquad::lowpass(
-        1.0 / (std::f32::consts::PI * spec.click.contact.max(1e-6)),
-        0.707,
-        rate,
-    );
-    let mut radiate = if spec.click.baffled {
-        Biquad::highpass1(spec.click.corner, rate)
-    } else {
-        Biquad::highpass(spec.click.corner, 0.707, rate)
-    };
-    let mut noise = Biquad::lowpass(1000.0, 0.707, rate);
-    let mut roar_filt = Biquad::lowpass(1.0, 0.707, rate); // default; a fire sets its own
-    let mut noisy = 1.0;
-    let mut roar_noisy = 1.0;
-    let mut gust_k = 0.0;
-    let mut gust_norm = 0.0;
-    match spec.excite {
-        Excite::Rub { corner, .. } => {
-            noise = Biquad::lowpass(corner, 0.707, rate);
-            noisy = unit_noise(corner, rate);
-        }
-        Excite::Wind { speed, .. } => {
-            let corner = 200.0 + 40.0 * speed;
-            noise = Biquad::lowpass(corner, 0.707, rate);
-            noisy = unit_noise(corner, rate);
-            radiate = Biquad::highpass(40.0, 0.707, rate);
-            // A true 0.08 Hz gust corner (the audio corner floor of 1 Hz would make it
-            // flutter, not gust), normalised to unit variance (m14).
-            gust_k = 1.0 - (-2.0 * std::f32::consts::PI * 0.08 / rate).exp();
-            gust_norm = if gust_k > 0.0 && gust_k.is_finite() {
-                (3.0 * (2.0 - gust_k) / gust_k).sqrt()
-            } else {
-                0.0
-            };
-        }
-        Excite::Sever { corner, .. } => {
-            noise = Biquad::lowpass(corner, 0.707, rate);
-            noisy = unit_noise(corner, rate);
-        }
-        Excite::Fire { hiss, roar, .. } => {
-            noise = Biquad::lowpass(hiss, 0.707, rate);
-            noisy = unit_noise(hiss, rate);
-            roar_filt = Biquad::lowpass(roar, 0.707, rate);
-            roar_noisy = unit_noise(roar, rate);
-        }
-        _ => {}
-    }
-    Built {
-        contact,
-        radiate,
-        noise,
-        roar: roar_filt,
-        noisy,
-        roar_noisy,
-        gust_k,
-        gust_norm,
-    }
 }
 
 impl Voice {
@@ -188,7 +92,7 @@ impl Voice {
         let rate = sane_rate(rate);
         // The peak counts only modes a bank at this rate runs (m21).
         spec.peak = audible_peak(&spec, rate);
-        let built = build_filters(&spec, rate);
+        let built = build::build_filters(&spec, rate);
         let mut gust_filter = OnePole::default();
         gust_filter.set(built.gust_k);
         let mut voice = Self {
@@ -205,8 +109,8 @@ impl Voice {
             rng: Rng::new(spec.seed),
             rate,
             dt: if silent { 0.0 } else { 1.0 / rate },
-            ease_level: ease_coeff(96.0, rate),
-            ease_wind: ease_coeff(24.0, rate),
+            ease_level: build::ease_coeff(96.0, rate),
+            ease_wind: build::ease_coeff(24.0, rate),
             t: 0.0,
             wait,
             grains: Grains::default(),
@@ -247,7 +151,7 @@ impl Voice {
             return;
         }
         let old = self.rate;
-        let built = build_filters(&self.spec, rate);
+        let built = build::build_filters(&self.spec, rate);
         self.contact.retune(&built.contact);
         self.radiate.retune(&built.radiate);
         self.noise.retune(&built.noise);
@@ -263,8 +167,8 @@ impl Voice {
         }
         self.rate = rate;
         self.dt = 1.0 / rate;
-        self.ease_level = ease_coeff(96.0, rate);
-        self.ease_wind = ease_coeff(24.0, rate);
+        self.ease_level = build::ease_coeff(96.0, rate);
+        self.ease_wind = build::ease_coeff(24.0, rate);
     }
 
     /// A continuous sound's drive changed (its kind kept), or its place. The peak and
@@ -275,22 +179,22 @@ impl Voice {
             match excite {
                 Excite::Rub { corner, .. } => {
                     self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                    self.noisy = unit_noise(corner, rate);
+                    self.noisy = build::unit_noise(corner, rate);
                 }
                 Excite::Wind { speed, .. } => {
                     let corner = 200.0 + 40.0 * speed;
                     self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                    self.noisy = unit_noise(corner, rate);
+                    self.noisy = build::unit_noise(corner, rate);
                 }
                 Excite::Sever { corner, .. } => {
                     self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                    self.noisy = unit_noise(corner, rate);
+                    self.noisy = build::unit_noise(corner, rate);
                 }
                 Excite::Fire { hiss, roar, .. } => {
                     self.noise.retune(&Biquad::lowpass(hiss, 0.707, rate));
-                    self.noisy = unit_noise(hiss, rate);
+                    self.noisy = build::unit_noise(hiss, rate);
                     self.roar.retune(&Biquad::lowpass(roar, 0.707, rate));
-                    self.roar_noisy = unit_noise(roar, rate);
+                    self.roar_noisy = build::unit_noise(roar, rate);
                 }
                 _ => {}
             }
@@ -340,49 +244,6 @@ impl Voice {
         let noise = self.radiate.run(self.noise.run(self.rng.signed())) * self.noisy;
         noise * self.level * gusting * gusting * gusting
     }
-
-    /// Fire: its low roar (the flame's own, low), its hiss (the gas it draws) and its crackle
-    /// (moisture popping in the fuel). The heat eases the whole, the flow the hiss, the moisture
-    /// the pops: pressure as the square root of each (energy in, pressure out).
-    #[allow(clippy::too_many_arguments)]
-    fn fire(
-        &mut self,
-        heat: f32,
-        flow: f32,
-        moisture: f32,
-        _hiss: f32,
-        _roar: f32,
-        roar_f: f32,
-        hiss_f: f32,
-        crackle: f32,
-    ) -> f32 {
-        let target = if self.stopping { 0.0 } else { heat };
-        self.level += self.ease_level * (target - self.level);
-        let share = if heat > 0.0 {
-            (self.level / heat).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let whole = self.spec.peak.max(0.0);
-        let roar_u = self.roar.run(self.rng.signed()) * self.roar_noisy;
-        let hiss_u = self.noise.run(self.rng.signed()) * self.noisy;
-        let mut out = roar_u * whole * roar_f * share.sqrt()
-            + hiss_u * whole * hiss_f * flow.clamp(0.0, 16.0).sqrt() * share.sqrt();
-        // A pop: a pulse of its contact's length, as an impulse of that area (as a grain's click).
-        if !self.stopping
-            && self.rng.unit()
-                < crackle * moisture.clamp(0.0, 2.0) * share.sqrt() * self.dt
-        {
-            let amp = 0.5 + self.rng.unit();
-            let pop = amp * whole * (1.0 - roar_f - hiss_f).max(0.0)
-                * moisture.clamp(0.0, 1.0).sqrt()
-                * share.sqrt();
-            let x = pop * self.spec.click.contact / self.dt;
-            out += self.radiate.run(self.contact.run(x)) * self.spec.click.gain;
-        }
-        out
-    }
-
 
     /// Eased continuous level in Pa/m: `peak` × level/asked; degenerate reads 0.
     fn level_pa(&self) -> f32 {
@@ -441,6 +302,12 @@ impl Voice {
 
 #[path = "voice_drive.rs"]
 mod drive;
+
+#[path = "voice_fire.rs"]
+mod fire_impl;
+
+#[path = "voice_build.rs"]
+mod build;
 
 #[cfg(test)]
 #[path = "voice_tests.rs"]

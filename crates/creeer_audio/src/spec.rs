@@ -66,7 +66,13 @@ pub enum Excite {
     Teeth { rate: f32, jitter: f32, tooth: f32 },
     /// Until stopped: an edge severing smoothly: contact noise of `force` N at `corner` Hz, and
     /// `tear_rate` shavings a second tearing away, each `tear_level` N·s of micro-fracture.
-    Sever { force: f32, corner: f32, tear_rate: f32, tear_level: f32, exponent: f32 },
+    Sever {
+        force: f32,
+        corner: f32,
+        tear_rate: f32,
+        tear_level: f32,
+        exponent: f32,
+    },
     /// Until stopped: fire: `heat` W it gives, its gas `flow` (kg/s), its fuel `moisture`
     /// (a share of dry mass).
     Fire {

@@ -10,7 +10,8 @@ use creeer_math::glam::DVec3;
 /// A fire giving `heat` W, drawing `flow` kg/s of gas, its fuel `moisture` (a share of dry mass),
 /// heard from `at`.
 #[allow(clippy::too_many_arguments)]
-pub fn fire(lib: &Library, heat: f64, flow: f64, moisture: f64, at: DVec3, key: u64) -> VoiceSpec {
+#[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
+    pub fn fire(lib: &Library, heat: f64, flow: f64, moisture: f64, at: DVec3, key: u64) -> VoiceSpec {
     let f = lib.fire;
     let share = (heat / 1000.0).sqrt().clamp(0.0, 4.0);
     let flow_share = (flow / f.flow_ref).clamp(0.0, 4.0);

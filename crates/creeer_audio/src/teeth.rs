@@ -28,7 +28,8 @@ pub struct Stroke {
 impl Stroke {
     /// The stroke's force: given, or its energy over the reference stroke length.
     pub fn force_of(&self, len: f64) -> f64 {
-        self.force.unwrap_or_else(|| self.energy.unwrap_or(0.0) / len.max(1e-6))
+        self.force
+            .unwrap_or_else(|| self.energy.unwrap_or(0.0) / len.max(1e-6))
     }
 }
 
@@ -54,7 +55,8 @@ fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
 /// A toothed thing working `solid` at `at` along `along`: its teeth pass `rate` times a second,
 /// each carrying `tooth` N·s, ringing the solid and, where it has one, the tool's own body.
 #[allow(clippy::too_many_arguments)]
-pub fn toothed(
+#[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
+    pub fn toothed(
     lib: &Library,
     solid: &Body<'_>,
     tool: Option<&Body<'_>>,
@@ -102,7 +104,8 @@ pub fn toothed(
 /// An edge severing `solid` smoothly at `at` along `along`: it hisses at the roughness it reads at
 /// speed, and shavings tear away as bursts of micro-fractures through the solid's own modes.
 #[allow(clippy::too_many_arguments)]
-pub fn edged(
+#[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
+    pub fn edged(
     lib: &Library,
     solid: &Body<'_>,
     tool: Option<&Body<'_>>,

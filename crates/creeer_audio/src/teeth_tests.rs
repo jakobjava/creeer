@@ -1,4 +1,4 @@
-
+#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 use super::*;
 use crate::analysis::spectrum;
 use crate::offline::alone;
@@ -12,7 +12,12 @@ fn lib() -> Library {
 
 fn plank<'l>(l: &'l Library) -> Body<'l> {
     let spruce = l.matter("spruce_c24").unwrap();
-    Body::boxed(spruce, DVec3::new(0.5, 0.02, 0.02), (DVec3::ZERO, DQuat::IDENTITY), None)
+    Body::boxed(
+        spruce,
+        DVec3::new(0.5, 0.02, 0.02),
+        (DVec3::ZERO, DQuat::IDENTITY),
+        None,
+    )
 }
 
 fn saw(l: &Library, s: &Stroke) -> VoiceSpec {
@@ -37,8 +42,18 @@ fn band_peak(sound: &[f32], rate: f64) -> f64 {
 #[test]
 fn the_rasp_pitches_at_speed_over_tooth_spacing() {
     let l = lib();
-    for (speed, spacing, rate) in [(0.5, 0.003, 166.67), (1.0, 0.003, 333.33), (0.5, 0.0015, 333.33)] {
-        let s = Stroke { speed, spacing, force: Some(20.0), energy: None, width: 0.003 };
+    for (speed, spacing, rate) in [
+        (0.5, 0.003, 166.67),
+        (1.0, 0.003, 333.33),
+        (0.5, 0.0015, 333.33),
+    ] {
+        let s = Stroke {
+            speed,
+            spacing,
+            force: Some(20.0),
+            energy: None,
+            width: 0.003,
+        };
         let sound = alone(saw(&l, &s), RATE, 1.0);
         let got = band_peak(&sound, rate);
         assert!(
@@ -51,8 +66,20 @@ fn the_rasp_pitches_at_speed_over_tooth_spacing() {
 #[test]
 fn twice_the_energy_is_so_much_louder() {
     let l = lib();
-    let base = Stroke { speed: 0.5, spacing: 0.003, force: None, energy: Some(20.0), width: 0.003 };
-    let loud = Stroke { speed: 0.5, spacing: 0.003, force: None, energy: Some(40.0), width: 0.003 };
+    let base = Stroke {
+        speed: 0.5,
+        spacing: 0.003,
+        force: None,
+        energy: Some(20.0),
+        width: 0.003,
+    };
+    let loud = Stroke {
+        speed: 0.5,
+        spacing: 0.003,
+        force: None,
+        energy: Some(40.0),
+        width: 0.003,
+    };
     let a = alone(saw(&l, &base), RATE, 0.8);
     let b = alone(saw(&l, &loud), RATE, 0.8);
     let rms = |s: &[f32]| {
@@ -74,22 +101,64 @@ fn silence_at_rest() {
     let l = lib();
     let solid = plank(&l);
     // A stroke that does not move severs nothing: no tooth passes, no edge cuts.
-    let still = Stroke { speed: 0.0, spacing: 0.003, force: Some(20.0), energy: None, width: 0.003 };
-    let a = alone(crate::teeth::toothed(&l, &solid, None, &still, (DVec3::ZERO, DVec3::X), 7), RATE, 0.5);
-    assert!(a.iter().all(|x| x.abs() < 1e-9), "a stopped toothed stroke sounds");
-    let edge = Stroke { speed: 0.0, spacing: 0.0, force: Some(40.0), energy: None, width: 0.002 };
-    let b = alone(crate::teeth::edged(&l, &solid, None, &edge, (DVec3::ZERO, DVec3::X), 7), RATE, 0.5);
+    let still = Stroke {
+        speed: 0.0,
+        spacing: 0.003,
+        force: Some(20.0),
+        energy: None,
+        width: 0.003,
+    };
+    let a = alone(
+        crate::teeth::toothed(&l, &solid, None, &still, (DVec3::ZERO, DVec3::X), 7),
+        RATE,
+        0.5,
+    );
+    assert!(
+        a.iter().all(|x| x.abs() < 1e-9),
+        "a stopped toothed stroke sounds"
+    );
+    let edge = Stroke {
+        speed: 0.0,
+        spacing: 0.0,
+        force: Some(40.0),
+        energy: None,
+        width: 0.002,
+    };
+    let b = alone(
+        crate::teeth::edged(&l, &solid, None, &edge, (DVec3::ZERO, DVec3::X), 7),
+        RATE,
+        0.5,
+    );
     assert!(b.iter().all(|x| x.abs() < 1e-9), "a stopped edge sounds");
     // No force, no sound either way.
-    let limp = Stroke { speed: 0.5, spacing: 0.003, force: Some(0.0), energy: None, width: 0.003 };
-    let c = alone(crate::teeth::toothed(&l, &solid, None, &limp, (DVec3::ZERO, DVec3::X), 7), RATE, 0.5);
-    assert!(c.iter().all(|x| x.abs() < 1e-9), "a toothed stroke without force sounds");
+    let limp = Stroke {
+        speed: 0.5,
+        spacing: 0.003,
+        force: Some(0.0),
+        energy: None,
+        width: 0.003,
+    };
+    let c = alone(
+        crate::teeth::toothed(&l, &solid, None, &limp, (DVec3::ZERO, DVec3::X), 7),
+        RATE,
+        0.5,
+    );
+    assert!(
+        c.iter().all(|x| x.abs() < 1e-9),
+        "a toothed stroke without force sounds"
+    );
 }
 
 #[test]
 fn no_click_at_the_beginning() {
     let l = lib();
-    let s = Stroke { speed: 0.5, spacing: 0.003, force: Some(20.0), energy: None, width: 0.003 };
+    let s = Stroke {
+        speed: 0.5,
+        spacing: 0.003,
+        force: Some(20.0),
+        energy: None,
+        width: 0.003,
+    };
     let sound = alone(saw(&l, &s), RATE, 0.6);
     let begin: f32 = sound[..240].iter().map(|x| x.abs()).fold(0.0, f32::max);
     let steady: f32 = sound[(0.1 * f64::from(RATE)) as usize..]
@@ -105,7 +174,13 @@ fn no_click_at_the_beginning() {
 #[test]
 fn no_click_at_the_end() {
     let l = lib();
-    let s = Stroke { speed: 0.5, spacing: 0.003, force: Some(20.0), energy: None, width: 0.003 };
+    let s = Stroke {
+        speed: 0.5,
+        spacing: 0.003,
+        force: Some(20.0),
+        energy: None,
+        width: 0.003,
+    };
     let spec = saw(&l, &s);
     let mut voice = crate::voice::Voice::new(spec, RATE, 0);
     let mut before = Vec::new();
@@ -130,10 +205,20 @@ fn the_edge_hisses_brighter_as_it_moves_faster() {
     let l = lib();
     let solid = plank(&l);
     let centroid = |speed: f64| -> f64 {
-        let s = Stroke { speed, spacing: 0.0, force: Some(40.0), energy: None, width: 0.002 };
-        let a = alone(crate::teeth::edged(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 7), RATE, 0.8);
+        let s = Stroke {
+            speed,
+            spacing: 0.0,
+            force: Some(40.0),
+            energy: None,
+            width: 0.002,
+        };
+        let a = alone(
+            crate::teeth::edged(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 7),
+            RATE,
+            0.8,
+        );
         let sp = spectrum(&a, RATE);
-        let tot: f64 = sp.iter().map(|(f, x)| (f * x * x)).sum::<f64>();
+        let tot: f64 = sp.iter().map(|(f, x)| f * x * x).sum::<f64>();
         let w: f64 = sp.iter().map(|(_, x)| x * x).sum::<f64>();
         tot / w
     };

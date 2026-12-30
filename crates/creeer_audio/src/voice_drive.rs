@@ -56,8 +56,12 @@ impl Voice {
                 (self.slip(rate), 0.0)
             }
             Excite::Teeth { rate, jitter, .. } => {
-                self.level +=
-                    self.ease_level * (if self.stopping { 0.0 } else { self.tooth_asked() } - self.level);
+                self.level += self.ease_level
+                    * (if self.stopping {
+                        0.0
+                    } else {
+                        self.tooth_asked()
+                    } - self.level);
                 let share = self.tooth(rate, jitter);
                 (share, share * self.spec.click.contact / self.dt)
             }
@@ -71,7 +75,11 @@ impl Voice {
                 self.level +=
                     self.ease_level * (if self.stopping { 0.0 } else { force } - self.level);
                 let noise = self.noise.run(self.rng.signed()) * self.noisy;
-                let share = if force > 0.0 { (self.level / force).clamp(0.0, 1.0) } else { 0.0 };
+                let share = if force > 0.0 {
+                    (self.level / force).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 let tear = if self.rng.unit() < tear_rate * self.dt {
                     let a = self.rng.power_law(exponent, 1000.0).sqrt() * tear_level * share;
                     if self.rng.unit() < 0.5 { -a } else { a }
