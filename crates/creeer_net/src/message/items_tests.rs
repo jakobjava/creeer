@@ -56,7 +56,7 @@ fn item_messages_read_back_as_written() {
     back(&ServerMessage::Note("a flake came off".into()));
     back(&ServerMessage::Item(
         EntityId(4),
-        crate::message::ItemLook {
+        Box::new(crate::message::ItemLook {
             word: "flake".into(),
             parts: Vec::new(),
             mass: 0.05,
@@ -65,11 +65,12 @@ fn item_messages_read_back_as_written() {
             drag_engages: false,
             edge: None,
             jaws: None,
-        },
+            head: String::new(),
+        }),
     ));
     back(&ServerMessage::Item(
         EntityId(5),
-        crate::message::ItemLook {
+        Box::new(crate::message::ItemLook {
             word: "tool".into(),
             parts: Vec::new(),
             mass: 0.4,
@@ -84,6 +85,7 @@ fn item_messages_read_back_as_written() {
             drag_engages: true,
             edge: None,
             jaws: None,
-        },
+            head: String::new(),
+        }),
     ));
 }

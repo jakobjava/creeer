@@ -1,7 +1,8 @@
 //! The work view's part in the game (`work_view.rs`): a click begins it, each frame draws the blade
 //! as the hand does and tells the server, the eyes lean in, and the line is drawn.
 
-use super::wood::{band, facing, laid_on, line};
+use super::laying::held;
+use super::wood::{band, line};
 use super::*;
 use crate::holding::taking::Then;
 use crate::planet_view::PlanetView;
@@ -47,15 +48,17 @@ impl PlanetView {
         let Some(avatar) = self.session.connection.avatar() else {
             return false;
         };
-        let (facing, push) = held(&blade, &lie, camera, avatar.position);
-        let file = self.file_at(&blade, &lie);
-        if blade.files() && file.is_none() {
+        let (facing, push) = held(&blade, (&lie, stands), camera, avatar.position);
+        let held_so = blade.files() || stands;
+        let file = (held_so.then(|| self.file_at(&blade, &lie))).flatten();
+        if held_so && file.is_none() {
             return true;
         }
         self.leave_bench_now(camera);
         let mut at = At {
             blade,
             file,
+            taking: None,
             lie,
             facing,
             push,
@@ -74,7 +77,7 @@ impl PlanetView {
             watched: lie.on,
             sight: sight::Sight::default(),
             round: standing::ROUND,
-            over: 2.0 * OVER,
+            over: if held_so { 0.0 } else { 2.0 * OVER },
             fell: 0.0,
             stands,
             stepping: STEPPING,
@@ -87,6 +90,7 @@ impl PlanetView {
         if at.close() {
             at.sights(&self.session.connection);
         }
+        at.stood_to = at.stands_to();
         at.chooses_stance(&self.session.connection);
         let far = (at.stands() - at.centre).length();
         at.first = at.close() || far > AFAR;
@@ -99,25 +103,6 @@ impl PlanetView {
             ..WorkView::default()
         };
         true
-    }
-
-    /// Where the blade in hand (or the hand, over a drawing) would be laid where the crosshair is.
-    fn would_lay(&self, camera: &Camera) -> Option<(Blade, Lie, bool)> {
-        let c = &self.session.connection;
-        let target = self.aimed_now(camera).filter(|t| t.in_reach)?;
-        let blade = blade_in_hand(c).or_else(|| palm::over(c, target.aimed.body?))?;
-        let look = (camera.forward(), c.avatar()?.position.normalize());
-        let (body, on) = (target.aimed.body?, target.aimed.point);
-        let mut lie = laid_on(c, body, on, look, blade.edge.pushed)?;
-        let over = (!blade.edge.pushed && !blade.is_point() && blade.edge.bit.is_none())
-            .then(|| standing::over(c, &lie, look))
-            .flatten();
-        // (A file goes across what stands there too, but where it is aimed.)
-        if let Some(over) = over.filter(|_| blade.files()) {
-            lie.along = over.along;
-            return Some((blade, lie, true));
-        }
-        Some((blade, over.unwrap_or(lie), over.is_some() || blade.files()))
     }
 
     /// A frame of the work: the blade drawn as the hand draws it, its strokes told.
@@ -168,6 +153,9 @@ impl PlanetView {
                 knock = at.swung(dt, c);
                 at.swings_file();
             } else if at.file.is_some() {
+                if !at.blade.files() && !at.carves() {
+                    at.stops_through(c);
+                }
                 at.stays_with(c);
                 strokes.extend(at.files(dt, c));
             } else {
@@ -310,10 +298,13 @@ impl PlanetView {
         // (In its kerf it shows where it goes on, but for as long as it is drawn.)
         let kerf = (self.work.at.as_ref()).is_some_and(|a| a.kerf.holds && !a.held);
         if let Some((at, f)) = (self.work.at.as_ref()).and_then(|a| Some((a, a.file.as_ref()?))) {
-            if !at.held && !self.work.leaving {
-                f.draws(lines, c);
+            if at.held || self.work.leaving {
+                return;
             }
-            return;
+            if at.blade.files() || at.carves() {
+                return f.draws(lines, c);
+            }
+            return line(lines, c, &at.lie, at.blade.edge.length, false);
         }
         let at = match &self.work.at {
             Some(at) if at.push.is_some() && at.held => return,
@@ -322,7 +313,11 @@ impl PlanetView {
             Some(at) => Some(edge(&at.lie, &at.blade, at.push)),
             None if self.walking => {
                 let laid = self.would_lay(camera).filter(|(b, ..)| !b.palm);
-                if let Some(f) = (laid.as_ref()).and_then(|(b, l, _)| self.file_at(b, l)) {
+                if let Some(f) = (laid
+                    .as_ref()
+                    .filter(|(b, _, stands)| b.files() || (b.edge.pushed && *stands)))
+                .and_then(|(b, l, _)| self.file_at(b, l))
+                {
                     return f.draws(lines, c);
                 }
                 if let Some((l, bit)) = laid.and_then(|(b, l, _)| Some((l, b.edge.bit?))) {
@@ -330,7 +325,7 @@ impl PlanetView {
                 }
                 laid.map(|(b, l, _)| {
                     let centre = c.avatar().map_or(l.on, |a| a.position);
-                    edge(&l, &b, held(&b, &l, camera, centre).1)
+                    edge(&l, &b, held(&b, (&l, false), camera, centre).1)
                 })
             }
             None => None,
@@ -342,23 +337,6 @@ impl PlanetView {
             None => {}
         }
     }
-}
-
-/// How a blade laid at `lie` by someone at `centre` is held: what the mouse's up is on the
-/// wood, and, if it is pushed, which way it goes first.
-fn held(blade: &Blade, lie: &Lie, camera: &Camera, centre: DVec3) -> (DVec3, Option<Push>) {
-    let away = || facing(-lie.into, (camera.forward(), centre.normalize())).unwrap_or(lie.along);
-    if !blade.edge.pushed {
-        let facing = if blade.palm || blade.edge.bit.is_some() {
-            away()
-        } else {
-            lie.along
-        };
-        return (facing, None);
-    }
-    let facing = away();
-    let push = Push::new(lie, facing.cross(-lie.into));
-    (facing, Some(push))
 }
 
 /// Work that has gone down so far under the blade falls (m).
@@ -383,9 +361,9 @@ impl At {
         if (self.stands() - self.centre).length() < 0.02 {
             self.stepping = 0.0;
         }
-        let gone = (self.lie.on - self.stood_to).dot(self.right()).abs();
+        let gone = (self.stands_to() - self.stood_to).dot(self.right()).abs();
         if self.stepping <= 0.0 && !self.held && gone > AGAIN {
-            (self.stood_to, self.stepping) = (self.lie.on, STEPPING);
+            (self.stood_to, self.stepping) = (self.stands_to(), STEPPING);
             self.chooses_stance(c);
         }
         if self.stepping > 0.0 {

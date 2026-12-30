@@ -14,7 +14,7 @@ pub type MemberBox = ([f64; 2], DVec3);
 /// its members anew if they changed, and members now broken.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plastic {
-    /// Nodes moved for good: index and where they are now (1/1024 m).
+    /// Nodes moved for good: index and where they are now (1/16384 m).
     pub nodes: Vec<(u32, Quantised)>,
     /// All its members, if they changed (a member split where it buckles).
     pub members: Option<Vec<[u32; 2]>>,

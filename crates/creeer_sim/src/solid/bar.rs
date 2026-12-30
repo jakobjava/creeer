@@ -5,6 +5,8 @@
 
 #[path = "column.rs"]
 pub mod column;
+#[path = "glide.rs"]
+pub mod glide;
 
 use super::{ConvexCell, SolidBody};
 use creeer_math::glam::{DVec2, DVec3};

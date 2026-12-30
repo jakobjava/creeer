@@ -292,10 +292,7 @@ impl Connection {
             self.steered.probe_one_hand = one_hand;
         }
         if input.hold.is_none() {
-            // Held by the hands themselves (not aimed): the server's, drawn as it is; aimed
-            // again, the law starts afresh where the server has it.
-            self.steered.follows.clear();
-            self.steered.pending.clear();
+            self.steered_left();
             return;
         }
         // The prediction world has just stepped this input: step the shared law against the

@@ -130,12 +130,16 @@ impl WorkView {
     /// The edge pushed over the wood now, if one is.
     pub(crate) fn pushing(&self) -> Option<crate::shaving_fx::Pushed> {
         let at = self.at.as_ref().filter(|_| !self.leaving)?;
+        if let Some(p) = at.shaves() {
+            return Some(p);
+        }
         let push = at.push.filter(|p| p.settled)?;
         Some(crate::shaving_fx::Pushed {
             body: at.lie.body,
             on: at.lie.on,
             into: at.lie.into,
             way: push.way(&at.lie),
+            takes: None,
         })
     }
 }

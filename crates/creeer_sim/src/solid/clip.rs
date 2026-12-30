@@ -1,14 +1,19 @@
 //! Exact `f64` convex polyhedron representation, construction, Sutherland–Hodgman half-space
 //! clipping, mass/inertia integration, and analytical raycasting (`docs/adr/0046-unified-solid-interactions.md`).
 
-use creeer_math::det;
 use creeer_math::glam::{DMat3, DVec3};
+use ring::{polygon_area, push_unique, sort_cap_ring};
 use std::collections::BTreeMap;
 
+#[path = "clip_ring.rs"]
+mod ring;
+
 /// Minimum cell volume kept after clipping (m³): `0.5 cm³` (~8 mm cube), culling sliver dust; and
-/// after a cut that says where it goes to a hair, a hand's saw or knife (ADR-0150): 1 mm³.
+/// after a cut that says where it goes to a hair, a hand's saw or knife (ADR-0150): 1 mm³; and what a
+/// shaving leaves beside its way (ADR-0160): 0.01 mm³.
 pub const MIN_CELL_VOL: f64 = 5e-7;
 pub(super) const CRUMB_VOL: f64 = 1e-9;
+const DUST_VOL: f64 = 1e-11;
 /// Relative plane classification tolerance.
 const PLANE_EPS: f64 = 1e-9;
 
@@ -78,7 +83,7 @@ impl ConvexCell {
                 moment += (p0 + p1 + p2) * (det / 24.0);
             }
         }
-        if !vol.is_finite() || vol < CRUMB_VOL {
+        if !vol.is_finite() || vol < DUST_VOL {
             return None;
         }
         let centroid = inner + moment / vol;
@@ -199,8 +204,8 @@ pub enum SplitHalf {
 /// Splits convex polyhedron `cell` by plane `normal · x = offset`.
 /// Returns `(neg, pos)` where `neg` satisfies `normal · x <= offset` and `pos` satisfies
 /// `normal · x >= offset`. New cap faces receive `cut_surface`.
-/// Nothing but crumbs is culled.
-pub(super) fn split_fine(
+/// Nothing but dust is culled.
+pub(super) fn split_finest(
     cell: &ConvexCell,
     normal: DVec3,
     offset: f64,
@@ -229,23 +234,37 @@ pub(super) fn split_fine(
     (half(normal, offset, true), half(-normal, -offset, false))
 }
 
-/// As [`split_fine`], a half under [`MIN_CELL_VOL`] culled.
+/// As [`split_finest`], a half that is a crumb culled.
+pub(super) fn split_fine(
+    cell: &ConvexCell,
+    normal: DVec3,
+    offset: f64,
+    cut_surface: FaceSurface,
+) -> (SplitHalf, SplitHalf) {
+    culled(split_finest(cell, normal, offset, cut_surface), CRUMB_VOL)
+}
+
+/// As [`split_finest`], a half under [`MIN_CELL_VOL`] culled.
 pub fn split_cell(
     cell: &ConvexCell,
     normal: DVec3,
     offset: f64,
     cut_surface: FaceSurface,
 ) -> (SplitHalf, SplitHalf) {
-    let whole = |h: &SplitHalf| matches!(h, SplitHalf::Empty);
-    let (neg, pos) = split_fine(cell, normal, offset, cut_surface);
-    if whole(&neg) || whole(&pos) {
-        return (neg, pos);
-    }
+    let halves = split_finest(cell, normal, offset, cut_surface);
+    culled(halves, MIN_CELL_VOL)
+}
+
+/// `halves` without one under `least`; a cell not split is left as it is.
+fn culled(halves: (SplitHalf, SplitHalf), least: f64) -> (SplitHalf, SplitHalf) {
     let cull = |h: SplitHalf| match h {
-        SplitHalf::Cell(c) if c.volume < MIN_CELL_VOL => SplitHalf::Culled,
+        SplitHalf::Cell(c) if c.volume < least => SplitHalf::Culled,
         h => h,
     };
-    (cull(neg), cull(pos))
+    match halves {
+        (SplitHalf::Empty, _) | (_, SplitHalf::Empty) => halves,
+        (neg, pos) => (cull(neg), cull(pos)),
+    }
 }
 
 /// Constructs one side (`keep_neg`: `d <= eps`, else `d >= -eps`) of a plane split.
@@ -350,48 +369,4 @@ fn build_half(
         }
     }
     ConvexCell::of_mesh(verts, faces)
-}
-
-fn push_unique(ring: &mut Vec<usize>, idx: usize) {
-    if ring.last() != Some(&idx) {
-        ring.push(idx);
-    }
-}
-
-fn polygon_area(verts: &[DVec3], ring: &[usize], normal: DVec3) -> f64 {
-    let p0 = verts[ring[0]];
-    let mut sum = DVec3::ZERO;
-    for k in 1..ring.len() - 1 {
-        sum += (verts[ring[k]] - p0).cross(verts[ring[k + 1]] - p0);
-    }
-    0.5 * sum.dot(normal)
-}
-
-/// Orders `indices` counter-clockwise when viewed from `+normal`.
-fn sort_cap_ring(verts: &[DVec3], indices: &[usize], normal: DVec3) -> Vec<usize> {
-    #[allow(clippy::cast_precision_loss)]
-    let center = indices.iter().map(|&i| verts[i]).sum::<DVec3>() / indices.len() as f64;
-    let u = normal.any_orthonormal_vector();
-    let v = normal.cross(u);
-    let mut keyed: Vec<(f64, usize)> = indices
-        .iter()
-        .map(|&i| {
-            let rel = verts[i] - center;
-            (det::atan2(rel.dot(v), rel.dot(u)), i)
-        })
-        .collect();
-    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut ring: Vec<usize> = Vec::with_capacity(keyed.len());
-    for (_, idx) in keyed {
-        if let Some(&prev) = ring.last()
-            && verts[prev].distance_squared(verts[idx]) < 1e-14
-        {
-            continue;
-        }
-        ring.push(idx);
-    }
-    if ring.len() > 1 && verts[ring[0]].distance_squared(verts[*ring.last().unwrap()]) < 1e-14 {
-        ring.pop();
-    }
-    ring
 }

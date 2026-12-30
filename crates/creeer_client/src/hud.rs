@@ -162,7 +162,12 @@ fn work_hints(ctx: &egui::Context, planet: &PlanetView, game: &GameSettings) {
         rows.push(row(Some(over.as_str()), "Turn it a quarter over"));
     }
     if !planet.work.cutting() && !planet.work.draws() && !planet.work.bores() {
-        rows.push(row(Some("Wheel"), "Turn it"));
+        let turns = if planet.work.tilts() {
+            "Thicker or thinner"
+        } else {
+            "Turn it"
+        };
+        rows.push(row(Some("Wheel"), turns));
     }
     rows.push(row(Some(keys[1].as_str()), "Step back"));
     let low = ctx.content_rect().center_bottom() - egui::vec2(0.0, 52.0);

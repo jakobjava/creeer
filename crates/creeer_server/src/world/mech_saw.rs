@@ -219,16 +219,7 @@ impl ServerWorld {
             bulk_density: 0.35 * density,
             phase_fraction_solid: 1.0,
         };
-        // The heap lies on the ground under the blade (`lay` puts it there), so it is the
-        // ground point, not the blade height, the next heap must be near.
-        let ground = self.ground_under(at);
-        let heap = (self.items.laid.iter())
-            .find(|(_, (item, centre, _))| {
-                matches!(item, Item::Bulk(b) if b.composition == composition)
-                    && (*centre - ground).length_squared() < 0.09
-            })
-            .map(|(&id, _)| id);
-        if let Some(id) = heap
+        if let Some(id) = self.sawdust_under(composition, at)
             && let Some((Item::Bulk(lying), ..)) = self.items.laid.get_mut(&id)
         {
             lying.merge(&dust);
@@ -237,5 +228,38 @@ impl ServerWorld {
         }
         let up = character::plumb(&self.world, at);
         self.lay(Item::Bulk(dust), at, DQuat::from_rotation_arc(DVec3::Z, up));
+    }
+
+    /// The heap of it that lies on the ground under the blade (`lay` puts it there), so near the
+    /// ground point, not the blade height.
+    fn sawdust_under(&self, composition: &[(String, f64)], at: DVec3) -> Option<u64> {
+        let ground = self.ground_under(at);
+        (self.items.laid.iter())
+            .find(|(_, (item, centre, _))| {
+                matches!(item, Item::Bulk(b) if b.composition == composition)
+                    && (*centre - ground).length_squared() < 0.09
+            })
+            .map(|(&id, _)| id)
+    }
+
+    /// `mass` kg off the heap that `lay_sawdust` would add to, if that is less than all of it.
+    pub(super) fn unlay_sawdust(
+        &mut self,
+        composition: &[(String, f64)],
+        mass: f64,
+        at: DVec3,
+    ) -> bool {
+        let Some(id) = self.sawdust_under(composition, at) else {
+            return false;
+        };
+        let Some((Item::Bulk(lying), ..)) = self.items.laid.get_mut(&id) else {
+            return false;
+        };
+        if mass >= lying.mass {
+            return false;
+        }
+        lying.mass -= mass;
+        self.items.laid_log.push(id);
+        true
     }
 }

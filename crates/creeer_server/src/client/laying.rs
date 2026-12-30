@@ -11,8 +11,10 @@ use creeer_math::glam::{DQuat, DVec3};
 
 /// The fastest the hand goes on any part of the way (m/s), and how high over its place a tool
 /// comes there (m, beyond its own reach as it hangs).
-const PACE: f64 = 2.2;
+const PACE: f64 = 1.6;
 const CLEAR: f64 = 0.04;
+/// And the fastest it is turned (rad/s).
+const ROUND: f64 = 8.0;
 /// The least it takes (s).
 const LEAST: f64 = 0.7;
 /// When each part begins and ends, of the whole time: turned flat before it is low over its
@@ -86,6 +88,7 @@ impl Laying {
         ]
         .map(|(far, (a, b))| PEAK * far / (PACE * (b - a)))
         .into_iter()
+        .chain([PEAK * self.hung.angle_between(flat) / (ROUND * (TURNS.1 - TURNS.0))])
         .fold(LEAST, f64::max);
         (whole, high, [from, to])
     }

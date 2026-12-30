@@ -204,7 +204,7 @@ impl Session {
             // What an item is, and a made thing's pieces, right after it (G1.6).
             if let Some(look) = world.item_look(id) {
                 msgs.push(Queued {
-                    bytes: to_bytes(&ServerMessage::Item(id, look)),
+                    bytes: to_bytes(&ServerMessage::Item(id, Box::new(look))),
                     spawns: Some(id),
                     changes: None,
                 });

@@ -37,6 +37,7 @@ impl ServerWorld {
         self.parted();
         self.drag_strokes();
         self.pares_off();
+        self.peels();
         self.chambers_after();
         self.chambers_reservoir_after();
         let scope = profile::scope("people");

@@ -58,6 +58,7 @@ impl ServerWorld {
             strokes: stroke::Seats::new(),
             bores: bore::Bores::new(),
             pared: std::collections::BTreeMap::new(),
+            peelings: std::collections::BTreeMap::new(),
             spawn,
             surroundings,
             parked: creeer_sim::lod::Parked::default(),

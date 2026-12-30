@@ -43,6 +43,8 @@ pub(crate) struct Pushed {
     pub on: DVec3,
     pub into: DVec3,
     pub way: DVec3,
+    /// How thick a shaving it takes and half its edge, where it is laid out (m).
+    pub takes: Option<(f64, DVec3)>,
 }
 
 /// The one on the blade.
@@ -149,7 +151,8 @@ impl Shavings {
         };
         let own = pose.orientation.inverse();
         let (on, way) = (own * (e.on - pose.position), own * e.way);
-        let Some((to, half, thick)) = newest(solid, on, way) else {
+        let laid = (e.takes).map(|(thick, half)| (on, own * half, Some(thick)));
+        let Some((to, half, thick)) = laid.or_else(|| newest(solid, on, way)) else {
             return;
         };
         let world = pose.position + pose.orientation * to;

@@ -16,10 +16,11 @@ use body::{TgsBody, point_inv_mass_mat, skew};
 use creeer_math::glam::{DQuat, DVec3};
 use std::collections::HashMap;
 
-/// Persistent cross-tick warm-start key: `(global_a, global_b_or_max, quantized_local_a)`.
-pub(in crate::world) type WarmKey = (usize, usize, [i32; 3]);
-/// Persistent cross-tick warm-start entry: `(normal_force, tangent_force_world)`.
-pub(in crate::world) type WarmEntry = (f64, DVec3);
+/// Persistent cross-tick warm-start key: `(global_a, global_b_or_max, quantized_local_a, which)`:
+/// `which` of the faces that meet at that place (`manifold.rs`).
+pub(in crate::world) type WarmKey = (usize, usize, [i32; 3], u32);
+/// Persistent cross-tick warm-start entry: `(normal_force, tangent_force_world, normal_world)`.
+pub(in crate::world) type WarmEntry = (f64, DVec3, DVec3);
 /// Persistent cross-tick warm-start contact cache.
 pub(in crate::world) type WarmMap = HashMap<WarmKey, WarmEntry>;
 

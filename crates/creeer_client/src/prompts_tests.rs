@@ -312,6 +312,6 @@ fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
         vice_taken: true,
         ..seen
     });
-    assert_eq!(p.state, ["something is in the way there"]);
+    assert_eq!(p.state, ["something else is in the vice or lies on it"]);
     assert_eq!(p.hands[0].verb, "Let go: keep it in hand");
 }

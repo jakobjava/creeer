@@ -25,23 +25,19 @@ const FACES: f64 = 0.1;
 const UPRIGHT: f64 = 0.5;
 /// Where the eyes are from the work (m: off it, and back from it), how far round the blade to the
 /// left of straight over it (rad), and how far down the face they look (m).
-const EYES_BEFORE: (f64, f64) = (0.33, 0.28);
+const EYES_BEFORE: (f64, f64) = (0.27, 0.20);
 pub(super) const ROUND: f64 = 0.5;
 /// A frame leant toward them farther than this (rad) hides the work: they look past it on its other
 /// side.
 const HIDES: f64 = 0.2;
 const LOOKS_DOWN: f64 = 0.04;
-/// Where the body stands to it (m: back from it, and to the left).
-pub(super) const STANDS_BEFORE: (f64, f64) = (0.62, 0.18);
-/// How far the cut may be leant (the cosine: 60 degrees), and the wheel's lean a notch (rad: one
-/// degree).
-const LEANT: f64 = 0.5;
-const NOTCH_LEANT: f64 = 0.0175;
 /// So far to either side of the blade are the pieces it parted (m).
 const BESIDE: [f64; 4] = [0.0, 0.004, 0.02, 0.06];
 /// The left hand lies on the piece's edge so far beside the blade (m), as near its height as this.
 const HOLDS: [f64; 6] = [-0.18, -0.16, -0.20, -0.14, -0.22, -0.12];
 const LEVEL: f64 = 0.08;
+/// (From over the piece: the blade is down in its kerf.)
+const OVER_IT: f64 = 0.25;
 /// The cut is followed with the eyes so far below the edge (m).
 const BELOW: f64 = 0.08;
 /// With no room there it leans on what is beside the piece, behind its edge: so far beside the blade
@@ -102,16 +98,6 @@ pub(super) fn over(c: &Connection, lie: &Lie, (way, up): (DVec3, DVec3)) -> Opti
 }
 
 impl At {
-    /// The cut leant by so many notches of the wheel.
-    pub(super) fn leans(&mut self, notches: f64) {
-        let up = self.centre.normalize();
-        let turn = DQuat::from_axis_angle(-self.lie.along, notches * NOTCH_LEANT);
-        let into = (turn * self.lie.into).normalize();
-        if into.dot(up) < -LEANT {
-            self.lie.into = into;
-        }
-    }
-
     /// The eyes before the piece and over it, and what of it they look at.
     pub(super) fn eyes_before(&self) -> DVec3 {
         let up = self.centre.normalize();
@@ -124,7 +110,7 @@ impl At {
     pub(super) fn clears(&self) -> f64 {
         // (Over a file there is nothing; and changing sides each time it was turned, they had their own
         // sleeve before the gap: filmed 2026-12-29.)
-        if self.file.is_some() {
+        if self.blade.files() || self.carves() {
             return ROUND;
         }
         let leant = det::asin(self.lie.into.dot(self.right()).clamp(-1.0, 1.0));
@@ -157,14 +143,14 @@ impl At {
         let up = self.centre.normalize();
         // (Farther off where the cut leans that way: the thumb lay over the line it was to follow.)
         let into = self.lie.into;
-        let leans = if self.blade.files() {
+        let leans = if self.blade.files() || self.carves() {
             0.0
         } else {
             (BELOW * into.dot(self.right()) / -into.dot(up)).min(0.0)
         };
         let on_it = HOLDS.into_iter().find_map(|r| {
             let on = self.lie.on + self.right() * (r + leans);
-            let (p, n) = self.lie.own(c, on + up * LEVEL, -up, 2.0 * LEVEL)?;
+            let (p, n) = self.lie.own(c, on + up * OVER_IT, -up, OVER_IT + LEVEL)?;
             (n.dot(up) > 0.7).then_some((p, n, self.facing))
         });
         on_it.or_else(|| {

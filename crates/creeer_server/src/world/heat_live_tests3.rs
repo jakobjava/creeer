@@ -22,21 +22,20 @@ pub(super) fn stage_clamp_pile(
     let turn = DQuat::from_mat3(&DMat3::from_cols(f0.east, f0.up, -f0.north)).normalize();
     let ground = w.ground_under(centre);
     let mut logs = Vec::new();
+    // Nine abreast. (Three were put in each of three places, one in the other, and burst apart to lie
+    // so, or half out from under their cover: it burned or did not as they fell.)
     for layer in 0..layers {
-        for iz in -1..=1 {
-            for _ix in -1..=1 {
-                #[allow(clippy::cast_precision_loss)]
-                let c =
-                    ground + f0.north * (iz as f64 * 0.06) + f0.up * (0.045 + layer as f64 * 0.09);
-                logs.push(box_solid(
-                    w,
-                    DVec3::new(0.225, 0.045, 0.0295),
-                    "spruce_c24",
-                    spruce,
-                    c,
-                    turn,
-                ));
-            }
+        for iz in -4..=4 {
+            #[allow(clippy::cast_precision_loss)]
+            let c = ground + f0.north * (iz as f64 * 0.06) + f0.up * (0.045 + layer as f64 * 0.09);
+            logs.push(box_solid(
+                w,
+                DVec3::new(0.225, 0.045, 0.0295),
+                "spruce_c24",
+                spruce,
+                c,
+                turn,
+            ));
         }
     }
     settle(w, f0.ada, 120);

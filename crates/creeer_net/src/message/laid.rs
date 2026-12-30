@@ -152,6 +152,8 @@ pub struct ItemLook {
     pub edge: Option<super::DrawnEdge>,
     /// The jaws it closes, if it is a vice's (ADR-0149).
     pub jaws: Option<Jaws>,
+    /// What its working end is made of (its name in the packs; empty: of nothing that works).
+    pub head: String,
 }
 
 /// A vice's jaw: half its length (x), height (y) and thickness (z, away from the bench's edge),
@@ -196,6 +198,7 @@ impl Encode for ItemLook {
         w.put(&self.drag_engages);
         w.put(&self.edge);
         w.put(&self.jaws);
+        text(w, &self.head);
     }
 }
 
@@ -212,6 +215,7 @@ impl Decode for ItemLook {
             drag_engages: r.get()?,
             edge: r.get()?,
             jaws: r.get()?,
+            head: read_text(r)?,
         })
     }
 }

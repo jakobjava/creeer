@@ -6,8 +6,18 @@
 //! not be filed off straight; the user, 2026-12-29: "the file should be independent of the piece (and
 //! the controls should not be relative to the piece)".)
 
+#[path = "work_carving.rs"]
+mod carving;
 #[path = "work_filing.rs"]
 mod filing;
+#[path = "work_round.rs"]
+mod round;
+#[path = "work_sawing.rs"]
+mod sawing;
+#[path = "work_shaved.rs"]
+mod shaved;
+use round::Round;
+pub(super) use shaved::Taking;
 
 use super::*;
 use creeer_math::det;
@@ -38,6 +48,16 @@ const MORE: f64 = 0.6e-3;
 const PRESSED: f64 = 0.12;
 const COMES: f64 = 0.02;
 const FREE: f64 = 2.2e-3;
+/// The same of a saw, which cuts nowhere but down: how near the wood is to be, how fast it comes to it,
+/// how far it goes on after what it cut, and how far round it its kerf's walls are felt.
+const COMES_SAW: f64 = 0.10;
+const COMES_AT: f64 = 0.4;
+const FREE_SAW: f64 = 8.0e-3;
+const FELT_SAW: f64 = 0.20;
+/// The hand has no farther to go than this (m).
+const YET: f64 = 0.15;
+/// Let go of, the hand comes to rest first: so long (s) its way is still the stroke's.
+const RESTS: f64 = 0.25;
 
 /// The file, seen along itself: x is to the right of them, y up.
 #[derive(Clone, Copy, Debug)]
@@ -61,6 +81,13 @@ pub(super) struct Held {
     /// What it is pressed on now; and how much farther it goes to meet any (m).
     pub on: Option<EntityId>,
     left: f64,
+    /// It is a saw: only its teeth cut, and a kerf holds it. How far it has yet to rise out of one (m).
+    saws: bool,
+    rises: f64,
+    /// How long the hand is still coming to rest (s).
+    rests: f64,
+    /// It is a knife, and how that is held.
+    knife: Option<carving::Knife>,
 }
 
 /// How a file is held: kept as it is from one place to the next.
@@ -68,12 +95,8 @@ pub(super) struct Held {
 pub(super) struct Angle {
     rolled: f64,
     on_edge: bool,
-}
-
-/// What is round it, seen along it from where it is, and whose that is.
-struct Round {
-    whose: Vec<EntityId>,
-    of: Vec<Outline>,
+    /// A knife is tilted for a thicker shaving than at first by so many notches.
+    thicker: f64,
 }
 
 fn turned(way: DVec2, rad: f64) -> DVec2 {
@@ -91,8 +114,13 @@ impl Held {
         angle: Angle,
     ) -> Option<Self> {
         let along = along.reject_from(up).try_normalize()?;
+        let saws = !blade.files();
         let mut f = Self {
-            blade,
+            blade: if saws && !blade.edge.pushed {
+                Self::sawn_with(blade)
+            } else {
+                blade
+            },
             at: on,
             along,
             right: along.cross(up),
@@ -104,7 +132,15 @@ impl Held {
             pushed: DVec2::ZERO,
             on: None,
             left: 0.0,
+            saws,
+            rises: 0.0,
+            rests: 0.0,
+            knife: None,
         };
+        if blade.edge.pushed {
+            f.saws = false;
+            return f.carving(c);
+        }
         // (Aimed at from before it, a face has no side here: over it then.)
         let off = -DVec2::new(into.dot(f.right), into.dot(up));
         let off = off.try_normalize().filter(|_| off.length() > 0.3);
@@ -113,7 +149,7 @@ impl Held {
         let best = ways
             .into_iter()
             .reduce(|a, b| if b.1 > a.1 + 0.02 { b } else { a });
-        f.side = best.map_or(0, |b| b.0);
+        f.side = best.filter(|_| !saws).map_or(0, |b| b.0);
         f.at += f.world(off * (f.across().reaches(off) + OFF));
         let lifts = f
             .across()
@@ -136,6 +172,9 @@ impl Held {
 
     /// The way it is pressed.
     pub(super) fn way_in(&self) -> DVec3 {
+        if let Some(k) = &self.knife {
+            return self.knife_into(k);
+        }
         self.world(self.way_of(self.side))
     }
 
@@ -167,11 +206,17 @@ impl Held {
 
     /// The middle of the side that is pressed on, as it is felt.
     pub(super) fn touches(&self) -> DVec3 {
+        if self.knife.is_some() {
+            return self.at;
+        }
         self.at + self.way_in() * (self.half().1 - HAIR)
     }
 
     /// The tool's turn and where its grip is, `place` of the blade's length over the work.
     pub(super) fn tool(&self, place: f64) -> (DQuat, DVec3) {
+        if let Some(k) = &self.knife {
+            return self.knife_tool(k);
+        }
         let e = &self.blade.edge;
         let frame = |along: DVec3, out: DVec3| DMat3::from_cols(along, out, along.cross(out));
         let out = self.world(self.way_of(0));
@@ -181,85 +226,11 @@ impl Held {
         (turn, self.at - turn * (there - self.blade.grip))
     }
 
-    /// What is `near` it (m), seen along it from where it is.
-    fn feels(&self, c: &Connection, place: f64, near: f64) -> Round {
-        let (poses, load) = (c.poses_shared(), c.own_load());
-        let half = 0.5 * self.blade.edge.length;
-        let mut round = Round {
-            whose: Vec::new(),
-            of: Vec::new(),
-        };
-        for (id, solid) in &c.solids {
-            let Some(pose) = poses
-                .get(id)
-                .filter(|_| Some(*id) != load && !solid.is_sheet())
-            else {
-                continue;
-            };
-            let Some((lo, hi)) = solid.bounds() else {
-                continue;
-            };
-            let size = lo.abs().max(hi.abs()).length();
-            if (pose.position - self.at).length() > size + near + 2.0 * half {
-                continue;
-            }
-            let own = pose.orientation.inverse();
-            let seen = Seen {
-                from: own * (self.at - pose.position),
-                along: own * self.along,
-                x: own * self.right,
-                y: own * self.up,
-                ends: (-half - place, half - place),
-            };
-            let of = solid.outlines(&seen, near);
-            round.whose.extend(of.iter().map(|_| *id));
-            round.of.extend(of);
-        }
-        round
-    }
-
-    /// It goes `by`, sliding along what it meets: what it is pushed against is minded.
-    fn slides(&mut self, bar: &mut Across, round: &[Outline], by: DVec2) {
-        let (mut left, mut last) = (by, None::<DVec2>);
-        for _ in 0..4 {
-            let Some(Stop { share, normal, .. }) = bar.meets(round, left) else {
-                bar.at += left;
-                return;
-            };
-            bar.at += left * share + normal * SKIN;
-            let kept = left * (1.0 - share);
-            let against = kept.dot(normal).min(0.0);
-            self.pushed += normal * against;
-            left = kept - normal * against;
-            if last.is_some_and(|n| left.dot(n) < 0.0) {
-                return;
-            }
-            last = Some(normal);
-        }
-    }
-
-    /// Rolled by `by` where it is; what is in its way there it gives way to, the shortest way, or it
-    /// is not rolled.
-    fn rolls_by(&mut self, bar: &mut Across, round: &[Outline], by: f64) -> bool {
-        let was = self.angle.rolled;
-        self.angle.rolled += by;
-        bar.out = self.way_of(0);
-        let back = -self.way_of(self.side);
-        let ways = [back, DVec2::Y, DVec2::X, DVec2::NEG_X, DVec2::NEG_Y];
-        let free = (ways.into_iter())
-            .filter_map(|way| Some((way, bar.clears(round, way, GIVES)?)))
-            .reduce(|a, b| if b.1 < a.1 - SKIN { b } else { a });
-        let Some((way, far)) = free else {
-            self.angle.rolled = was;
-            bar.out = self.way_of(0);
-            return false;
-        };
-        bar.at += way * if far > 0.0 { far + SKIN } else { 0.0 };
-        true
-    }
-
     /// The side it is pressed with is the one it was pushed against something with.
     fn takes_side(&mut self) {
+        if self.saws {
+            return;
+        }
         let most = (0..4).max_by(|a, b| {
             let by = |k: i32| self.pushed.dot(self.way_of(k));
             by(*a).total_cmp(&by(*b))
@@ -272,11 +243,19 @@ impl Held {
 
     /// The hand moves it, seen so (m).
     pub(super) fn moved(&mut self, by: DVec2) {
-        self.goes = (self.goes + by).clamp_length_max(NEAR);
+        if self.rests <= 0.0 {
+            self.goes = (self.goes + by).clamp_length_max(YET);
+        }
     }
 
     /// The hand rolls it by so many notches.
     pub(super) fn notched(&mut self, notches: f64) {
+        if self.saws {
+            return self.leans_by(notches);
+        }
+        if self.knife.is_some() {
+            return self.angle.thicker_by(notches);
+        }
         self.rolls += notches * NOTCH;
     }
 
@@ -291,9 +270,22 @@ impl Held {
 
     /// The button pressed or let go: it comes down on what is near.
     fn press(&mut self, held: bool, near: bool) {
-        self.goes = DVec2::ZERO;
-        self.left = if held && near { COMES } else { 0.0 };
+        if self.knife.is_some() {
+            return self.press_knife(held);
+        }
+        (self.goes, self.rises) = (DVec2::ZERO, 0.0);
+        self.rests = if held { 0.0 } else { RESTS };
+        self.left = if held && near { self.comes() } else { 0.0 };
         self.on = None;
+    }
+
+    /// How near the wood is to be as it is pressed on, and how far round it things are felt (m).
+    fn comes(&self) -> f64 {
+        if self.saws { COMES_SAW } else { COMES }
+    }
+
+    fn felt(&self) -> f64 {
+        if self.saws { FELT_SAW } else { NEAR }
     }
 
     /// Whether nothing stands where it is drawn to; pressed on, it is lifted off what is no higher
@@ -312,6 +304,7 @@ impl Held {
 
     /// A frame of it, the button up.
     fn follows(&mut self, dt: f64, round: &Round) {
+        self.rests = (self.rests - dt).max(0.0);
         let mut bar = self.across();
         let turn = self.rolls.clamp(-ROLLED * dt, ROLLED * dt);
         if turn.abs() > 1e-9 {
@@ -321,32 +314,57 @@ impl Held {
                 0.0
             };
         }
-        let step = (self.goes * (FOLLOWS_HAND * dt).min(1.0)).clamp_length_max(MOVED * dt);
-        self.goes -= step;
+        let most = (MOVED * dt).min(0.8 * NEAR);
+        let step = (self.goes * (FOLLOWS_HAND * dt).min(1.0)).clamp_length_max(most);
+        let step = if self.saws {
+            self.out_of_kerf(dt, &bar, &round.of, step)
+        } else {
+            step
+        };
+        if self.rises <= 0.0 {
+            self.goes -= step;
+        }
         self.pushed *= (1.0 - FORGETS * dt).max(0.0);
         self.slides(&mut bar, &round.of, step);
+        if self.saws && step.dot(self.way_of(0)) > 0.0 {
+            self.finds_kerf(&mut bar, &round.of);
+        }
         self.takes_side();
         self.at += self.world(bar.at);
     }
 
     /// A frame of it, pressed on: as far as the wood lets it.
     fn presses(&mut self, dt: f64, round: &Round) {
-        let (bar, way) = (self.across(), self.way_of(self.side));
-        let far = (PRESSED * dt).min(self.left);
+        let (mut bar, way) = (self.across(), self.way_of(self.side));
+        if self.saws && self.on.is_none() {
+            self.finds_kerf(&mut bar, &round.of);
+            self.at += self.world(bar.at);
+            bar.at = DVec2::ZERO;
+        }
+        // (The way to the wood is quick, and slow in it.)
+        let fast = if self.saws && self.left > FREE_SAW {
+            COMES_AT
+        } else {
+            PRESSED
+        };
+        let far = (fast * dt).min(self.left);
         self.on = None;
         let met = bar.meets(&round.of, way * (far + 2.0 * SKIN));
         let gone = met.map_or(far, |s| (s.share * (far + 2.0 * SKIN) - SKIN).max(0.0));
         self.at += self.world(way * gone);
         self.left -= gone;
         if let Some(stop) = met {
-            (self.on, self.left) = (Some(round.whose[stop.of]), FREE);
+            (self.on, self.left) = (
+                Some(round.whose[stop.of]),
+                if self.saws { FREE_SAW } else { FREE },
+            );
         }
     }
 
     /// Whether there is anything near before the side it is pressed with.
     fn near(&self, round: &Round) -> bool {
         let way = self.way_of(self.side);
-        self.across().meets(&round.of, way * COMES).is_some()
+        self.across().meets(&round.of, way * self.comes()).is_some()
     }
 }
 

@@ -1,8 +1,9 @@
 //! Quantised states: what a snapshot sends of a body, at the precision a client needs.
 //!
-//! - **Positions** to 1/1024 m (under a millimetre: a crate is drawn where it is to the
-//!   pixel at a few metres), as integers in the physics world's frame: a 500 km planet's
-//!   surface is within ±2³¹ of them.
+//! - **Positions** to 1/16384 m (0.06 mm: a blade 1.6 mm thick goes in a kerf of 2.2 mm, and the
+//!   piece is told anew at every stroke, since its centre moves with what is sawn off; to a
+//!   millimetre it stepped half of one to the side each time, and the blade stood on the kerf's edge,
+//!   ADR-0159), as integers in the physics world's frame.
 //! - **Orientations** as the three smallest components of the unit quaternion (the largest
 //!   follows from them, its sign made positive), 65,535 steps each over ±1/√2: 2·10⁻⁵ of a
 //!   component, an angle of about 4·10⁻⁵ rad, in seven bytes.
@@ -16,11 +17,27 @@ use creeer_math::codec::{DecodeError, Reader, Writer};
 use creeer_math::glam::{DQuat, DVec3};
 
 /// Positions per metre.
-pub const POSITION_SCALE: f64 = 1024.0;
+pub const POSITION_SCALE: f64 = 16_384.0;
 /// Velocities per m/s (and angular velocities per rad/s).
 pub const VELOCITY_SCALE: f64 = 256.0;
 /// Half the steps of each of the three smallest quaternion components over [−1/√2, 1/√2].
 const ROTATION_STEPS: f64 = 32_767.0;
+
+/// How many bits each of a vector's three takes, by its code (five bits).
+#[allow(clippy::cast_possible_truncation)] // 24 at most
+const WIDTHS: [u32; 32] = {
+    let mut all = [0; 32];
+    let mut k = 0;
+    while k < 32 {
+        all[k] = if k < 25 {
+            k as u32
+        } else {
+            [27, 30, 34, 39, 45, 53, 64][k - 25]
+        };
+        k += 1;
+    }
+    all
+};
 
 /// A vector quantised to integers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -39,10 +56,31 @@ impl Quantised {
         DVec3::from_array(self.0.map(|q| q as f64 / scale))
     }
 
-    /// Writes it as three signed varints, less `base` (small for a body that moved little).
+    /// Writes it less `base` (small for a body that moved little): all three as wide as the widest of
+    /// them needs, that width first. (As three varints a centimetre's way of a body cost a byte more
+    /// told to 1/16384 m than to 1/1024 m; so it costs no more, and one that stayed one byte, not
+    /// three.)
     pub fn write(self, w: &mut Writer, base: Self) {
-        for (q, b) in self.0.iter().zip(base.0) {
-            w.signed(q.wrapping_sub(b));
+        let mut off = [0; 3];
+        for (o, (q, b)) in off.iter_mut().zip(self.0.iter().zip(base.0)) {
+            let d = q.wrapping_sub(b);
+            // (Its sign last: small either way.)
+            *o = (d.wrapping_shl(1) ^ (d >> 63)).cast_unsigned();
+        }
+        let needs = 64 - (off[0] | off[1] | off[2]).leading_zeros();
+        let code = WIDTHS.iter().position(|w| *w >= needs).unwrap_or(31);
+        let (mut bits, mut have) = (code as u128, 5);
+        for o in off {
+            bits |= u128::from(o) << have;
+            have += WIDTHS[code];
+            while have >= 8 {
+                w.u8((bits & 0xff) as u8);
+                bits >>= 8;
+                have -= 8;
+            }
+        }
+        if have > 0 {
+            w.u8((bits & 0xff) as u8);
         }
     }
 
@@ -52,8 +90,21 @@ impl Quantised {
     /// If the bytes end too soon.
     pub fn read(r: &mut Reader<'_>, base: Self) -> Result<Self, DecodeError> {
         let mut out = [0; 3];
+        let mut bits = u128::from(r.u8()?);
+        let wide = WIDTHS[(bits & 31) as usize];
+        bits >>= 5;
+        let mut have = 3;
         for (o, b) in out.iter_mut().zip(base.0) {
-            *o = r.signed()?.wrapping_add(b);
+            while have < wide {
+                bits |= u128::from(r.u8()?) << have;
+                have += 8;
+            }
+            #[allow(clippy::cast_possible_truncation)] // no wider than 64 bits
+            let z = (bits & ((1 << wide) - 1)) as u64;
+            bits >>= wide;
+            have -= wide;
+            let d = (z >> 1).cast_signed() ^ -(z & 1).cast_signed();
+            *o = d.wrapping_add(b);
         }
         Ok(Self(out))
     }
@@ -129,7 +180,7 @@ impl Rotation {
 /// moves, quantised.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct BodyState {
-    /// Position (1/1024 m).
+    /// Position (1/16384 m).
     pub position: Quantised,
     /// Orientation.
     pub rotation: Rotation,

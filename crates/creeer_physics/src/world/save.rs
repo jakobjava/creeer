@@ -173,7 +173,7 @@ impl World {
         let mut warm: Vec<_> = self.tgs_warm.iter().map(|(&k, &v)| (k, v)).collect();
         warm.sort_by_key(|&(k, _)| k);
         w.varint(warm.len() as u64);
-        for ((a, b, q), (fn_prev, ft)) in warm {
+        for ((a, b, q, which), (fn_prev, ft, normal)) in warm {
             w.put(&a);
             w.put(&b);
             for c in q {
@@ -181,6 +181,9 @@ impl World {
             }
             w.f64(fn_prev);
             w.put(&ft);
+            // (Version 42 on.)
+            w.put(&which);
+            w.put(&normal);
         }
         w.finish()
     }
@@ -254,7 +257,13 @@ impl World {
                 ];
                 let fn_prev = r.finite()?;
                 let ft = r.get()?;
-                world.tgs_warm.insert((a, b, q), (fn_prev, ft));
+                let (which, normal) = if r.version() >= 42 {
+                    (r.get()?, r.get()?)
+                } else {
+                    (0, DVec3::ZERO)
+                };
+                let was = (fn_prev, ft, normal);
+                world.tgs_warm.insert((a, b, q, which), was);
             }
         }
         r.end()?;

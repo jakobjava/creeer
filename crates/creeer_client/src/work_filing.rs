@@ -11,21 +11,16 @@ const DOWN: f64 = 0.008;
 const DASH: f64 = 0.002;
 
 impl PlanetView {
-    /// A file brought there, as it is held.
+    /// A file or a saw brought there, as it is held (a file as it was last).
     pub(in crate::work_view) fn file_at(&self, blade: &Blade, lie: &Lie) -> Option<Held> {
         let c = &self.session.connection;
         let up = c.avatar()?.position.normalize();
-        (blade.files())
-            .then(|| {
-                Held::new(
-                    c,
-                    *blade,
-                    (lie.on, lie.into, lie.along),
-                    up,
-                    self.work.angle(),
-                )
-            })
-            .flatten()
+        let angle = if blade.files() || blade.edge.pushed {
+            self.work.angle()
+        } else {
+            Angle::default()
+        };
+        Held::new(c, *blade, (lie.on, lie.into, lie.along), up, angle)
     }
 }
 
@@ -33,6 +28,9 @@ impl Held {
     /// What it will cut, on the wood before the side it is pressed with: both its edges over that and
     /// a little down its near face, and the line it will come to there.
     pub(in crate::work_view) fn draws(&self, lines: &mut DebugLines, c: &Connection) {
+        if let Some(k) = &self.knife {
+            return self.draws_shaving(k, lines, c);
+        }
         let (into, half) = (self.way_in(), self.half().0 - HAIR);
         let aside = self.along.cross(into);
         let lie = |along: DVec3, into: DVec3| Lie::over(self.on, self.at, into, along);
@@ -79,12 +77,12 @@ impl Held {
 impl WorkView {
     /// Whether it is a file in the hand.
     pub fn files(&self) -> bool {
-        self.at.as_ref().is_some_and(|a| a.file.is_some())
+        self.at.as_ref().is_some_and(|a| a.blade.files())
     }
 
     /// Turns a file a quarter over in the hand; whether it is one.
     pub fn turns_over(&mut self) -> bool {
-        let Some(at) = (self.at.as_mut()).filter(|a| a.file.is_some()) else {
+        let Some(at) = (self.at.as_mut()).filter(|a| a.blade.files()) else {
             return false;
         };
         if let Some(f) = at.file.as_mut().filter(|_| !self.leaving && !at.held) {
@@ -95,7 +93,7 @@ impl WorkView {
 
     /// How a file was last held.
     pub(in crate::work_view) fn angle(&self) -> Angle {
-        let now = self.at.as_ref().and_then(|a| a.file);
+        let now = (self.at.as_ref().filter(|a| a.blade.files() || a.carves())).and_then(|a| a.file);
         now.map_or(self.angle, |f| f.angle)
     }
 }
@@ -104,13 +102,13 @@ impl At {
     /// The button on a file pressed or let go.
     pub(in crate::work_view) fn press_file(&mut self, c: &Connection) {
         if let Some(mut f) = self.file {
-            f.press(self.held, f.near(&f.feels(c, self.place, NEAR)));
+            f.press(self.held, f.near(&f.feels(c, self.place, f.felt())));
             self.file = Some(f);
         }
     }
 
     /// Where the work is, is where the file is pressed.
-    fn is_there(&mut self, f: Held) {
+    pub(super) fn is_there(&mut self, f: Held) {
         (self.lie.on, self.lie.into, self.lie.along) = (f.touches(), f.way_in(), f.along);
         if let Some(body) = f.on {
             self.lie.rests_on(body);
@@ -135,15 +133,18 @@ impl At {
 
     /// A frame of a file in the hand, and what is to be told of it.
     pub(in crate::work_view) fn files(&mut self, dt: f64, c: &Connection) -> Option<Stroke> {
+        if self.carves() {
+            return self.carved(dt, c);
+        }
         let mut f = self.file?;
         if !self.held {
             self.meant = 0.0;
         }
         let step = self.draws_by(dt);
         // (Its end stops at what stands there; what it only sank beside, it is lifted onto.)
-        let mut round = f.feels(c, self.place + step, NEAR);
+        let mut round = f.feels(c, self.place + step, f.felt());
         let step = if step != 0.0 && !f.is_free(&round, self.held) {
-            round = f.feels(c, self.place, NEAR);
+            round = f.feels(c, self.place, f.felt());
             0.0
         } else {
             step
@@ -159,6 +160,11 @@ impl At {
             }
         }
         self.is_there(f);
+        if !self.blade.files() {
+            let kerf = f.is_in_kerf(&round);
+            self.kerf.holds = kerf;
+            self.deep = Some(if kerf { 2.0 * HOLDS } else { 0.0 });
+        }
         let Some(body) = f.on.filter(|_| self.held) else {
             self.drawn = 0.0;
             return None;
@@ -195,6 +201,10 @@ impl At {
     pub(in crate::work_view) fn frees_file(&mut self) {
         let Some(mut f) = self.file else { return };
         let lower = |k: i32| -f.way_of(k).y;
+        if f.saws {
+            f.goes = DVec2::ZERO;
+            return self.is_there(f);
+        }
         f.side = (0..4)
             .max_by(|a, b| lower(*a).total_cmp(&lower(*b)))
             .unwrap_or(0);

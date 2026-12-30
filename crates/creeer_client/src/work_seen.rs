@@ -22,7 +22,14 @@ impl WorkView {
 
     /// Whether the blade is pushed over the wood, not drawn along itself.
     pub fn pushed(&self) -> bool {
-        self.at.as_ref().is_some_and(|a| a.push.is_some())
+        self.at.as_ref().is_some_and(|a| a.blade.edge.pushed)
+    }
+}
+
+impl WorkView {
+    /// Whether it is a knife in the hand, which the wheel tilts.
+    pub fn tilts(&self) -> bool {
+        self.at.as_ref().is_some_and(At::carves)
     }
 }
 

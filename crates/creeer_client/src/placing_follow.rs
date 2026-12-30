@@ -171,7 +171,7 @@ pub(in super::super) fn aimed(
     (eye, way): (DVec3, DVec3),
     turn: DQuat,
 ) -> Option<DVec3> {
-    if c.in_vice((eye, way), turn).is_some() {
+    if c.in_vice((eye, way), turn).is_some() || c.vice_taken((eye, way), turn) {
         return Some(way);
     }
     let me = c.avatar()?.position;

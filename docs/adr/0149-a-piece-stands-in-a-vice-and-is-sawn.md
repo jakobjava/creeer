@@ -173,3 +173,5 @@ Tests: `a_piece_taken_out_of_the_vice_turned_and_put_back_leaves_the_bench_alone
 | And the hands' force limited | 2 of 8: 125 N over 40 cm is 6 m/s still |
 | All but the force | 5 of 16 |
 | The force limited for all that is steered, not only what is put down | bellows could not be pumped, nor a part lifted from under others |
+
+**Amended 2026-12-30:** what is held at the vice stays meant there till aimed 3 cm off it, how high it stands is reckoned from its own corners, and at least 3 cm of it stand over the jaws ([ADR-0161](0161-what-is-held-is-moved-as-arms-move.md)). The saw there: [ADR-0159](0159-a-saw-is-held-in-the-hand.md). Where something else lies on the jaws (as a rule the corner just sawn off), the piece is held 3 cm over that, turned as it would go in, and they are told; before, it went down to the ground through the open mouth and came back up into the hands, in every second try: "sometimes it refuses to take it".

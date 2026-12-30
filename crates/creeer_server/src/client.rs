@@ -103,6 +103,8 @@ pub struct Connection {
     /// The way the own trunk faces as drawn, level: what is carried goes with it (ADR-0128).
     /// None where no body is drawn: with the view then.
     pub trunk: Option<DVec3>,
+    /// What the hands hold is held at a vice (`in_vice.rs`).
+    pub at_vice: bool,
     /// Whether this tick is a send round (every [`INPUT_EVERY`]).
     due: bool,
     /// What it sent, act by act, while recording (`record`), and the commands since the last input.
@@ -167,6 +169,7 @@ impl Connection {
             predicted: None,
             eyes: None,
             trunk: None,
+            at_vice: false,
             due: true,
             recording: None,
         }

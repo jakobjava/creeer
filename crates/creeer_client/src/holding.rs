@@ -94,6 +94,8 @@ pub struct Holding {
     /// What was picked up, on its way up from where it lay (`lifting.rs`).
     lift: Option<lifting::Lift>,
     due: Option<taking::Then>,
+    /// How it is moved to where it is to be (`gentle.rs`), and the way it went round with then.
+    gentle: Option<(gentle::Gentle, DVec3)>,
 }
 
 impl Default for Holding {
@@ -122,6 +124,7 @@ impl Default for Holding {
             taking: None,
             lift: None,
             due: None,
+            gentle: None,
         }
     }
 }
@@ -188,6 +191,7 @@ impl Holding {
         let level_forward = ahead.reject_from(up).normalize_or_zero();
         connection.set_facing(level_forward);
         if let Some(lifted) = self.take(connection, level_forward) {
+            let lifted = self.gently(lifted, DVec3::ZERO, connection);
             connection.set_hold(Some(lifted));
             return;
         }
@@ -223,6 +227,7 @@ impl Holding {
             self.last_heading = None;
         }
         if self.load.is_none() {
+            self.gentle = None;
             connection.set_hold(None);
             return;
         }
@@ -346,25 +351,12 @@ impl Holding {
                 self.placed_in(sc, st);
             }
         }
-        connection.set_hold(hold);
-    }
-
-    /// Turns what is held about `up` with whoever holds it, from the way it last went with to
-    /// `way` (level; none: left as it is), unless locked by Ctrl (fine placement).
-    fn face(&mut self, way: DVec3, up: DVec3) {
-        if way == DVec3::ZERO {
-            return;
-        }
-        if !self.fine
-            && let Some(prev) = self.last_heading
-        {
-            let angle = prev.angle_between(way) * up.dot(prev.cross(way)).signum();
-            if angle.abs() > 1e-9 {
-                self.orientation =
-                    (DQuat::from_axis_angle(up, angle) * self.orientation).normalize();
-            }
-        }
-        self.last_heading = Some(way);
+        let round = match (self.placing.is_some(), out) {
+            (true, _) => DVec3::ZERO,
+            (_, true) => level_forward,
+            _ => trunk,
+        };
+        connection.set_hold(hold.map(|h| self.gently(h, round, connection)));
     }
 
     fn clear_pending(&mut self) {
@@ -373,14 +365,10 @@ impl Holding {
         self.pending_roll = 0.0;
         self.pending_stand_or_lay = false;
     }
-
-    /// Queues a yaw of the held part about planet up for the next update (rad, signed;
-    /// for scripted play that turns a part to its slot as Q + mouse would).
-    pub(crate) fn queue_yaw(&mut self, angle: f64) {
-        self.pending_yaw = -angle;
-    }
 }
 
+#[path = "gentle.rs"]
+mod gentle;
 #[path = "holding_input.rs"]
 mod input;
 #[path = "lifting.rs"]

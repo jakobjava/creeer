@@ -2,6 +2,7 @@
 
 use super::{DIST_NOTCH, FINE, Holding, PER_PIXEL, ROLL_NOTCH};
 use crate::bindings::Action;
+use creeer_math::glam::{DQuat, DVec3};
 use creeer_server::client::MIN_HOLD_DIST;
 use std::f64::consts::FRAC_PI_2;
 
@@ -89,6 +90,30 @@ impl Holding {
         self.pending_yaw += dx * gain;
         self.pending_pitch += dy * gain;
         (true, fine)
+    }
+
+    /// Turns what is held about `up` with whoever holds it, from the way it last went with to
+    /// `way` (level; none: left as it is), unless locked by Ctrl (fine placement).
+    pub(super) fn face(&mut self, way: DVec3, up: DVec3) {
+        if way == DVec3::ZERO {
+            return;
+        }
+        if !self.fine
+            && let Some(prev) = self.last_heading
+        {
+            let angle = prev.angle_between(way) * up.dot(prev.cross(way)).signum();
+            if angle.abs() > 1e-9 {
+                self.orientation =
+                    (DQuat::from_axis_angle(up, angle) * self.orientation).normalize();
+            }
+        }
+        self.last_heading = Some(way);
+    }
+
+    /// Queues a yaw of the held part about planet up for the next update (rad, signed;
+    /// for scripted play that turns a part to its slot as Q + mouse would).
+    pub(crate) fn queue_yaw(&mut self, angle: f64) {
+        self.pending_yaw = -angle;
     }
 }
 

@@ -9,6 +9,10 @@ use super::{Shape, SolidBody};
 /// if nothing hangs on it.
 const FILM: f64 = 1e-4;
 const FUZZ: f64 = 5e-4;
+/// As good as nothing (m).
+const FLAT: f64 = 2e-6;
+/// What a crumb hangs on by less than this (m2) it touches along an edge, or a rounding does.
+const EDGE: f64 = 1e-10;
 
 impl SolidBody {
     /// A built member is as strong all along as its thinnest place, so what a saw leaves of one
@@ -60,6 +64,15 @@ pub(super) fn settle_slivers(cells: &mut Vec<ConvexCell>, was: &[ConvexCell]) {
 ///
 /// With `skin` what is thin stays as well: the last of a hole's floor is held all round.
 pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>, skin: bool) {
+    settle_films(cells, FILM, if skin { FILM } else { FUZZ });
+}
+
+/// The same after a shaving (ADR-0160): films lie on the floor it leaves, held all over, and stay.
+pub(super) fn settle_shaving(cells: &mut Vec<ConvexCell>) {
+    settle_films(cells, FLAT, FLAT);
+}
+
+fn settle_films(cells: &mut Vec<ConvexCell>, film: f64, fuzz: f64) {
     let mut i = 0;
     while i < cells.len() && cells.len() > 1 {
         if cells[i].volume >= SLIVER_VOL {
@@ -73,13 +86,13 @@ pub(super) fn settle_fine(cells: &mut Vec<ConvexCell>, skin: bool) {
         if let Some((a, b, whole)) = found {
             cells[a] = whole;
             cells.remove(b);
-        } else if is_film(&cells[i]) && !carries(cells, i) {
+        } else if thick(&cells[i]) < film && !carries(cells, i) {
             cells.remove(i);
         } else {
             i += 1;
         }
     }
-    drop_crumbs(cells, if skin { FILM } else { FUZZ });
+    drop_crumbs(cells, fuzz);
 }
 
 /// Whether cells that touch cell `i` hang together by it alone.
@@ -114,9 +127,14 @@ pub(super) fn is_fuzz(cell: &ConvexCell) -> bool {
 }
 
 /// How thick a cell is, all over its largest face (m).
-fn thick(cell: &ConvexCell) -> f64 {
+pub(super) fn thick(cell: &ConvexCell) -> f64 {
     let widest = (0..cell.faces.len()).map(|f| cell.face_area(f));
     cell.volume / widest.fold(f64::MIN_POSITIVE, f64::max)
+}
+
+/// Small cells that hang on nothing but each other are gone.
+pub(super) fn drop_loose(cells: &mut Vec<ConvexCell>) {
+    drop_crumbs(cells, 0.0);
 }
 
 /// Fuzz on which nothing hangs is gone, and small cells that hang on nothing but each other, less
@@ -129,7 +147,8 @@ fn drop_crumbs(cells: &mut Vec<ConvexCell>, fuzz: f64) {
     let mut by: Vec<Vec<usize>> = vec![Vec::new(); cells.len()];
     for a in 0..cells.len() {
         for b in (a + 1)..cells.len() {
-            if super::bonds::shared_face(&cells[a], &cells[b]).is_some() {
+            let held = super::bonds::shared_face(&cells[a], &cells[b]);
+            if held.is_some_and(|(area, ..)| area > EDGE) {
                 by[a].push(b);
                 by[b].push(a);
             }

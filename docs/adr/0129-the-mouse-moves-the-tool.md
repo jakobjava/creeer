@@ -50,3 +50,5 @@
 ## Left open
 
 Marking; the saw's weight and sound; steps the solver calls finished too early (`docs/future-improvements.md`).
+
+**Amended 2026-12-30:** at a piece that stands in a vice a saw is held in the hand and stopped by the wood, not laid by it ([ADR-0159](0159-a-saw-is-held-in-the-hand.md)).

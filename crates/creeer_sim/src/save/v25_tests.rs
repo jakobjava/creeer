@@ -167,10 +167,10 @@ fn g3_v24_and_mech_v25_mech_sections_both_load() {
     // crown compounds (31), face marks (32), bond fields (33), alloy in
     // SOLI (34), GS-3 PEOP blade-byte drop (35), live hearth state in
     // HOTS (36), GS-13 MECH heads (37), GS-9 rooted trees (38), shavings in SOLI (40),
-    // bench vices in VICE (41): writes 41.
+    // bench vices in VICE (41), contacts with their normals (42): writes 42.
     assert_eq!(
         super::VERSION,
-        41,
+        42,
         "this game writes past the mech versions"
     );
 }

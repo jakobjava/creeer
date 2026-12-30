@@ -88,7 +88,7 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     strike_until(&mut w, ada, &t, 400, is_down);
 
     // The felled tree is told with its stump solid attached (never the empty solid).
-    let (cuts, _) = w.trees_since(0);
+    let cuts = w.trees_since(0).0;
     let cut = cuts
         .iter()
         .find(|c| c.id == t.id && cut_is_down(c))
@@ -99,9 +99,8 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     );
 
     // Stump (standing-frame solid, unshifted) and butt (stem solid, recentered by the
-    // fall: recover its shift from the piths' first points — the stump's pith is the
-    // standing solid's own, the butt's is that pith shifted by the recentring. The
-    // standing solid starts below ground now, so its first point is not at z = 0.)
+    // fall: recover its shift from the piths' first points: the stump's is the standing
+    // solid's own, which starts below ground; the butt's is that, recentred.)
     let stump = w
         .solids
         .bodies
@@ -289,7 +288,13 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
         };
         let axis_now = bpos + bturn * at_local;
         let aim_side = (outward + axis_now.normalize()).normalize();
-        let at_now = surface_point(&w, branch_id, axis_now, aim_side);
+        // (Beside the notch once that is open: it struck at the hole thirty times over.)
+        let aside = aim_side.cross(bturn * DVec3::Z).normalize_or(DVec3::X);
+        let at_now = [0.0, 0.006, -0.006, 0.012, -0.012, 0.02, -0.02, 0.03, -0.03]
+            .into_iter()
+            .map(|off| axis_now + aside * off)
+            .find_map(|p| Some(surface_point(&w, branch_id, p, aim_side)).filter(|at| *at != p))
+            .unwrap_or(axis_now);
         // The blow names the compound entity; the server finds the branch
         // piece the aimed point lies on.
         #[allow(clippy::cast_precision_loss)]

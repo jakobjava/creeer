@@ -8,7 +8,7 @@ use super::aloft::{REACH, TAKE_OFF, tilted};
 use super::facing::{self, STILL};
 use super::feet::{self, Foot, Ground, Through};
 use super::pose::{Ankles, Mode, Pose};
-use super::{State, gait, hips, stop, upper};
+use super::{State, gait, hips, rushing, stop, upper};
 use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_sim::character::bones;
@@ -104,7 +104,13 @@ impl State {
         let bones = self.reach_out(bones, (up, forward), dt, ground);
         let bones = self.steady_out(bones, (up, forward), dt);
         let bones = self.wield_out(bones, (up, forward), dt);
-        self.work_out(bones, (up, forward), dt)
+        let mut bones = self.work_out(bones, (up, forward), dt);
+        // (A blow is as fast as it is: it goes by the clock, with what it strikes.)
+        let blow = self.swing.is_some() || self.wield.drawn.is_some();
+        if !self.last.is_empty() && self.rising.is_none() && !blow {
+            rushing::no_faster(&mut bones, &rushing::joints(&self.last), dt);
+        }
+        bones
     }
 
     /// What the body does now, and its pose in the world: the pelvis, the joints' turns and the

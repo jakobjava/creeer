@@ -21,7 +21,7 @@ const THERE: (f64, f64) = (0.06, 0.15);
 /// It comes the whole way in so long at least (s), and a frame counts for so long at most: after
 /// one that took a quarter of a second it goes on from where it was. (All at once, the hands threw
 /// a board round at 2.6 m/s, its corner into the strip on the bench's edge, ADR-0156.)
-const COMES_IN: f64 = 0.2;
+const COMES_IN: f64 = 0.45;
 const FRAME: f64 = 1.0 / 30.0;
 /// Held up by something, it is carried as ever after so long anyway (s).
 const LONG: f64 = 1.5;
@@ -60,6 +60,13 @@ pub(super) struct Lift {
     sides: Rests,
     /// So much higher it is held than it is carried (m), and when that was.
     higher: (f64, Instant),
+}
+
+impl Lift {
+    /// Whether it is on its way in yet.
+    pub(super) fn comes(&self) -> bool {
+        !self.there
+    }
 }
 
 impl Holding {
@@ -138,7 +145,8 @@ mod tests {
         assert!((step - FRAME / COMES_IN).abs() < 1e-12, "{step}");
         assert!(comes(0.4, Some(0.0), 0.016) >= 0.4, "never back");
         let mut part = 0.0;
-        for _ in 0..12 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a few dozen
+        for _ in 0..(COMES_IN * 60.0).ceil() as usize {
             part = comes(part, Some(1.0), 1.0 / 60.0);
         }
         assert!(part >= 1.0 - 1e-9, "there in {COMES_IN} s: {part}");

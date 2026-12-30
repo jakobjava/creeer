@@ -1,15 +1,14 @@
-//! The bodies near the avatar, predicted with it (G1.2e, ADR-0025): at each reconciliation
-//! the nearest predictable bodies within [`NEARBY`] of the avatar are put into the prediction
-//! world as the server had them at the snapshot's tick (or, for one the snapshot left out, as
-//! this client had predicted it then), and the inputs not yet applied are replayed on all of
-//! them, as Unreal's resimulation bubble does. Walking into a crate is then predicted, not
-//! corrected a round trip late.
+//! The bodies near the avatar, predicted with it (G1.2e, ADR-0025): at each reconciliation the
+//! nearest predictable bodies within [`NEARBY`] of the avatar are put into the prediction world as
+//! the server had them at the snapshot's tick (or, for one the snapshot left out, as this client had
+//! predicted it then), and the inputs not yet applied are replayed on all of them, as in Unreal's
+//! resimulation bubble. Walking into a crate is then predicted, not corrected late.
 
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::{EntityId, Frame, Kind, Matter, Shape as NetShape};
 use creeer_net::predict::{MOST_NEARBY, NEARBY};
-use creeer_net::quant::{BodyState, POSITION_SCALE, VELOCITY_SCALE};
+use creeer_net::quant::{BodyState, VELOCITY_SCALE};
 use creeer_net::snapshot::Snapshot;
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::shape::Shape;
@@ -32,17 +31,19 @@ pub(super) fn motion(body: &Body) -> Motion {
     )
 }
 
-/// Whether a predicted motion is the server's `state` within twice the snapshots' quanta.
+/// A prediction this far off is not worth going back for (m). (Snapshots tell positions far finer.)
+const OFF: f64 = 2.0e-3;
+
+/// Whether a predicted motion is the server's `state`: within [`OFF`], and twice the other quanta.
 pub(super) fn agrees(m: Motion, state: &BodyState) -> bool {
     off_in(m, state) == [false; 4]
 }
 
-/// Which of a predicted motion's position, velocity, spin and orientation are off the server's
-/// `state` by more than twice the snapshots' quanta.
+/// Which of its position, velocity, spin and orientation are off the server's `state` by more.
 pub(super) fn off_in((x, q, v, w): Motion, state: &BodyState) -> [bool; 4] {
     // Turned apart by θ, 1 − |q·r| ≈ θ²/8: within a milliradian (ten of the rotation's quanta).
     [
-        (x - state.position()).length() >= 2.0 / POSITION_SCALE,
+        (x - state.position()).length() >= OFF,
         (v - state.velocity()).length() >= 2.0 / VELOCITY_SCALE,
         (w - state.spin()).length() >= 2.0 / VELOCITY_SCALE,
         1.0 - q.dot(state.orientation()).abs() >= 1e-6 / 8.0,

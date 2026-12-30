@@ -20,7 +20,7 @@
 ### Messages and the codec (`creeer_math::codec`, `creeer_net::message`, `quant`)
 
 - A hand-written binary codec: little-endian integers, floats bit for bit, LEB128 varints (zigzag when signed), length-prefixed strings. Every length is checked against the bytes left, so a corrupt count never allocates gigabytes, and decoding refuses non-finite numbers where they cannot occur. A general serialiser would not give that control of every bit, nor the validation.
-- **Quantisation** of what snapshots send: positions to 1/1024 m as integers (a 500 km planet's surface fits ±2³¹), orientations as the three smallest quaternion components in 16 bits each (about 4·10⁻⁵ rad, seven bytes), velocities and spins to 1/256. Quantising is idempotent, so the server compares what it would send with what the client has bit for bit, and a body at rest costs nothing.
+- **Quantisation** of what snapshots send: positions to 1/16384 m as integers (1/1024 m before 2026-12-30: a saw's kerf is hardly wider than two of those; ADR-0159), the three of a vector as wide as the widest needs, orientations as the three smallest quaternion components in 16 bits each (about 4·10⁻⁵ rad, seven bytes), velocities and spins to 1/256. Quantising is idempotent, so the server compares what it would send with what the client has bit for bit, and a body at rest costs nothing.
 - **Inputs**: the walk to 1/128 m/s, each input written against the one before (a flag for "the next number" and one for "the same walk"): a byte for an input that walks on as before, 20 bytes for eight inputs.
 
 ### Snapshots, interest and the budget (`snapshot`, `interest`, `channel`)

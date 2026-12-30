@@ -191,6 +191,7 @@ impl ServerWorld {
             }),
             edge: None,
             jaws: self.jaws_of(id),
+            head: item.head().map_or_else(String::new, |p| p.material.clone()),
         };
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.
@@ -222,6 +223,7 @@ impl ServerWorld {
                         pushed,
                         wide: a.files().unwrap_or(0.0),
                         thick: a.files_on_edge().unwrap_or(0.0),
+                        keen: item.head().map_or((0.0, 0.0), keen),
                         bit: a.bit().map(told),
                     },
                 );
@@ -244,6 +246,14 @@ impl ServerWorld {
     /// The notes since the last call: for whom, and what.
     pub fn take_notes(&mut self) -> Vec<(EntityId, String)> {
         std::mem::take(&mut self.items.notes)
+    }
+}
+
+/// How sharp a wedge's edge is (its angle and its radius).
+fn keen(head: &creeer_sim::items::Piece) -> (f64, f64) {
+    match head.contact() {
+        creeer_sim::items::ContactProfile::Wedge(e) => (e.angle, e.radius),
+        _ => (0.0, 0.0),
     }
 }
 

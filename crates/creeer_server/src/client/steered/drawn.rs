@@ -66,7 +66,10 @@ impl Connection {
         let Some(s) = self.steered.let_go.as_deref() else {
             return;
         };
-        let Some(load) = s.load.filter(|l| Some(*l) != self.steered.load) else {
+        let Some(load) = s
+            .load
+            .filter(|l| Some(*l) != self.steered.load || !self.steers())
+        else {
             return;
         };
         if s.follows.is_empty() {
@@ -76,6 +79,24 @@ impl Connection {
             let (newest, shown) = (s.newest(), s.at(self.applied_at(self.drawn_at)));
             self.led(s, pose, (newest, shown));
         }
+    }
+
+    /// Held by the hands themselves from this input on (not aimed): the server's; aimed again, the
+    /// law starts afresh where the server has it. Till the server has applied this input what the
+    /// player steered it leads on, as with what is let go. (Drawn as the server had it at once, a
+    /// saw brought to the side was 15 cm back on its way there for a tenth of a second.)
+    pub(super) fn steered_left(&mut self) {
+        let s = &mut self.steered;
+        s.pending.clear();
+        if s.follows.is_empty() {
+            return;
+        }
+        s.let_go = Some(Box::new(super::Steered {
+            load: s.load,
+            follows: std::mem::take(&mut s.follows),
+            begun: s.begun,
+            ..super::Steered::default()
+        }));
     }
 
     /// `pose` moved on from what the server has `shown` to the `newest` steered: over its first

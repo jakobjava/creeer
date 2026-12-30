@@ -36,7 +36,9 @@ fn a_saw_is_lifted_from_the_hip_and_laid_flat_on_the_bench() {
         time: 0.0,
     };
     let mut most = 0.0_f64;
-    for _ in 0..90 {
+    let lasts = laying.lasts(spot - pose(&w, ada).0, flat, cog.up());
+    assert!((0.7..2.5).contains(&lasts), "it takes {lasts} s");
+    while laying.time < lasts + 0.15 {
         let body = pose(&w, ada).0;
         let (offset, turn, _) = laying.now(spot - body, flat, cog.up());
         let hold = Some(Hold {

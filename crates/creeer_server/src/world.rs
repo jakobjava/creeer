@@ -76,6 +76,7 @@ pub struct ServerWorld {
     strokes: stroke::Seats,
     bores: bore::Bores,
     pared: std::collections::BTreeMap<EntityId, pare::Pared>,
+    peelings: std::collections::BTreeMap<EntityId, peel::Peeling>,
     sleeping: std::collections::BTreeMap<EntityId, f64>,
 }
 mod ageing;
@@ -243,6 +244,7 @@ mod mech_tests2;
 mod nailing;
 mod pare;
 mod parting;
+mod peel;
 pub mod people;
 mod persist;
 mod persist_save;

@@ -202,7 +202,7 @@ impl World {
         }
         let only = self.only.as_deref();
         self.tgs_warm
-            .retain(|&(a, _, _), _| only.is_some_and(|o| !o[a]));
+            .retain(|&(a, _, _, _), _| only.is_some_and(|o| !o[a]));
         for (_, _, _, _, warm_out) in &mut work {
             for (k, v) in warm_out.drain(..) {
                 self.tgs_warm.insert(k, v);

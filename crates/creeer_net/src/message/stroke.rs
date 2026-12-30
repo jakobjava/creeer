@@ -19,7 +19,9 @@ pub struct Stroke {
     pub along: DVec3,
     pub travel: f64,
     pub swept: DVec3,
-    /// A file is turned onto its narrow side (ADR-0155).
+    /// A file is turned onto its narrow side (ADR-0155). An edge that is pushed lies across all of a
+    /// piece (ADR-0160): `target` is where its shaving began, `into` the wood from there, `travel` how
+    /// thick it is held to take that, and `swept` all of its way since.
     pub narrow: bool,
 }
 
@@ -62,6 +64,8 @@ pub struct DrawnEdge {
     pub pushed: bool,
     pub wide: f64,
     pub thick: f64,
+    /// How sharp a pushed one is: its wedge's whole angle (rad) and its edge's radius (m).
+    pub keen: (f64, f64),
     /// It is a bit's point, turned by a crank (ADR-0157): `at` is its screw's tip, `out` the way in.
     pub bit: Option<Bit>,
 }
@@ -93,6 +97,8 @@ impl Encode for DrawnEdge {
         w.u8(u8::from(self.pushed));
         w.f64(self.wide);
         w.f64(self.thick);
+        w.f64(self.keen.0);
+        w.f64(self.keen.1);
         w.u8(u8::from(self.bit.is_some()));
         for x in self.bit.iter().flat_map(Bit::all) {
             w.f64(x);
@@ -114,6 +120,7 @@ impl Decode for DrawnEdge {
             },
             wide: r.finite()?,
             thick: r.finite()?,
+            keen: (r.finite()?, r.finite()?),
             bit: match r.u8()? {
                 0 => None,
                 1 => Some(Bit {

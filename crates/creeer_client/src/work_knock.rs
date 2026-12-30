@@ -90,6 +90,11 @@ pub(crate) fn laws() -> &'static Densities {
 
 /// How tall the blade in hand is, from its cutting `edge` to its back (m).
 fn tall(c: &Connection, edge: &DrawnEdge) -> f64 {
+    sizes(c, edge).0
+}
+
+/// How tall it is, and how thick (m).
+pub(super) fn sizes(c: &Connection, edge: &DrawnEdge) -> (f64, f64) {
     let look = c.own_load().and_then(|id| c.items.get(&id));
     let parts = look.map_or(&[][..], |l| &l.parts);
     let off = |p: &Part| {
@@ -98,10 +103,11 @@ fn tall(c: &Connection, edge: &DrawnEdge) -> f64 {
     };
     (parts.iter())
         .min_by(|a, b| off(a).total_cmp(&off(b)))
-        .map_or(HIGHEST, |p| {
-            2.0 * (p.turn.conjugate() * edge.out).abs().dot(p.half)
+        .map_or((HIGHEST, 2.0 * LOW), |p| {
+            let size = |way: DVec3| 2.0 * (p.turn.conjugate() * way).abs().dot(p.half);
+            let (tall, thick) = (size(edge.out), size(edge.along.cross(edge.out)));
+            (tall.clamp(2.0 * LOW, HIGHEST), thick)
         })
-        .clamp(2.0 * LOW, HIGHEST)
 }
 
 impl WorkView {
@@ -144,7 +150,8 @@ impl WorkView {
     /// Whether what is in hand is one to knock with (a point is not, nor the bare
     /// hand; a knife lies on its cheek and pares).
     pub fn may_knock(&self) -> bool {
-        let knocks = |a: &At| !a.blade.is_point() && !a.blade.palm && !a.close();
+        let knocks =
+            |a: &At| !a.blade.is_point() && !a.blade.palm && !a.close() && !a.blade.edge.pushed;
         !self.leaving && self.at.as_ref().is_some_and(knocks)
     }
 

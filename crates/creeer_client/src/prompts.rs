@@ -132,7 +132,8 @@ pub fn prompts(seen: &Seen) -> Prompts {
     if let Some(aiming) = seen.placing {
         // (Nothing else is told of what it is put on: it is not worked on now.)
         if aiming && seen.vice_taken {
-            out.state.push("something is in the way there".to_owned());
+            out.state
+                .push("something else is in the vice or lies on it".to_owned());
             out.hands
                 .push(prompt(Action::Take, "Let go: keep it in hand"));
         } else if aiming {

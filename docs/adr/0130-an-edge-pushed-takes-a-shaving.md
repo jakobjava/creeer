@@ -58,3 +58,5 @@ The user: "if i click with the knife in my hand to cut the board the game freeze
 The user: "sometimes the knife and the hand moves very jittery if you do quick cuts, it almost feels like the hand is lagging". Letting go, the blade first finished its stroke while the hand's way back waited, or was thrown away; then it was made up for in one jump of 24 mm. After eight quick cuts it was 300 mm off. Now the blade follows the hand at every moment, pressed or not. As the button is let go, the rest of the stroke is told to the server at once, up to where the hand let go. The elbow no longer steps by 0.1 rad: the least strain between two places is found by a parabola (`animate/arms.rs`).
 
 Measured over quick cuts of 55 mm: at most 8 mm behind the hand, 0 mm off at the end. Test: `a_knife_stays_with_a_quick_hand`.
+
+**Amended 2026-12-30:** a knife whose edge lies across a piece that stands takes one shaving, laid out as it bites ([ADR-0160](0160-a-knife-takes-one-smooth-shaving.md)). This one holds for the middle of a broad face and for wood that lies flat.

@@ -104,10 +104,16 @@ impl ServerWorld {
         let pos = at + up * top;
         let body = super::super::solids::body_for_solid(&solid, pos, turn, Some(densities))
             .ok_or("the sheet cannot lie in the world")?;
-        let id = self.add_body(body, None);
+        // (Into the hands it comes where they are. Lifted clear of what it touched it came up over the
+        // head of who drew it, and their arm with it; filmed 2026-12-30.)
+        let id = self.add_unlifted(body);
         self.solids.bodies.insert(id, solid);
+        let held = free && self.hold_just_made(by, id).is_ok();
+        if !held {
+            self.index(id).into_iter().for_each(|i| self.lift_clear(i));
+        }
         // (Who cannot hold it now, fallen, lets it lie.)
-        if free && self.hold_just_made(by, id).is_err() {
+        if free && !held {
             self.note(by, "the drawing fell: your hands could not take it".into());
         }
         Ok(())

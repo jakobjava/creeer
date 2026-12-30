@@ -4,7 +4,6 @@
 //! seen 2026-12-25, once taking a tool up led them along it.)
 
 use super::bore::STANDS_BIT;
-use super::standing::STANDS_BEFORE;
 use super::{At, STANDS, STANDS_PUSHED, STEPS};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_server::Connection;
@@ -15,6 +14,14 @@ const ROUND: (u32, f64) = (7, 0.26);
 /// as good as a metre back.
 const BACK: (u32, f64) = (4, 0.07);
 const AS_ROUND: f64 = 3.0;
+/// Before a piece that stands they stand by where the hand works, in the middle of its stroke, not by
+/// the work: how far back from the hand (m) with a handle across the blade, as a saw's, and with one in
+/// line with it, as a file's; and how far to its left, the right shoulder behind it. So far from the
+/// shoulder no joint of the wrist goes past 10 degrees with a saw all along its stroke; a file is held
+/// from over it, leaning in. (0.62 m from the work, whatever the tool: the arm was straight out, and the wrist at
+/// the end of its range as long as they filed; measured 2026-12-30.)
+const FROM_HAND: (f64, f64) = (0.22, 0.29);
+const BESIDE: f64 = 0.13;
 /// A body's half width, its arms and what it carries by its side with it (m).
 const WIDE: f64 = 0.32;
 /// It has room where from this far over its middle to this far under it nothing is (m): a bench,
@@ -44,19 +51,45 @@ impl At {
             .normalize_or(-self.facing)
     }
 
+    /// The level way the hand pushes the tool, away from them.
+    fn drawn_along(&self) -> DVec3 {
+        let up = self.centre.normalize();
+        let along = self.lie.along.reject_from(up).normalize_or(self.facing);
+        along * along.dot(self.facing).signum()
+    }
+
+    /// What they stand to: the hand, in the middle of its stroke, or the work itself.
+    pub(super) fn stands_to(&self) -> DVec3 {
+        let held = self.file.filter(|_| self.stands && !self.close());
+        held.map_or(self.lie.on, |f| f.tool(0.0).1)
+    }
+
     /// Where the body's middle would be to work there, level with it now: straight back from the
     /// work, or `round` it (rad about up) and `more` from it (m).
     fn stands_at(&self, (round, more): (f64, f64)) -> DVec3 {
         let up = self.centre.normalize();
         let back = self.gone_round(self.back());
+        let right = if self.stands && !self.close() {
+            self.drawn_along().cross(up)
+        } else {
+            self.right()
+        };
         let (back, (far, left)) = match () {
             () if self.bore.is_some() => (back, STANDS_BIT),
             () if self.close() => (back, STANDS_PUSHED),
-            () if self.stands => (-self.facing, STANDS_BEFORE),
+            () if self.stands => {
+                let (across, in_line) = FROM_HAND;
+                let far = if self.blade.in_line() {
+                    in_line
+                } else {
+                    across
+                };
+                (-self.drawn_along(), (far, BESIDE))
+            }
             () => (back, STANDS),
         };
         let off = DQuat::from_axis_angle(up, round)
-            * (back * (far + more) - self.gone_round(self.right()) * left);
+            * (back * (far + more) - self.gone_round(right) * left);
         self.centre + (self.stood_to + off - self.centre).reject_from(up)
     }
 

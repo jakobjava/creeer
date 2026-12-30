@@ -338,11 +338,18 @@ impl ServerWorld {
         out
     }
 
-    /// `item` into avatar `by`'s hands: a body where the hands hold a load, held.
+    /// `item` into avatar `by`'s hands: a body where the hands hold a load, held, and turned as its
+    /// bearer is. (Turned as the world's axes are, on the far side of a planet it came upside down.)
     pub(crate) fn put_in_hands(&mut self, by: EntityId, item: Item) -> Result<(), String> {
         self.index(by).ok_or("no such avatar")?;
         let at = self.hands_point(by);
+        let turn = self
+            .index(by)
+            .map(|i| self.world.bodies[i].structure.orientation[0]);
         let id = self.add_item(item, at, false);
+        if let (Some(i), Some(turn)) = (self.index(id), turn) {
+            self.world.bodies[i].structure.orientation.fill(turn);
+        }
         self.hold_just_made(by, id)
     }
 

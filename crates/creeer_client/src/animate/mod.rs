@@ -1,12 +1,11 @@
 //! Procedural animation on the client (G1.3g, ADR-0026 decision 9; G1.4a, ADR-0027): each
 //! character's bones from its simulated body, its motion and the ground. The trunk is the
-//! simulated body (its up, where it is), turned to the way it moves (the body itself, a box,
-//! never turns) and leaning into its speed and acceleration; the legs walk or run at the
-//! cadence measured people use at its speed (`gait.rs`), their feet planted where they land and
-//! placed by inverse kinematics on the ground found under them, the hips lowered where a foot
-//! cannot reach (Johansen 2009); the arms swing against the legs as measured (`upper.rs`). A
-//! change between standing, stepping, the air and the water is smoothed by inertialization
-//! (`pose.rs`). Fallen, they are the ragdoll's segments; standing up blends from there.
+//! simulated body (its up, where it is), turned to the way it moves (the body itself, a box, never
+//! turns) and leaning into its speed and acceleration; the legs walk or run at the cadence measured
+//! people use at its speed (`gait.rs`), their feet planted where they land and placed by inverse
+//! kinematics on the ground found under them, the hips lowered where a foot cannot reach (Johansen
+//! 2009); the arms swing against the legs as measured (`upper.rs`). A change between those is smoothed
+//! by inertialization (`pose.rs`). Fallen, they are the ragdoll's segments; one rises from there.
 
 mod aloft;
 #[cfg(test)]
@@ -26,6 +25,7 @@ mod pose;
 mod recorded;
 mod regrip;
 mod resting;
+mod rushing;
 pub mod skeleton;
 mod stand;
 mod steady;

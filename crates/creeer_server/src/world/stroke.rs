@@ -115,6 +115,10 @@ impl ServerWorld {
                 length,
                 ..
             } => (kerf, pitch, length),
+            ContactProfile::Wedge(edge) if stroke.narrow => {
+                self.peel(by, (body, stroke), &locked, &edge, (into, along));
+                return Ok(());
+            }
             ContactProfile::Wedge(edge) => {
                 self.pare(by, (body, stroke), &locked, &edge, (into, along));
                 return Ok(());
@@ -201,11 +205,15 @@ impl ServerWorld {
         if past && self.in_the_way((by, seat.piece), teeth, turn * seat.along * wood.half) {
             return Err("something is in the way of the blade beside the piece".into());
         }
+        // (Laid slantwise, one side of it meets the wood higher up than its middle does. As much less
+        // is on its other side: what it costs is the same.)
+        let aside = seat.along.cross(seat.into);
+        let rise = lip(solid, (start, seat.into, aside * (0.48 * kerf)));
         let bite = KerfBite {
-            start: pos + turn * start,
+            start: pos + turn * (start - seat.into * rise),
             into: turn * seat.into,
-            axis: turn * seat.along.cross(seat.into),
-            depth,
+            axis: turn * aside,
+            depth: depth + rise,
             half_length: wood.half + 2e-3,
         };
         seat.owed -= paid;
@@ -259,7 +267,7 @@ impl ServerWorld {
 mod file;
 #[path = "stroke_under.rs"]
 mod under;
-use under::under;
+use under::{lip, under};
 
 #[cfg(test)]
 #[path = "file_tests.rs"]

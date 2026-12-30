@@ -46,6 +46,26 @@ fn rotations_are_kept_to_a_tenth_of_a_milliradian() {
     assert!(worst < 1e-4, "worst {worst} rad");
 }
 
+/// Whatever the three are, near or as far as numbers go, they read back; and one that stayed costs
+/// a byte.
+#[test]
+fn a_vector_of_any_size_reads_back() {
+    let base = Quantised([4_097_000_000, -3, i64::MIN]);
+    for k in 0..64 {
+        for d in [[1, 0, 0], [0, -1, 1], [1, 1, -1], [-1, 0, 1]] {
+            let off = d.map(|d: i64| d.wrapping_shl(k).wrapping_sub(d));
+            let q = Quantised([0, 1, 2].map(|n| base.0[n].wrapping_add(off[n])));
+            let mut w = Writer::new();
+            q.write(&mut w, base);
+            let bytes = w.finish();
+            let mut r = Reader::new(&bytes);
+            assert_eq!(Quantised::read(&mut r, base), Ok(q), "{off:?}");
+            assert!(r.u8().is_err(), "{off:?} took more than it needs");
+            assert!(k > 0 || bytes.len() == 1);
+        }
+    }
+}
+
 #[test]
 fn a_body_that_moved_little_costs_a_few_bytes() {
     let base = Quantised::new(DVec3::new(250_123.4, -10.0, 433_000.25), POSITION_SCALE);

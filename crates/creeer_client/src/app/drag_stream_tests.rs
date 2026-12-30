@@ -91,6 +91,7 @@ fn wiring_reads_the_replicated_facts() {
         drag_engages,
         edge: None,
         jaws: None,
+        head: String::new(),
     };
     let character = |carries: Option<Carried>| Kind::Character {
         player: "ada".into(),

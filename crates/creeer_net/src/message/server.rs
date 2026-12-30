@@ -96,7 +96,7 @@ pub enum ServerMessage {
     /// them as the refusals are.
     Note(String),
     /// What an item body is (G1.6, [`super::ItemLook`]), sent after its spawn.
-    Item(EntityId, super::ItemLook),
+    Item(EntityId, Box<super::ItemLook>),
     /// Standing trees cut into or felled since last told (G1.7; everyone's, as the terrain is).
     Trees(Vec<super::TreeCut>),
     /// The reliable messages after it went with the snapshot of this network tick, so a
@@ -263,7 +263,7 @@ impl Encode for ServerMessage {
             Self::Item(id, look) => {
                 w.u8(17);
                 w.put(id);
-                w.put(look);
+                w.put(look.as_ref());
             }
             Self::Trees(cuts) => {
                 w.u8(18);
@@ -377,7 +377,7 @@ impl Decode for ServerMessage {
             14 => Self::Refusal(read_text(r)?, r.get()?),
             15 => Self::Laid(r.get()?),
             16 => Self::Note(read_text(r)?),
-            17 => Self::Item(r.get()?, r.get()?),
+            17 => Self::Item(r.get()?, Box::new(r.get()?)),
             18 => Self::Trees(r.get()?),
             19 => Self::Round(r.u32()?),
             20 => Self::Mech(r.get()?),

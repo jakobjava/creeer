@@ -181,6 +181,7 @@ fn a_gap_is_sawn_out_of_what_is_clamped_by_hand() {
     assert!((hand - on).length() > 0.11, "the hand is by the cut");
     for (aside, lean, strokes) in [(130.0, -15.0, 32), (-330.0, 57.0, 44)] {
         (p.view.work).mouse((aside, 0.0), &p.view.session.connection);
+        p.looks(FACE, 0.5);
         p.view.work.wheel(lean);
         p.looks(FACE, 0.8);
         p.saws(strokes);
@@ -344,11 +345,17 @@ fn the_line_of_a_cut_let_go_of_goes_on_from_its_floor() {
 
 #[path = "work_file_tests.rs"]
 mod file;
+#[path = "work_gentle_tests.rs"]
+mod gentle_tests;
+#[path = "work_hand_tests.rs"]
+mod hand_tests;
 #[path = "work_knock_tests.rs"]
 mod knock_tests;
 #[path = "work_line_tests.rs"]
 mod line_tests;
 #[path = "work_vice_out_tests.rs"]
 mod out_tests;
+#[path = "work_vice_small_tests.rs"]
+mod small_tests;
 #[path = "work_take_tests.rs"]
 mod take_tests;

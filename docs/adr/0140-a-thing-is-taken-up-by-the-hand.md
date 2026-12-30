@@ -53,3 +53,5 @@ A tree test (`a_branch_bond_holds_under_load…`) counted untouched neighbour tr
 
 - What has no handle (a board, a stone) is still taken as before.
 - Where the machine stands still for 0.3 s and more on the way, the player steps too far and leans back over it.
+
+**Amended 2026-12-30:** the hand goes at 2.1 m/s at the most, not 2.6; laying down (ADR-0139) at 1.6, not 2.2, and no faster round than 8 rad/s ([ADR-0161](0161-what-is-held-is-moved-as-arms-move.md)).

@@ -25,6 +25,8 @@ mod bore;
 #[path = "work_frame.rs"]
 mod frame;
 use bore::Bore;
+#[path = "work_laying.rs"]
+mod laying;
 #[path = "work_push.rs"]
 mod push;
 use push::Push;
@@ -35,7 +37,7 @@ use kerf::Kerf;
 mod blade;
 #[path = "work_held.rs"]
 mod held;
-use held::{Angle, Held};
+use held::{Angle, Held, Taking};
 #[path = "work_knock.rs"]
 mod knock;
 use knock::Knocks;
@@ -119,6 +121,8 @@ struct At {
     blade: Blade,
     /// How a file is in the hand, if it is one: that says where the blade is.
     file: Option<Held>,
+    /// The shaving a knife held so is taking.
+    taking: Option<Taking>,
     lie: Lie,
     /// The way the player faced it (level on the wood): what the mouse's up is.
     facing: DVec3,
@@ -274,9 +278,6 @@ impl WorkView {
             if let Some(f) = &mut at.file {
                 return f.notched(notches);
             }
-            if at.stands {
-                return at.leans(notches);
-            }
             let notch = if at.push.is_some() {
                 push::NOTCH_PUSHED
             } else {
@@ -307,7 +308,7 @@ impl WorkView {
         if at.knocks.is_some() {
             return at.swings(x * LAYING, y * LAYING);
         }
-        if at.held {
+        if at.held && !at.carves() {
             // Pushed away, the blade goes forward: what is on the work is nearer the handle.
             // (A file is drawn along itself, whichever way the hand strokes: ADR-0155.)
             let (near, far) = at.blade.reaches();

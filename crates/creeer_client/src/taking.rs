@@ -18,8 +18,8 @@ mod from;
 pub(crate) use from::Of;
 
 /// The fastest the hand goes to the handle (m/s), and the least and most it takes (s).
-const PACE: f64 = 2.6;
-const REACHES: (f64, f64) = (0.35, 0.75);
+const PACE: f64 = 2.1;
+const REACHES: (f64, f64) = (0.4, 0.95);
 /// And for how much longer going down for it all the way (m, s).
 const DOWN: f64 = 0.6;
 /// How much longer its way is than a straight one: up and over what the tool lies on.
@@ -27,7 +27,9 @@ const CURVED: f64 = 1.35;
 /// The most a least-jerk movement's speed is, of its mean.
 const PEAK: f64 = 1.875;
 /// Lifted, it goes so much faster than it is laid down: nothing has to be met.
-const QUICKER: f64 = 1.4;
+const QUICKER: f64 = 1.5;
+/// It is steered on so much longer (s) once it was to be at the side, for the hands to have it there.
+const RESTS: f64 = 0.15;
 /// So near the end of its way (`Laying::over`) the arm just hangs again, the tool in its fist.
 const HANGS: f64 = 0.6;
 /// The player stepping up to it, the hand is held out so far on its way (of its time).
@@ -265,7 +267,7 @@ impl Holding {
                 }
                 let (spot, flat) = *lay;
                 let (left, laying) = t.laying(c)?;
-                if left <= 0.0 {
+                if left <= -RESTS {
                     self.due = t.then;
                     return None;
                 }

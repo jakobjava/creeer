@@ -36,6 +36,41 @@ impl Player {
         }
     }
 
+    /// Where the blade's teeth are along the vice.
+    fn teeth(&self) -> f64 {
+        let at = self.view.work.at.as_ref().expect("at work");
+        self.lies_at(at.lie.on).x
+    }
+
+    /// Out of its cut, and moved until it is seen to be at `x` along the vice.
+    fn goes_beside(&mut self, x: f64) {
+        for _ in 0..60 {
+            let off = x - self.teeth();
+            if off.abs() < 2e-4 {
+                break;
+            }
+            let held = self.view.work.at.as_ref().is_some_and(|a| a.kerf.holds);
+            // (Their right is the other way along it. A cut lets go of it at a good pull only.)
+            let by = if held { 120.0 } else { off * -1500.0 };
+            self.moves((by, 0.0), 8);
+            self.looks(FACE, if held { 0.5 } else { 0.2 });
+        }
+        let off = x - self.teeth();
+        assert!(off.abs() < 5e-4, "{off} m beside it");
+    }
+
+    /// How deep the teeth are under the blank's top beside the cut.
+    fn deep(&self) -> f64 {
+        let at = self.view.work.at.as_ref().expect("at work");
+        let (up, c) = (self.site.up(), &self.view.session.connection);
+        let pose = c.poses()[&at.lie.body];
+        let own = |v: DVec3| pose.orientation.inverse() * v;
+        let from = at.lie.on + self.site.east * 2.5e-3 + up * 0.3 - pose.position;
+        let hit = c.solids[&at.lie.body].raycast(own(from), own(-up), 0.6);
+        let top = pose.position + pose.orientation * hit.expect("the blank").point;
+        (top - at.lie.on).dot(up)
+    }
+
     fn heaviest(&self) -> f64 {
         1e3 * self.pieces()[0].1
     }
@@ -48,18 +83,16 @@ impl Player {
 #[test]
 fn what_stands_between_two_cuts_is_broken_off_with_the_saw() {
     let mut p = Player::at_the_vice();
-    let mut deep = Vec::new();
-    for aside in [0.0, 25.0] {
-        if aside > 0.0 {
-            p.moves((120.0, 0.0), 12);
-            p.looks(FACE, 0.5);
-            p.moves((aside - 120.0, 0.0), 12);
-            p.looks(FACE, 0.5);
+    let (mut cuts, mut deep) = (Vec::new(), Vec::new());
+    for aside in [0.0, 5e-3] {
+        if let Some(first) = cuts.first() {
+            p.goes_beside(first - aside);
         }
         p.saws(12);
-        let at = p.view.work.at.as_ref().expect("at work");
-        println!("a cut at {:.4}, {:.4} deep", p.lies_at(at.lie.on), at.sunk);
-        deep.push(at.sunk);
+        let x = p.teeth();
+        println!("a cut at {x:.4}, {:.4} deep", p.deep());
+        cuts.push(x);
+        deep.push(p.deep());
     }
     let whole = p.heaviest();
     let mut went = Vec::new();

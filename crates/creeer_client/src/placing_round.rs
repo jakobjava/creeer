@@ -189,21 +189,6 @@ impl Placing {
     }
 }
 
-/// How fast hands bring what is no tool where it goes (m/s).
-const BRINGS: f64 = 2.0;
-
-/// Where a thing held at `was` off the body and so turned is held `dt` seconds on its way `to`
-/// there. (At the pace of hands: from the vice to a place beside the bench it flew at 6.8 m/s, and
-/// struck the bench's corner so that the vice came off it; ADR-0149.)
-pub(super) fn paced(was: (DVec3, DQuat), to: (DVec3, DQuat), dt: f64) -> (DVec3, DQuat) {
-    let far = was.1.angle_between(to.1);
-    let part = (TURNS * dt / far.max(1e-9)).min(1.0);
-    (
-        was.0 + (to.0 - was.0).clamp_length_max(BRINGS * dt),
-        was.1.slerp(to.1, part).normalize(),
-    )
-}
-
 impl Holding {
     /// Where the crosshair has what is put down with G held, for the eyes to stay on.
     pub(crate) fn aims_at(&self) -> Option<DVec3> {

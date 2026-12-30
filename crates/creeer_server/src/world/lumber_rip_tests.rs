@@ -396,3 +396,5 @@ fn marked_beam_rip_kerf_prunes_kerf_line_and_keeps_offset_mark() {
     assert_eq!(kept_chalk, 0, "chalk mark inside kerf was pruned");
     assert!(kept_offset >= 1, "offset mark survived on uncut board");
 }
+#[path = "corner_shaving_tests.rs"]
+mod corner_shaving;

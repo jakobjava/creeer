@@ -221,7 +221,7 @@ impl Connection {
             ServerMessage::Inventory(inventory) => self.inventory = inventory,
             ServerMessage::Note(note) => self.noted = Some((note, std::time::Instant::now())),
             ServerMessage::Item(id, look) => {
-                self.items.insert(id, look);
+                self.items.insert(id, *look);
             }
             ServerMessage::Refusal(why, kind) => {
                 // A refused strike stops short through the body, on the refusal's KIND

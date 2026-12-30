@@ -57,6 +57,21 @@ pub(super) fn under(
     })
 }
 
+/// No higher than this is the lip beside a cut that begins on a slope (m).
+const LIP: f64 = 5.0e-3;
+
+/// How much higher the wood is at either side of a blade whose middle is on it at `on`, `aside` from
+/// there (m). (Left standing, a lip 1.7 mm high held a saw leant 57 degrees up out of its own cut.)
+pub(super) fn lip(solid: &SolidBody, (on, into, aside): (DVec3, DVec3, DVec3)) -> f64 {
+    let rises = |aside: DVec3| {
+        let hit = solid.raycast(on + aside - into * LIP, into, LIP)?;
+        // (Begun within the wood it is a wall, no lip.)
+        (hit.distance > 1e-6).then_some(LIP - hit.distance)
+    };
+    let [a, b] = [aside, -aside].map(|w| rises(w).unwrap_or(0.0));
+    a.max(b)
+}
+
 impl Under {
     /// How deep the blade goes below the highest wood for `area` of kerf (m2): what stands high is
     /// sawn first, and every place it comes to costs from there on. (Priced as wide as the highest

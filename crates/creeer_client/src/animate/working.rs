@@ -256,12 +256,8 @@ impl State {
             let turned = |share: f64| twisted(work.twist * share, (hips, up));
             // (As it is rolled in the hand: without, the trunk was bent for another wrist than the
             // hand had been chosen by, and that stopped 5 cm short.)
-            let rolled = Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(work.round));
-            let rolls = if work.bound.is_some() {
-                rolled
-            } else {
-                Frame64::IDENTITY
-            };
+            let round = work.round + w.settled;
+            let rolls = Frame64::new(DVec3::ZERO, DQuat::from_rotation_y(round));
             let bent = |held: Frame64, share: f64| {
                 let (held, twist) = (held * rolls, turned(share));
                 let torso = &then(&twist, &bones[1]);
@@ -326,8 +322,10 @@ impl State {
             let turn = DQuat::from_rotation_y(work.round + more);
             work.grip * Frame64::new(DVec3::Y * work.pinched.unwrap_or(0.0), turn)
         };
-        // (Close to a short tool the hand settles on its handle as the arm has it easiest.)
-        if work.leans.is_none() {
+        // (At work the hand settles round the handle as the arm has it easiest. Filing at a vice it did
+        // not: the wrist was held at the end of its range for as long as that went on; measured
+        // 2026-12-30.)
+        if anew || work.bound.is_some() {
             w.best = 0.0;
         } else {
             let uneasy = |more: f64| {

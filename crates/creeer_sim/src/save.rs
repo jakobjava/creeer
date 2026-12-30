@@ -1,6 +1,8 @@
 //! Saves: a world on a planet as a file, and earlier versions read as they are now.
 //!
-//! **Version 41** (ADR-0149 addendum): as 40, plus optional `VICE` â€” every bench vice as a save
+//! **Version 42** (ADR-0162): as 41, what a contact in `WRLD` carried comes with its normal, and which
+//! of the faces that meet at its place it was (older saves: their first there).
+//! **Version 41** (ADR-0149 addendum): as 40, plus optional `VICE` — every bench vice as a save
 //! keeps it: its host bench and part, its mouth, its measures, its parts, how far open it is,
 //! how far it is wound to what it holds, and what it holds and how, by entity id as the other
 //! sections do. Older saves carry no section and load with no vices (their jaw and screws come
@@ -111,8 +113,8 @@ pub use trees::SavedTrees;
 pub use vices::SavedHeld;
 pub use vices::SavedVice;
 
-/// The version this game writes (41: bench vices, ADR-0149 addendum; see header).
-pub const VERSION: u32 = 41;
+/// The version this game writes (42: contacts' normals with their forces; see header).
+pub const VERSION: u32 = 42;
 /// The signature of a save.
 const MAGIC: &[u8; 8] = b"CREEERSV";
 /// The signature of a version 1 save (an edit log).

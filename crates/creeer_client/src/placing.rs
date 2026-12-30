@@ -71,8 +71,6 @@ pub(crate) struct Placing {
     /// Between the jaws of a vice, if it is to go there.
     vice: Option<InVice>,
     at_vice: vice::AtVice,
-    /// Where it was last held, off the body (m), and how turned.
-    brought: Option<(DVec3, DQuat)>,
     /// Let go there, until the server has it so: the hands stay meanwhile.
     done: bool,
     /// Since when it goes there, and where it was last seen and when.
@@ -127,7 +125,6 @@ impl Holding {
             round: round::Round::new(turn, camera.forward()),
             vice: connection.in_vice((eye, way), so.0),
             at_vice: vice::AtVice::default(),
-            brought: None,
             since: now,
             seen: (spot, turn, now),
             last: now,
@@ -264,11 +261,13 @@ impl Holding {
 
     /// The hold that brings it to its place, once a frame; lets it go when it is there.
     pub(super) fn place(&mut self, camera: &Camera, connection: &mut Connection) -> Option<Hold> {
+        connection.at_vice &= self.placing.is_some();
         let mut p = self.placing.clone()?;
         if p.aiming && !p.lets_go {
             let (eye, way) = (self.aims).unwrap_or((camera.position, camera.forward()));
             p.aims((eye, way), connection);
         }
+        connection.at_vice = p.vice.is_some();
         let avatar = connection.avatar()?.position;
         let pose = *connection.poses().get(&self.load?)?;
         let (at, turned) = (pose.position, pose.orientation);
@@ -339,10 +338,7 @@ impl Holding {
         if let Some(held) = held {
             (to, p.laying) = (held, None);
             tries = (MOST, 2 * MOST);
-        } else if !p.tool && p.laying.is_none() {
-            to = round::paced(p.brought.unwrap_or((at - avatar, turned)), to, dt);
         }
-        p.brought = Some(to);
         p.round.held = to;
         // The server's own has come there too: drawn ahead of it, let go now it would fall from
         // where the server still has it (10 cm up, on a busy machine).

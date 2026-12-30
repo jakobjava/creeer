@@ -212,6 +212,9 @@ impl Connection {
         if let Some(v) = self.in_vice((eye, way), turn) {
             return Some((v.spot, v.turn));
         }
+        if let Some(over) = self.over_vice((eye, way), turn) {
+            return Some(over);
+        }
         let load = self.own_load()?;
         let centre = self.avatar()?.position;
         let up = centre.normalize();

@@ -5,6 +5,22 @@ use super::{TgsBody, WarmEntry, WarmKey, WarmMap};
 use crate::world::contact::{Contacts, Law, Side};
 use creeer_math::glam::DVec3;
 
+/// Contacts at one place whose normals are nearer than this (cosine) carry their force together.
+///
+/// Those of two faces that meet at an edge do not: a wedge sawn off a blank lay in its cut with one
+/// edge between two faces that all but faced each other, and each was begun with half of what both
+/// had carried. No such pair of forces is in balance, the solver added to the one what lacked, and
+/// the next step halved the sum again: a piece of 0.7 N was squeezed with 1.3 MN, till one of the
+/// two missed its start and it left at 17 m/s.
+const ALIKE: f64 = 0.9;
+
+/// Whether what a contact of normal `was` carried is one of normal `now`'s to begin with. (Saves
+/// before version 42 do not tell.)
+fn alike(was: DVec3, now: DVec3) -> bool {
+    was == DVec3::ZERO || was.dot(now) > ALIKE
+}
+
+/// The place of contact point `local_a`: the first face's key there.
 fn warm_key(group: &[usize], a: usize, b: Option<usize>, local_a: DVec3) -> WarmKey {
     let ga = group[a];
     let gb = b.map_or(usize::MAX, |bi| group[bi]);
@@ -14,7 +30,7 @@ fn warm_key(group: &[usize], a: usize, b: Option<usize>, local_a: DVec3) -> Warm
         (local_a.y * 100.0).round() as i32,
         (local_a.z * 100.0).round() as i32,
     ];
-    (ga, gb, q)
+    (ga, gb, q, 0)
 }
 
 fn side_parts(side: Side) -> (Option<usize>, DVec3) {
@@ -278,17 +294,22 @@ pub(super) fn build(
             std::collections::HashMap::new();
         let mut keys: Vec<Option<WarmKey>> = Vec::with_capacity(out.len());
         for (n, c) in out.normal.iter().zip(&out.cold) {
-            let key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
-            if warm_in.contains_key(&key) {
+            let mut key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
+            let carried = loop {
+                match warm_in.get(&key) {
+                    Some(was) if alike(was.2, n.normal) => break Some(key),
+                    Some(_) => key.3 += 1,
+                    None => break None,
+                }
+            };
+            if let Some(key) = carried {
                 *occupancy.entry(key).or_insert(0) += 1;
-                keys.push(Some(key));
-            } else {
-                keys.push(None);
             }
+            keys.push(carried);
         }
         for ((n, f), key) in out.normal.iter_mut().zip(&mut out.friction).zip(keys) {
             if let Some(key) = key
-                && let Some(&(fn_prev, ft_world)) = warm_in.get(&key)
+                && let Some(&(fn_prev, ft_world, _)) = warm_in.get(&key)
             {
                 #[allow(clippy::cast_precision_loss)]
                 let share = 1.0 / occupancy[&key] as f64;
@@ -327,9 +348,12 @@ pub(super) fn write_back(
         std::collections::HashMap::new();
     for ((n, f_data), c) in cm.normal.iter().zip(&cm.friction).zip(&cm.cold) {
         if n.jn > 0.0 {
-            let key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
+            let mut key = warm_key(group, n.a as usize, n.body_b(), c.local_a);
+            while (buckets.get(&key)).is_some_and(|was| !alike(was.2, n.normal)) {
+                key.3 += 1;
+            }
             let ft = (f_data.t1 * f_data.jt1 + f_data.t2 * f_data.jt2) * inv_h;
-            let entry = buckets.entry(key).or_insert((0.0, DVec3::ZERO));
+            let entry = buckets.entry(key).or_insert((0.0, DVec3::ZERO, n.normal));
             entry.0 += n.jn * inv_h;
             entry.1 += ft;
         }

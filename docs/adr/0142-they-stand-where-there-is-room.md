@@ -46,3 +46,5 @@ Tests: `the_wrist_is_not_wrung_to_the_knife`, `an_arm_with_nowhere_to_lie_stays_
 
 - With the handle 30 to 50° nearer than right the wrist is still bent 45 to 54°: the forearm lies nearly along the handle there, and a grip has only one slant.
 - Turning round close to the bench with the saw at the side nudges it a few millimetres.
+
+**Amended 2026-12-30:** before a piece that stands they stand by where the hand works, not by the piece ([ADR-0161](0161-what-is-held-is-moved-as-arms-move.md)).

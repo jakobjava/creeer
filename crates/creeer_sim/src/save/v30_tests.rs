@@ -82,7 +82,7 @@ fn the_version_30_fixture_keeps_its_hooked_joint_and_cam_peak() {
         "cam peak {} kept",
         cam.cam_peak
     );
-    assert_eq!(super::VERSION, 41);
+    assert_eq!(super::VERSION, 42);
 }
 
 #[test]

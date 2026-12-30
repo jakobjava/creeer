@@ -41,7 +41,7 @@ fn hearth_scene() -> Save {
 #[test]
 fn the_version_36_fixture_reads_as_it_was_saved() {
     let save = super::decoded::reads_as_before("v36_g3_world");
-    assert_eq!(super::VERSION, 41);
+    assert_eq!(super::VERSION, 42);
     assert_eq!(
         save.hearths.len(),
         1,

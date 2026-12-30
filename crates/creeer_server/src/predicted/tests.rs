@@ -243,7 +243,7 @@ fn reconcile_skips_a_snapshot_that_left_the_avatar_stale() {
         "stale snapshot dropped pending inputs"
     );
     // The next included snapshot (tick 101, the predicted motion after input 30) reconciles:
-    // on the agreeing fast path the pose does not move, within one quantisation step (1/1024 m)
+    // on the agreeing fast path the pose does not move, within one quantisation step
     // of the state it carried.
     let agreed = p.avatar_body_state().expect("avatar to snapshot");
     let pose = p
@@ -262,8 +262,8 @@ fn reconcile_skips_a_snapshot_that_left_the_avatar_stale() {
     );
     let off = (pose - agreed.position()).length();
     assert!(
-        off < 1.0 / 1024.0,
-        "pose {off} m from reconciled state (over 1/1024 m)"
+        off < 1.0 / creeer_net::quant::POSITION_SCALE,
+        "pose {off} m from reconciled state (over a step)"
     );
     assert_eq!(
         p.corrections.count,

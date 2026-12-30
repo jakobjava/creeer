@@ -170,9 +170,9 @@ impl World {
         self.anchors.retain(|a| !redo[a.a.0]);
         self.anchors
             .extend(anchors.into_iter().filter(|a| redo[a.a.0]));
-        self.tgs_warm.retain(|&(ga, _, _), _| !redo[ga]);
+        self.tgs_warm.retain(|&(ga, _, _, _), _| !redo[ga]);
         self.tgs_warm
-            .extend(tgs_warm.into_iter().filter(|&((ga, _, _), _)| redo[ga]));
+            .extend(tgs_warm.into_iter().filter(|&((ga, _, _, _), _)| redo[ga]));
         let inside = |side: Option<(usize, NodeId)>| side.is_some_and(|(b, _)| redo[b]);
         (self.left.energies).retain(|((a, b), _)| !inside(*a) && !inside(*b));
         (self.left.energies)

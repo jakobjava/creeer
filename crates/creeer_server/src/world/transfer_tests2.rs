@@ -9,7 +9,7 @@ use super::trees_tests::{axehand, put, wait};
 use super::*;
 use creeer_math::det;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::message::Target;
+use creeer_net::message::{PatternPrint, Target};
 use creeer_sim::items::Item;
 use creeer_sim::solid::{FaceSurface, MARK_PRICK, SolidBase, SolidBody};
 use std::f64::consts::{PI, TAU};
@@ -316,4 +316,37 @@ fn the_prick_cap_refuses_beyond_2048() {
     assert!(laid_us < 5_000, "3000 lays took {laid_us} µs (budget 5 ms)");
     // The worst-tick budget over the prick-through scan is staged in
     // `transfer_tests3` (worst tick, not median: fix round 1 item 5).
+}
+
+/// A drawing comes where the hands are that drew it, not over their owner's head (lifted clear of
+/// them, it did: filmed 2026-12-30).
+#[test]
+fn a_drawing_comes_where_the_hands_are() {
+    let (mut w, ada, _slab, east, up, spot) = super::marks_tests::slab_world("spruce_green");
+    let pattern = creeer_building::radial_pattern::RadialPattern::gear_guide(12);
+    let print = PatternPrint {
+        name: pattern.name.clone(),
+        kind: 0,
+        symmetry: pattern.symmetry,
+        pitch_radius: pattern.pitch_radius,
+        bore_radius: pattern.bore_radius,
+        thickness: pattern.thickness,
+        points: pattern.sector_points.clone(),
+        at: w.ground_under(spot + east * 0.9),
+    };
+    w.creative = true; // (Printing is; ADR-0148.)
+    w.apply(&Command::Drop, Some(ada)).expect("hands free");
+    w.apply(&Command::PrintPattern(print), Some(ada))
+        .expect("printed");
+    let sheet = w.carried(ada).expect("in their hands");
+    let at = w.world.bodies[w.index(sheet).expect("there")]
+        .structure
+        .position[0];
+    let off = at - w.hands_point(ada);
+    println!(
+        "{:.3} m off the hands, {:.3} m up",
+        off.length(),
+        off.dot(up)
+    );
+    assert!(off.length() < 0.05, "{off}");
 }

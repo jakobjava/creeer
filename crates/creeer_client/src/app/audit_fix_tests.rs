@@ -1,5 +1,4 @@
-//! Audit-client slice 1 (input/session hygiene): the seams that need the app shell, which cannot be
-//! built headless. Each test drives the same helper the production path calls.
+//! Input and session hygiene where it needs the app shell: tests of the helpers that calls.
 use super::input::{wheel_blocks, wheel_scroll};
 use super::menu::{rebind_click_cancels, release_planet_keys};
 use super::{occluded_tick, step_demo_benches};
@@ -346,6 +345,7 @@ fn a_fallen_player_never_enters_the_bench_view() {
             drag_engages: false,
             edge: None,
             jaws: None,
+            head: String::new(),
         },
     );
     let solid = view.session.connection.solids.get(&part).expect("slab");

@@ -90,6 +90,11 @@ impl Bite {
         (level > first).then_some(level)
     }
 
+    /// The thickest shaving it takes where all of `wide` metres of edge are on the wood (m).
+    pub fn most(&self, wide: f64) -> f64 {
+        self.goes(&mut [0.0], wide).unwrap_or(0.0)
+    }
+
     /// How deep below where it was the edge may be after `forward` metres on: it goes down no
     /// steeper than it is held.
     pub fn dives(forward: f64) -> f64 {
