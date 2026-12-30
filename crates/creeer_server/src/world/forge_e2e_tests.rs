@@ -14,8 +14,8 @@ use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::message::{AvatarInput, Command, Target};
 use tests2::{
-    AMBIENT_K, bronze_bulk, bulk_of, frame_quat, load_crucible, set_pose,
-    settle_player, staged_forge,
+    AMBIENT_K, bronze_bulk, bulk_of, frame_quat, load_crucible, set_pose, settle_player,
+    staged_forge,
 };
 
 #[test]

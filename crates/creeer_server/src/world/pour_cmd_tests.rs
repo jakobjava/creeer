@@ -5,11 +5,11 @@
 
 use super::super::item_bodies::body_of;
 use super::super::tests::world;
+use super::super::tools_items_tests3::steer_held_turn;
 use super::super::trees_tests::{put, wait};
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::Command;
-use super::super::tools_items_tests3::steer_held_turn;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::items::pool::LiquidPool;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
@@ -47,15 +47,12 @@ fn spawn_hollow(
     id
 }
 
-
 fn hold(w: &mut ServerWorld, who: EntityId, item_id: EntityId) {
     let idx = w.index(item_id).expect("item body exists");
     let pos = w.world.bodies[idx].structure.position[0];
     w.take_hold(who, (idx, 0), pos)
         .expect("player grabs vessel");
 }
-
-
 
 fn contained_mass(w: &ServerWorld, id: EntityId) -> f64 {
     match w.items.bodies.get(&id) {
@@ -116,7 +113,6 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
     let arc = DQuat::from_rotation_arc(open0, dir);
     let tilt_turn = arc * upright0;
     steer_held_turn(&mut w, ada, tilt_turn, 10);
-
 
     // Where the stream lands: the mould goes under that point.
     let s = &w.world.bodies[idx].structure;
@@ -227,7 +223,6 @@ fn player_pours_molten_bronze_into_bar_mould_and_solidifies_real_casting() {
     assert!(law.yield_strength > 50.0e6 && law.ultimate > law.yield_strength);
 }
 
-
 #[test]
 fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
     let mut w = world();
@@ -262,7 +257,10 @@ fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
     let err = w
         .apply(&Command::Pour { target: bar_mould }, Some(ada))
         .expect_err("cold solid must refuse to pour");
-    assert!(err.contains("frozen in the pot"), "unexpected refusal: {err}");
+    assert!(
+        err.contains("frozen in the pot"),
+        "unexpected refusal: {err}"
+    );
     assert_eq!(contained_mass(&w, bar_mould), 0.0);
     assert!((contained_mass(&w, cold_crucible) - 0.4).abs() < 1e-12);
     w.let_go(ada);
@@ -303,7 +301,10 @@ fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
     let err = w
         .apply(&Command::Pour { target: far_mould }, Some(ada))
         .expect_err("away from the mould must refuse");
-    assert!(err.contains("not over the mould"), "unexpected refusal: {err}");
+    assert!(
+        err.contains("not over the mould"),
+        "unexpected refusal: {err}"
+    );
     assert_eq!(contained_mass(&w, far_mould), 0.0);
     assert!((contained_mass(&w, hot_crucible) - 0.4).abs() < 1e-12);
     // 4. A cavity that fills refuses cleanly with zero mass lost or created.
@@ -322,7 +323,14 @@ fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
         9.80665,
     )
     .expect("tilted pot spills");
-    let (landing2, _) = w.stream_landing(&st2, upv2, 9.80665, idx2, hot_crucible, w.index(ada).unwrap());
+    let (landing2, _) = w.stream_landing(
+        &st2,
+        upv2,
+        9.80665,
+        idx2,
+        hot_crucible,
+        w.index(ada).unwrap(),
+    );
     let tiny_mould = spawn_hollow(
         &mut w,
         "fired_clay",
@@ -332,7 +340,9 @@ fn pour_refuses_frozen_until_tilted_and_over_the_mould() {
         None,
     );
     for _ in 0..80 {
-        if w.apply(&Command::Pour { target: tiny_mould }, Some(ada)).is_err() {
+        if w.apply(&Command::Pour { target: tiny_mould }, Some(ada))
+            .is_err()
+        {
             break;
         }
     }

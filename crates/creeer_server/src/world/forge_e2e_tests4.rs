@@ -1,16 +1,16 @@
 //! The bellows e2e test split from `forge_e2e_tests.rs` for the line limit.
 
+use super::tests2;
+use super::tests2::{
+    AMBIENT_K, bronze_bulk, charge_of, clamp_id, frame_quat, load_crucible, set_pose,
+    settle_player, staged_forge,
+};
 use super::*;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use creeer_net::message::{AvatarInput, Command, Hold, Target};
 use creeer_physics::structure::Support;
 use creeer_sim::items::{Bulk, Item};
 use std::f64::consts::PI;
-use super::tests2;
-use super::tests2::{
-    AMBIENT_K, bronze_bulk, charge_of, clamp_id, frame_quat, load_crucible, set_pose,
-    settle_player, staged_forge,
-};
 
 #[test]
 fn forge_e2e_hinged_bellows_boosts_hearth_temp_and_melts_crucible() {
@@ -195,4 +195,3 @@ fn forge_e2e_hinged_bellows_boosts_hearth_temp_and_melts_crucible() {
     assert!(final_charge.temperature > base_charge_k);
     tests2::verify_sustained_blast_melts_crucible(&d, &char_row);
 }
-

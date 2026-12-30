@@ -15,6 +15,7 @@
 //! The pulse duration is server-authoritative so a client cannot forge
 //! arbitrary drain steps.
 
+use super::pour_geo::{PourStream, pour_stream};
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
@@ -22,7 +23,6 @@ use creeer_sim::heat_state::AMBIENT_K;
 use creeer_sim::items::pool::LiquidPool;
 use creeer_sim::items::pour::{DrainParams, drain};
 use creeer_sim::items::{Bulk, Form, Item};
-use super::pour_geo::{PourStream, pour_stream};
 
 /// Server-authoritative duration of one player pour pulse (s).
 pub const POUR_PULSE_S: f64 = 0.25;
@@ -35,7 +35,6 @@ const RETAINED_FRACTION: f64 = 0.1;
 /// How finely the falling stream is sampled on its way down (s).
 pub(super) const STREAM_DT_S: f64 = 0.005;
 /// Lip area constant share of the vessel's smallest inner side (pour width).
-
 /// Inner block dimensions (m) of a hollow vessel piece, if hollow.
 pub(super) fn inner_dims(item: &Item) -> Option<DVec3> {
     let Item::Piece(piece, _) = item else {
@@ -122,7 +121,8 @@ impl ServerWorld {
         };
 
         // Where the stream falls: sampled under gravity until it lands.
-        let (landing, thing_below) = self.stream_landing(&stream, up, g, src_i, source_id, avatar_i);
+        let (landing, thing_below) =
+            self.stream_landing(&stream, up, g, src_i, source_id, avatar_i);
         let local_src = turn.conjugate() * (landing - centre);
         if local_src.abs().x <= src_inner.x * 0.5 + 1e-9
             && local_src.abs().y <= src_inner.y * 0.5 + 1e-9
@@ -226,14 +226,13 @@ impl ServerWorld {
                 inside[src_bulk_idx] = Item::Bulk(src_out);
             }
         }
-        if let Some(id) = dst_id {
-            if let Some(dst_out) = receptacle_out {
-                if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&id) {
-                    match dst_bulk_idx {
-                        Some(idx) => inside[idx] = Item::Bulk(dst_out),
-                        None => inside.push(Item::Bulk(dst_out)),
-                    }
-                }
+        if let Some(id) = dst_id
+            && let Some(dst_out) = receptacle_out
+            && let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&id)
+        {
+            match dst_bulk_idx {
+                Some(idx) => inside[idx] = Item::Bulk(dst_out),
+                None => inside.push(Item::Bulk(dst_out)),
             }
         }
         if let Some(spill) = spill_out {
@@ -268,8 +267,6 @@ impl ServerWorld {
         self.note_stream(by, &stream, landing, moved_kg, src_bulk.temperature);
         Ok(())
     }
-
-
 }
 
 /// Drain params for one pulse from the held vessel's stream geometry.
