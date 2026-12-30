@@ -95,8 +95,8 @@ impl ServerWorld {
         measures: Option<(f64, DVec3, creeer_math::glam::DMat3)>,
     ) {
         let pieces = compound_pieces(&self.solids, root);
-        let Some((total, centre, inertia)) = measures
-            .or_else(|| compound_mass(&self.solids, root, &pieces))
+        let Some((total, centre, inertia)) =
+            measures.or_else(|| compound_mass(&self.solids, root, &pieces))
         else {
             self.solids.compound_cache.remove(&root);
             return;
@@ -124,7 +124,7 @@ impl ServerWorld {
                 .map(|h| (h.mass, h.centroid));
             let (wood, cen) = match hulls_hit {
                 Some((m, c)) => (m, c),
-                None => match super::build::piece_measures_cached(&self.solids, *pid, solid) {
+                None => match super::measures::piece_measures_cached(&self.solids, *pid, solid) {
                     Some((m, c, _)) => (m, c),
                     None => {
                         fills.push(*pid);
@@ -162,7 +162,7 @@ impl ServerWorld {
             cached.push((*pid, solid.revision, wood + foliage, centre_i, lo, hi));
         }
         for pid in fills {
-            super::build::piece_measures_of(&mut self.solids, pid);
+            super::measures::piece_measures_of(&mut self.solids, pid);
         }
         self.solids.compound_cache.insert(
             root,

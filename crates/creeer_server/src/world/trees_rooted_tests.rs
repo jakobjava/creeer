@@ -267,7 +267,6 @@ fn rooted_stand_specs_bit_for_bit_since_the_base_branch() {
     // base (LAWS 10: same input, same simulation bit for bit).
     let mut w = world();
     let ada = w.avatar_of("ada");
-    let forest = Arc::clone(w.forest().expect("the packs have trees"));
     let (east, _) = creeer_terrain::geology::deposits::tangent_frame(w.spawn().normalize());
     let centre = w.ground_under(w.spawn() + east * 45.0);
     let feet = w.ground_under(centre);
@@ -299,5 +298,8 @@ fn rooted_stand_specs_bit_for_bit_since_the_base_branch() {
         h ^= bonds as u64;
         h = h.wrapping_mul(1099511628211);
     }
-    assert_eq!(h, 6472875920533304795, "rooted stand specs drifted from base");
+    assert_eq!(
+        h, 6472875920533304795,
+        "rooted stand specs drifted from base"
+    );
 }
