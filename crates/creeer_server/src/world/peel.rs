@@ -149,11 +149,7 @@ impl ServerWorld {
         };
         let far = c.far - c.done;
         c.done = c.far;
-        let cut = Peeled {
-            seen: c.seen,
-            path: c.shaving.path(c.far),
-            out: c.shaving.out,
-        };
+        let cut = Peeled::of(c.seen, &c.shaving, c.far);
         let Some((mut solid, gone)) = c.was.peeled(&cut) else {
             return;
         };

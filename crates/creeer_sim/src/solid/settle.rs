@@ -13,6 +13,8 @@ const FUZZ: f64 = 5e-4;
 const FLAT: f64 = 2e-6;
 /// What a crumb hangs on by less than this (m2) it touches along an edge, or a rounding does.
 const EDGE: f64 = 1e-10;
+/// A film touched on more than so many times its largest face has others on both sides.
+const BOTH: f64 = 1.1;
 
 impl SolidBody {
     /// A built member is as strong all along as its thinnest place, so what a saw leaves of one
@@ -86,13 +88,35 @@ fn settle_films(cells: &mut Vec<ConvexCell>, film: f64, fuzz: f64) {
         if let Some((a, b, whole)) = found {
             cells[a] = whole;
             cells.remove(b);
-        } else if thick(&cells[i]) < film && !carries(cells, i) {
+        } else if thick(&cells[i]) < film
+            && !(film <= FLAT && lies_between(cells, i))
+            && !carries(cells, i)
+        {
             cells.remove(i);
         } else {
             i += 1;
         }
     }
     drop_crumbs(cells, fuzz);
+}
+
+/// Cells that are `crumb`s go, but for those by which others hang on the rest and those that others
+/// lie on. (Gone from between two, they left a gap of 10 um; what lay over it hung by its end, and
+/// fell with the next shaving there: 78 mm3, a pit 4.5 mm deep.)
+pub(super) fn drop_idle(cells: &mut Vec<ConvexCell>, crumb: impl Fn(&ConvexCell) -> bool) {
+    for i in (0..cells.len()).rev() {
+        if cells.len() > 1 && crumb(&cells[i]) && !lies_between(cells, i) && !carries(cells, i) {
+            cells.remove(i);
+        }
+    }
+}
+
+/// Whether others lie on both sides of cell `i`, a film: on more of it than its largest face.
+fn lies_between(cells: &[ConvexCell], i: usize) -> bool {
+    let on = |c: &ConvexCell| super::bonds::shared_face(&cells[i], c).map_or(0.0, |f| f.0);
+    let rest = cells.iter().enumerate().filter(|(j, _)| *j != i);
+    let widest = (0..cells[i].faces.len()).map(|f| cells[i].face_area(f));
+    rest.map(|(_, c)| on(c)).sum::<f64>() > BOTH * widest.fold(0.0, f64::max)
 }
 
 /// Whether cells that touch cell `i` hang together by it alone.

@@ -58,3 +58,49 @@ fn a_piece_taken_out_of_the_vice_turned_and_put_back_leaves_the_bench_alone() {
     println!("at most {fastest:.2} m/s");
     assert!(fastest < PACE, "it flies at {fastest} m/s");
 }
+
+/// Over the vice with G held, R turns it over about the way along the jaws: its other side to the
+/// jaw, its lower end up; again, and it is back. So let go it is clamped, the bench not stirred.
+/// (Only the wheel turned it, round one way: "a simple flip would be enough"; the user, 2026-12-30.)
+#[test]
+fn over_the_vice_a_piece_is_flipped_with_r() {
+    let mut p = Player::joined();
+    p.takes(BLANK);
+    p.goes = Some(BEFORE_IT);
+    p.looks(BLANK, 1.8);
+    p.view.grab_or_drop(&p.camera(JAW));
+    p.looks(JAW, 2.5);
+    let items = &p.view.session.connection.items;
+    let jaw = (items.iter()).find_map(|(id, l)| l.jaws.is_some().then_some(*id));
+    let jaw = jaw.expect("a vice");
+    let load = p.view.session.connection.own_load().expect("the blank");
+    let home = p.lies(jaw);
+    let lies = |p: &Player| p.view.session.connection.poses()[&load].orientation;
+    let along = p.site.east;
+    let mut was = lies(&p);
+    for k in 0..3 {
+        assert!(p.view.holding.may_turn_over());
+        assert!(
+            p.view
+                .holding
+                .key(crate::bindings::Action::StandOrLay, true)
+        );
+        for _ in 0..25 {
+            p.looks(JAW, 0.1);
+            let off = (p.lies(jaw) - home).length();
+            assert!(off < STILL, "flip {k}: the jaw is {off} m off");
+        }
+        let over = DQuat::from_axis_angle(along, std::f64::consts::PI) * was;
+        let off = lies(&p).angle_between(over);
+        println!("flip {k}: {off:.4} rad off");
+        assert!(off < 0.03, "flip {k}: {off} rad off");
+        was = lies(&p);
+    }
+    p.view.holding.release_placing();
+    p.looks(JAW, 2.0);
+    let c = &p.view.session.connection;
+    assert_eq!(c.own_load(), None, "still held");
+    let (off, stood) = (lies(&p).angle_between(was), p.lies(load));
+    assert!(off < 0.02, "{off} rad off");
+    assert!(stood.y > TOP - 0.02 && stood.y < TOP + 0.12, "{stood}");
+}

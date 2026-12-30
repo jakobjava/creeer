@@ -1,6 +1,6 @@
 # ADR-0160: A knife takes one smooth shaving
 
-- **Status:** Built, 2026-12-30; not played by the user yet. For a knife whose edge lies across a piece that stands. Pushed over the middle of a broad face it is still as in [ADR-0130](0130-an-edge-pushed-takes-a-shaving.md) and [ADR-0137](0137-the-edge-rides-on-the-wood-as-it-is.md).
+- **Status:** Built, 2026-12-30; the user: "feels pretty good (we are really getting there!!!) but the knife kinda slipped and made a big big cut", mended the same day (below). For a knife whose edge lies across a piece that stands. Pushed over the middle of a broad face it is still as in [ADR-0130](0130-an-edge-pushed-takes-a-shaving.md) and [ADR-0137](0137-the-edge-rides-on-the-wood-as-it-is.md).
 - **Context:** the user, 2026-12-29: "how the knife works is absolutely horrible. it seems to get stuck all the time (it jumps around with a smooth mouse input). the way it removes wood creates weird jaggered pattern (not smooth)". Asked, they chose: one smooth shaving, the wheel setting the depth.
 - **Builds on:** [ADR-0158](0158-a-file-is-held-in-the-hand.md), and the force an edge needs ([ADR-0130](0130-an-edge-pushed-takes-a-shaving.md), `work/shave.rs`).
 
@@ -20,6 +20,19 @@
 4. **What it leaves is exact.** The floor is not mended by the crumb rules of other cuts: films on it are held all over and stay (`settle_shaving`). Whether a cell stands over a part of the way is asked of its shape, not its volume, so that a film is cut as well; what hangs on by an edge alone falls.
 5. **What it takes lies under the bench as shavings**, to the gram: told of less than before, the server takes the difference off the heap again.
 6. **Shown:** where it would bite, and on the near face the way it would go and how deep.
+
+## The knife that slipped (2026-12-30)
+
+The user's picture: beside a sawn gap a thin slit into the solid wood, with a small box at its end. Tried in wood with teeth and saw cuts, from anywhere, any way, four faults:
+
+| Fault | Of so many shavings | Now |
+|---|---|---|
+| **It began off the hand.** Pushed aslant at a tooth's side, that was taken for a ramp up to the tooth's top; the smooth line rested on the top, and the edge began up to 9 mm away in the middle of the tooth: a slit | 286 of 4928 left a slit | What rises more steeply than 45 degrees is a wall, and a shaving that would begin more than 1 mm over the hand is laid out shorter, or not at all |
+| **It took what stood over against it.** All wood up to 6 mm over the way went, the next tooth's in a narrow gap too | 283 of 2410 went over 1 mm too deep | Each part of the way takes only as high as the wood was found to stand there (`Shaving::stands`) |
+| **It went on down the side** where the wood fell off before it, away from the hand and into the next tooth | 54 of 4475 | Wood that falls off more steeply than 45 degrees is not its way on |
+| **Films gone from between two parts** left gaps of 0.01 mm: what lay over them fell with the next shaving, a pit up to 4.5 mm deep | 3 of 16 runs of 300 | A film others lie on stays, however small (`lies_between`) |
+
+Now 0 of 4389 go deeper than they are held to, and the longest slit is 0.1 mm. Played with a player's own commands, 110 fast sloppy strokes in and about a gap sawn by hand: before, 5.9 mm deep with the second stroke; now no shaving over 0.95 mm. Tests: `among_teeth_it_goes_no_deeper_than_it_is_held_to`, `a_knife_that_slips_at_a_gap_takes_no_more_than_a_shaving`.
 
 ## Measured
 
@@ -47,6 +60,10 @@ Tests: `a_knife_goes_as_the_hand_goes`, `the_wheel_says_how_thick_a_knifes_shavi
 | Calling every two cells joined that touch at all | Flakes touched along an edge, with no area: moving the piece to its new middle let go of them, and it was in two |
 | A dragged wedge for hewing a square billet's corners off (before the shaving) | It scores a groove along its way, as it should, and grooves 10 mm apart leave the ridges between them. The old test for it passed only because one stroke broke 239 g of the 840 off, by the fault mended in ADR-0158. (Switched off by the user's decision, 2026-12-30; `corner_shaving_tests.rs` asks the same of the shaving.) Biting where the ray meets the wood: 194 g gone, in three pieces. Opening no farther back than the way in is free: no change. Strokes set closer: it passes only as the billet falls to pieces, 0.6 kg gone |
 | Beginning at the floor and asking there whether there is wood | Beside an end there was none, and it did not bite |
+
+| Ending the way after 3 mm of air, not 6 | The wood stayed in more and smaller parts, 98 for 70 |
+| Joining all parts anew after each shaving | The same count, and longer |
+| Asking that what hangs on two parts hangs on them as one by half as much at least | No change: the gaps came from films, not from joining |
 
 ## Open
 

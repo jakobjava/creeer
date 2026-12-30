@@ -285,4 +285,23 @@ impl Holding {
             self.pending_yaw -= notches * NOTCH;
         }
     }
+
+    /// Turned over about the way along the jaws, if it is going between those of a vice: its other
+    /// side to the jaw and its lower end up. Says whether it is.
+    pub(crate) fn turns_over(&mut self) -> bool {
+        let v = (self.placing.as_ref())
+            .filter(|p| p.aiming && !p.lets_go && !p.tool)
+            .and_then(|p| p.vice);
+        if let Some(v) = v {
+            let along = v.out.cross(v.spot).normalize_or_zero();
+            let over = DQuat::from_axis_angle(along, 0.5 * TAU);
+            self.orientation = (over * v.turn).normalize();
+        }
+        v.is_some()
+    }
+
+    /// Whether it may be: it is aimed at an empty vice.
+    pub(crate) fn may_turn_over(&self) -> bool {
+        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.vice.is_some())
+    }
 }

@@ -13,8 +13,6 @@ use crate::items::Edge;
 use creeer_materials::MatterLaw;
 use creeer_math::glam::{DVec2, DVec3};
 
-/// No higher over its way than this is its wood (m).
-const HIGH: f64 = 6.0e-3;
 /// A share of a cell thinner than this (m) is none.
 const NONE: f64 = 1.0e-6;
 /// Wood no farther than this over an end of a part is the next one's (m).
@@ -33,6 +31,9 @@ pub struct Peeled {
     pub path: Vec<DVec2>,
     /// The way out of the wood where it begins.
     pub out: DVec2,
+    /// How high over each straight part of its way its own wood stands (m; `Shaving::stands`): what is
+    /// over that is another tooth, or the far side of a gap.
+    pub high: Vec<f64>,
 }
 
 /// A straight part of its way: the floor it leaves and where that ends.
@@ -41,9 +42,22 @@ struct Part {
     ends: [(DVec3, f64); 2],
     /// Where the edge itself does.
     beside: [(DVec3, f64); 2],
+    /// How high its wood stands over the floor (m).
+    high: f64,
 }
 
 impl Peeled {
+    /// What `shaving` takes, gone `far` (m).
+    pub fn of(seen: Seen, shaving: &Shaving, far: f64) -> Self {
+        let path = shaving.path(far);
+        Self {
+            seen,
+            high: shaving.stands(&path),
+            path,
+            out: shaving.out,
+        }
+    }
+
     fn parts(&self) -> Vec<Part> {
         let path = &self.path;
         let ways: Vec<DVec2> = (path.windows(2))
@@ -68,6 +82,7 @@ impl Peeled {
                     out: plane(out, path[k]),
                     ends: [plane(-before, path[k]), plane(after, path[k + 1])],
                     beside,
+                    high: self.high[k],
                 }
             })
             .collect()
@@ -89,8 +104,7 @@ fn parted(cell: ConvexCell, plane: (DVec3, f64)) -> (Option<ConvexCell>, Option<
         return (None, Some(cell));
     }
     let half = |h: SplitHalf| match h {
-        // (A crumb of a film is no loss; a thicker one is a pit in the floor, or beside it.)
-        SplitHalf::Cell(c) if c.volume > CRUMB_VOL || thick(&c) > PIT => Some(c),
+        SplitHalf::Cell(c) => Some(c),
         _ => None,
     };
     let (within, past) = split_finest(&cell, plane.0, plane.1, FaceSurface::CutWood);
@@ -101,7 +115,7 @@ fn parted(cell: ConvexCell, plane: (DVec3, f64)) -> (Option<ConvexCell>, Option<
 /// (Asked over the floor first, a cell far beside the part, over its floor by 9 um if that went on so
 /// far, was cut by that much, and what lay on it let go. Asked by volume, a film with less than a
 /// crumb over each part stayed on all of them, and stood over the floor as wood uncut.)
-fn is_there(cell: &ConvexCell, bounds: [(DVec3, f64); 5], floor: (DVec3, f64)) -> bool {
+fn is_there(cell: &ConvexCell, bounds: [(DVec3, f64); 5], floor: (DVec3, f64), high: f64) -> bool {
     let bounds = bounds.map(|(n, d)| (n, d - BARELY));
     let mut on_way = DVec3::ZERO;
     let there = cell.faces.iter().any(|f| {
@@ -117,7 +131,7 @@ fn is_there(cell: &ConvexCell, bounds: [(DVec3, f64); 5], floor: (DVec3, f64)) -
     for (one, other) in [(a, b), (c, d)] {
         on_way += one.0 * (0.5 * (one.1 - other.1));
     }
-    on_way += top.0 * (top.1 - 0.5 * HIGH - on_way.dot(top.0));
+    on_way += top.0 * (top.1 - 0.5 * high - on_way.dot(top.0));
     cell.faces.iter().all(|f| f.normal.dot(on_way) < f.offset)
 }
 
@@ -141,8 +155,8 @@ fn before(ring: &[DVec3], (n, d): (DVec3, f64)) -> Vec<DVec3> {
 fn left(cell: ConvexCell, part: &Part, out: &mut Vec<ConvexCell>) {
     let (n, d) = part.out;
     let ([before, after], [near, far]) = (part.ends, part.beside);
-    let bounds = [before, after, (n, d + HIGH), near, far];
-    if !is_there(&cell, bounds, part.out) {
+    let bounds = [before, after, (n, d + part.high), near, far];
+    if !is_there(&cell, bounds, part.out, part.high) {
         return out.push(cell);
     }
     // (What is left over its floor lies on that, however thin; what is under it stays whole. Parted
@@ -236,6 +250,11 @@ impl SolidBody {
             }
             cells = next;
         }
+        // (A crumb of a film is no loss; a thicker one is a pit in the floor, or beside it, and what
+        // lies on it is not let go: 23 mm3 went with one 9 um thick.)
+        let was = self.cells();
+        let crumb = |c: &ConvexCell| c.volume <= CRUMB_VOL && thick(c) <= PIT && !was.contains(c);
+        super::settle::drop_idle(&mut cells, crumb);
         super::settle::settle_shaving(&mut cells);
         if cells.is_empty() {
             return None;

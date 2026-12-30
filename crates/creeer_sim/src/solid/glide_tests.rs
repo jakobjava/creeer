@@ -8,10 +8,10 @@ use super::super::Seen;
 use super::*;
 use creeer_math::glam::DVec3;
 
-const THICK: f64 = 0.022;
+pub(super) const THICK: f64 = 0.022;
 
 /// Wood 22 mm thick, 60 by 40 mm, seen along its thickness: x to the right, y up, its top at nought.
-fn wood() -> (SolidBody, Seen) {
+pub(super) fn wood() -> (SolidBody, Seen) {
     let half = DVec3::new(0.03, 0.02, 0.5 * THICK);
     let cell = cell_box(DVec3::new(0.0, -0.02, 0.0), half, FaceSurface::CutWood).expect("wood");
     let solid = SolidBody::from_cells(vec![cell], "spruce_dry", 450.0, None);
@@ -73,11 +73,7 @@ fn shaves(
         return (0.0, 0.0);
     };
     let (out, path) = (shaving.out, shaving.path(far));
-    let by = Peeled {
-        seen: *seen,
-        path: path.clone(),
-        out,
-    };
+    let by = Peeled::of(*seen, &shaving, far);
     match solid.peeled(&by) {
         Some((cut, gone)) => {
             let under = slit((&profile, &cut.profile(seen, 0.2)), &path, out);
@@ -165,19 +161,21 @@ fn it_flattens_what_is_rough() {
     assert!(before > 1.0 && after < 0.06, "{after} mm");
 }
 
+/// Anything from -1 to 1.
+pub(super) fn thrown(seed: &mut u64) -> f64 {
+    *seed = (seed.wrapping_mul(6_364_136_223_846_793_005)).wrapping_add(1_442_695_040_888_963_407);
+    #[allow(clippy::cast_precision_loss)]
+    let share = (*seed >> 33) as f64 / f64::from(1_u32 << 30);
+    share - 1.0
+}
+
 /// Shaved three hundred times from anywhere any way, it is one piece of few cells, and nothing is ever
 /// gone from under the edge's way: no slit, however thin.
 #[test]
 fn shaved_all_over_it_stays_one_piece_of_few_cells() {
     let (mut solid, seen) = wood();
     let (mut seed, mut most, mut slow, mut more) = (5_u64, 0, 0.0_f64, 0.0_f64);
-    let mut dice = || {
-        seed =
-            (seed.wrapping_mul(6_364_136_223_846_793_005)).wrapping_add(1_442_695_040_888_963_407);
-        #[allow(clippy::cast_precision_loss)]
-        let share = (seed >> 33) as f64 / f64::from(1_u32 << 30);
-        share - 1.0
-    };
+    let mut dice = || thrown(&mut seed);
     for k in 0..300 {
         let at = DVec2::new(0.035 * dice(), -0.015 + 0.02 * dice());
         let toward = DVec2::new(dice(), dice());

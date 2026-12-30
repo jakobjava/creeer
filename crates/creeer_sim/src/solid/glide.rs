@@ -6,10 +6,13 @@
 
 #[path = "profile.rs"]
 pub mod profile;
+#[path = "straight.rs"]
+mod straight;
 
 use super::{Across, Outline, reach};
 use creeer_math::glam::DVec2;
 use profile::Profile;
+pub use straight::straightened;
 
 /// It is laid out in steps so long (m), so many before it at the most and so many behind.
 const STEP: f64 = 0.5e-3;
@@ -22,11 +25,23 @@ const RESTS: [f64; 4] = [0.080, 0.040, 0.020, 0.010];
 const TAKES: f64 = 0.4;
 const FIRST: f64 = 0.010;
 const COMES_UP: f64 = 0.010;
-/// What rises by more than this in a step (m) is a wall: there it ends.
+/// What rises by more than this (m) and more steeply than so (a slope) is a wall: there it ends.
+/// (Asked of each step alone, a tooth's side met aslant was a ramp up to its top.)
 const WALL: f64 = 2.5e-3;
-/// It begins to dive gently, over so long (m), and goes on so far past the end of the wood (m).
+const RAMP: f64 = 1.0;
+/// It begins no farther than this over the wood it is set down on (m): resting on what stands high
+/// farther on, it began 9 mm off the hand, in the middle of the tooth, and left a slit there.
+const LIFTS: f64 = 1.0e-3;
+/// So much shorter it is laid out until it does not (a share), but no shorter than this (m).
+const SHORTER: f64 = 0.7;
+const SHORT: f64 = 3.0e-3;
+/// And what falls so by more than this is beside it, not its way on (m). It goes on over so much air (m), a saw's cut
+/// or a notch, and so far past its end: over a wider gap it went on into the next tooth, and down a
+/// side to the ground, away from the hand (the user, 2026-12-30: "the knife kinda slipped").
+const FALLS_OFF: f64 = 1.5e-3;
+const AIR: f64 = 6.0e-3;
+/// It begins to dive gently, over so long (m).
 const EASES: f64 = 2.0e-3;
-const PAST: f64 = 6.0e-3;
 /// How steeply an edge held for the thinnest shaving dives, and how much more for each metre thicker.
 const DIVES: (f64, f64) = (0.05, 60.0);
 /// Pushed no more squarely than this at a face (a sine) it goes the way it is pushed; else along it.
@@ -96,26 +111,36 @@ impl Shaving {
         };
         // From where it is, on and back, up to what stands in its way.
         let run = |sign: f64, many: usize| {
-            let (mut last, mut found) = (level, Vec::new());
+            let (mut last, mut low, mut top) = (level, level, level);
+            let mut found = Vec::new();
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // twelve
+            let (air, mut none) = ((AIR / STEP) as usize, 0);
             for k in 0..many {
                 #[allow(clippy::cast_precision_loss)] // a few hundred
                 let high = look(sign * k as f64, last);
-                if high.is_some_and(|h| h > last + WALL) {
+                if high.is_some_and(|h| h > low + WALL) {
+                    break;
+                }
+                let high = high.filter(|h| sign < 0.0 || *h > top - FALLS_OFF);
+                none = if high.is_some() { 0 } else { none + 1 };
+                if none > air {
                     break;
                 }
                 last = high.unwrap_or(last);
+                low = last.min(low + RAMP * STEP);
+                top = last.max(top - RAMP * STEP);
                 found.push(high);
             }
             found
         };
         let (on, back) = (run(1.0, BEFORE), run(-1.0, BEHIND));
+        // (That ends no farther than so in the air past it.)
         let mut wood = on;
         let last = wood.iter().rposition(Option::is_some)?;
-        let first = wood.iter().position(Option::is_some)?;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // twelve
-        wood.truncate(last + 1 + (PAST / STEP) as usize);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // three
         let end = (END / STEP) as usize;
+        // (Pushed off the wood, what lies farther on is another's.)
+        let first = (wood.iter().position(Option::is_some)).filter(|k| *k <= end)?;
         // (Wood that falls away behind it is another side of the piece.)
         let ends = |(k, high): (usize, &Option<f64>)| {
             #[allow(clippy::cast_precision_loss)]
@@ -128,13 +153,13 @@ impl Shaving {
         #[allow(clippy::cast_precision_loss)]
         let before = air.map_or(0.0, |(k, _)| (k + 1) as f64 * STEP);
         let start = wood[first].unwrap_or(level);
-        let laid = |tight: f64| -> Vec<f64> {
-            let rests = rested(&back, &wood, tight);
+        let laid = |wood: &[Option<f64>], tight: f64| -> Vec<f64> {
+            let rests = rested(&back, wood, tight);
             (0..wood.len())
                 .map(|k| {
                     #[allow(clippy::cast_precision_loss)]
                     let on = k as f64 * STEP;
-                    let rests = rests[k.clamp(first, last)];
+                    let rests = rests[k.clamp(first, last.min(wood.len() - 1))];
                     let to = rests - set.takes;
                     // (Down with the wood, where that falls away before it.)
                     let dived = start.min(rests) - set.dives * on * on / (on + EASES);
@@ -161,12 +186,26 @@ impl Shaving {
             }
             took >= TAKES * could
         };
-        let mut edge = laid(RESTS[0]);
-        for tight in &RESTS[1..] {
-            if share(&edge) {
+        let lifted = |edge: &[f64]| edge[first] > start + LIFTS;
+        let mut edge = Vec::new();
+        for tight in RESTS {
+            edge = laid(&wood, tight);
+            if share(&edge) && !lifted(&edge) {
                 break;
             }
-            edge = laid(*tight);
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss
+        )]
+        while lifted(&edge) {
+            let many = (SHORTER * wood.len() as f64) as usize;
+            if (many as f64) * STEP < SHORT + first as f64 * STEP {
+                return None;
+            }
+            wood.truncate(many);
+            edge = laid(&wood, RESTS[RESTS.len() - 1]);
         }
         for e in &mut edge {
             *e -= level;
@@ -242,7 +281,9 @@ impl Shaving {
         let mut up = 0.0;
         while far + up < self.long() && self.thick(far + up) > 0.0 {
             up += STEP;
+            // (Never under its own way: begun steeply and let go, it dived on by itself, 17 mm.)
             let to = high + slope * up + 0.5 * up * up / COMES_UP;
+            let to = to.max(self.high(far + up).0);
             path.push(self.place(far + up, to));
             let over = far + up;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -252,6 +293,36 @@ impl Shaving {
             }
         }
         straightened(&path)
+    }
+}
+
+/// Wood no farther than this over what a shaving found is its own (m).
+const ITS_OWN: f64 = 0.2e-3;
+
+impl Shaving {
+    /// How high over each straight part of `path` the wood stands that it is laid out in (m). (All up
+    /// to 6 mm over it was taken: in a gap no wider than that the next tooth too, up to 3.5 mm deep;
+    /// the user, 2026-12-30: "the knife kinda slipped and made a big big cut".)
+    pub fn stands(&self, path: &[DVec2]) -> Vec<f64> {
+        let seen = |p: DVec2| ((p - self.from).dot(self.way), (p - self.from).dot(self.out));
+        let over = |w: &[DVec2]| {
+            let ((a, low), (b, high)) = (seen(w[0]), seen(w[1]));
+            let slope = (high - low) / (b - a).max(1e-9);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let step = |on: f64| (on / STEP).max(0.0) as usize;
+            (self.wood.iter().enumerate())
+                .take(step(b) + 2)
+                .skip(step(a))
+                .filter_map(|(k, h)| {
+                    #[allow(clippy::cast_precision_loss)]
+                    let on = (k as f64 * STEP).clamp(a, b.max(a));
+                    Some((*h)? - low - slope * (on - a))
+                })
+                .filter(|h| *h > 0.0)
+                .map(|h| h + ITS_OWN)
+                .fold(0.0, f64::max)
+        };
+        path.windows(2).map(over).collect()
     }
 }
 
@@ -281,40 +352,6 @@ fn rested(back: &[Option<f64>], on: &[Option<f64>], tight: f64) -> Vec<f64> {
         .collect()
 }
 
-/// How far off itself a path may be told straighter (m).
-const STRAIGHT: f64 = 3.0e-5;
-
-/// `path` with no more corners than it needs.
-pub fn straightened(path: &[DVec2]) -> Vec<DVec2> {
-    let mut out = Vec::with_capacity(path.len());
-    let (Some(first), Some(last)) = (path.first(), path.last()) else {
-        return out;
-    };
-    out.push(*first);
-    between(path, &mut out);
-    if path.len() > 1 {
-        out.push(*last);
-    }
-    out
-}
-
-fn between(path: &[DVec2], out: &mut Vec<DVec2>) {
-    let [first, .., last] = path else { return };
-    let long = (*last - *first).try_normalize();
-    let off = |p: &DVec2| match long {
-        Some(way) => way.perp_dot(*p - *first).abs(),
-        None => (*p - *first).length(),
-    };
-    let most = (path.iter().enumerate())
-        .map(|(k, p)| (k, off(p)))
-        .fold((0, STRAIGHT), |m, o| if o.1 > m.1 { o } else { m });
-    if most.0 > 0 {
-        between(&path[..=most.0], out);
-        out.push(path[most.0]);
-        between(&path[most.0..], out);
-    }
-}
-
 impl Across {
     /// The edge itself, as it is felt while it is moved about: next to nothing.
     pub fn edge(at: DVec2) -> Self {
@@ -329,3 +366,7 @@ impl Across {
 #[cfg(test)]
 #[path = "glide_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "glide_gap_tests.rs"]
+mod gap_tests;

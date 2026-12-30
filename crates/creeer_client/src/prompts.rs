@@ -69,6 +69,8 @@ pub struct Seen {
     pub placing: Option<bool>,
     /// And at a vice that has something in its way there.
     pub vice_taken: bool,
+    /// Or at an empty one.
+    pub vice: bool,
     /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
     /// is on is wood to lay it on.
     pub blade: bool,
@@ -139,6 +141,9 @@ pub fn prompts(seen: &Seen) -> Prompts {
         } else if aiming {
             out.hands.push(prompt(Action::Take, "Let go: put it down"));
             out.hands.push(prompt(Action::Slide, "Turn it round"));
+            if seen.vice {
+                out.hands.push(prompt(Action::StandOrLay, "Flip it over"));
+            }
         }
         return out;
     }

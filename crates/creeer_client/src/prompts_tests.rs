@@ -314,4 +314,12 @@ fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
     });
     assert_eq!(p.state, ["something else is in the vice or lies on it"]);
     assert_eq!(p.hands[0].verb, "Let go: keep it in hand");
+    // At an empty one: that it can be flipped.
+    let p = prompts(&Seen {
+        vice: true,
+        placing: Some(true),
+        ..walking()
+    });
+    let flips = [Action::Take, Action::Slide, Action::StandOrLay];
+    assert_eq!(actions(&p.hands), flips);
 }

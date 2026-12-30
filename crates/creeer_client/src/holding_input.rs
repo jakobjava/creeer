@@ -12,7 +12,8 @@ impl Holding {
         let braced = self.manual_brace || self.nailed.is_some();
         match action {
             Action::StandOrLay if pressed && self.holding() && !braced => {
-                self.pending_stand_or_lay = true;
+                // (Going in a vice it stands on its edge anyway: there it is turned over.)
+                self.pending_stand_or_lay = !self.turns_over();
             }
             Action::StandOrLay => return self.holding(),
             Action::Roll if pressed && self.holding() && !braced => {

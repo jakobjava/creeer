@@ -355,6 +355,8 @@ mod knock_tests;
 mod line_tests;
 #[path = "work_vice_out_tests.rs"]
 mod out_tests;
+#[path = "work_slip_tests.rs"]
+mod slip_tests;
 #[path = "work_vice_small_tests.rs"]
 mod small_tests;
 #[path = "work_take_tests.rs"]

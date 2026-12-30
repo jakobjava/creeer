@@ -7,16 +7,16 @@ use creeer_sim::solid::bar::{Across, Seen};
 use creeer_sim::solid::{FaceSurface, PlaneExtent, SolidCut};
 
 /// A frame (s), and how far the mouse moves a tool (m a count).
-const FRAME: f64 = 0.012;
+pub(super) const FRAME: f64 = 0.012;
 const COUNT: f64 = 0.22e-3;
-const KNIFE: [f64; 3] = [-0.02, 0.912, -0.10];
+pub(super) const KNIFE: [f64; 3] = [-0.02, 0.912, -0.10];
 
 /// Always the same throws, from -1 to 1.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
     #[allow(clippy::cast_precision_loss)] // 31 bits
-    fn throw(&mut self) -> f64 {
+    pub(super) fn throw(&mut self) -> f64 {
         self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005))
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) as f64 / f64::from(1_u32 << 30) - 1.0
