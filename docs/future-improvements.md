@@ -315,6 +315,8 @@ in staging runs, so formation under player hands only is unproven in the test.
 
 ## Solvers and performance
 
+- **Rooting trees near the player is close to the tick's budget (measured 2026-12-21).** `materialisation_tick_budget_200_tree_stand`: worst tick 4.6-5.0 ms of 5 on a quiet machine (four runs), 5.2-5.6 ms with other work running. It needs a real saving, not a wider bound.
+
 | What | Why deferred | Improves | Size | Recorded in |
 |---|---|---|---|---|
 | ***log_bridge* after its break** (G2.11): with energy from nothing gone, the fallen man, the crate and the plank's pieces stay in the gap and each next crate lands on them. The scene's p99 97 ms → 4.9 s, worst 9.9 s, the most work in a tick 467,868. Three causes measured: a pile of about 22 bodies whose Newton steps end at the 500-iteration safety net nearly at rest (10,005–22,004 iterations a tick); every point impact on a structure putting the whole group in 34 impact substeps (judged as faces are: −23 % on whole runs, set aside); fragments spinning at 15–100 rad/s putting groups in turn substeps | P1's pile work (ADR-0024) meets it first; to be taken apart on the scene's saved states, not whole runs | S | Large | `docs/milestones/done/g2p-plan.md`; ADR-0005 (G2.11) |
