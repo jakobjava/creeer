@@ -362,7 +362,7 @@ fn a_miss_spills_onto_the_floor_as_solid_metal() {
     let mould = spawn_hollow(
         &mut w,
         "fired_clay",
-        DVec3::new(0.5, 0.05, 0.5),
+        DVec3::new(0.1, 0.05, 0.1),
         0.008,
         feet + east * 0.65 + up * 0.03,
         None,
@@ -373,7 +373,7 @@ fn a_miss_spills_onto_the_floor_as_solid_metal() {
         "fired_clay",
         DVec3::splat(0.09),
         0.008,
-        mouldpos + up * 0.4,
+        mouldpos + east * 0.005 + up * 0.4,
         Some(charge.clone()),
     );
     hold(&mut w, ada, crucible);

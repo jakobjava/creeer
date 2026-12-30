@@ -196,7 +196,7 @@ pub fn pour_stream(
     } else {
         outward.normalize()
     };
-    let exit_dir = (outward * 0.02 - up).normalize();
+    let exit_dir = (outward * 0.1 - up).normalize();
     Some(PourStream {
         lip,
         outward,
