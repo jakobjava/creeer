@@ -55,8 +55,68 @@ impl Voice {
                     self.ease_level * (if self.stopping { 0.0 } else { level } - self.level);
                 (self.slip(rate), 0.0)
             }
+            Excite::Teeth { rate, jitter, .. } => {
+                self.level +=
+                    self.ease_level * (if self.stopping { 0.0 } else { self.tooth_asked() } - self.level);
+                let share = self.tooth(rate, jitter);
+                (share, share * self.spec.click.contact / self.dt)
+            }
+            Excite::Sever {
+                force,
+                corner: _corner,
+                tear_rate,
+                tear_level,
+                exponent,
+            } => {
+                self.level +=
+                    self.ease_level * (if self.stopping { 0.0 } else { force } - self.level);
+                let noise = self.noise.run(self.rng.signed()) * self.noisy;
+                let share = if force > 0.0 { (self.level / force).clamp(0.0, 1.0) } else { 0.0 };
+                let tear = if self.rng.unit() < tear_rate * self.dt {
+                    let a = self.rng.power_law(exponent, 1000.0).sqrt() * tear_level * share;
+                    if self.rng.unit() < 0.5 { -a } else { a }
+                } else {
+                    0.0
+                };
+                (noise * self.level * self.dt + tear, noise * self.level)
+            }
+            Excite::Fire { .. } => (0.0, 0.0),
             Excite::Wind { .. } => (0.0, 0.0),
         }
+    }
+
+    /// The drive a [`Teeth`](Excite::Teeth) eases to: its per-tooth impulse (N·s).
+    fn tooth_asked(&self) -> f32 {
+        match self.spec.excite {
+            Excite::Teeth { tooth, .. } => tooth,
+            _ => 0.0,
+        }
+    }
+
+    /// A tooth's impulse this sample, if one comes: `rate` teeth a second pass, each carrying the
+    /// eased impulse (N·s), their spacing uneven by `jitter` (a share of the period).
+    pub(super) fn tooth(&mut self, rate: f32, jitter: f32) -> f32 {
+        if !(rate.is_finite() && rate > 0.0) {
+            self.teeth = 1e6;
+            return 0.0;
+        }
+        self.teeth -= self.dt;
+        if self.teeth > 0.0 {
+            return 0.0;
+        }
+        let asked = self.tooth_asked();
+        let share = if asked > 0.0 {
+            (self.level / asked).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let period = 1.0 / rate;
+        let uneven = period * (1.0 + jitter * (2.0 * self.rng.unit() - 1.0));
+        self.teeth = uneven.clamp(0.2 * period, 3.0 * period).max(self.dt);
+        if self.stopping && self.level <= 0.0 {
+            self.teeth = 1e6;
+        }
+        share
     }
 
     /// A creak's slip this sample, if one comes.

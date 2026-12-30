@@ -40,6 +40,8 @@ pub mod scenes;
 pub mod settings;
 pub mod space;
 pub mod spec;
+pub mod teeth;
+pub mod fire;
 pub mod voice;
 pub mod wav;
 

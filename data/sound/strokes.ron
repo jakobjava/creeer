@@ -1,0 +1,31 @@
+// How a toothed or edged thing working a solid sounds (ADR-0037 addendum): the constants the
+// synthesis needs that the physics does not already say. Every stroke's sound is worked out from
+// the stroke's speed, the teeth's spacing, the force or energy it spends, the cut's width and the
+// solid's own ringing; these are the estimates between them.
+//
+// - `jitter`: how uneven the teeth's spacing is (a share of the period): real teeth never pass
+//   exactly in time, but the rasp keeps the teeth's pitch.
+// - `contact`: how long one tooth meets the solid (s): its click's length (Hertz; an edge's tip
+//   is small, so short).
+// - `wref`: the cut width the levels are calibrated at (m): a wider cut sounds louder by its
+//   square root (more fibres severed per tooth), never by more.
+// - `rough`: the roughness the edge reads at speed (m): the severance hiss's corner is the speed
+//   over it (FoleyAutomatic), clamped to the ear's band.
+// - `tear_per`: shavings tearing away per second per metre of speed and width of cut
+//   (1/(m2/s)); each tear a burst of micro-fractures of power-law energies (the material's crack).
+// - `tool_share`: the share of a tooth's impulse that rings the tool's own body (a file rings
+//   with its own body; the solid takes the rest).
+// - `len`: the stroke's length the energy is spread over (m), the reference a stroke spends its
+//   energy over.
+// - `click_share`: a tooth's click, as a share of the stopped body's (its edge meets the solid
+//   locally, not as the whole body).
+(
+    jitter: 0.05,
+    contact: 1e-4,
+    wref: 0.003,
+    rough: 5e-4,
+    tear_per: 40.0,
+    tool_share: 0.3,
+    len: 0.3,
+    click_share: 0.02,
+)
