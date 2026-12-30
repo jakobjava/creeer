@@ -84,6 +84,8 @@ pub(super) struct Held {
     /// It is a saw: only its teeth cut, and a kerf holds it. How far it has yet to rise out of one (m).
     saws: bool,
     rises: f64,
+    /// What it has sawn off lately.
+    off: [Option<EntityId>; 4],
     /// How long the hand is still coming to rest (s).
     rests: f64,
     /// It is a knife, and how that is held.
@@ -134,6 +136,7 @@ impl Held {
             left: 0.0,
             saws,
             rises: 0.0,
+            off: [None; 4],
             rests: 0.0,
             knife: None,
         };
@@ -327,7 +330,7 @@ impl Held {
         self.pushed *= (1.0 - FORGETS * dt).max(0.0);
         self.slides(&mut bar, &round.of, step);
         if self.saws && step.dot(self.way_of(0)) > 0.0 {
-            self.finds_kerf(&mut bar, &round.of);
+            self.finds_kerf(&mut bar, &round.of, sawing::FINDS);
         }
         self.takes_side();
         self.at += self.world(bar.at);
@@ -337,7 +340,7 @@ impl Held {
     fn presses(&mut self, dt: f64, round: &Round) {
         let (mut bar, way) = (self.across(), self.way_of(self.side));
         if self.saws && self.on.is_none() {
-            self.finds_kerf(&mut bar, &round.of);
+            self.finds_kerf(&mut bar, &round.of, sawing::PLAYS);
             self.at += self.world(bar.at);
             bar.at = DVec2::ZERO;
         }

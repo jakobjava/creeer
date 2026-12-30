@@ -18,10 +18,15 @@ use std::collections::BTreeMap;
 /// The least a cut goes deeper at once (m): the work of shorter strokes is kept until it pays
 /// for this much, and what is left thinner than this breaks away with the last of it.
 const BITE: f64 = 0.4e-3;
-/// How near its line and how nearly along it a blade laid down again falls into its kerf (m;
-/// the sine of the angle between them).
-const FALLS_IN: f64 = 3e-3;
-const TURNED: f64 = 0.06;
+/// How near its line and how nearly the same way a blade is in its kerf still (m; the sine of the
+/// angle between them): drawn on, its walls guide a hand that shakes; set down again, it has only the
+/// play a blade has there. (Set down up to 3 mm beside it and 20 degrees leant from it the old cut
+/// went on, the blade in full view on the wood beside it: 49 mm deeper in eight strokes; the user,
+/// 2026-12-30.)
+const GUIDED: (f64, f64) = (3e-3, 0.06);
+const SET_DOWN: (f64, f64) = (0.5e-3, 0.009);
+/// Drawn again within this many ticks it was not lifted out in between (a fifth of a second).
+const DRAWN_ON: u64 = 12;
 /// Places along the blade the wood under it is felt at.
 const FELT: u32 = 24;
 /// How far before and behind the blade it is looked for (m).
@@ -47,14 +52,20 @@ pub(super) struct Seat {
 }
 
 impl Seat {
-    /// Whether this is where the blade was, or so nearly that it falls into its kerf again.
+    /// Whether this is where the blade was, or so nearly that it is in its kerf still.
     fn goes_on(&self, was: &Self) -> bool {
         let across = was.along.cross(was.into);
+        let (aside, turned) = if self.tick.saturating_sub(was.tick) <= DRAWN_ON {
+            GUIDED
+        } else {
+            SET_DOWN
+        };
         was.tool == self.tool
             && was.piece == self.piece
-            && (self.on - was.on).dot(across).abs() < FALLS_IN
-            && self.along.dot(across).abs() < TURNED
-            && self.into.dot(was.into) > 1.0 - TURNED
+            && (self.on - was.on).dot(across).abs() < aside
+            && self.along.dot(across).abs() < turned
+            && self.into.dot(was.into) > 0.0
+            && self.into.dot(across).abs() < turned
     }
 
     /// The work done since `was`, the blade drawn `travel`. (No faster than a hand goes, however much

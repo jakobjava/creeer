@@ -14,7 +14,9 @@ const LEAVES: f64 = 4.0e-3;
 const LIFTS: f64 = 0.015;
 const LETS_BE: f64 = 2.0;
 /// Set down so near a kerf the teeth find it, which is at least so deep (m).
-const FINDS: f64 = 1.5e-3;
+pub(super) const FINDS: f64 = 1.5e-3;
+/// Pressed on it cuts where it is seen to be, and has no more play than this (m).
+pub(super) const PLAYS: f64 = 0.4e-3;
 const DEEP: f64 = 1.5e-3;
 /// How finely the way out of a kerf is felt for, and how much of it at most (m).
 const STEP: f64 = 2.0e-3;
@@ -27,6 +29,35 @@ impl Held {
     pub(super) fn sawn_with(mut blade: Blade) -> Blade {
         (blade.edge.wide, blade.edge.thick) = (BLADE.x, BLADE.y);
         blade
+    }
+
+    /// `piece` has come off by it.
+    pub(in crate::work_view) fn saws_off(&mut self, piece: EntityId) {
+        if !self.off.contains(&Some(piece)) {
+            self.off.rotate_right(1);
+            self.off[0] = Some(piece);
+        }
+    }
+
+    /// What has come off is loose: settled on the blade it does not hold it, nor lying over it as it
+    /// is lifted out. `round` without that. (No stroke was drawn any more, till the saw was set down
+    /// anew; the user, 2026-12-30.)
+    pub(super) fn without_loose(&self, mut round: Round) -> Round {
+        let bar = self.across();
+        let lifted = self.rises > 0.0 || self.goes.dot(-self.way_of(0)) > SKIN;
+        for piece in self.off.into_iter().flatten().filter(|_| self.saws) {
+            let its = |k: usize| round.whose[k] == piece;
+            let of: Vec<Outline> = (0..round.of.len())
+                .filter(|k| its(*k))
+                .map(|k| round.of[k].clone())
+                .collect();
+            if lifted || bar.clears(&of, DVec2::Y, 0.0).is_none() {
+                let mut keep = round.whose.iter().map(|w| *w != piece);
+                round.of.retain(|_| keep.next().unwrap_or(true));
+                round.whose.retain(|w| *w != piece);
+            }
+        }
+        round
     }
 
     /// Whether both its sides are at a kerf's walls.
@@ -94,14 +125,14 @@ impl Held {
         high
     }
 
-    /// Set down beside a kerf, its teeth find it.
-    pub(super) fn finds_kerf(&self, bar: &mut Across, round: &[Outline]) {
+    /// Set down beside a kerf that goes its way, its teeth find it, no farther off than `most` (m).
+    pub(super) fn finds_kerf(&self, bar: &mut Across, round: &[Outline], most: f64) {
         let (into, side) = (self.way_of(0), self.way_of(1));
         if bar.meets(round, into * DEEP).is_none() {
             return;
         }
         for k in 1..=12 {
-            let off = FINDS * f64::from(k) / 12.0;
+            let off = most * f64::from(k) / 12.0;
             for way in [side * off, side * -off] {
                 let mut there = Across {
                     at: bar.at + way,

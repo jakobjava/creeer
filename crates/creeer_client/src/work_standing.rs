@@ -133,8 +133,14 @@ impl At {
             let (id, ..) = self.lie.meets(c, self.lie.on + across * a)?;
             Some((id, c.solids.get(&id)?.mass()))
         });
-        if let Some((body, _)) = beside.max_by(|a, b| a.1.total_cmp(&b.1)) {
-            self.lie.rests_on(body);
+        let beside: Vec<_> = beside.collect();
+        if let Some((body, _)) = (beside.iter()).max_by(|a, b| a.1.total_cmp(&b.1)) {
+            self.lie.rests_on(*body);
+            for (off, _) in beside.iter().filter(|b| b.0 != *body) {
+                if let Some(f) = &mut self.file {
+                    f.saws_off(*off);
+                }
+            }
         }
     }
 

@@ -142,10 +142,16 @@ impl At {
         }
         let step = self.draws_by(dt);
         // (Its end stops at what stands there; what it only sank beside, it is lifted onto.)
-        let mut round = f.feels(c, self.place + step, f.felt());
+        let mut round = f.without_loose(f.feels(c, self.place + step, f.felt()));
         let step = if step != 0.0 && !f.is_free(&round, self.held) {
-            round = f.feels(c, self.place, f.felt());
-            0.0
+            let now = f.without_loose(f.feels(c, self.place, f.felt()));
+            // (What it is in as it is does not stop it.)
+            if f.saws && !f.is_free(&now, self.held) {
+                step
+            } else {
+                round = now;
+                0.0
+            }
         } else {
             step
         };
