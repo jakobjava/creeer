@@ -27,9 +27,14 @@ const CURVED: f64 = 1.35;
 /// The most a least-jerk movement's speed is, of its mean.
 const PEAK: f64 = 1.875;
 /// Lifted, it goes so much faster than it is laid down: nothing has to be met.
-const QUICKER: f64 = 1.5;
+const QUICKER: f64 = 1.65;
 /// It is steered on so much longer (s) once it was to be at the side, for the hands to have it there.
-const RESTS: f64 = 0.15;
+const RESTS: f64 = 0.05;
+/// What is lifted goes to the side at so much (m/s) at best, and is there when so near (m); its way
+/// is told no sooner than it can follow, but at so much of its time at least.
+const FOLLOWS: f64 = 1.6;
+const THERE: f64 = 0.1;
+const WAITS: f64 = 0.2;
 /// So near the end of its way (`Laying::over`) the arm just hangs again, the tool in its fist.
 const HANGS: f64 = 0.6;
 /// The player stepping up to it, the hand is held out so far on its way (of its time).
@@ -209,6 +214,7 @@ impl Holding {
         let (at, turn) = t.pose;
         let handle = at + turn * t.grip;
         let mut hold = None;
+        let follows = t.follows(c);
         match &mut t.stage {
             Stage::Reaches => {
                 if (handle - reach::eye(me, up)).length() > reach::PLACING + GONE {
@@ -263,7 +269,7 @@ impl Holding {
                     return None;
                 }
                 if c.steers() {
-                    *time += QUICKER * dt;
+                    *time += QUICKER * follows * dt;
                 }
                 let (spot, flat) = *lay;
                 let (left, laying) = t.laying(c)?;
@@ -359,6 +365,20 @@ impl Taking {
         let left = laying.lasts(lay.0 - me, lay.1, me.normalize()) - time;
         laying.time = left.max(0.0);
         Some((left, laying))
+    }
+
+    /// How fast its way to the side is told on, of its time, for what is lifted to be there with it.
+    /// (Told by the clock alone the arm hung at the side while a saw was 30 cm from there yet;
+    /// measured 2026-12-30.)
+    fn follows(&self, c: &Connection) -> f64 {
+        let (Some((left, laying)), Some(me)) = (self.laying(c), c.avatar()) else {
+            return 1.0;
+        };
+        let far = (self.pose.0 - me.position - laying.from).length();
+        if far < THERE {
+            return 1.0;
+        }
+        (left / QUICKER * FOLLOWS / far).clamp(WAITS, 1.0)
     }
 }
 

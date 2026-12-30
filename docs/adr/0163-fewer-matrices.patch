@@ -1,0 +1,449 @@
+diff --git a/crates/creeer_physics/src/structure/blocks.rs b/crates/creeer_physics/src/structure/blocks.rs
+index 2ee61715..939a104e 100644
+--- a/crates/creeer_physics/src/structure/blocks.rs
++++ b/crates/creeer_physics/src/structure/blocks.rs
+@@ -17,19 +17,6 @@ pub(super) struct Blocks {
+     held: Vec<Block>,
+ }
+ 
+-/// (With room for all its blocks, as [`Blocks::new`] makes it.)
+-impl Clone for Blocks {
+-    fn clone(&self) -> Self {
+-        let mut held = Vec::with_capacity(self.at.len());
+-        held.extend_from_slice(&self.held);
+-        Self {
+-            n: self.n,
+-            at: self.at.clone(),
+-            held,
+-        }
+-    }
+-}
+-
+ const EMPTY: usize = usize::MAX;
+ 
+ fn place(row: usize, column: usize) -> usize {
+@@ -50,6 +37,16 @@ impl Blocks {
+         }
+     }
+ 
++    /// Becomes `from`, in the memory it has: made anew every round, a system took as long to find its
++    /// memory as to be put together (ADR-0163).
++    pub(super) fn become_like(&mut self, from: &Self) {
++        self.n = from.n;
++        self.at.clone_from(&from.at);
++        self.held.clear();
++        self.held.reserve(from.at.len());
++        self.held.extend_from_slice(&from.held);
++    }
++
+     /// Adds `b` at (`row`, `column`), and turned at (`column`, `row`).
+     pub(super) fn add(&mut self, row: usize, column: usize, b: &Block) {
+         if row < column {
+diff --git a/crates/creeer_physics/src/structure/coupled.rs b/crates/creeer_physics/src/structure/coupled.rs
+index 2100eaaa..6a858ab4 100644
+--- a/crates/creeer_physics/src/structure/coupled.rs
++++ b/crates/creeer_physics/src/structure/coupled.rs
+@@ -17,7 +17,7 @@ use super::rigid_system::RigidSystem;
+ use creeer_math::glam::{DMat3, DVec3};
+ 
+ /// Most structure joints in contact with rigid bodies solved this way.
+-const MOST: usize = 48;
++pub(super) const MOST: usize = 48;
+ /// Most rigid bodies included jointly with structures (with rigid-to-rigid couplings in `A_r`).
+ const MOST_RIGID: usize = 32;
+ 
+@@ -34,6 +34,8 @@ pub(super) struct Coupled {
+     base: Blocks,
+     /// The whole matrix, factored: what changes with the contacts' stiffness.
+     now: Blocks,
++    /// The memory the next one is made in.
++    next: Blocks,
+ }
+ 
+ /// Whether all rigid bodies are taken, and the structures' joints and the bodies pressed together
+@@ -124,15 +126,21 @@ impl Coupled {
+         joints
+     }
+ 
+-    /// Joint Schur solve of the group's rigid bodies and structures, or `None` if ineligible.
++    /// Joint Schur solve of the group's rigid bodies and structures, or `None` if ineligible. `apart`:
++    /// joints that touch nothing by now (`ImplicitSolver::let_go`).
+     pub(super) fn new(
+         members: &mut [Member<'_>],
+         coupling: &dyn Coupling,
+         rigid: &[Option<Block>],
+-        system: Option<&RigidSystem>,
++        (system, apart): (Option<&RigidSystem>, &[(usize, usize)]),
+     ) -> Option<Self> {
+         let cross = coupling.rigid_coupling();
+-        let (all_rigid, joints, bodies) = touching(members, &cross, rigid, system);
++        let (all_rigid, mut joints, bodies) = touching(members, &cross, rigid, system);
++        if !joints.is_empty() {
++            joints.extend(apart);
++            joints.sort_unstable();
++            joints.dedup();
++        }
+         Self::of(
+             members,
+             (coupling, &cross),
+@@ -169,10 +177,10 @@ impl Coupled {
+             all_rigid,
+             base: Blocks::default(),
+             now: Blocks::default(),
++            next: Blocks::default(),
+         };
+         new.base = new.lasting(members);
+-        new.now = new.assemble(members, (coupling, cross), rigid, true)?;
+-        Some(new)
++        (new.assemble(members, (coupling, cross), rigid, true)).then_some(new)
+     }
+ 
+     /// Re-assembles and factors the dense Schur system using updated contact stiffnesses while
+@@ -196,7 +204,7 @@ impl Coupled {
+                 return new.map(|new| *self = new).is_some();
+             }
+         }
+-        self.made(self.assemble(members, (coupling, &cross), rigid, true))
++        self.assemble(members, (coupling, &cross), rigid, true)
+     }
+ 
+     /// The same without what the pushes add as the bodies turn (`Coupling::bending`), the one part
+@@ -208,11 +216,7 @@ impl Coupled {
+         rigid: &[Option<Block>],
+     ) -> bool {
+         let cross = coupling.rigid_coupling();
+-        self.made(self.assemble(members, (coupling, &cross), rigid, false))
+-    }
+-
+-    fn made(&mut self, now: Option<Blocks>) -> bool {
+-        now.map(|now| self.now = now).is_some()
++        self.assemble(members, (coupling, &cross), rigid, false)
+     }
+ 
+     /// Whether group member `m` is solved here.
+@@ -304,14 +308,15 @@ impl Coupled {
+         all
+     }
+ 
+-    /// The blocks D and C and the bodies' own, put together and factored.
++    /// The blocks D and C and the bodies' own, put together and factored ([`Self::now`], which stays as
++    /// it was if they cannot be: false).
+     fn assemble(
+-        &self,
++        &mut self,
+         members: &[Member<'_>],
+         (coupling, cross): (&dyn Coupling, &[NodeCoupling]),
+         rigid: &[Option<Block>],
+         bent: bool,
+-    ) -> Option<Blocks> {
++    ) -> bool {
+         let b2 = members[0].1.work.beta * members[0].1.work.beta;
+         let bodies = self.rigid.len();
+         // The bodies first, then the joints.
+@@ -327,7 +332,8 @@ impl Coupled {
+                 std::array::from_fn(|k| b[i][k] * row * free(members, mb, nb, k))
+             })
+         };
+-        let mut all = self.base.clone();
++        let mut all = std::mem::take(&mut self.next);
++        all.become_like(&self.base);
+         for (r, &m) in self.rigid.iter().enumerate() {
+             all.add(r, r, &rigid[m].expect("rigid"));
+         }
+@@ -353,7 +359,13 @@ impl Coupled {
+                 all.add(i, j, &scaled(*a, *b, m6));
+             }
+         }
+-        all.factor().then_some(all)
++        let done = all.factor();
++        self.next = if done {
++            std::mem::replace(&mut self.now, all)
++        } else {
++            all
++        };
++        done
+     }
+ 
+     /// Less what each joint's node holds of contacts in its structure's own factor already, as
+diff --git a/crates/creeer_physics/src/structure/direction.rs b/crates/creeer_physics/src/structure/direction.rs
+index 104bfe87..bc16aa4e 100644
+--- a/crates/creeer_physics/src/structure/direction.rs
++++ b/crates/creeer_physics/src/structure/direction.rs
+@@ -2,11 +2,12 @@
+ //! rigid bodies' matrices, and the direction.
+ 
+ use super::blocks::Block;
+-use super::coupled::Coupled;
++use super::coupled::{Coupled, MOST};
+ use super::group::{Coupling, Member, states};
+ use super::lbfgs::Lbfgs;
+ use super::line_search::downhill;
+ use super::rigid_system::RigidSystem;
++use super::solver::Scheme;
+ use creeer_math::glam::DVec3;
+ 
+ /// Whether the joint solve has every loose body.
+@@ -15,6 +16,41 @@ pub(super) fn takes_all(coupled: &Option<Coupled>, rigid: &[Option<Block>]) -> b
+         .is_some_and(|c| (rigid.iter().enumerate()).all(|(m, r)| r.is_none() || c.contains(m)))
+ }
+ 
++/// Joints come apart that a joint solve takes with it rather than have a structure's matrix made anew.
++const FEW: usize = 4;
++
++/// The structures take the contacts' stiffness into their matrices, judged without the `joints` a
++/// joint solve takes exactly. Returns the joints come apart that the matrices hold and it is to take
++/// with them (`ImplicitSolver::let_go`).
++pub(super) fn own_matrices(
++    members: &mut [Member<'_>],
++    coupling: &dyn Coupling,
++    joints: &[(usize, usize)],
++    scheme: Scheme,
++) -> Vec<(usize, usize)> {
++    let mut apart = Vec::new();
++    for (m, (s, v)) in members.iter_mut().enumerate() {
++        let blocks = coupling.node_stiffness(m);
++        let mut air = s.dashpot_blocks(v.work.beta, v.work.dashpot_scale);
++        air.extend(s.added_blocks(v.work.beta));
++        let mut exempt: Vec<usize> = joints.iter().filter(|j| j.0 == m).map(|j| j.1).collect();
++        // A joint solve is Newton's method proper only with the step's own matrix.
++        let own = if joints.is_empty() { v.scheme } else { scheme };
++        if !exempt.is_empty() {
++            let loose = v.let_go(&blocks, own);
++            if loose.len() <= FEW && joints.len() + apart.len() + loose.len() <= MOST {
++                apart.extend(loose.iter().map(|&node| (m, node)));
++                exempt.extend(loose);
++            }
++        }
++        if !s.elements.is_empty() && v.use_contact_stiffness(s, (blocks, air), &exempt, own) {
++            v.update_turns(s);
++            apart.retain(|j| j.0 != m);
++        }
++    }
++    apart
++}
++
+ /// The objective where the members are, each one's part of it kept and its forces gathered.
+ pub(super) fn evaluated(members: &mut [Member<'_>], coupling: &dyn Coupling) -> f64 {
+     let mut objective = coupling.energy(&states(members));
+diff --git a/crates/creeer_physics/src/structure/factor.rs b/crates/creeer_physics/src/structure/factor.rs
+index c24b5bc1..58f412bf 100644
+--- a/crates/creeer_physics/src/structure/factor.rs
++++ b/crates/creeer_physics/src/structure/factor.rs
+@@ -114,6 +114,26 @@ impl ImplicitSolver {
+         true
+     }
+ 
++    /// The nodes whose contacts this matrix holds though they carry nothing by now (`contacts`), if it
++    /// is otherwise the one `scheme` asks for: a joint solve takes them off again exactly
++    /// (`Coupled::held`), for one joint more. (A bench's matrix was made anew, a sixteenth of its worst
++    /// tick, for a push of 1.5 N/mm come off one leg, ADR-0163.)
++    pub(super) fn let_go(&self, contacts: &[(usize, DMat3)], scheme: Scheme) -> Vec<usize> {
++        if self.factor_due || self.factor_scheme != scheme {
++            return Vec::new();
++        }
++        let at = |list: &[(usize, DMat3)], node: usize| -> DMat3 {
++            list.iter().filter(|b| b.0 == node).map(|b| b.1).sum()
++        };
++        let solved = |node: usize| self.unit_columns.iter().any(|c| c.0 == node);
++        let mut nodes: Vec<usize> = (self.contact_blocks.iter().map(|b| b.0))
++            .filter(|&k| k < self.turns.len() && solved(k) && at(contacts, k) == DMat3::ZERO)
++            .filter(|&k| at(&self.contact_blocks, k) != at(&self.air_blocks, k))
++            .collect();
++        nodes.dedup();
++        nodes
++    }
++
+     /// Takes over the matrix `from` made for the same structure, with all it was made from.
+     pub(super) fn take_matrix(&mut self, from: Self) {
+         self.factor_scheme = from.factor_scheme;
+diff --git a/crates/creeer_physics/src/structure/minimise.rs b/crates/creeer_physics/src/structure/minimise.rs
+index a9190f6b..c41132eb 100644
+--- a/crates/creeer_physics/src/structure/minimise.rs
++++ b/crates/creeer_physics/src/structure/minimise.rs
+@@ -2,7 +2,9 @@
+ 
+ use super::alone::Alone;
+ use super::coupled::Coupled;
+-use super::direction::{descend, evaluated, remake, residuals, spd_direction, takes_all};
++use super::direction::{
++    descend, evaluated, own_matrices, remake, residuals, spd_direction, takes_all,
++};
+ use super::group::{Coupling, Member, states};
+ use super::lbfgs::Lbfgs;
+ use super::line_search::{Found, Searched, search};
+@@ -75,20 +77,9 @@ pub(super) fn minimise(
+     // Structures take the contacts' stiffness into their matrix (refactorising only when
+     // it changed materially, judged without the joints a joint solve takes exactly).
+     let joints = Coupled::joints(members, coupling, &rigid, system.as_ref());
+-    for (m, (s, v)) in members.iter_mut().enumerate() {
+-        let blocks = coupling.node_stiffness(m);
+-        let mut air = s.dashpot_blocks(v.work.beta, v.work.dashpot_scale);
+-
+-        air.extend(s.added_blocks(v.work.beta));
+-        let exempt: Vec<usize> = joints.iter().filter(|j| j.0 == m).map(|j| j.1).collect();
+-        // A joint solve is Newton's method proper only with the step's own matrix.
+-        let own = if joints.is_empty() { v.scheme } else { scheme };
+-        if !s.elements.is_empty() && v.use_contact_stiffness(s, (blocks, air), &exempt, own) {
+-            v.update_turns(s);
+-        }
+-    }
++    let apart = own_matrices(members, coupling, &joints, scheme);
+     // Rigid bodies resting on structures (including rigid piles): solved jointly with them.
+-    let mut coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
++    let mut coupled = Coupled::new(members, coupling, &rigid, (system.as_ref(), &apart));
+     if takes_all(&coupled, &rigid) {
+         system = None;
+     }
+@@ -172,7 +163,7 @@ pub(super) fn minimise(
+                 // Nothing lay on the structures when the search began (a block just lifted off a
+                 // deck: solved apart, one step took 233 rounds, ADR-0135), and now it does.
+                 if on_structures && !given_up {
+-                    coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
++                    coupled = Coupled::new(members, coupling, &rigid, (system.as_ref(), &apart));
+                     if takes_all(&coupled, &rigid) {
+                         system = None;
+                     }
+@@ -357,7 +348,7 @@ pub(super) fn minimise(
+                 }
+             }
+             if any_refactored && coupled.is_some() {
+-                coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
++                coupled = Coupled::new(members, coupling, &rigid, (system.as_ref(), &apart));
+             }
+             lbfgs.clear();
+         }
+diff --git a/crates/creeer_physics/src/world/contact/normal.rs b/crates/creeer_physics/src/world/contact/normal.rs
+index a9fcfab5..1623f8fc 100644
+--- a/crates/creeer_physics/src/world/contact/normal.rs
++++ b/crates/creeer_physics/src/world/contact/normal.rs
+@@ -34,22 +34,18 @@ impl Contacts {
+         // A patch's law minimises over the face's motion (`patch.rs`): the line search's
+         // energy at a state and the gradient there after ask for the same depths twice.
+         let mut memo = self.memo.lock();
+-        memo.resize_with(self.patches.len(), || None);
++        memo.resize_with(self.patches.len(), Last::default);
+         let mut at_points = Vec::with_capacity(self.patches.len());
+         for ((p, last), measured) in self.patches.iter().zip(memo.iter_mut()).zip(measured) {
+             let depths: [f64; 4] = std::array::from_fn(|k| -gaps[p.first + k]);
+-            #[allow(clippy::float_cmp)] // the very same depths
+-            let same = last
+-                .as_ref()
+-                .is_some_and(|r| r.depths == depths && r.measured == *measured);
+-            if !same {
+-                let (energy, forces, sigma) = match last {
++            if !last.recall(depths, measured) {
++                let (energy, forces, sigma) = match last.nearest(depths) {
+                     Some(r) => {
+                         p.evaluate_from(depths, measured, p.predict((r.sigma, r.depths), depths))
+                     }
+                     None => p.evaluate_on(depths, measured),
+                 };
+-                *last = Some(Remembered {
++                last.keep(Remembered {
+                     depths,
+                     measured: measured.clone(),
+                     energy,
+@@ -58,7 +54,7 @@ impl Contacts {
+                     points: None,
+                 });
+             }
+-            let r = last.as_mut().expect("remembered");
++            let r = last.0[0].as_mut().expect("remembered");
+             energy += r.energy;
+             forces[p.first..p.first + 4].copy_from_slice(&r.forces);
+             if points {
+@@ -141,10 +137,50 @@ pub(super) struct Remembered {
+     points: Option<Vec<f64>>,
+ }
+ 
+-/// The last result of each patch's law. Valid for one step (a patch's search starts from
++/// A patch's last two results, the latest first. A search goes to and fro (a blow's between where the
++/// step began and where it is predicted to end), and from the far one a face's law took three times
++/// as long as from the near one (ADR-0163).
++#[derive(Debug, Default)]
++struct Last([Option<Remembered>; 2]);
++
++impl Last {
++    /// The result at these very depths, if it is one of them.
++    #[allow(clippy::float_cmp)] // the very same depths
++    fn at(&self, depths: [f64; 4], measured: &[f64]) -> Option<usize> {
++        (self.0.iter()).position(|r| {
++            (r.as_ref()).is_some_and(|r| r.depths == depths && r.measured == measured)
++        })
++    }
++
++    /// Whether it is one of them; it is the latest then.
++    fn recall(&mut self, depths: [f64; 4], measured: &[f64]) -> bool {
++        let at = self.at(depths, measured);
++        if at == Some(1) {
++            self.0.swap(0, 1);
++        }
++        at.is_some()
++    }
++
++    /// The one found nearest to `depths`.
++    fn nearest(&self, depths: [f64; 4]) -> Option<&Remembered> {
++        let off = |r: &Remembered| -> f64 {
++            (r.depths.iter().zip(depths))
++                .map(|(a, b)| (a - b) * (a - b))
++                .sum()
++        };
++        (self.0.iter().flatten()).min_by(|a, b| off(a).total_cmp(&off(b)))
++    }
++
++    fn keep(&mut self, new: Remembered) {
++        self.0.swap(0, 1);
++        self.0[0] = Some(new);
++    }
++}
++
++/// The last results of each patch's law. Valid for one step (a patch's search starts from
+ /// where the step began); a copy starts empty.
+ #[derive(Debug, Default)]
+-pub(super) struct Memo(Mutex<Vec<Option<Remembered>>>);
++pub(super) struct Memo(Mutex<Vec<Last>>);
+ 
+ impl Clone for Memo {
+     fn clone(&self) -> Self {
+@@ -153,7 +189,7 @@ impl Clone for Memo {
+ }
+ 
+ impl Memo {
+-    fn lock(&self) -> MutexGuard<'_, Vec<Option<Remembered>>> {
++    fn lock(&self) -> MutexGuard<'_, Vec<Last>> {
+         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+     }
+ }
+@@ -164,9 +200,13 @@ impl Contacts {
+     pub(super) fn sigma_at(&self, p: usize, depths: [f64; 4], measured: &[f64]) -> (DVec3, bool) {
+         let memo = self.memo.lock();
+         let patch = &self.patches[p];
+-        match memo.get(p).and_then(Option::as_ref) {
+-            #[allow(clippy::float_cmp)] // the very same depths
+-            Some(r) if r.depths == depths && r.measured == measured => (r.sigma, true),
++        let last = memo.get(p);
++        if let Some((last, k)) = last.and_then(|l| Some((l, l.at(depths, measured)?)))
++            && let Some(r) = &last.0[k]
++        {
++            return (r.sigma, true);
++        }
++        match last.and_then(|l| l.nearest(depths)) {
+             Some(r) => (patch.predict((r.sigma, r.depths), depths), false),
+             None => (patch.guess(depths), false),
+         }
+@@ -203,11 +243,10 @@ impl Contacts {
+         let memo = self.memo.lock();
+         for (k, (p, measured)) in self.patches.iter().zip(measured).enumerate() {
+             let depths: [f64; 4] = std::array::from_fn(|k| -gaps[p.first + k]);
+-            #[allow(clippy::float_cmp)] // the very same depths
+-            let energy = match memo.get(k).and_then(Option::as_ref) {
+-                Some(r) if r.depths == depths && r.measured == *measured => r.energy,
+-                _ => p.evaluate_on(depths, measured).0,
+-            };
++            let kept = memo
++                .get(k)
++                .and_then(|l| l.0[l.at(depths, measured)?].as_ref());
++            let energy = kept.map_or_else(|| p.evaluate_on(depths, measured).0, |r| r.energy);
+             let c = &self.list[p.first];
+             out.push(((node(c.a), node(c.b)), energy));
+         }

@@ -36,6 +36,16 @@
 | Sawing: elbow; wrist bent; wrist to its side | all but straight; at the end of its range | 54 to 117°; 20°; 14° |
 | Pieces of a sawn blank put in the vice anywhere, any way | refused or flipped now and then | the small one 28 of 28 and 13 of 13, the blank 14 of 14 |
 
+**In the hand at both ends of its way (2026-12-30).** Handled gently a thing is behind its plan, and the arm went by the plan's clock:
+
+| | before | now |
+|---|---|---|
+| A saw taken up from close by, how far out of the hand as it comes to the side | 5 to 8 cm, each time; the arm hung while the saw was 30 cm from there | at most 2.4 cm in 10 runs |
+| A scribe put down, how far behind the hand is as it rises from the side | up to 3.4 cm | at most 1.2 cm in 10 runs |
+| A knife from the bench to the side | 1.78 to 1.81 s | 1.64 to 1.76 s |
+
+The plan now goes on no sooner than the thing can follow (`Taking::follows`), and the hand goes no farther from the shoulder than it hangs. A test that failed now and then "under load" (`a_tool_is_taken_up_by_the_hand_that_has_gone_to_it`) showed it.
+
 Tests: `a_heavy_piece_is_handled_gently`, `a_tool_is_handled_gently`, `it_sets_off_and_stops_gently_and_slower_the_heavier_it_is`, `what_goes_on_steadily_is_followed_without_lag`, `a_piece_sawn_aslant_is_clamped_wherever_one_aims`, `a_drawing_comes_where_the_hands_are`, those of `rushing_tests.rs`; `swung_about_on_its_way_up_it_goes_no_higher_than_asked`, `what_is_picked_up_is_not_drawn_past_where_it_is_carried`, `g_puts_a_thing_down_where_the_crosshair_is`, `looking_about_the_hands_move_no_faster_than_a_reach`, `filing_as_they_step_up_to_it_no_joint_goes_past_a_persons`.
 
 ## Measured and rejected
@@ -50,6 +60,9 @@ Tests: `a_heavy_piece_is_handled_gently`, `a_tool_is_handled_gently`, `it_sets_o
 | What was just let go drawn clear of the ground as what is held is | It was pushed off its own copy in the prediction: 37 mm up |
 | Standing 14 cm behind the hand with a file, the eyes 25 cm over the work | They no longer leaned in, and the hand was 5.3 mm off the handle at the near end of a stroke |
 | The trunk bent no further than 50 degrees | The hand 8 cm off a saw on the ground |
+| Lifting quicker alone | In time, but the saw farther out of the hand |
+| The hand brought straight to where it hangs | On the tool, but at 3.4 m/s for 2.0: a yank |
+| Put down, the hand let down from where it hangs onto the handle bit by bit | Drawn right, but the thing itself was up to 6 cm lower for a third of a second |
 
 ## Open
 

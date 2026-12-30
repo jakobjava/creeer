@@ -6,7 +6,7 @@ use super::arms::{Bent, Reached};
 use super::hands::Hold;
 use super::holding::blend_arm;
 use super::resting::{Resting, led};
-use super::skeleton::{BACK, then};
+use super::skeleton::{BACK, SHOULDER, then};
 use super::trunk::{bent_after, leant, shoulder_back, twisted};
 use super::wrist::within_range;
 use super::{Animator, State};
@@ -38,6 +38,8 @@ const TRUNK: [usize; 8] = [1, 2, 3, 4, 5, 9, 10, 11];
 /// it does not snap away.
 const COMES: f64 = 0.25;
 const LEAVES: f64 = 0.45;
+/// What is put down from the side sets out from where the hand hangs, till so far on its way.
+const SETS_OUT: f64 = 0.05;
 /// On its way to a handle the hand goes past a point over it and nearer (m), its fingers this
 /// much wider than it (m, from its middle).
 const PAST: (f64, f64) = (0.25, 0.10);
@@ -200,9 +202,20 @@ impl State {
         let rest = self.hands[0].rest(work.hold());
         let hangs = (bones[5] * rest).position;
         if work.bound.is_some() {
-            let less =
-                (work.hangs).map_or(DVec3::ZERO, |(end, share)| (hangs - end) * smooth(share));
-            work.grip.position += less;
+            // No farther from the shoulder than the hand hangs, at either end of its way: what it has
+            // is that far off its place, and an arm that hangs is straight. (Brought to the side the
+            // hand came 5 to 8 cm short; set out from there the arm ran out, and was 3 cm behind;
+            // measured 2026-12-30. Straight to where it hangs, it went at 3.4 m/s.)
+            let gone = work.bound.map_or(1.0, |b| b.1);
+            let (off, share) = match work.hangs {
+                Some((end, share)) => (hangs - end, smooth(share)),
+                None if work.comes.is_none() => (DVec3::ZERO, (1.0 - gone / SETS_OUT).max(0.0)),
+                None => (DVec3::ZERO, 0.0),
+            };
+            let shoulder = bones[1].transform_point(bones::joints()[SHOULDER[0]].2);
+            let at = work.grip.position + off * share - shoulder;
+            let near = at.clamp_length_max((hangs - shoulder).length());
+            work.grip.position = shoulder + at.lerp(near, share);
             w.brought = Some(work.grip.position);
         }
         if let (Some(t), Some((there, _))) = (work.comes, work.bound) {
