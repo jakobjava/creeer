@@ -2377,3 +2377,71 @@ been hidden: a struck piece jumped, and the next line was another. Since the fre
 
 **Measured and rejected.** The same for an edge slid along its groove (`WorkRay::Past`): an adze
 pushed 6 cm along the grain parted the slab it should groove. Slid lengthwise it does not wedge.
+
+## Addendum: rooting tick budget, a third off the worst tick (2026-12-30, rooting-tick)
+
+`materialisation_tick_budget_200_tree_stand` stood at 4.6-5.0 ms of 5 quiet, 5.2-5.6 with other
+work running (future-improvements, measured 2026-12-21). The goal was a real saving, a third less
+in the worst tick, with the trees that come out bit for bit the same.
+
+### Step 0: where the tick went (base, phase probes on the same machine, single threaded)
+
+The stand test's timed ticks call `update_rooted_trees(1)` then `step()`; the worst tick was always
+tick 29, where `step()`'s own `trees_after_step` scan (every `MATERIALISE_EVERY` ticks, tick
+already incremented) lands on the same tick as the direct scan. Phase timers (temporary,
+reverted before commit):
+
+| Phase per scan | Base | Calls |
+|---|---|---|
+| scan bodies / far / dematerialise | 0.02-0.06 ms | 1 |
+| branch batches (`advance_pending` loop) | 1.3-3.0 ms | 1-2 a tick |
+| of which `attach_branches` (24 pieces) | 0.6-1.0 ms | 1 |
+| of which `restand_rooted_body` | 0.3-2.5 ms, growing with crown | 1 |
+| `rooted_body`'s `compound_mass` | 0.15-0.8 ms at 156-207 pieces | 1 |
+| `refresh_compound_cache` | 0.15-0.77 ms | 1 (immediately after) |
+| new-stem ticks: `materialise_with` total | 1.4-2.8 ms | 1 |
+| of which fresh span Quickhull (stem hulls, cached after first) | 0.8-1.4 ms | 1 |
+
+The physics step itself (slots `pass`/`group world` ~2.4 ms late ticks under load) is the same
+with and without rooting work and is not this task's.
+
+Counted: every branch-batch scan re-derived every piece's exact local measures
+(`mass_properties()` per piece, cache miss in `piece_hulls`) inside `compound_mass`, then
+`refresh_compound_cache` summed the whole compound a second time in the same tick, and looked
+each piece's foliage bond up with a linear `bonds.iter().find` over all bonds per piece
+(O(pieces x bonds)).
+
+### The fix (both commits value-preserving; outcomes bit-identical)
+
+- `refresh_compound_cache` no longer re-sums the compound the body build just summed:
+  `rooted_body` returns its `compound_mass` triple and `restand_rooted_body` /
+  `materialise_with` hand it to `refresh_compound_cache_measured(root, Some(meas))` (a wrapper
+  keeps every other caller on `refresh_compound_cache(root)`).
+- Piece exact local measures memoised per (piece id, revision) in `Solids::piece_measures`
+  (`piece_measures_of` fills at attach for branch pieces and the stem; a refresh fill pass
+  memoises on first read). Same bits: the memo returns exactly what `mass_properties()` returns
+  for the same revision, summation order untouched, revision bump misses and refreshes.
+- The foliage bond lookup in the cache rebuild scopes to the root's own bonds (branch ids unique,
+  first match unchanged).
+
+### Measured after (same test, same machine, single threaded, many runs)
+
+Budget test, six runs after: worst ticks 2.661, 2.776, 2.814, 2.858, 2.954, 2.717 ms (tick 23/29)
+against base runs 4.579-5.841 ms the same hour: about 40 % off the worst tick, past the third
+asked. Phase probes after: branch-batch scans 0.8-0.9 ms (was 1.3-3.0), `compound_mass` warm
+0.01-0.03 ms a call (was ~0.4 cold per call), cache rebuild 0.03 ms at full crowns (was 0.77).
+Noisy full-suite and load runs still see the budget test 5.0-5.3 ms with other work running, as
+every wall-clock test in this container does; standalone serial runs stay 2.7-3.0 ms.
+
+Bit for bit: an untracked hash probe over every rooted piece's `encode_solid` bytes and per-root
+bond counts (40 paced scans, id order) hashed identically on the base branch (stashed) and after
+the change, 6472875920533304795; committed as
+`rooted_stand_specs_bit_for_bit_since_the_base_branch`, pinning that value.
+
+### Measured and rejected
+
+| Experiment | Verdict | Reason (measured) |
+|---|---|---|
+| Pre-populate branch `piece_hulls` sentinels (empty hulls, measures only) so `compound_mass` hits | Rejected | `piece_extreme_vertex` and the fall's `keep_piece_hulls` read hulls from the same map; empty sentinels change the fall's hull reuse and the winkler extreme-vertex path. Separate memo keyed by revision instead. |
+| Raise `BRANCHES_PER_SCAN` / `MATERIALISE_PER_SCAN` to finish crowns sooner | Rejected | Pacing bounds the worst tick by construction (ADR-0071 GS-9); a wider job per scan is exactly what the budget test samples. Not a saving. |
+| Cache `compound_mass` totals per root revision | Rejected | Piece revisions move independently (a blow cuts one branch); a root-level cache misses almost always and adds invalidation paths. |
