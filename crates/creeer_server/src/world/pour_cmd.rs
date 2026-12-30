@@ -34,7 +34,6 @@ const SEALED_FILL_FRACTION: f64 = 0.9;
 const RETAINED_FRACTION: f64 = 0.1;
 /// How finely the falling stream is sampled on its way down (s).
 pub(super) const STREAM_DT_S: f64 = 0.005;
-/// Lip area constant share of the vessel's smallest inner side (pour width).
 /// Inner block dimensions (m) of a hollow vessel piece, if hollow.
 pub(super) fn inner_dims(item: &Item) -> Option<DVec3> {
     let Item::Piece(piece, _) = item else {
