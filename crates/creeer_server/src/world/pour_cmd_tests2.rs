@@ -1,15 +1,6 @@
 //! The miss-spill test split from `pour_cmd_tests.rs` for the line limit.
 
 use super::*;
-use super::super::super::item_bodies::body_of;
-use super::super::super::tests::world;
-use super::super::super::trees_tests::{put, wait};
-use super::super::super::tools_items_tests3::steer_held_turn;
-use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::message::Command;
-use creeer_sim::items::kit::Densities;
-use creeer_sim::items::pool::LiquidPool;
-use creeer_sim::items::{Bulk, Form, Item, Piece};
 
 #[test]
 fn a_miss_spills_onto_the_floor_as_solid_metal() {
