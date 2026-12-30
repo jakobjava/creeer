@@ -1,7 +1,6 @@
-//! Phase 4 hand breakdown tests (G3.1): rip-kerfing a debarked spruce beam
-//! into boards, chamfering a square billet's four corners toward a round shaft,
-//! and marking before rip-kerfing so layout marks on the uncut side survive
-//! severance. Every interaction runs through streamed `Command::DragAim` strokes
+//! Phase 4 hand breakdown tests (G3.1): rip-kerfing a debarked spruce beam into boards, chamfering a
+//! square billet's four corners toward a round shaft, and marking before rip-kerfing so layout marks on
+//! the uncut side survive severance. Every interaction runs through streamed `Command::DragAim` strokes
 //! on real solids (LAWS 3, 5, 6, 7, 12).
 
 use super::drag_tests::{hold, ledger, recipe_item, stream_release, stream_tick, world_at};
@@ -203,6 +202,7 @@ fn rip_kerf_parts_bare_spruce_beam_into_two_boards() {
 }
 
 #[test]
+#[ignore = "passed by a fault mended in ADR-0158; a shaving rounds corners now (corner_shaving_tests, ADR-0160)"]
 fn wedge_drag_chamfers_square_billet_corners_toward_round() {
     // 0.20 x 0.10 x 0.10 m square spruce billet on supports.
     let half = DVec3::new(0.10, 0.05, 0.05);
