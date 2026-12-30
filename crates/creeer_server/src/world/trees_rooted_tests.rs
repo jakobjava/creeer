@@ -258,3 +258,46 @@ fn materialisation_tick_budget_200_tree_stand() {
         "worst materialisation tick {worst_ms:.3} ms exceeds the 5 ms budget (LAWS 11)"
     );
 }
+
+#[test]
+fn rooted_stand_specs_bit_for_bit_since_the_base_branch() {
+    // The trees a paced rooting of the 200-tree stand comes out with are the
+    // base branch's bit for bit: every rooted piece's encoded spec bytes and
+    // every root bond counted, hashed in id order, pinned from the untouched
+    // base (LAWS 10: same input, same simulation bit for bit).
+    let mut w = world();
+    let ada = w.avatar_of("ada");
+    let forest = Arc::clone(w.forest().expect("the packs have trees"));
+    let (east, _) = creeer_terrain::geology::deposits::tangent_frame(w.spawn().normalize());
+    let centre = w.ground_under(w.spawn() + east * 45.0);
+    let feet = w.ground_under(centre);
+    put_raw(&mut w, ada, feet);
+    w.update_rooted_trees(0);
+    w.make_cells(usize::MAX);
+    w.update_rooted_trees(0);
+    for _ in 0..40 {
+        w.steer(ada, &AvatarInput::default());
+        w.update_rooted_trees(super::trees_rooted::MATERIALISE_PER_SCAN);
+        w.step();
+    }
+    let mut h: u64 = 1469598103934665603;
+    let mut trees: Vec<u64> = w.trees.rooted.keys().copied().collect();
+    trees.sort();
+    for t in trees {
+        let root = w.trees.rooted[&t];
+        let pcs = super::solids::compound_pieces(&w.solids, root);
+        let mut ids: Vec<EntityId> = pcs.iter().map(|(pid, _, _)| *pid).collect();
+        ids.sort();
+        for pid in ids {
+            let bytes = super::solids::encode_solid(&w.solids.bodies[&pid]);
+            for &b in &bytes {
+                h ^= b as u64;
+                h = h.wrapping_mul(1099511628211);
+            }
+        }
+        let bonds = w.solids.bonds.iter().filter(|b| b.stem == root).count();
+        h ^= bonds as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    assert_eq!(h, 6472875920533304795, "rooted stand specs drifted from base");
+}
