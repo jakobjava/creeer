@@ -117,6 +117,11 @@ pub(super) struct Solids {
     /// `Hull::about(centre)` in microseconds instead of re-running Quickhull
     /// over every piece. Runtime only, dropped when a piece leaves.
     pub(super) piece_hulls: BTreeMap<EntityId, CachedPieceHulls>,
+    /// Memoised exact local measures of compound pieces by (piece id, revision):
+    /// (mass kg, centroid m, inertia kg·m²) as `mass_properties` returns them,
+    /// filled where a compound rebuild reads them again and again (rooted
+    /// restands); a revision bump misses and refreshes the entry.
+    pub(super) piece_measures: BTreeMap<EntityId, (u32, (f64, DVec3, creeer_math::glam::DMat3))>,
     /// Branch solids' foliage: entity → the seed of the tree it grew from (its leaf
     /// material's tone). Fragments of a split inherit it; stems never carry one.
     pub(super) foliage: BTreeMap<EntityId, u64>,
@@ -155,7 +160,7 @@ mod winkler;
 mod winkler_math;
 pub(super) use build::{
     PIECE_HULLS, body_for_compound, body_for_solid, body_for_solid_capped, compound_mass,
-    compound_pieces, encode_cut, encode_solid,
+    compound_pieces, encode_cut, encode_solid, piece_measures_of,
 };
 pub(super) use hinge::notch_opening_from_cells;
 

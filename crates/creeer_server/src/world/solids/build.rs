@@ -78,6 +78,45 @@ pub(in crate::world) fn compound_pieces(
     out
 }
 
+/// Piece `pid`'s exact local measures as `mass_properties` returns them, memoised
+/// by (piece id, revision) in [`Solids::piece_measures`]: the first read derives
+/// them, a revision bump misses and replaces the entry, so repeated compound
+/// rebuilds (a rooted crown's per-scan restands) do not re-derive every piece.
+pub(in crate::world) fn piece_measures_of(solids: &mut Solids, pid: EntityId) {
+    let rev = match solids.bodies.get(&pid) {
+        Some(s) => s.revision,
+        None => return,
+    };
+    if solids
+        .piece_measures
+        .get(&pid)
+        .is_some_and(|&(r, _)| r == rev)
+    {
+        return;
+    }
+    let m = {
+        let s = solids.bodies.get(&pid).expect("just read");
+        s.mass_properties()
+    };
+    solids.piece_measures.insert(pid, (rev, m));
+}
+
+/// The memoised measures of piece `pid` at `solid`'s revision, if some rebuild
+/// already derived them ([`piece_measures_of`]); `None` before the first read.
+pub(in crate::world) fn piece_measures_cached(
+    solids: &Solids,
+    pid: EntityId,
+    solid: &SolidBody,
+) -> Option<(f64, DVec3, DMat3)> {
+    solids.piece_measures.get(&pid).and_then(|&(rev, m)| {
+        if rev == solid.revision {
+            Some(m)
+        } else {
+            None
+        }
+    })
+}
+
 /// A compound's exact `(total mass (kg, wood + bonded foliage), centre of mass
 /// in the root piece's frame (m), inertia about that centre in root axes
 /// (kg·m²))`, summed from its pieces' solids: each piece's inertia tensor
@@ -98,7 +137,9 @@ pub(in crate::world) fn compound_mass(
             .get(pid)
             .filter(|h| h.revision == solid.revision)
             .map_or_else(
-                || solid.mass_properties(),
+                || {
+                    piece_measures_cached(solids, *pid, solid).unwrap_or_else(|| solid.mass_properties())
+                },
                 |h| (h.mass, h.centroid, h.inertia),
             );
         let rot = DMat3::from_quat(*turn);
