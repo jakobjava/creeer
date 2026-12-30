@@ -551,6 +551,7 @@ in staging runs, so formation under player hands only is unproven in the test.
 | **Hearing the place**: radiation's directivity and near field, the ground's reflection, reverberation of rooms and valleys, occlusion by terrain, HRTF (front from back), Doppler | Outdoors and stereo first | R, G | Medium | ADR-0037, Limits |
 | **More sounds**: water, fire, digging, chopping into a standing tree beyond a tool's blow, felling, lashing, creatures, members whistling in the wind (Dobashi 2003) | Fundamentals first: the bridge's sounds first | G | Medium | ADR-0037, Limits |
 | **Measured sound data**: the estimates in `data/sound/` (cracks' vibration share, creaks, grains underfoot, the heel, the wind's level, the drivers' blows) from recordings and acoustic-emission counts; `creeer_tools validate` checking `data/sound/` | No recordings yet; the tests check the data now | R | Small | ADR-0037, Limits |
+| **Strokes heard**: a toothed or edged thing working a solid sounds by its stroke's quantities, and fire by its heat, flow and moisture (built and tested in `creeer_audio`); but the client is not told a stroke's teeth (DrawnEdge carries no pitch or kerf), a tool body's material, a fire's watts or kg/s flow, and no hook begins a stroke sound yet | The bench's stroke flow is being reworked; the mapping function `sounds_strokes::stroke` waits for its call site, and the protocol does not carry the quantities | R | Small | ADR-0037 addendum, Limits |
 
 ## Other plants (placeholder)
 
