@@ -68,6 +68,9 @@ Measured with the decision (`heap_tests.rs`, 0.5 kg, lit by 850 W for 400 s): cr
 - **Context:** the brief's pour row ("Pouring does not ask where the pot is", lifted here): the base
   poured anything molten in the hands into any vessel in reach, beside it or below it alike. The
   player must hold the pot over the mould; nothing snaps and nothing helps from a distance.
+- **The stream settles the liquid share.** The pour geometry's charge is the melt's liquid phase
+  (`mass·(1−phase_fraction_solid)` m³ in `pour_cmd.rs`): the free surface, head over the lip and
+  the spill gate follow the molten part, not a frozen crust riding in the pot.
 - **Builds on:** ADR-0127 decision 8 (`hot_site_cast.rs`: a pot off the fire is hot, a mould keeps
   its warming time) and its casting rows; ADR-0056 addendum (G3.2 metal S5: the lumped drain
   `items::pour::drain`, its measured Torricelli numbers) and S6 (the born casting); ADR-0065
