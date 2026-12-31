@@ -50,7 +50,7 @@ impl ServerWorld {
         root: EntityId,
         origin: DVec3,
         turn: creeer_math::glam::DQuat,
-    ) -> Option<(super::Body, DVec3)> {
+    ) -> Option<(super::Body, DVec3, (f64, DVec3, creeer_math::glam::DMat3))> {
         let pieces = super::solids::compound_pieces(&self.solids, root);
         let (mass, centre, inertia) = super::solids::compound_mass(&self.solids, root, &pieces)?;
         let stem = self.solids.bodies.get(&root)?.clone();
@@ -150,7 +150,7 @@ impl ServerWorld {
             d.tag_solid(&mut body, stem);
         }
         body.solver.reset_history(&body.structure);
-        Some((body, centre))
+        Some((body, centre, (mass, centre, inertia)))
     }
 
     /// Re-stands rooted `root`'s clamped body from its current pieces on the
@@ -166,7 +166,7 @@ impl ServerWorld {
             return false;
         };
         let asleep = self.world.bodies[idx].sleep.asleep;
-        let Some((mut body, _centre)) = self.rooted_body(root, root_origin, root_turn) else {
+        let Some((mut body, _centre, meas)) = self.rooted_body(root, root_origin, root_turn) else {
             self.solids.compound_cache.remove(&root);
             return false;
         };
@@ -191,7 +191,7 @@ impl ServerWorld {
             .insert(root, (self.world.bodies[idx].structure.velocity[0], spin));
         self.changed.push(root);
         self.mark_compound_dirty(root);
-        self.refresh_compound_cache(root);
+        self.refresh_compound_cache_measured(root, Some(meas));
         true
     }
 

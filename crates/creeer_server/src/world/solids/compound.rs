@@ -83,38 +83,63 @@ impl ServerWorld {
     /// refreshes on any revision move (a cut) or split. A compound too light
     /// for a body loses its cache.
     pub(in crate::world) fn refresh_compound_cache(&mut self, root: EntityId) {
+        self.refresh_compound_cache_measured(root, None);
+    }
+
+    /// [`refresh_compound_cache`] with the compound's exact measures already
+    /// in hand (built by the same `compound_mass` call the body build made):
+    /// the cache rebuild reuses them instead of summing the pieces twice.
+    pub(in crate::world) fn refresh_compound_cache_measured(
+        &mut self,
+        root: EntityId,
+        measures: Option<(f64, DVec3, creeer_math::glam::DMat3)>,
+    ) {
         let pieces = compound_pieces(&self.solids, root);
-        let Some((total, centre, inertia)) = compound_mass(&self.solids, root, &pieces) else {
+        let Some((total, centre, inertia)) =
+            measures.or_else(|| compound_mass(&self.solids, root, &pieces))
+        else {
             self.solids.compound_cache.remove(&root);
             return;
         };
+        let root_bonds: Vec<(EntityId, f64)> = self
+            .solids
+            .bonds
+            .iter()
+            .filter(|b| b.stem == root)
+            .map(|b| (b.branch, b.foliage_kg))
+            .collect();
         let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)> =
             Vec::with_capacity(pieces.len());
+        let mut fills: Vec<EntityId> = Vec::new();
         for (pid, pos, turn) in &pieces {
             let Some(solid) = self.solids.bodies.get(pid) else {
                 self.solids.compound_cache.remove(&root);
                 return;
             };
-            let (wood, cen) = self
+            let hulls_hit = self
                 .solids
                 .piece_hulls
                 .get(pid)
                 .filter(|h| h.revision == solid.revision)
-                .map_or_else(
-                    || {
+                .map(|h| (h.mass, h.centroid));
+            let (wood, cen) = match hulls_hit {
+                Some((m, c)) => (m, c),
+                None => match super::measures::piece_measures_cached(&self.solids, *pid, solid) {
+                    Some((m, c, _)) => (m, c),
+                    None => {
+                        fills.push(*pid);
                         let (m, c, _) = solid.mass_properties();
                         (m, c)
-                    },
-                    |h| (h.mass, h.centroid),
-                );
+                    }
+                },
+            };
             let foliage = if *pid == root {
                 0.0
             } else {
-                self.solids
-                    .bonds
+                root_bonds
                     .iter()
-                    .find(|b| b.branch == *pid)
-                    .map_or(0.0, |b| b.foliage_kg)
+                    .find(|(br, _)| *br == *pid)
+                    .map_or(0.0, |(_, f)| *f)
             };
             let centre_i = *pos + *turn * cen;
             let (lo, hi) = match solid.bounds() {
@@ -135,6 +160,9 @@ impl ServerWorld {
                 None => (centre_i, centre_i),
             };
             cached.push((*pid, solid.revision, wood + foliage, centre_i, lo, hi));
+        }
+        for pid in fills {
+            super::measures::piece_measures_of(&mut self.solids, pid);
         }
         self.solids.compound_cache.insert(
             root,

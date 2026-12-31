@@ -141,6 +141,7 @@ impl ServerWorld {
         let stem = stem.unwrap_or_else(|| grown.stem_solid(0.0, grown.height, &wood));
         let root = self.alloc_id();
         self.solids.bodies.insert(root, stem);
+        super::solids::piece_measures_of(&mut self.solids, root);
         self.solids.stems.insert(root, standing.id);
         let kept = grown.branches_between(0.0, grown.height);
         let first_batch = branch_batch.map_or(kept.len(), |n| n.min(kept.len()));
@@ -158,7 +159,7 @@ impl ServerWorld {
                 .rooted_pending
                 .insert(standing.id, (kept, first_batch));
         }
-        let Some((mut body, _)) = self.rooted_body(root, standing.base, leaned) else {
+        let Some((mut body, _, meas)) = self.rooted_body(root, standing.base, leaned) else {
             self.trees.rooted_pending.remove(&standing.id);
             self.lay_compound_residue(root, standing.base);
             return None;
@@ -168,7 +169,7 @@ impl ServerWorld {
         // on this stem can sleep too) so an untouched forest costs no steps.
         body.sleep_now();
         self.add_unlifted_with_id(body, root);
-        self.refresh_compound_cache(root);
+        self.refresh_compound_cache_measured(root, Some(meas));
         // The anchor: the stem foot's centreline point, in the root piece
         // frame (the stem frame until a commit recentres the piece).
         let anchor = grown.centreline_at(0.0);
