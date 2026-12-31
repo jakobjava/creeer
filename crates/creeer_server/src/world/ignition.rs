@@ -26,6 +26,7 @@ mod ignition_ember;
 use creeer_sim::items::kit::Densities;
 use creeer_sim::items::{Bulk, Item};
 pub(super) use ignition_ember::EmberStates;
+pub(super) use ignition_ember::{MAX_EMBER_THICK_M, spark_catch_eligible};
 
 /// Spark reach (m): a receiver whose nearest bounding surface is this far
 /// from the struck hit point receives sparks (surface-aware: the centre may

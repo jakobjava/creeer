@@ -274,6 +274,7 @@ impl ServerWorld {
         super::hot_site_sync::sync(&mut hot, &mut pending, &discs, densities, reduction);
         self.hot.entries = hot;
         self.hot.pending = pending;
+        self.take_in_laid_fuel();
         let routed = self.routed_airflows(dt); // live-hook routing (`heat_live.rs`)
         // Parked flags measured before the step loop's mutable borrow.
         let parked_flags: Vec<bool> = self
@@ -282,6 +283,42 @@ impl ServerWorld {
             .iter()
             .map(|e| self.site_parked(e.solid))
             .collect();
+        let views: Vec<(
+            Option<super::hot_site_view::VesselView>,
+            Option<super::hot_site_view::BedView>,
+        )> = self
+            .hot
+            .entries
+            .iter()
+            .map(|e| {
+                let bv = self.pose(e.bed).map(|(c, _)| {
+                    let up = c.normalize();
+                    super::hot_site_view::BedView {
+                        centre: c,
+                        up,
+                        row: e.bed_row.clone(),
+                    }
+                });
+                let vv = e.crucible.and_then(|c| {
+                    let (centre, turn) = self.pose(c)?;
+                    let Item::Piece(p, _) = self.items.bodies.get(&c)? else {
+                        return None;
+                    };
+                    let Form::Block { size } = p.form else {
+                        return None;
+                    };
+                    Some(super::hot_site_view::VesselView {
+                        centre,
+                        half: size * 0.5,
+                        turn,
+                    })
+                });
+                (vv, bv)
+            })
+            .collect();
+        for (e, (vv, bv)) in self.hot.entries.iter_mut().zip(views) {
+            e.site.set_views(vv, bv);
+        }
         let mut done: Vec<Written> = Vec::new();
         for (idx, (e, parked)) in self.hot.entries.iter_mut().zip(&parked_flags).enumerate() {
             let default_flow = e.site.airflow_m3_s();
