@@ -279,8 +279,8 @@ fn a_stroke_sounds_as_it_goes_now_not_as_it_began() {
     }
 }
 
-/// What hands do with tools is louder than a step and no louder than a blow, however wide the tool
-/// and whatever it works: a wide knife once came to 143 dB.
+/// A stroke gives off no more than its work, and at a board or a wheel's blank it is as loud as such
+/// tools are, however wide: a wide knife once came to 143 dB.
 #[test]
 fn no_stroke_of_a_hand_is_louder_than_its_work() {
     let l = lib();
@@ -313,10 +313,24 @@ fn no_stroke_of_a_hand_is_louder_than_its_work() {
                 let told = db(f64::from(spec.peak * spec.peak));
                 let loud = db(mean);
                 println!("{tool} {half} {speed} m/s: {loud:.0} dB, told {told:.0}");
-                // (A cube of 4 cm rings above what is heard, and an edge that creeps hardly shakes
-                // what it cuts: they may be as good as silent.)
-                let soft = half.x < 0.03 || (spacing == 0.0 && speed < 0.2);
-                let least = if soft { 0.0 } else { least };
+                // It gives off no more (W, all round it) than the share of the work that shakes it.
+                let share = if spacing > 0.0 { 1.0 } else { l.strokes.smooth };
+                let shakes = force * speed * spruce.crack.vibration * share;
+                let given = mean / 413.0 * 4.0 * std::f64::consts::PI;
+                assert!(
+                    given < shakes,
+                    "{tool} {half} {speed}: {given} of {shakes} W"
+                );
+                // (A cube of 4 cm is no piece one works on with these: the work alone bounds it. An
+                // edge that creeps may be as good as silent.)
+                if half.x < 0.03 {
+                    continue;
+                }
+                let least = if spacing == 0.0 && speed < 0.2 {
+                    0.0
+                } else {
+                    least
+                };
                 assert!(
                     (least..most).contains(&loud),
                     "{tool} {half} {speed} m/s: {loud:.0} dB"
