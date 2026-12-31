@@ -220,3 +220,5 @@ None of the brief's candidates survived measurement with the physics unchanged. 
 levers (fewer contact points for a flat face on a flat face, the pad as a support held by the ground)
 change the patch model or wake physics itself and need a lead decision with the comparison tests the
 brief asks for; nothing half done was committed to production code.
+
+**Since found (2026-12-31, [ADR-0165](0165-fewer-solver-rounds-in-a-cut-step.md)):** the ticks over 5 ms are those cut into six substeps for something turning fast. What was tried against it is set aside.

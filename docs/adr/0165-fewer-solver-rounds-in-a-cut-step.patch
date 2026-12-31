@@ -1,0 +1,675 @@
+diff --git a/crates/creeer_physics/src/world/detect.rs b/crates/creeer_physics/src/world/detect.rs
+index 556eeced..d98e23af 100644
+--- a/crates/creeer_physics/src/world/detect.rs
++++ b/crates/creeer_physics/src/world/detect.rs
+@@ -17,7 +17,7 @@ use rayon::prelude::*;
+ /// geometry), and its geometry.
+ pub(super) type Found = (usize, NodeId, Option<(usize, NodeId)>, RawContact);
+ 
+-const SKIN: f64 = 0.005;
++pub(super) const SKIN: f64 = 0.005;
+ 
+ /// A collision shape at its current place.
+ pub(in crate::world) struct Item {
+@@ -99,7 +99,8 @@ impl World {
+             let s = &body.structure;
+             // Shapes of a body on several nodes may meet each other (`meet_within`).
+             let many = s.node_count() > 1;
+-            let spins = super::turn::HeldSpins::of(s);
++            let spins = super::spin::HeldSpins::of(s);
++            let about = super::spin::About::of(body);
+             let exact_ball = many || body.shapes.len() > 8;
+             for (nth, (node, shape)) in body.shapes.iter().enumerate() {
+                 let node = *node;
+@@ -119,7 +120,7 @@ impl World {
+                     (s.velocity[node] + s.angular_velocity[node].cross(world_c)).length()
+                         + s.angular_velocity[node].length() * local_r
+                 } else {
+-                    spins.sweep(s, node, radius)
++                    spins.sweep(s, node, (radius, about), self.dt)
+                 };
+                 // Far enough to meet anything this body could reach in this step, twice over.
+                 let margin = SKIN + 2.0 * speed * self.dt;
+@@ -310,6 +311,12 @@ impl World {
+                 local.found.extend_from_slice(again);
+                 return (local, st_tested, st_culled, gr_tested, gr_culled);
+             }
++            let stay = self.stay.get(a.body).and_then(Option::as_ref);
++            if let Some(lies) = stay.and_then(|s| s.carried(a.pose, a.reach - a.margin, a.margin)) {
++                let on = |raw| (a.body, a.node, None, raw);
++                local.found.extend(lies.into_iter().map(on));
++                return (local, st_tested, st_culled, gr_tested, gr_culled);
++            }
+             let sum = &summaries[a.body];
+             for (fixed, fbox) in self.statics.iter().zip(&static_boxes) {
+                 if sum.shape_count >= MULTI_THRESHOLD
+diff --git a/crates/creeer_physics/src/world/mod.rs b/crates/creeer_physics/src/world/mod.rs
+index 44f4b125..429b4ebc 100644
+--- a/crates/creeer_physics/src/world/mod.rs
++++ b/crates/creeer_physics/src/world/mod.rs
+@@ -75,6 +75,8 @@ pub mod shape;
+ mod shape_bvh;
+ mod shape_cull;
+ mod sleep;
++mod spin;
++mod stay;
+ #[cfg(test)]
+ mod step_perf_tests;
+ mod stepping;
+@@ -149,6 +151,9 @@ pub struct World {
+     /// The bodies a (sub)step is restricted to while groups turning fast are substepped apart
+     /// (`turn.rs`); none: every body. Not saved.
+     only: Option<Vec<bool>>,
++    /// What each body lay on at the step's start, for its substeps (`stay.rs`); empty between
++    /// steps. Not saved.
++    stay: Vec<Option<stay::Stay>>,
+     /// Warm-start contact forces for TGS rigid groups across ticks (not saved).
+     tgs_warm: tgs::WarmMap,
+     dt: f64,
+@@ -175,6 +180,7 @@ impl World {
+             grips: Vec::new(),
+             anchors: Vec::new(),
+             only: None,
++            stay: Vec::new(),
+             tgs_warm: tgs::WarmMap::new(),
+             dt,
+         }
+diff --git a/crates/creeer_physics/src/world/shape_cull.rs b/crates/creeer_physics/src/world/shape_cull.rs
+index ecf8f716..4b3a7c72 100644
+--- a/crates/creeer_physics/src/world/shape_cull.rs
++++ b/crates/creeer_physics/src/world/shape_cull.rs
+@@ -124,10 +124,11 @@ pub(super) fn active_bodies(
+         let mut bb = BoxBounds::EMPTY;
+         if !body.sleep.asleep {
+             keep[b] = true;
+-            let spins = super::turn::HeldSpins::of(s);
++            let spins = super::spin::HeldSpins::of(s);
++            let about = super::spin::About::of(body);
+             for &(node, ref shape) in &body.shapes {
+                 let r = shape.bounding_radius();
+-                let speed = spins.sweep(s, node, r);
++                let speed = spins.sweep(s, node, (r, about), dt);
+                 let e = DVec3::splat(r + skin + 2.0 * speed * dt);
+                 let p = s.position[node];
+                 bb = bb.union(BoxBounds {
+diff --git a/crates/creeer_physics/src/world/spin.rs b/crates/creeer_physics/src/world/spin.rs
+new file mode 100644
+index 00000000..b4127e45
+--- /dev/null
++++ b/crates/creeer_physics/src/world/spin.rs
+@@ -0,0 +1,81 @@
++//! How far turning carries what turns: for what a step may bring together (`detect.rs`) and what
++//! it is cut into substeps for (`turn.rs`).
++
++use super::Body;
++use crate::structure::{NodeId, Structure};
++
++/// How fast (rad/s) each node of a structure may turn on through a step; none for a body without
++/// members. A joint turns on only as far as what holds it turns with it: one struck by itself (a
++/// bench's by an 80 g scribe, 40 rad/s) is stopped within the step.
++#[derive(Debug)]
++pub(super) struct HeldSpins(Option<Vec<f64>>);
++
++impl HeldSpins {
++    /// Those of `s` now.
++    pub fn of(s: &Structure) -> Self {
++        if s.elements.is_empty() {
++            return Self(None);
++        }
++        let own: Vec<f64> = s.angular_velocity.iter().map(|w| w.length()).collect();
++        let mut held = vec![f64::NEG_INFINITY; own.len()];
++        for e in s.elements.iter().filter(|e| !e.broken) {
++            held[e.a] = held[e.a].max(own[e.b]);
++            held[e.b] = held[e.b].max(own[e.a]);
++        }
++        // (Held by nothing any more, it turns as it does.)
++        let least = |(own, held): (&f64, &f64)| if *held < 0.0 { *own } else { own.min(*held) };
++        Self(Some(own.iter().zip(&held).map(least).collect()))
++    }
++
++    /// The spin of `node` of `s`.
++    pub fn at(&self, s: &Structure, node: NodeId) -> f64 {
++        (self.0.as_ref()).map_or_else(|| s.angular_velocity[node].length(), |held| held[node])
++    }
++
++    /// How fast (m/s) any point of a shape within `radius` of its node may near something through a
++    /// step of `dt`. (By its own spin a joint struck with a scribe, 122 rad/s, swept a metre around
++    /// it, and the blow was solved with forty faces, thirteen of them pressed, ADR-0152.)
++    pub fn sweep(
++        &self,
++        s: &Structure,
++        node: NodeId,
++        (radius, about): (f64, About),
++        dt: f64,
++    ) -> f64 {
++        s.velocity[node].length() + about.nearing(self.at(s, node), dt) * radius
++    }
++}
++
++/// Where a shape lies about the node it turns about.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum About {
++    /// The node lies within the shape, as a single convex body's centre of mass does.
++    Within,
++    /// It may lie anywhere within its radius of the node.
++    Anywhere,
++}
++
++impl About {
++    /// How the shapes of a body lie about their nodes.
++    pub fn of(body: &Body) -> Self {
++        if body.shapes.len() == 1 && body.structure.node_count() == 1 {
++            Self::Within
++        } else {
++            Self::Anywhere
++        }
++    }
++
++    /// The spin (rad/s) that counts for how near a shape may come to something in a step of `dt`
++    /// by turning at `spin`: turning carries no point out of the ball about the node. A shape
++    /// around its node reaches at least to the node's own level already, so it nears by a radius
++    /// at most, any other by two. (A chip of 7 g and 17 mm struck off a flint, 200 rad/s, counted
++    /// as reaching 57 mm: flying past a stone pad it had everything on it stepped six times over,
++    /// ADR-0165.)
++    pub fn nearing(self, spin: f64, dt: f64) -> f64 {
++        let most = match self {
++            Self::Within => 1.0,
++            Self::Anywhere => 2.0,
++        };
++        spin.min(most / dt)
++    }
++}
+diff --git a/crates/creeer_physics/src/world/stay.rs b/crates/creeer_physics/src/world/stay.rs
+new file mode 100644
+index 00000000..6d42ba88
+--- /dev/null
++++ b/crates/creeer_physics/src/world/stay.rs
+@@ -0,0 +1,85 @@
++//! What a body lies on stays under it through the substeps of a step (ADR-0165).
++//!
++//! A step is cut into substeps for a body that turns fast (`turn.rs`), and each finds the
++//! contacts anew: for that body's sake, and at the cost of measuring the ground again under
++//! everything it shares a group with (a few microseconds a point, `ground_sample.rs`). In a step
++//! that is not cut, a body's contacts are found once and move with it to the step's end. So does
++//! this for a body that hardly moves in one that is: its contacts with the fixed world as the
++//! step's start found them, carried along with it, as long as none can be missing.
++
++use super::detect::{Found, SKIN};
++use super::shape::{Pose, RawContact};
++use super::spin::{About, HeldSpins};
++use super::turn::MAX_TURN;
++use super::{Body, World};
++
++/// How far (m) a body may come nearer than its contacts were looked for: a tenth of the
++/// detection's skin. (One at rest looks as far as the skin alone, and trembles by less.)
++const TREMBLE: f64 = 5e-4;
++
++/// A body's contacts with the fixed world as a step's start found them.
++#[derive(Clone, Debug)]
++pub(super) struct Stay {
++    /// Where it was.
++    pose: Pose,
++    /// How far (m) they were looked for.
++    margin: f64,
++    contacts: Vec<RawContact>,
++}
++
++impl World {
++    /// What every body lies on, from the contacts `found` at the start of a step: of the awake
++    /// rigid bodies of one shape (others' shapes are not told apart in `found`).
++    pub(super) fn stays(&self, found: &[Found]) -> Vec<Option<Stay>> {
++        let mut stays: Vec<Option<Stay>> = (self.bodies.iter())
++            .map(|b| {
++                (About::of(b) == About::Within && !b.sleep.asleep).then(|| Stay {
++                    pose: pose(b),
++                    margin: margin(b, self.dt),
++                    contacts: Vec::new(),
++                })
++            })
++            .collect();
++        for (a, _, b, raw) in found {
++            if let (None, Some(stay)) = (b, &mut stays[*a]) {
++                stay.contacts.push(raw.clone());
++            }
++        }
++        stays
++    }
++}
++
++impl Stay {
++    /// The contacts of the body now at `now`, looked for as far as `margin`, its points within
++    /// `radius` of its node: none if some may be missing, or it has turned more than a step may.
++    pub(super) fn carried(&self, now: Pose, radius: f64, margin: f64) -> Option<Vec<RawContact>> {
++        let turn = now.rotation * self.pose.rotation.conjugate();
++        let angle = 2.0 * turn.xyz().length();
++        let moved = (now.position - self.pose.position).length() + angle * radius;
++        if angle > MAX_TURN || margin + moved > self.margin + TREMBLE {
++            return None;
++        }
++        let carry = |raw: &RawContact| RawContact {
++            point_a: now.position + turn * (raw.point_a - self.pose.position),
++            ..raw.clone()
++        };
++        Some(self.contacts.iter().map(carry).collect())
++    }
++}
++
++/// How far the detection looks about a body of one shape in a step of `dt`.
++fn margin(body: &Body, dt: f64) -> f64 {
++    let s = &body.structure;
++    let about = (body.shapes[0].1.bounding_radius(), About::Within);
++    SKIN + 2.0 * HeldSpins::of(s).sweep(s, 0, about, dt) * dt
++}
++
++fn pose(body: &Body) -> Pose {
++    Pose {
++        position: body.structure.position[0],
++        rotation: body.structure.orientation[0],
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/creeer_physics/src/world/stay/tests.rs b/crates/creeer_physics/src/world/stay/tests.rs
+new file mode 100644
+index 00000000..a26c759d
+--- /dev/null
++++ b/crates/creeer_physics/src/world/stay/tests.rs
+@@ -0,0 +1,139 @@
++//! What lies still beside something that turns fast keeps what it lies on through the substeps.
++
++use super::*;
++use crate::world::ground::Ground;
++use crate::world::shape::Shape;
++use creeer_math::det;
++use creeer_math::glam::DVec3;
++use std::sync::Arc;
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++const DT: f64 = 1.0 / 60.0;
++
++/// Ground in low waves, that counts how often it is measured.
++#[derive(Debug, Default)]
++struct Waves(AtomicUsize);
++
++impl Ground for Waves {
++    fn density_gradient(&self, p: DVec3) -> (f64, DVec3) {
++        self.0.fetch_add(1, Ordering::Relaxed);
++        let (x, z) = (1.3 * p.x, 0.9 * p.z);
++        let height = 0.01 * (det::sin(x) + det::cos(z));
++        let slope = DVec3::new(-0.013 * det::cos(x), 1.0, 0.009 * det::sin(z));
++        (p.y - height, slope)
++    }
++}
++
++fn block(half: DVec3, density: f64, at: DVec3) -> Body {
++    let mut b = Body::rigid(
++        Shape::Box { half },
++        density * 8.0 * half.x * half.y * half.z,
++        at,
++        DT,
++    );
++    b.friction = 0.6;
++    b
++}
++
++/// A stone slab come to rest on the waves, and a little block on it.
++fn slab() -> (World, Arc<Waves>) {
++    let ground = Arc::new(Waves::default());
++    let mut world = World::new(DT);
++    world.static_friction = 0.6;
++    world.ground = Some(ground.clone());
++    world.add(block(
++        DVec3::new(0.8, 0.1, 0.8),
++        2500.0,
++        DVec3::new(0.0, 0.13, 0.0),
++    ));
++    world.add(block(
++        DVec3::splat(0.03),
++        2500.0,
++        DVec3::new(0.3, 0.265, 0.2),
++    ));
++    for _ in 0..180 {
++        world.step();
++    }
++    (world, ground)
++}
++
++/// Spun up, the block has the step cut in six: the ground under the slab is measured once for all
++/// six, not six times, and the slab lies as it lay.
++#[test]
++fn the_ground_under_a_slab_is_measured_once_for_what_spins_on_it() {
++    let (mut world, ground) = slab();
++    let measured = |world: &mut World| {
++        let before = ground.0.load(Ordering::Relaxed);
++        world.step();
++        ground.0.load(Ordering::Relaxed) - before
++    };
++    let mut spin = |w: f64| {
++        world.bodies[1].wake();
++        world.bodies[0].wake();
++        world.bodies[1].structure.angular_velocity[0] = DVec3::Y * w;
++        let mut calm = world.clone();
++        let at = world.bodies[0].structure.position[0];
++        let count = measured(&mut world);
++        // (The spin was given, not solved for: both start each tick alike.)
++        std::mem::swap(&mut world, &mut calm);
++        (count, (calm.bodies[0].structure.position[0] - at).length())
++    };
++    let (once, _) = spin(0.5);
++    let (cut, moved) = spin(25.0);
++    assert!(once > 50, "the slab's ground is measured: {once}");
++    // (The block itself, over the slab, is far from the ground.)
++    assert!(
++        cut < 2 * once,
++        "{cut} measured in the cut step, {once} in a whole one"
++    );
++    assert!(moved < 1e-4, "the slab moved {moved} m");
++}
++
++/// Carried along, the contacts are those found afresh where the body has got to; one that has
++/// gone farther than was looked for, or turned too far, is measured again.
++#[test]
++fn what_is_carried_is_what_would_be_found() {
++    let (mut world, _) = slab();
++    world.bodies[0].wake();
++    let found = world.detect(None).0.into_contacts();
++    let stays = world.stays(&found);
++    let stay = stays[0].as_ref().expect("the slab lies on the ground");
++    let radius = world.bodies[0].shapes[0].1.bounding_radius();
++    let start = pose(&world.bodies[0]);
++    let same = stay.carried(start, radius, SKIN).expect("unmoved");
++    let held: Vec<_> = (found.iter())
++        .filter(|f| f.0 == 0 && f.2.is_none())
++        .map(|f| f.3.clone())
++        .collect();
++    assert!(!held.is_empty() && same.len() == held.len());
++    for (a, b) in same.iter().zip(&held) {
++        assert!((a.point_a - b.point_a).length() < 1e-12);
++        assert_eq!((a.point_b, a.normal), (b.point_b, b.normal));
++    }
++    // Sunk by a tenth of a millimetre and turned a little.
++    let now = Pose {
++        position: start.position - DVec3::Y * 1e-4,
++        rotation: creeer_math::glam::DQuat::from_rotation_y(1e-4) * start.rotation,
++    };
++    let carried = stay.carried(now, radius, SKIN).expect("hardly moved");
++    let s = &mut world.bodies[0].structure;
++    (s.position[0], s.orientation[0]) = (now.position, now.rotation);
++    let fresh: Vec<_> = (world.detect(None).0.into_contacts().into_iter())
++        .filter(|f| f.0 == 0 && f.2.is_none())
++        .map(|f| f.3)
++        .collect();
++    assert_eq!(carried.len(), fresh.len());
++    for (a, b) in carried.iter().zip(&fresh) {
++        assert!(
++            (a.gap() - b.gap()).abs() < 1e-6,
++            "{} and {}",
++            a.gap(),
++            b.gap()
++        );
++        assert!((a.point_a - b.point_a).length() < 1e-9);
++    }
++    let gone = |position, rotation| stay.carried(Pose { position, rotation }, radius, SKIN);
++    assert!(gone(start.position + DVec3::X * 0.02, start.rotation).is_none());
++    let tilt = creeer_math::glam::DQuat::from_rotation_x(0.06);
++    assert!(gone(start.position, tilt * start.rotation).is_none());
++}
+diff --git a/crates/creeer_physics/src/world/tgs/mod.rs b/crates/creeer_physics/src/world/tgs/mod.rs
+index ff4632be..64827839 100644
+--- a/crates/creeer_physics/src/world/tgs/mod.rs
++++ b/crates/creeer_physics/src/world/tgs/mod.rs
+@@ -9,12 +9,14 @@ mod joint_pos;
+ mod joints;
+ mod manifold;
+ mod struts;
++mod substeps;
+ 
+ use super::Body;
+ use super::contact::Contacts;
+ use body::{TgsBody, point_inv_mass_mat, skew};
+ use creeer_math::glam::{DQuat, DVec3};
+ use std::collections::HashMap;
++use substeps::{SUBSTEPS, substeps};
+ 
+ /// Persistent cross-tick warm-start key: `(global_a, global_b_or_max, quantized_local_a, which)`:
+ /// `which` of the faces that meet at that place (`manifold.rs`).
+@@ -24,8 +26,6 @@ pub(in crate::world) type WarmEntry = (f64, DVec3, DVec3);
+ /// Persistent cross-tick warm-start contact cache.
+ pub(in crate::world) type WarmMap = HashMap<WarmKey, WarmEntry>;
+ 
+-/// Substeps per 60 Hz step (4.17 ms each): handles fast spins, ragdolls, and stacks cleanly.
+-const SUBSTEPS: usize = 4;
+ /// Gauss-Seidel velocity iterations per substep.
+ const VEL_ITERS: usize = 24;
+ /// Direct position-projection sweeps per substep (split-impulse: adds zero velocity).
+@@ -88,8 +88,9 @@ pub(super) fn step(
+     for b in &mut tb {
+         b.exchange_momentum();
+     }
+-    #[allow(clippy::cast_precision_loss)] // constant 4
+-    let h = dt / SUBSTEPS as f64;
++    let substeps = substeps(dt, !contacts.joints.list.is_empty());
++    #[allow(clippy::cast_precision_loss)] // four at most
++    let h = dt / substeps as f64;
+     let mut cm = manifold::build(&tb, contacts, group, warm_in, h);
+     let mut jts = joints::build_joints(&contacts.joints.list, h);
+     let mut struts = struts::build_struts(&tb, &contacts.joints.struts);
+@@ -97,7 +98,7 @@ pub(super) fn step(
+ 
+     // Fast exact 2nd-order Verlet path for unconstrained free bodies (orbits, falling balls).
+     if cm.is_empty() && jts.is_empty() && struts.is_empty() && grips.is_empty() {
+-        for _ in 0..SUBSTEPS {
++        for _ in 0..substeps {
+             for b in &mut tb {
+                 b.step_free(h);
+             }
+@@ -173,8 +174,8 @@ pub(super) fn step(
+     let mut prev_ang = vec![DVec3::ZERO; tb.len()];
+     let mut prev_pos = vec![DVec3::ZERO; tb.len()];
+     let mut prev_rot = vec![DQuat::IDENTITY; tb.len()];
+-    for sub in 0..SUBSTEPS {
+-        let last_sub = sub + 1 == SUBSTEPS;
++    for sub in 0..substeps {
++        let last_sub = sub + 1 == substeps;
+         for b in &mut tb {
+             b.update_inertia();
+             b.integrate_forces(h);
+@@ -195,7 +196,7 @@ pub(super) fn step(
+             s.apply_warm_start(&mut tb);
+         }
+         for g in &mut grips {
+-            g.prepare_substep(sub, SUBSTEPS, h);
++            g.prepare_substep(sub, substeps, h);
+         }
+         for iter in 0..vel_iters {
+             // The convergence snapshots are read only from the fourth sweep on, so the
+diff --git a/crates/creeer_physics/src/world/tgs/substeps.rs b/crates/creeer_physics/src/world/tgs/substeps.rs
+new file mode 100644
+index 00000000..5b2b912f
+--- /dev/null
++++ b/crates/creeer_physics/src/world/tgs/substeps.rs
+@@ -0,0 +1,39 @@
++//! Into how many substeps the solver cuts a step.
++
++/// Substeps per 60 Hz step (4.17 ms each): handles fast spins, ragdolls, and stacks cleanly.
++pub(super) const SUBSTEPS: usize = 4;
++/// The substep that is (s).
++const SUBSTEP: f64 = 1.0 / 240.0;
++
++/// The substeps of a step of `dt`: none longer than [`SUBSTEP`]. A step the world has cut already,
++/// for something that turns fast (`turn.rs`), is not cut again as finely as a whole one: six by
++/// four made 24 of a tick, with every resting thing on the same stone solved in each (ADR-0165).
++/// Joints keep the four, for their chains to close.
++pub(super) fn substeps(dt: f64, jointed: bool) -> usize {
++    if jointed {
++        return SUBSTEPS;
++    }
++    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small, clamped
++    let n = (dt / SUBSTEP - 1e-9).ceil() as usize;
++    n.clamp(1, SUBSTEPS)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A step the world has cut in `n` is solved in substeps no longer than a whole one's, and in
++    /// no more than it takes: 4 to 6 of a tick, where it was up to 24.
++    #[test]
++    fn a_step_cut_already_is_not_cut_as_finely_again() {
++        let dt = 1.0 / 60.0;
++        for (n, each) in [(1, 4), (2, 2), (3, 2), (4, 1), (5, 1), (6, 1)] {
++            let h = dt / f64::from(n);
++            assert_eq!(substeps(h, false), each, "cut in {n}");
++            #[allow(clippy::cast_precision_loss)]
++            let long = h / each as f64;
++            assert!(long < SUBSTEP * (1.0 + 1e-9), "cut in {n}: {long} s");
++            assert_eq!(substeps(h, true), SUBSTEPS, "with joints");
++        }
++    }
++}
+diff --git a/crates/creeer_physics/src/world/turn.rs b/crates/creeer_physics/src/world/turn.rs
+index 317b586d..a2eb0946 100644
+--- a/crates/creeer_physics/src/world/turn.rs
++++ b/crates/creeer_physics/src/world/turn.rs
+@@ -3,13 +3,14 @@
+ 
+ use super::detect::Found;
+ use super::shape::Shape;
++use super::spin::{About, HeldSpins};
+ use super::{Body, World, sleep};
++use crate::structure::NodeId;
+ use crate::structure::history::{Before, NodeState};
+-use crate::structure::{NodeId, Structure};
+ use creeer_math::glam::DQuat;
+ 
+ /// Largest turn of a box within one (sub)step (rad) for deformable groups and hull-hull piles.
+-const MAX_TURN: f64 = 0.05;
++pub(super) const MAX_TURN: f64 = 0.05;
+ /// Largest turn per outer step for pure-rigid box TGS groups (TGS already runs 4 internal substeps).
+ const RIGID_MAX_TURN: f64 = 0.12;
+ /// Most substeps per step.
+@@ -32,42 +33,6 @@ fn substeps(turn: f64, fine: bool) -> usize {
+     n.clamp(1, cap)
+ }
+ 
+-/// How fast (rad/s) each node of a structure may turn on through a step; none for a body without
+-/// members. A joint turns on only as far as what holds it turns with it: one struck by itself (a
+-/// bench's by an 80 g scribe, 40 rad/s) is stopped within the step.
+-#[derive(Debug)]
+-pub(super) struct HeldSpins(Option<Vec<f64>>);
+-
+-impl HeldSpins {
+-    /// Those of `s` now.
+-    pub fn of(s: &Structure) -> Self {
+-        if s.elements.is_empty() {
+-            return Self(None);
+-        }
+-        let own: Vec<f64> = s.angular_velocity.iter().map(|w| w.length()).collect();
+-        let mut held = vec![f64::NEG_INFINITY; own.len()];
+-        for e in s.elements.iter().filter(|e| !e.broken) {
+-            held[e.a] = held[e.a].max(own[e.b]);
+-            held[e.b] = held[e.b].max(own[e.a]);
+-        }
+-        // (Held by nothing any more, it turns as it does.)
+-        let least = |(own, held): (&f64, &f64)| if *held < 0.0 { *own } else { own.min(*held) };
+-        Self(Some(own.iter().zip(&held).map(least).collect()))
+-    }
+-
+-    /// The spin of `node` of `s`.
+-    fn at(&self, s: &Structure, node: NodeId) -> f64 {
+-        (self.0.as_ref()).map_or_else(|| s.angular_velocity[node].length(), |held| held[node])
+-    }
+-
+-    /// How fast (m/s) any point of a shape within `radius` of its node may go through a step. (By its
+-    /// own spin a joint struck with a scribe, 122 rad/s, swept a metre around it, and the blow was
+-    /// solved with forty faces, thirteen of them pressed, ADR-0152.)
+-    pub fn sweep(&self, s: &Structure, node: NodeId, radius: f64) -> f64 {
+-        s.velocity[node].length() + self.at(s, node) * radius
+-    }
+-}
+-
+ impl World {
+     /// Advances the world by one step, split into substeps while boxes turn fast: contacts
+     /// are found at the start of a (sub)step with fixed normals and points, which describe a
+@@ -88,6 +53,7 @@ impl World {
+     /// box turned more than twice [`MAX_TURN`] per substep.
+     pub fn step(&mut self) {
+         self.step_turned();
++        self.stay.clear();
+         // Bodies put in since the last step have had their first (`Body::born`). Bodies whose
+         // solve ran out of iterations or left unresolved overlap energy keep `born` for the next
+         // step so their overlap never becomes motion (`Coupling::owe_all`).
+@@ -125,12 +91,15 @@ impl World {
+         // trial thrown away is no work done.)
+         let heat_from = self.friction_heat.len();
+         let fast: Vec<bool> = roots.iter().map(|&r| need[r] > 1).collect();
++        if n > 1 {
++            self.stay = self.stays(&found);
++        }
+         if n == 1 {
+             self.step_found(&found);
+         } else if (0..self.bodies.len()).all(|b| fast[b] || self.bodies[b].sleep.asleep) {
+             self.step_in(n);
+         } else {
+-            let once: Vec<Found> = found.into_iter().filter(|f| !fast[f.0]).collect();
++            let once: Vec<Found> = found.iter().filter(|f| !fast[f.0]).cloned().collect();
+             self.only = Some(fast.iter().map(|f| !f).collect());
+             self.step_found(&once);
+             self.only = Some(fast);
+@@ -188,6 +157,9 @@ impl World {
+         let mut tail = self.friction_heat.split_off(heat_from);
+         tail.retain(|(a, b, _)| !redo[*a] && !b.is_some_and(|b| redo[b]));
+         self.friction_heat.append(&mut tail);
++        if n == 1 {
++            self.stay = self.stays(&found);
++        }
+         self.only = Some(redo);
+         self.step_in(substeps(turned, redo_fine));
+         self.only = None;
+@@ -203,7 +175,9 @@ impl World {
+                 .filter(|(n, _)| *n == node)
+                 .map(|(_, shape)| shape.bounding_radius())
+                 .fold(0.0, f64::max);
+-            (s.velocity[node].length() + s.angular_velocity[node].length() * radius) * self.dt
++            let spin =
++                About::of(&self.bodies[i]).nearing(s.angular_velocity[node].length(), self.dt);
++            (s.velocity[node].length() + spin * radius) * self.dt
+         };
+         // (The detection's margin is twice that and more: a hand flying past a crate 20 cm
+         // away is no contact of the step's.) A body held in hands counts whatever it touches:
+diff --git a/crates/creeer_physics/src/world/turn_tests.rs b/crates/creeer_physics/src/world/turn_tests.rs
+index ab4ed64a..f9866ada 100644
+--- a/crates/creeer_physics/src/world/turn_tests.rs
++++ b/crates/creeer_physics/src/world/turn_tests.rs
+@@ -73,6 +73,29 @@ fn only_boxes_that_touch_something_substep_and_only_their_group() {
+         assert_eq!(need(b), 1, "the yard's crate {b}");
+     }
+ }
++
++/// A chip struck off spins at 200 rad/s, 3 rad a step: that carries none of it farther than it is
++/// wide. Over a slab it has the slab stepped once, until its flight or its size can bring it there.
++#[test]
++fn spinning_reaches_no_farther_than_the_thing_is_wide() {
++    let need = |height: f64, down: f64| {
++        let mut world = ground();
++        world.add(crate_at(DVec3::new(0.0, 0.25, 0.0), 0.25));
++        // (17 mm from its middle to its corners.)
++        let mut chip = crate_at(DVec3::new(0.0, 0.5 + height, 0.0), 0.01);
++        chip.structure.angular_velocity[0] = DVec3::new(200.0, 0.0, 30.0);
++        chip.structure.velocity[0] = DVec3::Y * -down;
++        let chip = world.add(chip);
++        let found = world.detect_awake();
++        let plan = world.plan(&found);
++        plan.need[plan.roots[chip]].max(plan.need[plan.roots[0]])
++    };
++    // By its spin alone it was taken to reach 63 mm.
++    assert_eq!(need(0.05, 0.0), 1, "5 cm up it touches nothing");
++    assert_eq!(need(0.05, 2.0), 4, "it comes down 3 cm in the step");
++    assert_eq!(need(0.02, 0.0), 4, "a corner turned down is 3 mm off");
++}
++
+ #[test]
+ fn a_group_stepped_beside_one_substepping_goes_as_it_would_alone() {
+     let (mut alone, mut beside) = (ground(), ground());
