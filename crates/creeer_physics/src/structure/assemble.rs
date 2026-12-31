@@ -5,7 +5,7 @@
 //! two nodes: 6 off-diagonal blocks per element.
 
 use super::Structure;
-use super::element::MEASURES;
+use super::element::ENTRIES;
 use crate::sparse::{SymbolicCholesky, nested_dissection_tree};
 use creeer_math::glam::{DMat3, DVec3};
 
@@ -85,15 +85,13 @@ impl Structure {
                 rotations[e.b],
             );
             let scale = stiffness_scale(index);
+            let stiffness = ENTRIES.map(|(m, k)| (m, k, e.stiffness.entry(m, k)));
             // Block (p, q) of the element matrix: Σ_mn K_mn · g_m[p] · g_n[q]ᵀ.
             let block = |p: usize, q: usize| {
                 let mut sum = DMat3::ZERO;
-                for m in 0..MEASURES {
-                    for k in 0..MEASURES {
-                        let kmn = e.stiffness.entry(m, k);
-                        if kmn != 0.0 {
-                            sum += outer(g[m][p], g[k][q]) * kmn;
-                        }
+                for &(m, k, kmn) in &stiffness {
+                    if kmn != 0.0 {
+                        sum += outer(g[m][p], g[k][q]) * kmn;
                     }
                 }
                 sum * scale

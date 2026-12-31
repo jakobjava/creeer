@@ -11,6 +11,8 @@ const NONE: usize = usize::MAX;
 pub struct SymbolicCholesky {
     /// `perm[new] = old` node index.
     pub(super) perm: Vec<usize>,
+    /// `place[old] = new`: the other way round.
+    pub(super) place: Vec<usize>,
     /// The cuts behind the ordering (for parallel numeric work).
     pub(super) tree: Dissection,
     /// Column j of L below the diagonal: rows `row_idx[col_ptr[j]..col_ptr[j + 1]]`, ascending.
@@ -138,6 +140,7 @@ impl SymbolicCholesky {
             .collect();
         Self {
             perm,
+            place: inv,
             col_ptr,
             row_idx,
             row_ptr,

@@ -15,8 +15,10 @@
 //! summed across lanes and nothing is fused. General-purpose libraries pick their summation
 //! order from the CPU's vector width, which would break the cross-platform golden hashes.
 
+use crate::kept::Kept;
 use creeer_math::glam::{DMat3, DVec3};
 use std::fmt;
+use std::sync::Arc;
 
 mod dense3;
 #[cfg(test)]
@@ -29,6 +31,7 @@ mod symbolic;
 #[cfg(test)]
 mod tests;
 
+pub use many::Units;
 pub use ordering::{Dissection, nested_dissection, nested_dissection_tree};
 pub use symbolic::SymbolicCholesky;
 
@@ -48,6 +51,20 @@ impl fmt::Display for NotPositiveDefinite {
 
 impl std::error::Error for NotPositiveDefinite {}
 
+/// What a factorisation found.
+#[derive(Clone, Debug, Default)]
+struct Numbers {
+    /// Off-diagonal blocks of L, in the symbolic storage order.
+    l: Kept<DMat3>,
+    /// The same blocks in row order, for both substitutions. One copy for both (not a
+    /// transposed one for the backward pass): the backward pass then starts on the blocks
+    /// the forward one read last, still in the cache, and eight bridges solving at once
+    /// spent 5.4 ms a step in their solves against 7.0 with two copies (ADR-0035).
+    rows: Kept<DMat3>,
+    /// Inverses of the (lower-triangular) diagonal blocks of L.
+    diag_inv: Vec<DMat3>,
+}
+
 /// A numeric factorisation `A = L·Lᵀ` that can be refactored with new values and reused for
 /// many solves. Runs in parallel over the cuts of the nested dissection (`numeric.rs`).
 ///
@@ -56,16 +73,10 @@ impl std::error::Error for NotPositiveDefinite {}
 /// for a 4,864-beam welded frame (ADR-0004).
 #[derive(Clone, Debug)]
 pub struct Cholesky {
-    sym: SymbolicCholesky,
-    /// Off-diagonal blocks of L, in the symbolic storage order.
-    l: Vec<DMat3>,
-    /// The same blocks in row order, for both substitutions. One copy for both (not a
-    /// transposed one for the backward pass): the backward pass then starts on the blocks
-    /// the forward one read last, still in the cache, and eight bridges solving at once
-    /// spent 5.4 ms a step in their solves against 7.0 with two copies (ADR-0035).
-    rows: Vec<DMat3>,
-    /// Inverses of the (lower-triangular) diagonal blocks of L.
-    diag_inv: Vec<DMat3>,
+    /// (Shared, as the numbers are: a copy of a solver is made to go back to, or to try a step on,
+    /// and neither changes them, or it makes all of them anew.)
+    sym: Arc<SymbolicCholesky>,
+    numbers: Arc<Numbers>,
     /// Scratch: storage index of row i in the current column.
     slot: Vec<usize>,
     /// Scratch: permuted right-hand side.
@@ -77,12 +88,10 @@ impl Cholesky {
     pub fn new(sym: SymbolicCholesky) -> Self {
         let n = sym.nodes();
         Self {
-            l: vec![DMat3::ZERO; sym.row_idx.len()],
-            rows: vec![DMat3::ZERO; sym.row_idx.len()],
-            diag_inv: vec![DMat3::IDENTITY; n],
+            numbers: Arc::default(),
             slot: vec![usize::MAX; n],
             work: vec![DVec3::ZERO; n],
-            sym,
+            sym: Arc::new(sym),
         }
     }
 
@@ -104,9 +113,15 @@ impl Cholesky {
         let sym = &self.sym;
         assert_eq!(diag.len(), sym.nodes(), "one diagonal block per node");
         assert_eq!(off.len(), sym.edge_slot.len(), "one block per edge");
-        self.l.fill(DMat3::ZERO);
+        // (The last ones first, so that these may be made in their memory.)
+        self.numbers = Arc::default();
+        let mut new = Numbers {
+            l: Kept::filled(DMat3::ZERO, sym.row_idx.len()),
+            rows: Kept::with_room(sym.row_idx.len()),
+            diag_inv: vec![DMat3::IDENTITY; sym.nodes()],
+        };
         for (block, &(slot, transposed)) in off.iter().zip(&sym.edge_slot) {
-            self.l[slot] += if transposed {
+            new.l[slot] += if transposed {
                 block.transpose()
             } else {
                 *block
@@ -117,13 +132,12 @@ impl Cholesky {
             &input,
             &sym.tree,
             0,
-            &mut self.l,
-            &mut self.diag_inv,
+            &mut new.l,
+            &mut new.diag_inv,
             &mut self.slot,
         )?;
-        for (row, &(_, entry)) in self.rows.iter_mut().zip(&sym.row_entry) {
-            *row = self.l[entry];
-        }
+        (new.rows).extend(sym.row_entry.iter().map(|&(_, entry)| new.l[entry]));
+        self.numbers = Arc::new(new);
         Ok(())
     }
 
@@ -140,8 +154,8 @@ impl Cholesky {
         }
         let factor = numeric::Factor {
             sym,
-            rows: &self.rows,
-            diag_inv: &self.diag_inv,
+            rows: &self.numbers.rows,
+            diag_inv: &self.numbers.diag_inv,
         };
         numeric::forward(&factor, &sym.tree, 0, &mut self.work);
         numeric::backward(&factor, &sym.tree, 0, &mut self.work);

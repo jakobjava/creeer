@@ -40,9 +40,12 @@ pub(super) fn refused(
         return None;
     }
     let mut apart = coupling.copy()?;
-    let mut copies: Vec<_> = (members.iter())
-        .map(|(s, v)| ((**s).clone(), (**v).clone()))
-        .collect();
+    let copied = |(s, v): &mut Member<'_>| {
+        // (Every substep begins with no flows built: these are not to be copied.)
+        v.work.flows.built.fill(false);
+        ((**s).clone(), (**v).clone())
+    };
+    let mut copies: Vec<_> = members.iter_mut().map(copied).collect();
     let unconverged: Vec<bool> = members.iter().map(|(_, v)| v.unconverged).collect();
     let draft = || {
         let mut copies: Vec<Member<'_>> = copies.iter_mut().map(|(s, v)| (s, v)).collect();

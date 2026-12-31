@@ -297,8 +297,8 @@ impl Structure {
                 // From where the step's last evaluation left each measure's flow.
                 let mut guess = work.flow_guess.get(index).copied().unwrap_or_default();
                 // The step's flows if it built them (a copy: rare), else built here if needed.
-                let (mut flows, mut built) = if work.built[index] {
-                    (work.flows[index], true)
+                let (mut flows, mut built) = if work.flows.built[index] {
+                    (work.flows.each[index], true)
                 } else {
                     ([[Flow::NEVER; MEASURES]; 2], false)
                 };

@@ -253,15 +253,23 @@ fn units_solved_together_are_the_same_as_alone() {
         let mut chol = Cholesky::new(SymbolicCholesky::new(&positions, &edges));
         chol.factor(&diag, &off).expect("matrix is SPD");
         let nodes = [3, 0, 11, 7, 19, 8];
-        let together = chol.solve_units(&nodes);
-        assert_eq!(together.len(), nodes.len());
-        for (node, columns) in nodes.into_iter().zip(&together) {
-            for (k, column) in columns.iter().enumerate() {
+        // (Some of them asked for again, and all once more in the memory of the last.)
+        let mut units = Units::default();
+        chol.solve_units(&mut units, nodes.into_iter());
+        units.clear();
+        chol.solve_units(&mut units, nodes[..2].iter().copied());
+        chol.solve_units(&mut units, nodes.into_iter());
+        assert!(chol.answers(&units, 5, 0..1).is_none());
+        for node in nodes {
+            let answers = chol.answers(&units, node, 0..positions.len());
+            let together: Vec<DMat3> = answers.expect("solved for").collect();
+            for k in 0..3 {
                 let mut alone = vec![DVec3::ZERO; positions.len()];
                 alone[node][k] = 1.0;
                 chol.solve(&mut alone);
-                let bits = |v: &DVec3| v.to_array().map(f64::to_bits);
-                assert!(alone.iter().map(bits).eq(column.iter().map(bits)));
+                let bits = |v: DVec3| v.to_array().map(f64::to_bits);
+                let column = together.iter().map(|m| bits(m.col(k)));
+                assert!(alone.iter().map(|v| bits(*v)).eq(column));
             }
         }
     }

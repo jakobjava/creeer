@@ -12,6 +12,45 @@ use super::element::{Element, MEASURES};
 use super::flow::Flow;
 use super::solver::Work;
 
+/// Every member's flows in a step (`flow.rs`), and the same with their work divided by 1 + γ: built
+/// when a measure first passes its limit in the step, where `built` says so.
+#[derive(Debug, Default)]
+pub(crate) struct Flows {
+    /// (Those not built hold nothing of use, and before a step's first evaluation there may be none.)
+    pub each: Vec<[[Flow; MEASURES]; 2]>,
+    pub built: Vec<bool>,
+}
+
+/// (With none built, no more than that is copied.)
+impl Clone for Flows {
+    fn clone(&self) -> Self {
+        let built = self.built.clone();
+        let each = if built.contains(&true) {
+            self.each.clone()
+        } else {
+            Vec::new()
+        };
+        Self { each, built }
+    }
+}
+
+impl Flows {
+    /// Members that never flow, until a step says otherwise.
+    pub(super) fn never(members: usize) -> Self {
+        Self {
+            each: vec![[[Flow::NEVER; MEASURES]; 2]; members],
+            built: vec![true; members],
+        }
+    }
+
+    /// Makes room where there is none.
+    pub(super) fn all(&mut self) {
+        if self.each.len() < self.built.len() {
+            (self.each).resize(self.built.len(), [[Flow::NEVER; MEASURES]; 2]);
+        }
+    }
+}
+
 /// One member's flows in one step.
 pub(crate) struct StepFlows<'a> {
     pub limits: &'a [f64; MEASURES],
@@ -79,13 +118,12 @@ impl Work {
     /// overwritten outside a step (`ImplicitSolver::initial_accelerations`), whose
     /// evaluation goes on with the last step's flows.
     pub(super) fn build_flows(&mut self, s: &Structure) {
-        let (mut flows, mut built) = (
-            std::mem::take(&mut self.flows),
-            std::mem::take(&mut self.built),
-        );
-        for (index, e) in s.elements.iter().enumerate() {
-            StepFlows::of(self, index, (&mut flows[index], &mut built[index])).get(e);
+        let mut flows = std::mem::take(&mut self.flows);
+        flows.all();
+        let own = flows.each.iter_mut().zip(&mut flows.built);
+        for (index, (e, own)) in s.elements.iter().zip(own).enumerate() {
+            StepFlows::of(self, index, own).get(e);
         }
-        (self.flows, self.built) = (flows, built);
+        self.flows = flows;
     }
 }

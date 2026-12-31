@@ -9,6 +9,7 @@ use creeer_materials::MaterialTable;
 use creeer_math::glam::DVec3;
 use creeer_terrain::geology::rocks::RockTable;
 use serde::Deserialize;
+use std::sync::Arc;
 
 /// Where the creative kit is kept in a pack.
 pub const KIT: &str = "kit.ron";
@@ -62,14 +63,17 @@ struct WearableDef {
 }
 
 /// Material densities: the packs' engineering materials, then their rocks.
+///
+/// A copy shares the tables, which never change: what asks them every tick keeps one beside the world
+/// it changes, and copied whole they were a fifth of all the memory a tick asked for (ADR-0164).
 #[derive(Clone, Debug, Default)]
 pub struct Densities {
-    materials: MaterialTable,
-    rocks: RockTable,
-    palette: creeer_art::palette::Palette,
-    friction: creeer_materials::FrictionTable,
+    materials: Arc<MaterialTable>,
+    rocks: Arc<RockTable>,
+    palette: Arc<creeer_art::palette::Palette>,
+    friction: Arc<creeer_materials::FrictionTable>,
     rock_law: Option<creeer_materials::RockLaw>,
-    alloys: creeer_materials::AlloyTable,
+    alloys: Arc<creeer_materials::AlloyTable>,
 }
 
 // The material-law facade (`law`, pair friction, spawn surfaces) over the same
@@ -89,12 +93,12 @@ impl Densities {
     /// If the materials or the rocks do not load.
     pub fn from_data(data: &Data) -> Result<Self, String> {
         Ok(Self {
-            materials: MaterialTable::from_data(data)?,
-            rocks: RockTable::from_data(data).map_err(|e| e.to_string())?,
-            palette: creeer_art::palette::Palette::from_data(data)?,
-            friction: creeer_materials::FrictionTable::from_data(data)?,
+            materials: Arc::new(MaterialTable::from_data(data)?),
+            rocks: Arc::new(RockTable::from_data(data).map_err(|e| e.to_string())?),
+            palette: Arc::new(creeer_art::palette::Palette::from_data(data)?),
+            friction: Arc::new(creeer_materials::FrictionTable::from_data(data)?),
             rock_law: creeer_materials::RockLaw::from_data(data)?,
-            alloys: creeer_materials::AlloyTable::from_data(data)?,
+            alloys: Arc::new(creeer_materials::AlloyTable::from_data(data)?),
         })
     }
 

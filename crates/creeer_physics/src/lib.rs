@@ -4,6 +4,7 @@
 //! contacts were added in F3 (`gravity`, `world::ground`).
 
 pub mod gravity;
+mod kept;
 pub mod profile;
 #[cfg(test)]
 mod rayon_bound_tests;

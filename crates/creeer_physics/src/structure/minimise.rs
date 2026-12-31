@@ -71,7 +71,12 @@ pub(super) fn minimise(
                 .rigid_matrix(members[m].0, coupling.rigid_stiffness(m))
         })
         .collect();
-    let mut system = RigidSystem::new(members, coupling, &rigid);
+    // (Where a joint solve is to have all of the loose bodies, a system of their own is made only if
+    // there is none after all: it took a joint solve's own time, for nothing, ADR-0164.)
+    let jointly = on_structures && Coupled::has_all(&rigid);
+    let mut system = (!jointly)
+        .then(|| RigidSystem::new(members, coupling, &rigid))
+        .flatten();
     // Structures take the contacts' stiffness into their matrix (refactorising only when
     // it changed materially, judged without the joints a joint solve takes exactly).
     let joints = Coupled::joints(members, coupling, &rigid, system.as_ref());
@@ -91,6 +96,8 @@ pub(super) fn minimise(
     let mut coupled = Coupled::new(members, coupling, &rigid, system.as_ref());
     if takes_all(&coupled, &rigid) {
         system = None;
+    } else if jointly {
+        system = RigidSystem::new(members, coupling, &rigid);
     }
     setup.stop(crate::profile::Slot::Setup);
     let offsets: Vec<usize> = members

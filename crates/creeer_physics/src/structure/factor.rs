@@ -4,6 +4,7 @@
 
 use super::Structure;
 use super::solver::{ImplicitSolver, Scheme};
+use crate::kept::Kept;
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 
 /// 3×3 blocks of the matrix by block (translations 0..n, rotations n..2n).
@@ -125,7 +126,7 @@ impl ImplicitSolver {
         self.contact_blocks = from.contact_blocks;
         self.air_blocks = from.air_blocks;
         self.chol = from.chol;
-        self.unit_columns = from.unit_columns;
+        self.units = from.units;
     }
 
     /// Rebuilds the matrix at the structure's current shape, e.g. after member properties
@@ -190,7 +191,7 @@ impl ImplicitSolver {
     /// Notes what the matrix is made from.
     fn note(&mut self, structure: &Structure, current: bool) {
         self.factorisations += 1;
-        self.unit_columns.clear();
+        self.units.clear();
         if current {
             self.factor_orientation.clone_from(&structure.orientation);
         } else {
@@ -211,8 +212,8 @@ impl ImplicitSolver {
         self.factor_due = false;
         let beta = self.beta_for(self.factor_scheme);
         let blocks = 2 * structure.node_count();
-        let mut diag = vec![DMat3::ZERO; blocks];
-        let mut off = vec![DMat3::ZERO; structure.off_block_count()];
+        let mut diag = Kept::filled(DMat3::ZERO, blocks);
+        let mut off = Kept::filled(DMat3::ZERO, structure.off_block_count());
         let damping = |e: usize| beta * beta + beta * structure.elements[e].material.damping;
         structure.assemble(current, 1.0, damping, &mut diag, &mut off);
         for &(node, h) in &self.contact_blocks {
@@ -233,7 +234,7 @@ impl ImplicitSolver {
             } else {
                 1e-12 * scale
             };
-            for d in &mut diag {
+            for d in diag.iter_mut() {
                 *d += DMat3::IDENTITY * (next - shift);
             }
             // No progress (an empty or non-finite matrix), or past what rounding could need.
@@ -251,11 +252,7 @@ impl ImplicitSolver {
     /// `n` + node) not solved since the last factorisation, for [`Self::response`].
     pub(super) fn solve_units(&mut self, blocks: impl Iterator<Item = usize>) {
         debug_assert!(!self.factor_due, "the matrix is still to be made");
-        let new: Vec<usize> = blocks
-            .filter(|b| self.unit_columns.iter().all(|c| c.0 != *b))
-            .collect();
-        let solved = self.chol.solve_units(&new);
-        self.unit_columns.extend(new.into_iter().zip(solved));
+        self.chol.solve_units(&mut self.units, blocks);
     }
 
     /// How each of `blocks` answers a push on `pushed` (one of [`Self::solve_units`]' blocks), as
@@ -265,15 +262,12 @@ impl ImplicitSolver {
     /// substeps a tick).
     pub(super) fn response(&self, blocks: &[usize], pushed: usize) -> Vec<DMat3> {
         let n = self.turns.len();
-        let columns = &(self.unit_columns.iter())
-            .find(|c| c.0 == pushed)
-            .expect("a block solved for")
-            .1;
         let back = self.turns[pushed % n].transpose();
-        let answer = |&block: &usize| {
-            let [x, y, z] = columns.each_ref().map(|c| c[block]);
-            self.turns[block % n] * DMat3::from_cols(x, y, z) * back
-        };
-        blocks.iter().map(answer).collect()
+        (self.chol)
+            .answers(&self.units, pushed, blocks.iter().copied())
+            .expect("a block solved for")
+            .zip(blocks)
+            .map(|(answer, block)| self.turns[block % n] * answer * back)
+            .collect()
     }
 }

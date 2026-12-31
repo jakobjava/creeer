@@ -17,7 +17,8 @@
 use super::Structure;
 use super::element::MEASURES;
 use super::step::Snapshot;
-use crate::sparse::Cholesky;
+use super::step_flows::Flows;
+use crate::sparse::{Cholesky, Units};
 use creeer_math::glam::{DMat3, DQuat, DVec3};
 use std::time::Duration;
 
@@ -124,7 +125,7 @@ pub struct ImplicitSolver {
     pub(super) air_blocks: Vec<(usize, DMat3)>,
     pub(super) chol: Cholesky,
     /// The factor at the unit blocks a coupled solve asked for (`coupled.rs`).
-    pub(super) unit_columns: Vec<(usize, [Vec<DVec3>; 3])>,
+    pub(super) units: Units,
     pub(super) previous_x: Vec<DVec3>,
     pub(super) previous_v: Vec<DVec3>,
     pub(super) previous_q: Vec<DQuat>,
@@ -200,12 +201,9 @@ pub(super) struct Work {
     /// 1 + γ, as the member's series damper sees them (`Element::limits`). Below them a member
     /// is elastic, and its evaluation reads nothing else of its flows.
     pub limits: Vec<[f64; MEASURES]>,
-    /// How each element flows plastically during this step (`flow.rs`), and the same with
-    /// their work divided by 1 + γ: built when a measure first passes its limit in the step
-    /// (`StepFlows`), where `built` says so. (Always built, 1.2 kB a member, they were most of
-    /// what a bridge's step moved through memory.)
-    pub flows: Vec<[[super::flow::Flow; MEASURES]; 2]>,
-    pub built: Vec<bool>,
+    /// How each element flows plastically during this step (`StepFlows`). (Always built, 1.2 kB a member,
+    /// they were most of what a bridge's step moved through memory.)
+    pub flows: Flows,
     /// The step and β the limits were found with, to build the flows with.
     pub flow_step: (f64, f64),
     /// Each element's rate-lifted flows as its last evaluation in this step found them (w per
@@ -276,7 +274,7 @@ impl ImplicitSolver {
             contact_blocks: Vec::new(),
             air_blocks: Vec::new(),
             chol: Cholesky::new(structure.symbolic()),
-            unit_columns: Vec::new(),
+            units: Units::default(),
             previous_x: structure.position.clone(),
             previous_v: structure.velocity.clone(),
             previous_q: structure.orientation.clone(),
@@ -319,8 +317,7 @@ impl ImplicitSolver {
                 s_start: vec![[0.0; MEASURES]; structure.element_count()],
                 // Until a step sets them: members that never flow.
                 limits: vec![[f64::INFINITY; MEASURES]; structure.element_count()],
-                flows: vec![[[super::flow::Flow::NEVER; MEASURES]; 2]; structure.element_count()],
-                built: vec![true; structure.element_count()],
+                flows: Flows::never(structure.element_count()),
                 rotations: vec![DMat3::IDENTITY; n],
                 direction: vec![DVec3::ZERO; 2 * n],
                 trial_x: vec![DVec3::ZERO; n],
