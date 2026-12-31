@@ -546,3 +546,67 @@ What the characters' steps gain that kept the legs' energy in the guard's allowa
 - A history reset still gives every force two thirds in the next step (*Found* 4); recorded in `docs/future-improvements.md`.
 
 **The save fixtures pin the format, not the motion** (the user's choice, 2026-10-26). Seven save-fixture tests (versions 5–11) compared each old save with its scene stepped by today's physics. The booking above changed a fixture ball's motion, and every one of them with it; earlier fixes had been bent round them ("contacts use the old rule: the fixtures pin motion"). Now each is read, re-saved in today's format and compared with a reference written from it (`save/decoded.rs`, `fixtures/*.decoded.bin`). The references were written by save code unchanged since 95e1f2b, where every fixture read as its scene stepped, so they hold exactly what was checked then. A change of the format renews them (`write_decoded_references`). Version 8's "goes on bit for bit" check now saves and reads back today's joint scene. *toolmaking*'s work ceiling: 135 → 151 (137 at tick 877, a tenth above; its whole work fell 3.6 %).
+
+---
+
+## poles-rest: measurements handed in (2026-12-30, worker poles-rest)
+
+Task: poles laid across each other on the ground come to rest and sleep (future-improvements Contacts rows
+"*builders*' crossed poles never sleep", "The energy guard trips on bodies at rest"). No production change is
+committed with this addendum: the honest mends measured here did not reach the goal, and nothing half done is
+kept. These are the measurements for whoever takes it next.
+
+### Measured (poles_settling probe, COUNT=1 FIRST=0 and COUNT=8 FIRST=0, release)
+
+- **Baseline sleep:** eight crossed pairs (32-sided spruce prisms, r 0.025 m, L 1.6 m, crossed 90 deg about up,
+  lower at +0.03 m, upper at +0.09 m) are all asleep by tick 200 (3.3 s) at FIRST=0, but pair 1's two poles stay
+  awake at zero printed speed from tick ~120 to ~190, kicked every few ticks: v 4-8e-3 m/s, spin 0.08-0.15 rad/s,
+  alternating between the two poles (see-saw). The sleep still counters climb to 58-60 and reset. Single runs are
+  chaotic: some runs sleep the pair by tick ~115. Acceptance "eight crossed pairs asleep within 3 s" is missed
+  marginally in this configuration and by more at other headings with players near.
+- **Energy book of each step (temporary prints, reverted):** at rest the poles' group contacts found anew at the
+  step's start hold ~1.5-1.8 mJ (ESTART) where the last step left ~4 uJ and the Left book carried ~7e-7 J; after
+  the step the same contacts hold ~4 uJ (EEND). The surplus is found anew every step. The biggest single contact:
+  the pole end's rim face patch (Law::Patch patch 5 vertex 1, local x = -0.8 end rim, normal diagonal to the
+  terrain crease) holding 1.343e-3 J found anew; patch 21 9.4e-5 J; patch 26 9.5e-5 J. The depenetration of these
+  found-anew pressed contacts is the kick.
+- **Which contacts come and go:** pole-pole contact at rest is a stable Face-Face patch (true) after settling;
+  early ticks flicker Edge-Edge point (false) vs Face-Face patch within BIAS 1e-4 m. Pole end rim contacts vs the
+  ground rotate around the rim circle as the pole micro-rocks; their 1 cm warm buckets flip (local y 0.0096 ->
+  bucket 1, -0.0096 -> -1) and bucket [-80,1,2] appears both cold and unloaded (jn == 0, not stored) in the same
+  tick: the load see-saws between rim points, and an unloaded tick loses its warm force.
+- **Warm misses at rest:** WARMCOLD misses for the poles' ground contacts ~150-400 per tick at ticks 100-113,
+  decaying to ~50 by 115 (per tick, all substeps and clients); pole end x = -0.8 rim points dominate (119 of 161
+  samples at tick 110).
+- **WARMOFF (warm seeding disabled, diagnostic):** eight pairs never sleep (16 awake at tick 220, tick costs
+  4-4.5 ms) - warm seeding is essential; cold restarts alone are not the whole cause, but losing warm force for
+  an unloaded tick and refinding it cold is the see-saw's feed.
+- **GUARDEXT surplus booking experiments (diagnostics behind env switches, reverted):** (1) surplus found anew
+  taken from kinetic energy ungated (scale all group velocities by sqrt(1-excess/kin), capped): awake counts
+  worse (6 awake at tick 120, 2 still at 200 where baseline sleeps by 200) - crude scaling damages settling;
+  rejected. (2) the same gated on all bodies still (< 1e-3 m/s and rad/s): never triggered (the kicks keep at
+  least one body over the gate at the check point) and the awake timeline equals baseline; rejected as built.
+  A faithful port of structure/group.rs's guard (allowance ENERGY_SLACK * moving + 1e-9, fallback schemes, remove
+  only above the limit) was not reached in the time budget; it is the natural next experiment.
+
+### Prior work (survey, w-survey/PRIOR.md)
+
+Persistent contact features across ticks were tried here three times and rejected with numbers (crossed-edges
+kept patch docs/adr/0024/crossed-edges.patch: no gain, a cost, fixed preference cannot settle face against edge,
+hysteresis crept rocks; Gregorius coherent bias 0.5/2 mm: surplus unchanged; hysteresis: rocks held on edges).
+What worked instead was per-step representation stability (edge-across-face-is-that-face's patch, clip_flat) and
+ground bumps kept booked as the last step left it (SAME_BUMP 1e-4 in the node frame, inset carried on anchors,
+saved v13) - the pattern this task's rows point at. Existing cross-step identity mechanisms, none feature-id:
+anchors SAME_POINT 0.02 m nearest-point match keyed Pair(body+node, body+node|None) in A's node frame, saved;
+Left book per contact keyed (Sides) = (member, node) consumed as one group scalar via left_by_group ->
+set_left -> carried() for the guard's surplus, world.left cleared every step then re-leaved; TGS WarmKey =
+(global a, b, cm-grid quantized local_a*100 rounded) impulse-only warm cache, saved v15; bumps SAME_BUMP 1e-4
+keyed body+node nearest point saved v13. Engines as cited in-repo keep manifolds+features cached while motion is
+small (Box2D 0.25 pi/step turn limit; Jolt pair cache ~1 mm/2 deg) but the repo verdict was "Not taken: a
+millimetre unseen is many times the micrometre overlaps that hold the energy here".
+
+### What a fix must not do
+
+No forced sleep, no added damping, no looser tolerance, no threshold changed (VEL_EPS 1e-5 stays); tests: eight
+crossed pairs asleep within 3 s of being laid, momentum and energy books no worse than now, rolling and sliding
+poles as before, stacks and rock pile unchanged within the solver's own tolerance.
