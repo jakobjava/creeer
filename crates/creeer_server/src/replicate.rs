@@ -80,7 +80,14 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
         // One stiff thing of several shapes (a hooked bar): the hull about them, which a client
         // draws and aims by; it does not simulate it.
         shapes if body.structure.node_count() == 1 && shapes.len() > 1 => {
-            Kind::Body(about(shapes), matter(body, true, colour))
+            match about(shapes) {
+                // (An open box of a floor and walls is to clients the box about them, which they
+                // may simulate as any other: they put nothing in it themselves.)
+                NetShape::Hull(corners) if let Some(half) = boxed(&corners) => {
+                    Kind::Body(NetShape::Box(half), matter(body, joined, colour))
+                }
+                shape => Kind::Body(shape, matter(body, true, colour)),
+            }
         }
         _ => Kind::Structure(frame(&body.structure, &offsets(&body.structure))),
     }
@@ -109,6 +116,13 @@ fn about(shapes: &[(usize, Shape)]) -> NetShape {
     let points: Vec<DVec3> = shapes.iter().flat_map(|(_, s)| corners(s)).collect();
     let (hull, centre) = Hull::new(&points).expect("shapes make a hull");
     NetShape::Hull(hull.about(-centre).vertices().to_vec())
+}
+
+/// The half extents of the box these are the corners of, about its middle; none if they are not.
+fn boxed(corners: &[DVec3]) -> Option<DVec3> {
+    let half = corners.iter().fold(DVec3::ZERO, |m, c| m.max(c.abs()));
+    let at = |c: &DVec3| (c.abs() - half).abs().max_element() < 1e-9;
+    (corners.len() == 8 && corners.iter().all(at)).then_some(half)
 }
 
 /// A shape as clients are told it.

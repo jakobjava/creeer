@@ -8,7 +8,6 @@ use crate::bindings::{Action, Bindings};
 use crate::planet_view::PlanetView;
 use creeer_net::message::{Command, Target};
 use creeer_render::Camera;
-use creeer_server::world::POUR_PULSE_S;
 use creeer_ui::egui::{self, RichText};
 use creeer_ui::theme::{HIGHLIGHT, TEXT_DIM};
 
@@ -54,37 +53,6 @@ impl PlanetView {
             Command::Open(t)
         });
     }
-
-    /// Tips what the hands hold to pour molten matter into the reached vessel.
-    pub fn pour(&mut self, camera: &Camera) {
-        let Some(target) = self.reached(camera).and_then(|t| t.body) else {
-            return;
-        };
-        if self.carrying() {
-            self.send(Command::Pour { target });
-        }
-    }
-
-    /// While the pour key stays down the vessel stays tipped: each time a pulse has run out
-    /// the next is asked for, until the key is let go or the server refuses (nothing left).
-    pub fn pour_on(&mut self, camera: &Camera, dt: f64) {
-        let Some(since) = self.pouring else { return };
-        let refused = (self.session.connection.refused.as_ref())
-            .map(|(_, when)| when.elapsed().as_secs_f64());
-        self.pouring = pour_pulse(since + dt, refused);
-        if self.pouring == Some(0.0) {
-            self.pour(camera);
-        }
-    }
-}
-
-/// A held pour `since` s after its last pulse was asked, the last refusal `refused` s old:
-/// none once this pour was refused, 0 when the next pulse is due, else `since`.
-fn pour_pulse(since: f64, refused: Option<f64>) -> Option<f64> {
-    if refused.is_some_and(|age| age < since) {
-        return None;
-    }
-    Some(if since >= POUR_PULSE_S { 0.0 } else { since })
 }
 
 /// The inventory window, while `view.inventory` is shown: what the hands hold, each pocket
@@ -236,18 +204,5 @@ mod vitals_tests {
         assert_eq!(text, "Health 70 %  ·  torso −25 %  ·  arms −5 %");
         let flying = super::vitals_text(1.0, [0.0; 4], true, 1.5);
         assert_eq!(flying, "Health 100 %  ·  down  ·  jetpack gas 1.50 kg");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::pour_pulse;
-
-    #[test]
-    fn a_held_pour_goes_on_until_it_is_refused() {
-        assert_eq!(pour_pulse(0.1, None), Some(0.1), "the pulse still runs");
-        assert_eq!(pour_pulse(0.26, None), Some(0.0), "the next is due");
-        assert_eq!(pour_pulse(0.1, Some(3.0)), Some(0.1), "an older refusal");
-        assert_eq!(pour_pulse(0.26, Some(0.1)), None, "nothing left: it stops");
     }
 }

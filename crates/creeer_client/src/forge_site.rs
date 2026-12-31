@@ -40,3 +40,15 @@ pub fn camera(site: &ForgeSite) -> Camera {
     let target = site.at(0.0, 0.08, 0.0);
     crate::planet_camera::place(eye, (target - eye).normalize())
 }
+
+/// What a script's places are measured from there (`app/script.rs`): the hearth's middle.
+pub fn places(site: &ForgeSite) -> creeer_server::play::cog::CogSite {
+    creeer_server::play::cog::CogSite {
+        bench: site.pad,
+        slab: site.pad,
+        holdfast: site.pad,
+        ground: site.ground,
+        east: site.east,
+        north: site.north,
+    }
+}

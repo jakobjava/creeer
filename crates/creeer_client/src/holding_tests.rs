@@ -309,6 +309,7 @@ fn made_tool_in_hand_is_not_steered_or_braced_by_holding() {
                     edge: None,
                     jaws: None,
                     head: String::new(),
+                    hollow: None,
                 },
             );
         }

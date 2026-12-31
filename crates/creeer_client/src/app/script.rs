@@ -271,6 +271,13 @@ impl Running {
         }
     }
 
+    /// Where a script's places are measured from.
+    pub(super) fn places(&mut self, site: CogSite) {
+        if let Some(script) = &mut self.script {
+            script.site = Some(site);
+        }
+    }
+
     /// The walking keys held that lead `to` a place by the bench, tapped as one steps up to it;
     /// `over`, none are.
     fn walk_to(&mut self, script: &Script, to: DVec3, over: bool) {
@@ -342,6 +349,18 @@ impl Running {
             c.noted.as_ref().map(|n| &n.0),
         );
         let ground = script.site.as_ref().map_or(DVec3::ZERO, |s| s.ground);
+        for (id, look) in &c.items {
+            if let (Some(pose), Some(hollow)) = (c.poses().get(id), &look.hollow) {
+                println!(
+                    "  {} at {:.3}, up {:.2}: {:.1} mm deep, {} K",
+                    look.word,
+                    place(pose.position),
+                    place(ground + pose.orientation * DVec3::Y),
+                    1e3 * hollow.full,
+                    hollow.kelvin
+                );
+            }
+        }
         for (id, solid) in &c.solids {
             if let Some(pose) = c.poses().get(id) {
                 println!(

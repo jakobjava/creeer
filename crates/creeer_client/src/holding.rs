@@ -87,6 +87,8 @@ pub struct Holding {
     turned: bool,
     /// Being put down where it is aimed (`placing.rs`).
     placing: Option<placing::Placing>,
+    /// Being tipped to run out (`tipping.rs`).
+    tipping: Option<tipping::Tipping>,
     /// From where, along what way the player aims it, if not as the camera is.
     pub aims: Option<(DVec3, DVec3)>,
     /// A tool being taken up (`taking.rs`), and what was asked for meanwhile, now due.
@@ -120,6 +122,7 @@ impl Default for Holding {
             pending_stand_or_lay: false,
             turned: false,
             placing: None,
+            tipping: None,
             aims: None,
             taking: None,
             lift: None,
@@ -207,7 +210,7 @@ impl Holding {
                 || connection
                     .items
                     .get(id)
-                    .map_or(!tool_word, |l| l.grip.is_none() && l.parts.is_empty())
+                    .map_or(!tool_word, |l| l.grip.is_none())
         });
 
         if load != self.load {
@@ -219,6 +222,7 @@ impl Holding {
             }
             self.initialized = false;
             (self.out, self.turned, self.placing) = (false, false, None);
+            self.tipping = None;
             self.max_distance = reach::PLACING;
             self.manual_brace = false;
             self.nailed = None;
@@ -251,6 +255,7 @@ impl Holding {
             // (Two-hand parts end-on are turned across in `Connection::initial_hold`.)
             if !self.initialized
                 && one_hand
+                && !self.has_vessel(connection)
                 && !connection.hold_two_handed()
                 && max_dist < reach::PLACING
                 && level_forward != DVec3::ZERO
@@ -317,6 +322,10 @@ impl Holding {
             connection.borne_hold(trunk, self.orientation, camera.forward())
         };
         self.lifts(&mut hold, (out || braced, up), connection);
+        if let Some(to) = self.tip(camera, connection) {
+            connection.set_hold(Some(to));
+            return;
+        }
         // Being put down, it goes where it is aimed instead.
         if let Some(to) = self.place(camera, connection) {
             hold = Some(to);
@@ -379,6 +388,8 @@ pub(crate) mod placing;
 pub(crate) mod stepping_up;
 #[path = "taking.rs"]
 pub(crate) mod taking;
+#[path = "tipping.rs"]
+mod tipping;
 
 #[cfg(test)]
 #[path = "placing_tests.rs"]

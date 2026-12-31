@@ -98,9 +98,6 @@ pub enum Command {
     PrintPattern(super::PatternPrint),
     /// Request sleep fast-forward of real thermal physics by `seconds` (ADR-0123).
     Sleep { seconds: f64 },
-    /// Tip a held hollow vessel to pour molten bulk into hollow vessel `target`
-    /// for one server-authoritative pulse (G3.2, Torricelli drain physics).
-    Pour { target: EntityId },
 }
 
 /// What a player aims at, as they saw it (G1.4d): a point on a body (none: the ground), in the
@@ -288,10 +285,6 @@ impl Encode for Command {
                 w.u8(36);
                 w.f64(*seconds);
             }
-            Self::Pour { target } => {
-                w.u8(37);
-                w.put(target);
-            }
         }
     }
 }
@@ -367,7 +360,6 @@ impl Decode for Command {
             38 => Self::Stroke(r.get()?),
             39 => Self::Knock(r.get()?),
             36 => Self::Sleep { seconds: r.f64()? },
-            37 => Self::Pour { target: r.get()? },
             _ => return Err(r.error("unknown command")),
         })
     }

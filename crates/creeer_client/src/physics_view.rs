@@ -259,10 +259,16 @@ pub fn draw_things(
 fn plain_thing(scene: &mut Scene, meshes: &DemoMeshes, origin: DVec3, t: &crate::part_view::Thing) {
     use crate::part_view::{Form, Made};
     let [r, g, b] = match t.made {
-        Made::Colour(c) => c,
+        Made::Colour(c) | Made::Hot(c, _) => c,
         _ => [128; 3],
     };
-    let material = Material::dielectric([r, g, b].map(|c| f32::from(c) / 255.0), 0.85);
+    let mut material = Material::dielectric([r, g, b].map(|c| f32::from(c) / 255.0), 0.85);
+    if let Made::Hot(_, kelvin) = t.made {
+        // (A skin of oxide is on it as soon as it meets the air: it shines, but is no mirror. As
+        // bare metal it showed the dark of the sky, and looked like water.)
+        material.roughness = 0.3;
+        material = incandescent(material, f32::from(kelvin) - 273.15);
+    }
     match t.form {
         Form::Rod { radius, length, .. } => {
             #[allow(clippy::cast_possible_truncation)] // render-space sizes

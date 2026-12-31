@@ -4,9 +4,8 @@ use super::menu::{rebind_click_cancels, release_planet_keys};
 use super::{occluded_tick, step_demo_benches};
 use crate::bindings::Action;
 use creeer_math::glam::DVec3;
-/// B1 (audit-client): the routing guard itself — Use/Look are swallowed while
-/// the wheel is open, in walk and fly alike. The mech click path under the
-/// same guard is `mech_ui`'s `clicking_a_wheel_sector_does_not_use_the_tool`.
+/// B1 (audit-client): Use/Look are swallowed while the wheel is open, in walk and fly alike. The
+/// mech click path is `mech_ui`'s `clicking_a_wheel_sector_does_not_use_the_tool`.
 #[test]
 fn clicking_a_wheel_sector_does_not_use_the_tool() {
     assert!(wheel_blocks(Action::Use, true), "no strike/dig/brake");
@@ -346,6 +345,7 @@ fn a_fallen_player_never_enters_the_bench_view() {
             edge: None,
             jaws: None,
             head: String::new(),
+            hollow: None,
         },
     );
     let solid = view.session.connection.solids.get(&part).expect("slab");

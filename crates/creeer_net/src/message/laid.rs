@@ -154,6 +154,38 @@ pub struct ItemLook {
     pub jaws: Option<Jaws>,
     /// What its working end is made of (its name in the packs; empty: of nothing that works).
     pub head: String,
+    /// Its hollow, open upward, if it is a vessel (ADR-0168).
+    pub hollow: Option<Hollow>,
+}
+
+/// What a vessel looks like from above: how thick its walls and floor are (m), how high what is
+/// in it stands over that floor (m; 0 empty), and what that is: its colour cold, and how hot (K).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hollow {
+    pub wall: f64,
+    pub full: f64,
+    pub colour: [u8; 3],
+    pub kelvin: f64,
+}
+
+impl Encode for Hollow {
+    fn encode(&self, w: &mut Writer) {
+        w.f64(self.wall);
+        w.f64(self.full);
+        w.raw(&self.colour);
+        w.f64(self.kelvin);
+    }
+}
+
+impl Decode for Hollow {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            wall: r.finite()?,
+            full: r.finite()?,
+            colour: [r.u8()?, r.u8()?, r.u8()?],
+            kelvin: r.finite()?,
+        })
+    }
 }
 
 /// A vice's jaw: half its length (x), height (y) and thickness (z, away from the bench's edge),
@@ -199,6 +231,7 @@ impl Encode for ItemLook {
         w.put(&self.edge);
         w.put(&self.jaws);
         text(w, &self.head);
+        w.put(&self.hollow);
     }
 }
 
@@ -216,6 +249,7 @@ impl Decode for ItemLook {
             edge: r.get()?,
             jaws: r.get()?,
             head: read_text(r)?,
+            hollow: r.get()?,
         })
     }
 }

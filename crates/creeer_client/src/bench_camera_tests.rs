@@ -170,6 +170,7 @@ fn a_gripless_catalogue_tool_is_a_tool_not_a_body_to_drop() {
         edge: None,
         jaws: None,
         head: String::new(),
+        hollow: None,
     };
     assert!(
         holds_tool(Some(&catalogue), true),
@@ -190,6 +191,7 @@ fn a_gripless_catalogue_tool_is_a_tool_not_a_body_to_drop() {
         edge: None,
         jaws: None,
         head: String::new(),
+        hollow: None,
     };
     assert!(!holds_tool(Some(&piece), true), "a held piece is a body");
     assert!(

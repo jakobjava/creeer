@@ -192,7 +192,9 @@ impl Placing {
 impl Holding {
     /// Where the crosshair has what is put down with G held, for the eyes to stay on.
     pub(crate) fn aims_at(&self) -> Option<DVec3> {
-        let p = self.placing.as_ref()?;
+        let Some(p) = self.placing.as_ref() else {
+            return self.tips_over().flatten();
+        };
         let ((eye, way), up) = (p.aim, p.spot.normalize());
         let held = p.since.elapsed() > HELD || p.steps.way != DVec3::ZERO;
         let held = p.aiming && held;
@@ -272,7 +274,9 @@ impl Holding {
 
     /// Where the player steps up to what they lay down, by themself.
     pub(crate) fn steps_to_lay(&self) -> Option<DVec3> {
-        let p = self.placing.as_ref()?;
+        let Some(p) = self.placing.as_ref() else {
+            return (self.steps_to_tip()).and(self.tips_over()?);
+        };
         (p.steps.way != DVec3::ZERO).then_some(p.spot)
     }
 

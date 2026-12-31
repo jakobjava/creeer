@@ -341,7 +341,11 @@ impl Holding {
             return walk;
         }
         let lays = self.placing.as_ref().map(|p| p.steps.way);
-        let way = self.taking.map(|t| t.steps.way).or(lays);
+        let way = self
+            .taking
+            .map(|t| t.steps.way)
+            .or(self.steps_to_tip())
+            .or(lays);
         way.unwrap_or_default() * STEPS
     }
 }

@@ -18,7 +18,6 @@ pub const REACH: f64 = 500.0; // how far from a player's avatar a command may ac
 pub const MOST_BRUSH: f64 = creeer_terrain::edits::MAX_BRUSH_RADIUS; // largest brush radius (m): the edit log's own limit
 pub const MOST_TUNNEL: f64 = creeer_terrain::edits::MAX_TUNNEL_LENGTH; // longest tunnel an edit may bore (m)
 pub use boot::load_terrain;
-pub use pour_cmd::POUR_PULSE_S;
 #[derive(Debug)]
 pub struct ServerWorld {
     /// The data packs (clients must have the same) and the terrain.
@@ -71,7 +70,10 @@ pub struct ServerWorld {
     /// Creative/test server ([`REACH`]): free drop/dig within 500 m; others only what they reach.
     pub creative: bool,
     hot: hot_site_discover::HotSites,
-    casts: hot_site_cast::Castings, // mould-pool freeze nodes (G3.2 S6)
+    streams: Vec<creeer_net::message::Pouring>, // what runs out of vessels now (ADR-0168)
+    vessels: std::collections::BTreeMap<EntityId, creeer_net::message::Hollow>, // as last told
+    spilling: Vec<pour_spill::Spill>,           // and what of it has missed and still runs
+    casts: hot_site_cast::Castings,             // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
     embers: ignition::EmberStates,
     drag_sessions: drag::DragSessions,
@@ -254,7 +256,9 @@ pub mod people;
 mod persist;
 mod persist_save;
 mod posts;
-mod pour_cmd;
+mod pour;
+mod pour_geo;
+mod pour_spill;
 #[cfg(test)]
 mod raising_tests;
 pub mod reach;

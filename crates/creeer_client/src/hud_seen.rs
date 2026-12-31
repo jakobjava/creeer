@@ -133,6 +133,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         blade: view.has_blade(),
         point: view.has_point(),
         to_lay: target.is_some_and(|t| view.may_lay(t)),
+        tipping: view.holding.tips_over().is_some(),
+        vessel: held.is_some_and(|id| c.items.get(&id).is_some_and(|i| i.hollow.is_some())),
         sheet: held.is_some_and(|id| c.solids.get(&id).is_some_and(|s| s.is_sheet())),
         rubs: target.is_some_and(|t| view.may_rub(t)),
         stroke: crate::app::drag_stream::streamable(c, target.and_then(|t| t.aimed.body)),
@@ -190,6 +192,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
                 .map_or(t.what == "block" && l.length < SLENDER * l.thickness, |k| {
                     k.container
                 });
+            aimed.container |= c.items.get(&id).is_some_and(|i| i.hollow.is_some());
             if let Some(pose) = poses.get(&id) {
                 let axis = pose.orientation * l.axis;
                 let up = pose.position.normalize();
@@ -231,6 +234,10 @@ pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
                 .and_then(|id| c.items.get(&id))
                 .map_or_else(|| word.clone(), |l| l.word.clone()),
         );
+    }
+    let item = c.own_load().and_then(|id| c.items.get(&id));
+    if let Some(vessel) = item.filter(|l| l.hollow.is_some()) {
+        return Some(vessel.word.clone());
     }
     match c.own_load().and_then(|id| c.kinds.get(&id)) {
         Some(Kind::Body(shape, matter)) => {

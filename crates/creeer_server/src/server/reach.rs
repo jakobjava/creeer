@@ -3,8 +3,14 @@
 //! world its own (which go back when a save is loaded); and what they carry (G1.6a).
 
 use super::Server;
+use crate::session::Session;
 use creeer_net::entity::EntityId;
 use creeer_net::message::{Command, RefusalKind, ServerMessage, Target};
+
+/// What runs out of a vessel is told of every so many ticks.
+const STREAMS_EVERY: u64 = 3;
+/// And what is in one looked at so often.
+const VESSELS_EVERY: u64 = 9;
 
 impl Server {
     /// The world's tick at server tick `net` (as snapshots are numbered; fractional).
@@ -147,11 +153,11 @@ impl Server {
         let sparks = self.world.take_sparks();
         let world = &self.world;
         for burst in sparks {
-            let message = ServerMessage::Sparks {
+            let message = ServerMessage::Sparks(creeer_net::message::Burst {
                 at: burst.at,
                 normal: burst.normal,
                 energy_j: burst.energy_j,
-            };
+            });
             for session in self.sessions.values_mut().filter(|s| {
                 burst.by.is_some_and(|by| s.has(by))
                     || s.avatar.and_then(|id| world.index(id)).is_some_and(|i| {
@@ -160,6 +166,32 @@ impl Server {
                         p.distance_squared(burst.at) <= view * view
                     })
             }) {
+                session.queue(&message);
+            }
+        }
+        if self.world.tick.is_multiple_of(VESSELS_EVERY) {
+            for id in self.world.vessels_changed() {
+                let Some(look) = self.world.item_look(id) else {
+                    continue;
+                };
+                let message = ServerMessage::Item(id, Box::new(look));
+                for session in self.sessions.values_mut().filter(|s| s.has(id)) {
+                    session.queue(&message);
+                }
+            }
+        }
+        let streams =
+            (self.world.streams().iter()).filter(|_| self.world.tick.is_multiple_of(STREAMS_EVERY));
+        for s in streams {
+            let message = ServerMessage::Pouring(*s);
+            let near = |session: &&mut Session| {
+                let i = session.avatar.and_then(|id| self.world.index(id));
+                i.is_some_and(|i| {
+                    let p = self.world.world.bodies[i].structure.position[0];
+                    p.distance(s.from) <= crate::session::VIEW
+                })
+            };
+            for session in self.sessions.values_mut().filter(near) {
                 session.queue(&message);
             }
         }

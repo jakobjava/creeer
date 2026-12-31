@@ -117,6 +117,11 @@ fn build_snapshot(c: &Connection, poses: &BTreeMap<EntityId, Pose>, out: &mut Ph
                 });
                 // An item (G2.11): a block of its material, as what it is (`part_view.rs`).
                 if let Some(colour) = matter.colour {
+                    let hollow = c.items.get(id).and_then(|l| l.hollow.as_ref());
+                    if let Some(hollow) = hollow.filter(|h| 2.0 * h.wall < half.min_element()) {
+                        crate::vessel_view::vessel(&mut out.things, (p, q), *half, colour, hollow);
+                        continue;
+                    }
                     out.things.push(crate::part_view::block(
                         id.0,
                         (p, q),
@@ -227,6 +232,9 @@ fn build_snapshot(c: &Connection, poses: &BTreeMap<EntityId, Pose>, out: &mut Ph
                 }
             }
         }
+    }
+    for stream in c.streams() {
+        crate::vessel_view::stream(&mut out.things, stream);
     }
     crate::people_held::take(&mut out.people, &mut out.things);
     let asleep = c

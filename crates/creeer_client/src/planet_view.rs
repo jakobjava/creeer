@@ -64,7 +64,6 @@ pub struct PlanetView {
     pub first_person: bool,
     /// Left click held after a swing began: swing again as each ends, until let go.
     pub swing_held: bool,
-    pub pouring: Option<f64>, // the pour key is down: seconds since the last pulse was asked
     /// Whether the inventory window is shown (G1.6a), and what lies loose about (G1.6c).
     pub inventory: bool,
     pub loose: Option<crate::loose_view::LooseView>,
@@ -147,7 +146,6 @@ impl PlanetView {
             walking: false,
             first_person: true,
             swing_held: false,
-            pouring: None,
             inventory: false,
             holding: crate::holding::Holding::default(),
             shift: false,

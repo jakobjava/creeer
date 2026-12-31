@@ -36,8 +36,7 @@ impl PlanetView {
                 return true;
             }
             Action::Pour => {
-                self.pouring = Some(0.0);
-                self.pour(camera);
+                self.holding.tips(true);
                 return true;
             }
             Action::Inventory => {

@@ -34,6 +34,18 @@ pub(super) fn body_of(
     {
         body.shapes = made_parts(a).into_iter().map(|s| (0, s)).collect();
     }
+    if let Item::Piece(p, _) = item
+        && let Form::Block { size } = p.form
+        && densities.is_some_and(|d| d.cavity(p).is_some())
+    {
+        let walls = hollow(size, p.wall).into_iter();
+        body.shapes = walls
+            .map(|(at, half)| {
+                let hull = Hull::cuboid(half).about(-at);
+                (0, Shape::Hull(Arc::new(hull)))
+            })
+            .collect();
+    }
     if let Some(d) = densities {
         // The material the surface is: a piece's own, a made thing's head, a
         // bulk's dominant component by mass share.
@@ -68,6 +80,26 @@ fn prism(radius: f64, length: f64) -> Shape {
         })
         .collect();
     Shape::Hull(Arc::new(Hull::new(&points).expect("a prism is a hull").0))
+}
+
+/// An open box's floor and its four walls (its opening up its y, ADR-0168), each with the middle
+/// and half extents of it.
+pub(super) fn hollow(size: DVec3, wall: f64) -> [(DVec3, DVec3); 5] {
+    let (h, w) = (size * 0.5, wall * 0.5);
+    let (up, high) = (w, h.y - w);
+    [
+        (DVec3::new(0.0, w - h.y, 0.0), DVec3::new(h.x, w, h.z)),
+        (DVec3::new(h.x - w, up, 0.0), DVec3::new(w, high, h.z)),
+        (DVec3::new(w - h.x, up, 0.0), DVec3::new(w, high, h.z)),
+        (
+            DVec3::new(0.0, up, h.z - w),
+            DVec3::new(h.x - wall, high, w),
+        ),
+        (
+            DVec3::new(0.0, up, w - h.z),
+            DVec3::new(h.x - wall, high, w),
+        ),
+    ]
 }
 
 /// A lump of these axes' lengths (an ellipsoid) as a hull: rings of 12 at five latitudes,

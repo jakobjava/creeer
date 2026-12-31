@@ -66,6 +66,12 @@ fn item_messages_read_back_as_written() {
             edge: None,
             jaws: None,
             head: String::new(),
+            hollow: Some(crate::message::Hollow {
+                wall: 0.008,
+                full: 0.021,
+                colour: [1, 2, 3],
+                kelvin: 510.0,
+            }),
         }),
     ));
     back(&ServerMessage::Item(
@@ -86,6 +92,7 @@ fn item_messages_read_back_as_written() {
             edge: None,
             jaws: None,
             head: String::new(),
+            hollow: None,
         }),
     ));
 }

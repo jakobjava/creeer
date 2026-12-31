@@ -121,13 +121,10 @@ pub enum ServerMessage {
     /// The working stance held for this player (bench view, ADR 00XX): its measured
     /// surface, or none when left/refused/moved out of. Owner only, on every change.
     Stance(Option<super::StanceView>),
-    /// A percussion spark burst from a physical contact strike: world hit point (m),
-    /// outward surface normal (unit), and spark thermal energy (J).
-    Sparks {
-        at: DVec3,
-        normal: DVec3,
-        energy_j: f64,
-    },
+    /// A percussion spark burst from a physical contact strike.
+    Sparks(super::Burst),
+    /// Something molten running out of a vessel (every few ticks while it runs).
+    Pouring(super::Pouring),
 }
 
 /// A message of one part, after its tag.
@@ -295,16 +292,8 @@ impl Encode for ServerMessage {
                 w.put(matter);
             }
             Self::Stance(stance) => tagged(w, 23, stance),
-            Self::Sparks {
-                at,
-                normal,
-                energy_j,
-            } => {
-                w.u8(24);
-                w.put(at);
-                w.put(normal);
-                w.f64(*energy_j);
-            }
+            Self::Sparks(burst) => tagged(w, 24, burst),
+            Self::Pouring(stream) => tagged(w, 27, stream),
         }
     }
 }
@@ -387,11 +376,8 @@ impl Decode for ServerMessage {
                 cut: r.bytes_with_length()?.to_vec(),
             },
             23 => Self::Stance(r.get()?),
-            24 => Self::Sparks {
-                at: r.get()?,
-                normal: r.get()?,
-                energy_j: r.finite()?,
-            },
+            24 => Self::Sparks(r.get()?),
+            27 => Self::Pouring(r.get()?),
             25 => Self::Marks(r.get()?),
             26 => Self::Matter(r.get()?, r.get()?),
             _ => return Err(r.error("unknown server message")),

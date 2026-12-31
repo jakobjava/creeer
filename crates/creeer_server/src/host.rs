@@ -41,6 +41,7 @@ impl Server {
     /// The world as a save (its machines' catching up taken in first).
     pub fn save(&mut self) -> Save {
         self.world.join_machines();
+        self.world.spills_settle(true);
         self.world.to_save()
     }
 

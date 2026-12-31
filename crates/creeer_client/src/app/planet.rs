@@ -49,15 +49,14 @@ impl Running {
             Start::Cog => self.enter_cog(),
             Start::Board(lies) => crate::board_site::view(lies).map(|(v, site, camera)| {
                 self.enter_site(v, camera, "Creëer: one board");
-                if let Some(script) = &mut self.script {
-                    script.site = Some(site);
-                }
+                self.places(site);
             }),
             Start::Woodworking => crate::woodworking_site::view().map(|(v, s)| {
                 self.enter_site(v, crate::cog_site::camera(&s), "Creëer: woodworking")
             }),
             Start::Forge => crate::forge_site::view().map(|(v, s)| {
-                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing")
+                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing");
+                self.places(crate::forge_site::places(&s));
             }),
             Start::Sawmill => crate::sawmill_site::view().map(|(v, s)| {
                 self.enter_site(
@@ -139,7 +138,6 @@ impl Running {
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let walk = (planet.work.walk()).unwrap_or_else(|| planet.holding.steps_up(walk));
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            planet.pour_on(&self.camera, dt);
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());

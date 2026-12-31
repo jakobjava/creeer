@@ -14,6 +14,10 @@ use std::sync::Arc;
 /// Where the creative kit is kept in a pack.
 pub const KIT: &str = "kit.ron";
 
+/// A hollow this many times as long as it is wide is a pipe's, open at its ends, not a vessel's
+/// (a mould for a bar: 3; a bellows' pipe: 10).
+const BORE: f64 = 8.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 enum FormDef {
     Block { size: (f64, f64, f64) },
@@ -128,6 +132,30 @@ impl Densities {
         } else {
             None
         }
+    }
+
+    /// The inside of `piece` (m) if it is an open vessel: a hollow block of what is shaped or cast
+    /// about its hollow (clay, stone, glass, metal), open upward its own y. (What is hollow of
+    /// boards or hides is closed, and what is a bore [`BORE`] times as long as it is wide is a
+    /// pipe: nothing records where a hollow is open.)
+    pub fn cavity(&self, piece: &Piece) -> Option<DVec3> {
+        use creeer_materials::engineering::Kind;
+        let Form::Block { size } = piece.form else {
+            return None;
+        };
+        piece.inside()?;
+        let inner = size - DVec3::splat(2.0 * piece.wall);
+        // (The middle one of the three measures.)
+        let (least, most) = (inner.min_element(), inner.max_element());
+        if most > BORE * (inner.element_sum() - least - most) {
+            return None;
+        }
+        let kind = self.materials.get(&piece.material).map(|m| m.kind);
+        let shaped = matches!(
+            kind,
+            Some(Kind::Rock | Kind::Concrete | Kind::Glass | Kind::Metal)
+        );
+        (shaped || self.rocks.rock(&piece.material).is_some()).then_some(inner)
     }
 
     /// Whether `material` is a wood in the engineering material table.
@@ -339,3 +367,7 @@ pub fn word(item: &Item) -> &'static str {
         Item::Bulk(_) => "grit",
     }
 }
+
+#[cfg(test)]
+#[path = "cavity_tests.rs"]
+mod cavity_tests;

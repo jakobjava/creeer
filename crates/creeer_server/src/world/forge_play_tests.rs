@@ -13,6 +13,9 @@ mod tests2;
 #[path = "forge_play_tests3.rs"]
 mod tests3;
 
+#[path = "forge_play_tests4.rs"]
+mod tests4;
+
 /// The forge scene and the one player at it.
 pub(super) struct Smith {
     pub(super) w: ServerWorld,
@@ -202,51 +205,6 @@ impl Smith {
     }
 }
 
-/// Flint, steel, tinder, charcoal: ten minutes after the first blow the heap burns by itself.
-#[test]
-fn the_player_lights_the_tinder_and_the_tinder_lights_the_charcoal() {
-    let mut s = Smith::arrive();
-    let bed = s.site.charcoal_bed;
-    let kg = s.bulk(bed).mass;
-    let blows = s.light_tinder();
-    assert!(blows <= 4, "{blows} blows");
-    s.lay_tinder_on_the_heap();
-    println!("worst tick while her hands work {:.2} ms", s.worst_ms);
-    s.wait(60.0);
-    let early = s.bulk(bed).temperature;
-    assert!(
-        (310.0..700.0).contains(&early),
-        "lit at one side: {early} K"
-    );
-    s.wait(540.0);
-    let (hot, left) = (s.bulk(bed).temperature, s.bulk(bed).mass);
-    println!("{blows} blows; {early:.0} K after 1 min, {hot:.0} K and {left:.3} kg after 10");
-    assert!(hot > 950.0, "all of it glows: {hot} K");
-    assert!(left < kg - 0.08, "it burns away: {left} of {kg} kg");
-    assert!(
-        s.w.solids.bodies[&s.site.tinder].mass() < 0.005,
-        "the tinder is spent"
-    );
-}
-
-/// The fire's own cost: a minute of the burning hearth, nobody touching it.
-#[test]
-fn tick_budget_holds_while_the_hearth_burns() {
-    let mut s = Smith::arrive();
-    s.light_tinder();
-    s.lay_tinder_on_the_heap();
-    s.wait(60.0);
-    // The best of five windows: a busy machine spoils one, a dear tick all.
-    let best = (0..5).map(|_| {
-        s.worst_ms = 0.0;
-        s.wait(12.0);
-        s.worst_ms
-    });
-    let best = best.fold(f64::INFINITY, f64::min);
-    println!("worst tick with the fire burning {best:.2} ms");
-    assert!(best <= 5.0, "{best} ms");
-}
-
 /// What `id` holds.
 fn inside(s: &Smith, id: EntityId) -> Vec<Item> {
     match &s.w.items.bodies[&id] {
@@ -294,7 +252,7 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
         DVec3::new(-0.23, 0.40, 0.0),
         DVec3::new(0.0, 0.45, -0.3),
         DVec3::new(0.45, 0.40, -0.2),
-        DVec3::new(0.56, 0.22, -0.04),
+        DVec3::new(0.6672, 0.22, -0.053),
     ];
     s.wait(20.0);
     s.take(pot);
@@ -304,13 +262,7 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
         still > 0.9 * all,
         "it stays molten on the way: {still} of {all} kg"
     );
-    // Y held down: a pulse each quarter second.
-    let mut pulses = 0;
-    while s.ask(&Command::Pour { target: mould }).is_ok() {
-        s.wait(0.25);
-        pulses += 1;
-        assert!(pulses < 200, "the pot empties");
-    }
+    let ran_s = s.tip_over(pot, mould);
     let (_, poured) = melt(&inside(&s, mould));
     assert!(poured > 1.35, "{poured} kg in the mould");
     let before: Vec<EntityId> = s.w.solids.bodies.keys().copied().collect();
@@ -326,14 +278,19 @@ fn the_player_casts_a_tin_bar_from_a_cold_hearth() {
     }
     let bar = bar.expect("cast");
     println!(
-        "tin molten {} s after the pot went on, {pulses} pulses, set in {set_s} s",
+        "tin molten {} s after the pot went on, poured in {ran_s:.1} s, set in {set_s} s",
         15 * melted
     );
     assert!(set_s > 60, "no bar of this size sets in {set_s} s");
     s.put_down();
     s.take(bar);
+    let up_out = s.local(bar) + DVec3::Y * 0.2;
     s.steer(
-        &[DVec3::new(0.5, 0.5, -0.2), DVec3::new(0.0, 0.5, -0.4)],
+        &[
+            up_out,
+            DVec3::new(0.5, 0.5, -0.2),
+            DVec3::new(0.0, 0.5, -0.4),
+        ],
         turn,
         1.0,
     );

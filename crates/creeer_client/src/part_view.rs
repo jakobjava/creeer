@@ -25,6 +25,8 @@ pub enum Form {
 pub enum Made {
     Colour([u8; 3]),
     Deadwood,
+    /// Coloured so when cold, at so many kelvin (it glows).
+    Hot([u8; 3], u16),
     /// Built structure piece broken free (drawn as timber).
     Built,
     /// Built structure member (stress overlay draws it itself).
@@ -212,6 +214,10 @@ pub(crate) fn tone_seed(key: u64) -> (f32, f32) {
 pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Vec3, f32)> {
     // The unit cylinder stands along Y; a rod lies along its frame's x.
     let lying = DQuat::from_rotation_z(-std::f64::consts::FRAC_PI_2);
+    // (What is molten, or set of it, is no stone and no wood.)
+    if matches!(thing.made, Made::Hot(..)) {
+        return None;
+    }
     let form = match (thing.form, thing.made) {
         (Form::Piece(half), Made::Colour(c)) => piece(half, meshes.round_of(c).is_some()),
         (Form::Piece(half), _) => Form::Lump(half),
@@ -242,6 +248,7 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
             let mesh = match made {
                 Made::Colour(c) => meshes.round_of(c)?,
                 Made::Deadwood => meshes.deadwood?,
+                Made::Hot(..) => return None,
                 Made::Built | Made::Member => meshes.built?,
             };
             let d = (2.0 * radius) as f32;

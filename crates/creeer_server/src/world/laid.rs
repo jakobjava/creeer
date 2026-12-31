@@ -192,7 +192,11 @@ impl ServerWorld {
             edge: None,
             jaws: self.jaws_of(id),
             head: item.head().map_or_else(String::new, |p| p.material.clone()),
+            hollow: self.hollow_look(item),
         };
+        if look.hollow.is_some() {
+            look.word = "vessel".to_owned();
+        }
         // As swung, so clients time a made tool's drawn swing and blow sound by this
         // item's own swing (the server's), never the catalogue axe's.
         look.swing = item.swinging().map(|s| creeer_net::message::SwingParams {

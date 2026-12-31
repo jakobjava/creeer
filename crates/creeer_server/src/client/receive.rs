@@ -12,6 +12,9 @@ use creeer_sim::solid::{SolidBody, SolidCut};
 use renet_netcode::NetcodeClientTransport;
 use std::collections::BTreeMap;
 
+/// A stream is told of again sooner than this (s), or runs no more.
+const STREAM_LASTS: f64 = 0.2;
+
 /// Where the connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -204,11 +207,15 @@ impl Connection {
                 self.stance = stance;
                 self.stance_seq = self.stance_seq.wrapping_add(1);
             }
-            ServerMessage::Sparks {
+            ServerMessage::Pouring(s) => {
+                self.pouring.retain(|(p, _)| p.out_of != s.out_of);
+                self.pouring.push((s, std::time::Instant::now()));
+            }
+            ServerMessage::Sparks(creeer_net::message::Burst {
                 at,
                 normal,
                 energy_j,
-            } => {
+            }) => {
                 if energy_j.is_finite() && energy_j > 0.0 && at.is_finite() && normal.is_finite() {
                     self.spark_events.push(SparkEvent {
                         at,
@@ -331,6 +338,13 @@ impl Connection {
     /// resynchronise its index by this much).
     pub fn reports_dropped(&self) -> u64 {
         self.reports_dropped
+    }
+
+    /// What runs out of vessels in view now: told of a moment ago.
+    pub fn streams(&self) -> impl Iterator<Item = &creeer_net::message::Pouring> {
+        (self.pouring.iter())
+            .filter(|(_, told)| told.elapsed().as_secs_f64() < STREAM_LASTS)
+            .map(|(s, _)| s)
     }
 
     /// Drains percussion spark bursts received since the last call.

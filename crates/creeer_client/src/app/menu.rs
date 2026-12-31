@@ -170,7 +170,7 @@ pub(crate) fn release_planet_keys(planet: &mut crate::planet_view::PlanetView) {
     planet.holding.release_turn_keys();
     planet.shift = false;
     planet.swing_held = false;
-    planet.pouring = None;
+    planet.holding.tips(false);
     planet.mech.stop_crank();
 }
 

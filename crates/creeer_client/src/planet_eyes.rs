@@ -98,7 +98,8 @@ fn leaning(standing: DVec3, drawn: Option<DVec3>) -> DVec3 {
 impl crate::planet_view::PlanetView {
     /// From where the player aims what they put down, before it is held there this frame.
     pub(crate) fn aims_from(&mut self, camera: &Camera) {
-        (self.eyes).aiming(self.holding.turning_down() == Some(true));
+        let aims = self.holding.turning_down() == Some(true) || self.holding.tips_over().is_some();
+        self.eyes.aiming(aims);
         self.holding.aims = self.eyes.aims(camera);
     }
 

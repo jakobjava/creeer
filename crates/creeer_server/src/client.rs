@@ -1,6 +1,6 @@
-//! The client's side of the game's protocol: its connection to a server (in process or over UDP),
-//! and everything the server told it: who it is, what is in its view and how it moves (drawn a
-//! little in the past, between snapshots), the terrain's edits, and its own avatar (predicted).
+//! The client's side of the game's protocol: its connection to a server (in process or over UDP)
+//! and everything that told it: who it is, what it sees and how that moves (drawn a little in the
+//! past, between snapshots), the terrain's edits, and its own avatar (predicted).
 
 use crate::play::record::Act;
 use crate::predicted::Predicted;
@@ -50,6 +50,7 @@ pub struct Connection {
     reports_dropped: u64,
     /// Percussion spark bursts received since the client last drained them.
     pub spark_events: Vec<SparkEvent>,
+    pouring: Vec<(creeer_net::message::Pouring, std::time::Instant)>, // running out of vessels
     /// The members of structures that are broken.
     pub broken: BTreeMap<EntityId, BTreeSet<u32>>,
     /// The world's machines as the server last told them (F7.4).
@@ -140,6 +141,7 @@ impl Connection {
             blow_reports: Vec::new(),
             reports_dropped: 0,
             spark_events: Vec::new(),
+            pouring: Vec::new(),
             machines: Vec::new(),
             mech: creeer_net::message::MechNetState::default(),
             mech_at: None,
@@ -389,10 +391,10 @@ mod on_shaft;
 mod place;
 mod receive;
 mod spot;
-pub use in_vice::InVice;
-pub use laying::Laying;
-pub use on_shaft::OnShaft;
-pub use spot::Rests;
+pub use {in_vice::InVice, laying::Laying, on_shaft::OnShaft, spot::Rests};
 mod steered;
+mod tipped;
+#[cfg(test)]
+pub(crate) use tipped::tipped;
 #[cfg(test)]
 mod told_tests;

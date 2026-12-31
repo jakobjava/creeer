@@ -77,6 +77,10 @@ pub struct Seen {
     /// is on is wood to lay it on.
     pub blade: bool,
     pub to_lay: bool,
+    /// What the hands hold is hollow: it can be emptied by tipping it.
+    pub vessel: bool,
+    /// It is being tipped.
+    pub tipping: bool,
     /// What the hands hold is a sheet: laid down, not built with.
     pub sheet: bool,
     /// The hands are empty, and what the crosshair is on is a drawing to rub down.
@@ -133,6 +137,11 @@ pub fn prompts(seen: &Seen) -> Prompts {
         out.hands.push(prompt(Action::WalkOrFly, "Walk"));
         return out;
     }
+    if seen.tipping {
+        out.hands
+            .push(prompt(Action::Pour, "Let go: hold it upright again"));
+        return out;
+    }
     if let Some(aiming) = seen.placing {
         // (Nothing else is told of what it is put on: it is not worked on now.)
         if aiming && seen.vice_taken {
@@ -183,6 +192,9 @@ pub fn prompts(seen: &Seen) -> Prompts {
             }
             return out;
         }
+        if seen.vessel {
+            add(Action::Pour, "Tip it over what you aim at (hold)");
+        }
         if seen.sheet {
             add(
                 Action::Take,
@@ -205,6 +217,9 @@ pub fn prompts(seen: &Seen) -> Prompts {
         if seen.holding && !seen.braced {
             add(Action::Slide, "Hold out / draw in");
             add(Action::Turn, "Turn (hold + mouse; wheel rolls)");
+        }
+        // (A pot is carried upright: no more is told of it than that needs.)
+        if seen.holding && !seen.braced && !seen.vessel {
             add(Action::StandOrLay, "Stand up or lay down");
             // (A squared part lies two ways: flat or on edge. A round one rolls alike.)
             if !["pole", "stick", "stone"].contains(&word.as_str()) {
@@ -218,7 +233,7 @@ pub fn prompts(seen: &Seen) -> Prompts {
             add(Action::Pocket, "Put in a pocket");
         }
         add(Action::Throw, "Throw");
-        if seen.holding && !seen.braced {
+        if seen.holding && !seen.braced && !seen.vessel {
             add(Action::Fine, "Finer & lock angle (hold)");
         }
     }
@@ -293,9 +308,6 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             Action::PutIn,
             if empty { "Look inside" } else { "Put inside" },
         );
-        if !empty && !seen.hands_part && !seen.tool && !a.in_hands {
-            add(Action::Pour, "Pour (hold)");
-        }
     }
     if a.stone && seen.hands.is_some() {
         // A head aimed at with a haft in the hands: fastening it there with

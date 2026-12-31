@@ -110,4 +110,6 @@ pub use renet;
 /// 83 (save v42 unchanged): `DrawnEdge::teeth`, for the sound of a stroke (ADR-0037).
 /// 84 (save v42 unchanged): `ServerMessage::Matter` (tag 26), what is taken in hand or let go of told
 /// without its shape again (ADR-0167).
-pub const PROTOCOL_VERSION: u32 = 84;
+/// 85 (save v42 unchanged): `ServerMessage::Pouring` (tag 27); `ItemLook::hollow`; `Command::Pour` (tag 37) is gone, a
+/// tipped vessel runs out by itself (ADR-0168).
+pub const PROTOCOL_VERSION: u32 = 85;

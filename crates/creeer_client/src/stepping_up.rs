@@ -64,6 +64,8 @@ pub(super) struct StepsUp {
     stepped: f64,
     /// Which way they go now; none: they stand.
     pub way: DVec3,
+    /// Gone down for it, how near to it they stand at the least and at the most (m, level).
+    stands: (f64, f64),
 }
 
 impl Default for StepsUp {
@@ -72,17 +74,27 @@ impl Default for StepsUp {
             nearest: f64::INFINITY,
             stepped: 0.0,
             way: DVec3::ZERO,
+            stands: (UNDER_KNEES, DOWN_BY),
         }
     }
 }
 
 impl StepsUp {
+    /// To stand that near to it at the least and at the most (m, level), gone down for it.
+    pub fn standing(stands: (f64, f64)) -> Self {
+        Self {
+            stands,
+            ..Self::default()
+        }
+    }
+
     /// Whether they are as near to what they go down for as they step to it. (Looked at but ten
     /// times a second, they stopped anywhere up to 17 cm nearer, on their knees over it.)
     pub fn is_near(&self, c: &Connection, at: DVec3) -> bool {
         c.avatar().is_some_and(|a| {
             let out = (at - a.position).reject_from(a.position.normalize());
-            down_to(a.position, at) > LOW && out.length() < DOWN_BY + SHORT
+            let near = self.stands.0 - SHORT..self.stands.1 + SHORT;
+            down_to(a.position, at) > LOW && near.contains(&out.length())
         })
     }
 
@@ -97,11 +109,11 @@ impl StepsUp {
         let (level, down) = (out.length(), down_to(me, at));
         // (So near it, stepping up brings the hand no nearer; and a place that is always so far
         // before the feet they walked after.)
-        let near = level - DOWN_BY;
+        let near = level - self.stands.1;
         let mut short = if down > LOW { near } else { short };
         let mut to = at;
-        if down > LOW && level < UNDER_KNEES - SHORT && level > 0.0 {
-            (short, to) = (UNDER_KNEES - level, at - 2.0 * out);
+        if down > LOW && level < self.stands.0 - SHORT && level > 0.0 {
+            (short, to) = (self.stands.0 - level, at - 2.0 * out);
         }
         if short <= SHORT || self.stepped >= STEPPING {
             self.way = DVec3::ZERO;

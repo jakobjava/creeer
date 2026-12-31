@@ -149,7 +149,7 @@ impl Running {
             && !pressed
             && let Some(planet) = &mut self.planet
         {
-            planet.pouring = None;
+            planet.holding.tips(false);
         }
         if !pressed {
             if action == Action::Take

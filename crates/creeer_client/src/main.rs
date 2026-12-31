@@ -219,6 +219,7 @@ mod terrain_mesh;
 mod tree_aim;
 mod tree_draw;
 mod tree_view;
+mod vessel_view;
 mod water_bench;
 mod woodworking_site;
 mod work_view;

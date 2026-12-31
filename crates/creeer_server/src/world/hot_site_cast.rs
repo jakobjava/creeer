@@ -12,13 +12,9 @@
 //! bulk leaves the piece and the born casting enters the world at the
 //! piece's pose, hot, to cool as any solid does.
 //!
-//! The mould here is a hollow piece, not a subtracted cavity solid (the
-//! S5 cavity form): the piece's physics body is its solid box either way
-//! (container bodies carry no hollow yet), so a born casting inside it
-//! interpenetrates the piece hull until the player breaks the mould or
-//! lifts the casting out — recorded in the ADR's Limits, with the
-//! subtracted-cavity form as the refinement. No riser is discovered in
-//! v1 (the sim node feeds one where geometry states it).
+//! The mould is a hollow piece, its body a floor and four walls (ADR-0168): the casting is born on
+//! that floor, as high as it filled the mould, and lies in it until it is taken out. No riser is
+//! discovered (the sim node feeds one where geometry states it).
 
 use super::heat_live::AMBIENT_PA;
 use super::*;
@@ -62,6 +58,18 @@ pub(super) struct Castings {
     entries: BTreeMap<EntityId, CastEntry>,
     /// Vessels lifted off a fire with their melt: as hot as it, no cold mould to it.
     warm: BTreeSet<EntityId>,
+    /// When something was last poured into each (tick).
+    poured: BTreeMap<EntityId, u64>,
+}
+
+/// What is in a mould is one casting once nothing more has come for so many ticks: the first of it
+/// sets as it meets the cold wall, and what comes after melts into it.
+const NO_MORE: u64 = 120;
+
+impl Castings {
+    pub(super) fn poured_into(&mut self, id: EntityId, tick: u64) {
+        self.poured.insert(id, tick);
+    }
 }
 
 impl ServerWorld {
@@ -200,22 +208,29 @@ impl ServerWorld {
             let body = &mut self.world.bodies[i];
             body.solver.set_mass(&mut body.structure, 0, mass);
         }
-        if !step.frozen {
+        let poured = self.casts.poured.get(&id);
+        if !step.frozen || poured.is_some_and(|last| self.tick.saturating_sub(*last) < NO_MORE) {
             return false;
         }
+        self.casts.poured.remove(&id);
         // Freeze end: birth through the ordinary solid path.
-        let Some(cell) = shapes::cell_box(DVec3::ZERO, inner * 0.5, FaceSurface::Natural) else {
+        // (As much of the hollow as it filled, from its floor up.)
+        let full = (stepped.volume() / volume).min(1.0);
+        let filled = DVec3::new(inner.x, inner.y * full, inner.z);
+        let Some(cell) = shapes::cell_box(DVec3::ZERO, filled * 0.5, FaceSurface::Natural) else {
             return false;
         };
         let Some(entry) = self.casts.entries.get_mut(&id) else {
             return false;
         };
-        let Some((casting, _book)) = entry.node.finish(&[cell], volume, table, alloys) else {
+        let Some((casting, _book)) = entry.node.finish(&[cell], volume * full, table, alloys)
+        else {
             return false;
         };
         let Some((pos, turn)) = self.pose(id) else {
             return false;
         };
+        let pos = pos + turn * DVec3::Y * (0.5 * (filled.y - inner.y));
         let Some(body) = super::solids::body_for_solid(&casting, pos, turn, Some(densities)) else {
             return false;
         };
