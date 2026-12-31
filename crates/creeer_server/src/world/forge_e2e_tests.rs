@@ -24,10 +24,7 @@ use tests2::{
 #[test]
 fn forge_e2e_spark_strike_emits_events_deposits_heat_and_wakes_hearth() {
     let (mut w, site, ada) = staged_forge();
-    assert!(
-        w.hot.entries.iter().all(|e| e.site.sleeping()),
-        "starts with nothing burning"
-    );
+    assert!(w.hot.entries.iter().all(|e| e.site.sleeping()), "unlit");
     assert!(w.chambers.is_empty(), "starts with zero chambers");
     let bed0 = bulk_of(&w, site.charcoal_bed);
     assert!((bed0.temperature - AMBIENT_K).abs() < 1e-6);

@@ -10,6 +10,8 @@ use creeer_sim::items::{Bulk, Item};
 
 #[path = "forge_play_tests2.rs"]
 mod tests2;
+#[path = "forge_play_tests3.rs"]
+mod tests3;
 
 /// The forge scene and the one player at it.
 pub(super) struct Smith {

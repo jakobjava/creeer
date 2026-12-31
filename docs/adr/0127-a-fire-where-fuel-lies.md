@@ -56,17 +56,24 @@ Played by hand (`forge_play_tests.rs`): tinder caught in 2 blows, 1.38 kg of tin
 
 Measured with the decision (`heap_tests.rs`, 0.5 kg, lit by 850 W for 400 s): crosses the heap in about 10 minutes, 1050 to 1110 K, 8.6 kW at most, still burning after 45 minutes, out at 50 with 0.09 kg left. A thirteenth of that heat (850 W for 30 s) does not light it.
 
-## Addendum (2026-12-29): fuel joins a bed by hand, and a vessel is heated where it stands
+## Addendum (2026-12-31): fuel laid on the heap joins it, and a vessel is heated where it stands
 
-- **Status:** Accepted (branch `track`, the forge feed-and-heat task).
-- **Context:** ADR-0127's consequences said a vessel anywhere on the hearth floor is heated as if it stood in the bed, and the future rows said fuel cannot be added to a bed by hand and a vessel is heated wherever it stands. Both are now done by hand, through ordinary commands only.
-- **Prior work:** the view factor between a face and a surface by the differential form, summed over bed-skin patches from each face centre (Incropera, *Fundamentals of Heat and Mass Transfer*, Eq. 13.2: `dF = cos t1 cos t2 / (pi r^2) dA`), reciprocity `A1 F12 = A2 F21` (Eq. 13.3), and the two-grey-surface network `1/((1-e1)/(e1 A1) + 1/(A1 F12) + (1-e2)/(e2 A2))` (Ch. 13.4.2, as `creeer_thermal::grey_exchange` already states it). Contact heat through a touching face is conduction over one lump size, `q = k A dT / L`; buried faces sit in the bed's effective conductivity `k + 4 F sigma T^3 d` (Schotte 1960, as this ADR's decision 4 already cites it).
-- **Decision:** (1) Fuel laid on or let fall onto a bed joins it by touching it: any loose burnable matter (a material whose row reacts, not held, not bonded, not rooted, not a thin spark-catch sheet) touching a discovered bed becomes one more lump of that bed's own hearth, with its own mass, temperature, moisture, char and size, through the ordinary put-down and let-go commands; no command of its own. Thin pre-charred spark-catch sheets (tinder) are left alone: they ignite the bed instead of joining it. (2) A vessel seated beside the bed is heated by where it stands: the bed's cone skin radiates to the vessel's box faces by view factor (distance and facing both fall out of Eq. 13.2), the two-grey-surface network gives the net exchange per face, and faces touching the cone's slope or buried inside it take contact heat by conduction over one lump. The energy the vessel takes leaves the bed: positive radiation is capped at the bed's booked radiation that pass, contact heat is deducted from the bed lumps exactly (`warm_bed`), and a hot vessel's loss refunds into the bed as before.
-- **Consequences and limits:** a dense bed without gaps (no heap) keeps the cavity rule as before; rig sites that state no geometry keep it too. The vessel's own wall as a separate heat node was measured and rejected (below): its storage would unbook joules from the ledger identity that closes to 1e-6.
-- **Measured and rejected**
+- **Status:** Built (first by an agent, `codex/prime-forge-fuel`; reworked on review, below).
+- **Prior work:** the view factor from a small face to a surface, summed over patches (Incropera, *Fundamentals of Heat and Mass Transfer*, Eq. 13.2), reciprocity (13.3) and the exchange of two grey surfaces (13.4.2, `creeer_thermal::grey_exchange`); a packed bed's conductivity with radiation between its lumps (Schotte 1960, as decision 4).
+- **Fuel (`hot_site_takein.rs`):** a loose piece of the heap's own fuel that lies in it becomes one more of its lumps, with its mass, heat, water and char; the heap weighs that much more. It lies in the heap if it touches it, its middle is over the heap's foot and above the heap's own middle, and it is no longer than the heap is high. Everything else stays the body it is: another matter, a board, a glowing ember, what a hand holds.
+- **Heat (`hot_site_view.rs`):** each face of the vessel takes radiation by how much of the glowing slope it sees, at most all of its view. A face within a lump of the slope also takes heat by conduction over one lump; one among the lumps, by the bed's own conductivity. What a face does not see of the heap it sees of the room, and loses to it and the air as a vessel lifted off the fire does (`hot_vessel_loss_w`).
+- **The books** of a pot by glowing coals close to a millionth over two minutes, contact and loss included (`a_pot_by_the_coals_closes_the_books`).
+- **Limits:** a heap knows one fuel, so wood laid on charcoal lies on it and does not burn with it. A bed as dense as its solid takes nothing in and heats as the closed cavity it was. The pot's own wall holds no heat of its own. Hot gas rising past the pot gives it nothing.
 
-| Tried | Result | Why not |
-|---|---|---|
-| The vessel's own wall as a heat node between bed and charge | Wall storage unbooked: the ten-minute ledger identity no longer closes | Kept the charge as the node; radiation and contact land on it directly |
-| View factors with the bed's whole top area radiating | Overstates a pot 40 cm off | The cone skin is the fire's own surface (ADR-0127 decision 5) |
-| Contact heat only while physics contact holds | A pot resting against the slope's lumps flickers in and out of the narrow margin | Faces within one lump size of the cone surface count as touching |
+**What the review changed**
+
+| As handed in | Why not |
+|---|---|
+| Any matter that burns joined any heap | The heap is saved as one fuel: wood would have come back as charcoal (law 3) |
+| Of any size | A whole board touching the coals vanished into them |
+| A face's view of the heap as summed | Close by, the sum over patches goes over 1, and the pot took more than the fire has; now at most 1 |
+| No loss to the room | A pot 40 cm off came to the fire's own heat, only later |
+| Contact heat by the step's first temperatures | Could pass the point where both are level; now implicit in both |
+| Contact heat booked with no lumps left | Heat from nothing; now none flows |
+
+**Measured and rejected (by the agent):** the vessel's wall as a heat node between bed and charge (what it stores was in no book); the heap's whole foot as the glowing face (too much for a pot 40 cm off); contact only while the bodies touch (a pot leaning on the slope flickers in and out of touch).

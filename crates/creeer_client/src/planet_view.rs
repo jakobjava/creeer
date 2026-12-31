@@ -385,18 +385,16 @@ impl PlanetView {
 
     /// A camera far out in space, looking at the sunlit side of the planet.
     pub fn orbit_camera(&self) -> Camera {
-        let sun = self.sun_direction();
-        let toward = (sun + DVec3::Y * 0.35).normalize();
+        let toward = (self.sun_direction() + DVec3::Y * 0.35).normalize();
         place(toward * (self.terrain.planet().radius * 3.2), -toward)
     }
 
     /// A camera `height` metres above ground along `up`, facing `heading` and pitched `pitch` rad.
     pub fn ground_camera(&self, up: DVec3, height: f64, heading: DVec3, pitch: f64) -> Camera {
         let up = up.normalize();
-        let ground =
-            up * (self.terrain.planet().datum.radius(up) + self.terrain.surface_height(up));
+        let ground = self.terrain.planet().datum.radius(up) + self.terrain.surface_height(up);
         let (s, c) = det::sin_cos(pitch);
-        place(ground + up * height, heading * c - up * s)
+        place(up * (ground + height), heading * c - up * s)
     }
 }
 pub use crate::planet_camera::{place, place_up};

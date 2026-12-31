@@ -1,148 +1,113 @@
-//! Fuel laid on a bed joins it by hand: a lump of charcoal laid on or let
-//! fall onto burning fuel must join it with its own mass, temperature and
-//! size, by touching it, through the ordinary put-down and let-go commands,
-//! for any matter that burns. No command of its own: the join follows the
-//! matter touching the bed, never which tool or hand laid it there (LAWS 7).
-//! The lump becomes one more lump of the bed's own hearth, so it burns
-//! where it lies as the fire spreads to it; its mass, temperature, moisture
-//! and char ride with it, and the bed's write-back carries the mass up
-//! (Law 3: nothing vanishes, nothing comes from nothing).
+//! A piece of fuel laid on a heap of the same fuel becomes one more lump of it (ADR-0127), whoever laid
+//! it there and however: what counts is that it lies in the heap. Its mass, heat, water and char go with
+//! it, and the heap weighs that much more (law 3).
+//!
+//! What a heap cannot hold as a lump stays the body it is: another matter (a heap's books know one
+//! fuel), a piece longer than the heap is high (it lies on the heap, not in it), a glowing ember (it
+//! lights the side it lies at), and anything held or fastened.
 
-use super::ignition::{MAX_EMBER_THICK_M, spark_catch_eligible};
+use super::hot_site_registry::Entry;
 use super::*;
 use creeer_net::entity::EntityId;
 use creeer_sim::fuel::{FuelLump, equiv_radius};
 use creeer_sim::hearth::HearthLump;
 use creeer_sim::heat_state::SolidHeat;
 use creeer_sim::items::Item;
+use creeer_sim::items::kit::Densities;
 
-/// One laid fuel body: its id, mass, heat state and burnable row's name.
+/// A piece of fuel to join a heap.
 struct Laid {
-    id: EntityId,
     mass_kg: f64,
     heat: SolidHeat,
-    row_name: String,
-    radius_m: f64,
+    /// Its longest side (m).
+    longest_m: f64,
 }
 
 impl ServerWorld {
-    /// `id` as loose burnable matter a fire takes in: a solid piece or solid
-    /// of a material that burns, not held, not bonded into a structure, not
-    /// rooted.
-    fn laid_fuel(
-        &self,
-        id: EntityId,
-        densities: &creeer_sim::items::kit::Densities,
-    ) -> Option<Laid> {
-        if self.carrying.values().any(|c| c.load == id) {
-            return None;
-        }
-        if self
-            .solids
-            .bonds
-            .iter()
-            .any(|b| b.stem == id || b.branch == id)
+    /// Loose body `id` as a piece of the fuel `row_name`, if it is one.
+    fn laid_fuel(&self, id: EntityId, row_name: &str, densities: &Densities) -> Option<Laid> {
+        let solids = &self.solids;
+        if self.carrying.values().any(|c| c.load == id)
+            || solids.bonds.iter().any(|b| b.stem == id || b.branch == id)
+            || self.is_rooted_root(self.compound_root_of(id))
+            || self.embers.contains_key(&id)
         {
             return None;
         }
-        if self.is_rooted_root(self.compound_root_of(id)) {
-            return None;
-        }
-        let (mass, heat, row_name): (f64, SolidHeat, String) =
-            if let Some(solid) = self.solids.bodies.get(&id) {
-                let row = densities.material(&solid.material)?;
-                let re = row.reaction.as_ref()?;
-                if spark_catch_eligible(solid, re) {
-                    return None;
-                }
-                (solid.mass(), solid.heat, solid.material.clone())
-            } else if let Some(Item::Piece(p, inside)) = self.items.bodies.get(&id) {
-                if !inside.is_empty() || p.wall > 0.0 {
-                    return None;
-                }
-                let row = densities.material(&p.material)?;
-                let re = row.reaction.as_ref()?;
-                if re.born_char >= 0.5
-                    && re.ignition_surface.is_finite()
-                    && p.form.extents()[2] <= MAX_EMBER_THICK_M
-                {
-                    return None;
-                }
-                (p.mass(), SolidHeat::born(Some(row)), p.material.clone())
-            } else {
+        let laid = if let Some(solid) = solids.bodies.get(&id) {
+            let (lo, hi) = solid.bounds()?;
+            (solid.material == row_name).then(|| Laid {
+                mass_kg: solid.mass(),
+                heat: solid.heat,
+                longest_m: (hi - lo).max_element(),
+            })?
+        } else if let Some(Item::Piece(p, inside)) = self.items.bodies.get(&id) {
+            if p.material != row_name || p.wall > 0.0 || !inside.is_empty() {
                 return None;
-            };
-        if !(mass.is_finite() && mass > 0.0) {
+            }
+            Laid {
+                mass_kg: p.mass(),
+                heat: SolidHeat::born(densities.material(row_name)),
+                longest_m: p.form.extents()[0],
+            }
+        } else {
             return None;
-        }
-        let row = densities.material(&row_name)?;
-        let radius_m = equiv_radius(mass, row.density).max(1e-6);
-        Some(Laid {
-            id,
-            mass_kg: mass,
-            heat,
-            row_name,
-            radius_m,
-        })
+        };
+        (laid.mass_kg > 0.0 && laid.mass_kg.is_finite() && laid.heat.valid()).then_some(laid)
     }
 
-    /// Takes every laid fuel touching a bed into that bed's live site, each
-    /// with its own mass, temperature and size.
-    pub(super) fn take_in_laid_fuel(&mut self) {
-        let Some(densities) = self.items.densities.clone() else {
-            return;
+    /// Whether body `id`, `longest_m` long, lies in the heap of `entry` rather than on or beside it.
+    fn lies_in(&self, id: EntityId, longest_m: f64, entry: &Entry) -> bool {
+        let Some(heap) = entry.site.heap else {
+            return false;
         };
-        let beds: Vec<EntityId> = self.hot.entries.iter().map(|e| e.bed).collect();
-        let mut joins: Vec<(EntityId, Laid)> = Vec::new();
-        for bed in beds {
-            for other in self.touch_set(bed) {
-                if other == bed {
-                    continue;
-                }
-                if let Some(laid) = self.laid_fuel(other, &densities) {
-                    joins.push((bed, laid));
+        let (Some((at, _)), Some((bed, _))) = (self.pose(id), self.pose(entry.bed)) else {
+            return false;
+        };
+        let cone = heap.cone(entry.site.bed_mass_kg());
+        let up = bed.normalize();
+        let off = at - bed;
+        let high = off.dot(up);
+        longest_m <= cone.height_m && high > 0.0 && (off - up * high).length() <= cone.radius_m
+    }
+
+    /// Takes every piece of fuel laid in a heap into it: into the first heap it lies in, and gone
+    /// from the world before the next is looked at.
+    pub(super) fn take_in_laid_fuel(&mut self, densities: &Densities) {
+        for k in 0..self.hot.entries.len() {
+            let entry = &self.hot.entries[k];
+            let Some(row) = densities.material(&entry.bed_row) else {
+                continue;
+            };
+            if entry.site.heap.is_none() {
+                continue;
+            }
+            let joining: Vec<(EntityId, Laid)> = (self.touch_set(entry.bed).into_iter())
+                .filter(|id| *id != entry.bed && *id != entry.solid)
+                .filter_map(|id| Some((id, self.laid_fuel(id, &entry.bed_row, densities)?)))
+                .filter(|(id, laid)| self.lies_in(*id, laid.longest_m, entry))
+                .collect();
+            if joining.is_empty() {
+                continue;
+            }
+            let entry = &mut self.hot.entries[k];
+            for (_, laid) in &joining {
+                let radius_m = equiv_radius(laid.mass_kg, row.density);
+                entry.site.hearth.lumps.push(HearthLump {
+                    lump: FuelLump::new(laid.mass_kg, &laid.heat, row, radius_m),
+                    radius_m,
+                    // (Its share of the heap's skin: `Heap::shape`, each step.)
+                    radiation_area_m2: 0.0,
+                    velocity_scale: 1.0,
+                });
+            }
+            let written = entry.written();
+            self.write_site_back(written, densities);
+            for (id, _) in joining {
+                if self.remove_item(id).is_none() {
+                    self.remove_entity(id);
                 }
             }
-        }
-        for (bed, laid) in joins {
-            self.join_laid_fuel(bed, laid, &densities);
-        }
-    }
-
-    /// `laid` into burning bed `bed`'s site hearth, as its own lump.
-    fn join_laid_fuel(
-        &mut self,
-        bed: EntityId,
-        laid: Laid,
-        densities: &creeer_sim::items::kit::Densities,
-    ) {
-        let Some(row) = densities.material(&laid.row_name).cloned() else {
-            return;
-        };
-        let Some(idx) = self.hot.entries.iter().position(|e| e.bed == bed) else {
-            return;
-        };
-        let mut heat = laid.heat;
-        if !heat.valid() {
-            heat = SolidHeat::born(Some(&row));
-        }
-        let lump = FuelLump::new(laid.mass_kg, &heat, &row, laid.radius_m);
-        let w = {
-            let e = &mut self.hot.entries[idx];
-            e.site.hearth.lumps.push(HearthLump {
-                lump,
-                radius_m: laid.radius_m,
-                radiation_area_m2: 0.0,
-                velocity_scale: 1.0,
-            });
-            e.written()
-        };
-        self.write_site_back(w, densities);
-        let id = laid.id;
-        if self.items.bodies.contains_key(&id) {
-            self.remove_item(id);
-        } else {
-            self.remove_entity(id);
         }
     }
 }

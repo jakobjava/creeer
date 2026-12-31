@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 const SPARK_SPOT_M: f64 = 1.5e-3;
 /// Maximum thickness (m) of a thin fibrous char sheet that catches a spark spot
 /// directly (thicker blocks/lumps keep uniform bulk-shell heating).
-pub(in crate::world) const MAX_EMBER_THICK_M: f64 = 0.025;
+const MAX_EMBER_THICK_M: f64 = 0.025;
 /// Ambient air pressure (Pa) and oxygen mole fraction for free-air smoulder.
 const AIR_PA: f64 = 101_325.0;
 const O2_FRAC: f64 = 0.21;
@@ -66,7 +66,7 @@ fn carbon_molar_kg() -> f64 {
 }
 
 /// True for a thin, dry, pre-charred porous solid capable of catching a spark spot.
-pub(in crate::world) fn spark_catch_eligible(
+fn spark_catch_eligible(
     solid: &creeer_sim::solid::SolidBody,
     re: &creeer_materials::reaction::Reaction,
 ) -> bool {

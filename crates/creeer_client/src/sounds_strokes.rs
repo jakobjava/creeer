@@ -1,7 +1,7 @@
 //! A stroke's sound, mapped from what the bench knows to the synthesis (`creeer_audio::teeth`):
 //! a toothed thing rasps in time with its teeth, an edge severs smoothly hissing and tearing.
-//! The lead calls [`stroke`] where a stroke's quantities are known (the bench's stroke tick), and
-//! stops the returned voice with its key when the stroke ends.
+//! [`stroke`] is to be called where a stroke's quantities are known (the bench's stroke tick), and
+//! the returned voice stopped by its key when the stroke ends.
 
 use creeer_audio::events::Body;
 use creeer_audio::library::Library;
@@ -9,13 +9,11 @@ use creeer_audio::teeth::{Stroke, edged, toothed};
 use creeer_audio::voice::VoiceSpec;
 use creeer_math::glam::{DQuat, DVec3};
 
-/// The lead calls [`stroke`] where a stroke's quantities are known; no caller yet (dead until then).
-#[allow(dead_code)]
 /// The stroke's sound: `speed` m/s along `along` at `at`, teeth `pitch` m apart (0 an edge) taking
 /// a kerf `kerf` m wide, spending `force` N or `energy` J; the solid `material` rings as a box of
 /// `half` about `centre` turned `turn` of `mass` kg (None its material's), and the tool's own body
 /// `tool` (None if it does not ring) rings with a share of every tooth.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, dead_code)] // (no caller yet: future-improvements, Sound)
 pub fn stroke(
     lib: &Library,
     speed: f64,
@@ -66,11 +64,10 @@ pub fn stroke(
     }
 }
 
-/// The lead calls this where a fire's quantities are known; no caller yet (dead until then).
-#[allow(dead_code)]
 /// A fire's sound from what it gives off: `heat` W, its gas `flow` kg/s, its fuel `moisture`
 /// (share of dry mass), heard from `at` under `key` (to stop or retune it); `flow` in kg/s derives
 /// from bellows m3/s or the draught's m/s by the gas's density.
+#[allow(dead_code)] // (no caller yet: future-improvements, Sound)
 pub fn fire_sound(
     lib: &Library,
     heat: f64,

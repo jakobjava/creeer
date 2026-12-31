@@ -110,25 +110,24 @@ Each also in `docs/future-improvements.md` (Sound).
 ## Addendum (cut-and-fire sounds, 2026-12-30): a toothed or edged thing working a solid, and fire
 
 **Status:** Built on the cut-and-fire branch: synthesis, excite kinds, data and tests in
-`creeer_audio`; a mapping function in the client (`sounds_strokes.rs`) the lead calls where a
-stroke's quantities are known. Addendum to decision 5's list; no protocol change yet (Limits).
+`creeer_audio`; a mapping function in the client (`sounds_strokes.rs`), called by nothing yet. Addendum to decision 5's list; no protocol change yet (Limits).
 
 **Context:** cutting wood and metal by hand, and fire, are heard as they sound in life. ADR-0037
 decision 5 left them out ("Not synthesised: ... fire; chopping ... felling").
 
 ### Prior work
 
-The brief's survey names stick-slip and micro-fracture models of sawing, scraping, filing and
+The survey names stick-slip and micro-fracture models of sawing, scraping, filing and
 carving (Verron, Rath, van den Doel, Avanzini) and fire by Verron and Drettakis (crackle, hiss,
-the flame's low roar). What is taken, at the model level the brief itself states:
+the flame's low roar). What is taken, as models only:
 
 | Source | What it does | Taken |
 |---|---|---|
-| Stick-slip tooth chatter (the brief's sawing models) | A toothed thing's teeth catch and slip in time with their passing | **Taken:** tooth impulses at `speed / spacing`, their spacing uneven by a data jitter, each carrying the stroke's force over its period |
-| Micro-fracture severance (the brief's carving/scraping models) | A severed shaving tears as bursts of power-law micro-fractures | **Taken:** tears at a rate from speed and cut width, power-law energies through the material's own crack exponents (`materials.ron`) |
+| Stick-slip tooth chatter (models of sawing) | A toothed thing's teeth catch and slip in time with their passing | **Taken:** tooth impulses at `speed / spacing`, their spacing uneven by a data jitter, each carrying the stroke's force over its period |
+| Micro-fracture severance (models of carving and scraping) | A severed shaving tears as bursts of power-law micro-fractures | **Taken:** tears at a rate from speed and cut width, power-law energies through the material's own crack exponents (`materials.ron`) |
 | FoleyAutomatic scraping (ADR-0037's table, van den Doel, Kry and Pai 2001) | A rough contact read at the slip speed | **Taken:** an edge's severance hiss at speed over the roughness, through the solid's modes |
 | Modal ringing of the tool's own body (ADR-0037 decision 2) | A struck body rings at its own modes | **Taken:** a share of every tooth's impulse rings the tool's own body (`strokes.ron tool_share`): a file rings with its own body |
-| Fire's three parts (the brief's Verron and Drettakis) | Crackle, hiss, the flame's low roar | **Taken:** moisture pops as clicks at a rate from moisture and heat, the drawn gas hisses at a flow-brightened corner, the burning gas rumbles low; pressure as the square root of each quantity (energy in, pressure out) |
+| Fire's three parts (Verron and Drettakis) | Crackle, hiss, the flame's low roar | **Taken:** moisture pops as clicks at a rate from moisture and heat, the drawn gas hisses at a flow-brightened corner, the burning gas rumbles low; pressure as the square root of each quantity (energy in, pressure out) |
 | The repo's own toothed work (ADR-0126 `kerf.rs`) | sawing_energy scales by sqrt(reference pitch / pitch): coarser teeth clear more matter per joule | **Taken as the level's width law:** the cut's width scales the sound by sqrt(width / wref) — more fibres severed per tooth, never more |
 
 ### Decision

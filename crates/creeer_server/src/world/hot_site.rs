@@ -18,9 +18,10 @@
 //! booked radiation to the surroundings is intercepted by the crucible
 //! instead of escaping, so it is capped at `radiation_j` and the bed lumps
 //! are not charged twice. Negative exchange (hot charge, cooler bed) is the
-//! charge's own loss refunded into the bed lumps' sensible enthalpy. Gas
-//! convection to the crucible and contact conduction through the bed are
-//! deferred v1 channels (ADR-0056 addendum, future-improvements).
+//! charge's own loss refunded into the bed lumps' sensible enthalpy. A vessel
+//! by a loose heap is heated by where it stands and loses heat to the room
+//! (`hot_site_view.rs`, ADR-0127). Gas convection to the crucible is
+//! deferred (ADR-0056 addendum, future-improvements).
 //!
 //! Ledger (the identity the tests close to 1e-6 over ten minutes):
 //! `dH_solid + dH_gas + dH_charge = air - exhaust - radiation - wall +
@@ -34,12 +35,10 @@
 
 use super::hot_site_data::ReductionTable;
 use super::hot_site_reduce::{ReduceOutcome, ReductionBook};
-use super::hot_site_view::{BedView, VesselView};
+use super::hot_site_view::Stand;
 use creeer_materials::MaterialTable;
-use creeer_math::det;
 use creeer_sim::hearth::{Heap, Hearth, HearthOutput};
 use creeer_sim::items::pool::LiquidPool;
-use creeer_thermal::STEFAN_BOLTZMANN;
 use std::sync::Arc;
 
 /// The hot-site step (s): a 10 Hz thermal island beside the 60 Hz tick
@@ -66,6 +65,10 @@ pub struct SiteOutput {
     pub charge_temperature_k: f64,
     /// Radiative exchange into the charge this step (J, signed).
     pub exchange_j: f64,
+    /// What went through the lumps at the vessel, out of the bed (J, signed).
+    pub contact_j: f64,
+    /// What the vessel gave to the air and the room (J, signed).
+    pub lost_j: f64,
     /// The parcel's books this step (J; zero while asleep).
     pub radiation_j: f64,
     pub wall_loss_j: f64,
@@ -100,6 +103,8 @@ impl SiteOutput {
             gas_temperature_k: gas_k,
             charge_temperature_k: charge_k,
             exchange_j: 0.0,
+            contact_j: 0.0,
+            lost_j: 0.0,
             radiation_j: 0.0,
             wall_loss_j: 0.0,
             air_enthalpy_j: 0.0,
@@ -119,7 +124,7 @@ impl SiteOutput {
 
     fn stepped(
         out: &HearthOutput,
-        exchange_j: f64,
+        (exchange_j, contact_j, lost_j): (f64, f64, f64),
         charge_k: f64,
         gas_co: f64,
         outcome: &ReduceOutcome,
@@ -130,6 +135,8 @@ impl SiteOutput {
             gas_temperature_k: out.gas_temperature_k,
             charge_temperature_k: charge_k,
             exchange_j,
+            contact_j,
+            lost_j,
             radiation_j: out.radiation_j,
             wall_loss_j: out.wall_loss_j,
             air_enthalpy_j: out.air_enthalpy_j,
@@ -167,9 +174,8 @@ pub struct HotSite {
     pub(super) crucible_emissivity: f64,
     /// The bed's shape when it lies loose (ADR-0127).
     pub(super) heap: Option<Heap>,
-    /// Where the vessel stands (task: heated by where it really stands).
-    pub(super) vessel_view: Option<VesselView>,
-    pub(super) bed_view: Option<BedView>,
+    /// Where the vessel stands by the heap (`hot_site_view.rs`).
+    pub(super) stand: Option<Stand>,
 }
 
 impl HotSite {
@@ -198,8 +204,7 @@ impl HotSite {
             exchange_area_m2,
             crucible_emissivity,
             heap: None,
-            vessel_view: None,
-            bed_view: None,
+            stand: None,
         }
     }
 
@@ -246,40 +251,23 @@ impl HotSite {
         // radiation lands on the bulk's sensible enthalpy (mass x its stored
         // specific heat, which the reduction step re-prices each step).
         let alloy = self.charge.mass() > 0.0 && self.charge.alloy_enthalpy(table).is_some();
-        let mut exchange_j = 0.0;
-        let mut contact_j = 0.0;
+        let (mut exchange_j, mut contact_j, mut lost_j) = (0.0, 0.0, 0.0);
         if alloy || self.reduction.is_some() {
-            let bed_k = out.bed_temperature_k;
-            let (q_rad_w, q_contact_w) =
-                match (&self.vessel_view, &self.bed_view, self.heap.is_some()) {
-                    (Some(vv), Some(bv), true) => self.view_exchange(vv, bv, bed_k, charge0, table),
-                    _ => (
-                        self.crucible_emissivity
-                            * STEFAN_BOLTZMANN
-                            * self.exchange_area_m2
-                            * (det::pow(bed_k, 4.0) - det::pow(charge0, 4.0)),
-                        0.0,
-                    ),
-                };
-            let q_w = q_rad_w;
-            contact_j = q_contact_w * dt;
-            let q_formula_j = q_w * dt;
+            let took = self.heating((out.bed_temperature_k, charge0), dt, table);
             // Positive exchange is intercepted booked radiation (capped at
             // what the bed booked leaving); negative is the charge's own
             // radiation, refunded into the bed lumps below.
-            exchange_j = if q_formula_j > 0.0 {
-                q_formula_j.min(out.radiation_j.max(0.0))
-            } else {
-                q_formula_j
-            };
+            exchange_j = took.radiation_j.min(out.radiation_j.max(0.0));
             if exchange_j < 0.0 {
                 self.warm_bed(-exchange_j);
             }
-            if contact_j != 0.0 {
-                self.warm_bed(-contact_j);
+            // (No lumps left to give or take it: nothing went through them.)
+            if took.contact_j != 0.0 && self.warm_bed(-took.contact_j) {
+                contact_j = took.contact_j;
             }
+            lost_j = took.lost_j;
         }
-        let landed_j = exchange_j + contact_j;
+        let landed_j = exchange_j + contact_j - lost_j;
         if alloy {
             // The curve was just built, so the landing cannot refuse.
             let landed = self.charge.add_enthalpy_j(table, landed_j);
@@ -302,7 +290,7 @@ impl HotSite {
         };
         SiteOutput::stepped(
             &out,
-            exchange_j,
+            (exchange_j, contact_j, lost_j),
             self.charge.temperature_k(),
             self.gas_co_fraction(),
             &outcome,
