@@ -61,6 +61,35 @@ pub enum Excite {
     Creak { rate: f32, level: f32 },
     /// Until stopped: wind `speed` m/s, pressure `level` Pa at a metre (diffuse).
     Wind { speed: f32, level: f32 },
+    /// Until stopped: a toothed thing working a solid: `rate` teeth a second pass it, each
+    /// carrying `tooth` N·s, their spacing uneven by `jitter` (a share of the period).
+    Teeth {
+        rate: f32,
+        jitter: f32,
+        tooth: f32,
+        first_tooth: f32,
+    },
+    /// Until stopped: an edge severing smoothly: contact noise of `force` N at `corner` Hz, and
+    /// `tear_rate` shavings a second tearing away, each `tear_level` N·s of micro-fracture.
+    Sever {
+        force: f32,
+        corner: f32,
+        tear_rate: f32,
+        tear_level: f32,
+        exponent: f32,
+    },
+    /// Until stopped: fire: `heat` W it gives, its gas `flow` (kg/s), its fuel `moisture`
+    /// (a share of dry mass).
+    Fire {
+        heat: f32,
+        flow: f32,
+        moisture: f32,
+        hiss: f32,
+        roar: f32,
+        roar_f: f32,
+        hiss_f: f32,
+        crackle: f32,
+    },
 }
 
 impl Excite {
@@ -68,7 +97,12 @@ impl Excite {
     pub fn continuous(&self) -> bool {
         matches!(
             self,
-            Self::Rub { .. } | Self::Creak { .. } | Self::Wind { .. }
+            Self::Rub { .. }
+                | Self::Creak { .. }
+                | Self::Wind { .. }
+                | Self::Teeth { .. }
+                | Self::Sever { .. }
+                | Self::Fire { .. }
         )
     }
 }
@@ -92,6 +126,9 @@ fn asked_of(excite: &Excite) -> Option<f32> {
     match excite {
         Excite::Rub { force, .. } => Some(*force),
         Excite::Creak { level, .. } | Excite::Wind { level, .. } => Some(*level),
+        Excite::Teeth { tooth, .. } => Some(*tooth),
+        Excite::Sever { force, .. } => Some(*force),
+        Excite::Fire { heat, .. } => Some(*heat),
         Excite::Blow | Excite::Grains { .. } => None,
     }
 }
@@ -105,6 +142,11 @@ fn formula_peak(modes_peak: f32, click_reach: f32, excite: &Excite) -> f32 {
         Excite::Rub { force, .. } => modes_peak * force * 0.01 + click_reach * force,
         Excite::Creak { level, .. } => modes_peak * level,
         Excite::Wind { level, .. } => *level,
+        Excite::Teeth { tooth, .. } => modes_peak * tooth + click_reach * tooth,
+        // The rub calibration (happenings): the contact's fluctuation at a hundredth of the force.
+        Excite::Sever { force, .. } => modes_peak * force * 0.01 + click_reach * force,
+        // Fallback estimate only: 1e-6 Pa per watt at a metre (ADR-0037 addendum, constants).
+        Excite::Fire { heat, .. } => *heat * 1e-6,
         Excite::Blow | Excite::Grains { .. } => modes_peak + click_reach,
     }
 }
@@ -175,6 +217,9 @@ pub(crate) fn audible_peak(spec: &VoiceSpec, rate: f32) -> f32 {
         }
         Excite::Creak { level, .. } => level,
         Excite::Wind { .. } => 0.0,
+        Excite::Teeth { tooth, .. } => tooth,
+        Excite::Sever { force, .. } => force * 0.01,
+        Excite::Fire { .. } => 0.0,
         Excite::Blow | Excite::Grains { .. } => 1.0,
     };
     (spec.peak - (total - audible).max(0.0) * per_amp).max(0.0)

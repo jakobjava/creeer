@@ -38,8 +38,10 @@ pub struct Voice {
     contact: Biquad,
     radiate: Biquad,
     noise: Biquad,
+    roar: Biquad,
     /// What brings the low-passed noise to an RMS of 1.
     noisy: f32,
+    roar_noisy: f32,
     gust: (f32, OnePole),
     /// Brings the gust one-pole's output to unit variance (m14): white input of
     /// variance 1/3 through a one-pole of coefficient k lands at k/(3(2−k)), so this
@@ -58,33 +60,11 @@ pub struct Voice {
     pub wait: u32,
     grains: Grains,
     creak: Creaking,
+    /// Seconds to the next tooth of a [`Teeth`](Excite::Teeth) drive.
+    teeth: f32,
     /// A continuous sound's drive as heard now (eased to the asked), and whether it was stopped.
     level: f32,
     pub stopping: bool,
-}
-
-/// Brings noise LP'd at `corner` Hz to unit RMS (bandwidth 1.11·corner of half rate).
-fn unit_noise(corner: f32, rate: f32) -> f32 {
-    let rate = sane_rate(rate);
-    let corner = if corner.is_finite() {
-        corner.max(0.0)
-    } else {
-        0.0
-    };
-    let kept = (2.22 * corner.min(0.45 * rate) / rate).min(1.0);
-    if kept > 0.0 && kept.is_finite() {
-        3f32.sqrt() / kept.sqrt()
-    } else {
-        1.0
-    }
-}
-
-/// A per-second ease as a per-sample coefficient: `1 − exp(−per_second/rate)`. The
-/// continuous levels used to ease by 0.002 (rub/creak) and 0.0005 (wind) *per sample* —
-/// at 48 kHz those are 96/s and 24/s, the values kept here so 48 kHz behaviour is
-/// unchanged while 8 kHz fades take the same seconds (m17).
-fn ease_coeff(per_second: f32, rate: f32) -> f32 {
-    1.0 - (-per_second / sane_rate(rate)).exp()
 }
 
 /// The mean of a power law of `exponent` capped at 1000 (`Rng::power_law`).
@@ -96,62 +76,6 @@ fn mean_energy(exponent: f32) -> f32 {
         return 1.0 + m.ln();
     }
     (t - 1.0) * (m.powf(2.0 - t) - 1.0) / (2.0 - t) + m * m.powf(1.0 - t)
-}
-
-/// The filters a spec wants at `rate`, built fresh (also `set_rate`'s retune path).
-struct Built {
-    contact: Biquad,
-    radiate: Biquad,
-    noise: Biquad,
-    noisy: f32,
-    gust_k: f32,
-    gust_norm: f32,
-}
-
-fn build_filters(spec: &VoiceSpec, rate: f32) -> Built {
-    let contact = Biquad::lowpass(
-        1.0 / (std::f32::consts::PI * spec.click.contact.max(1e-6)),
-        0.707,
-        rate,
-    );
-    let mut radiate = if spec.click.baffled {
-        Biquad::highpass1(spec.click.corner, rate)
-    } else {
-        Biquad::highpass(spec.click.corner, 0.707, rate)
-    };
-    let mut noise = Biquad::lowpass(1000.0, 0.707, rate);
-    let mut noisy = 1.0;
-    let mut gust_k = 0.0;
-    let mut gust_norm = 0.0;
-    match spec.excite {
-        Excite::Rub { corner, .. } => {
-            noise = Biquad::lowpass(corner, 0.707, rate);
-            noisy = unit_noise(corner, rate);
-        }
-        Excite::Wind { speed, .. } => {
-            let corner = 200.0 + 40.0 * speed;
-            noise = Biquad::lowpass(corner, 0.707, rate);
-            noisy = unit_noise(corner, rate);
-            radiate = Biquad::highpass(40.0, 0.707, rate);
-            // A true 0.08 Hz gust corner (the audio corner floor of 1 Hz would make it
-            // flutter, not gust), normalised to unit variance (m14).
-            gust_k = 1.0 - (-2.0 * std::f32::consts::PI * 0.08 / rate).exp();
-            gust_norm = if gust_k > 0.0 && gust_k.is_finite() {
-                (3.0 * (2.0 - gust_k) / gust_k).sqrt()
-            } else {
-                0.0
-            };
-        }
-        _ => {}
-    }
-    Built {
-        contact,
-        radiate,
-        noise,
-        noisy,
-        gust_k,
-        gust_norm,
-    }
 }
 
 impl Voice {
@@ -168,7 +92,7 @@ impl Voice {
         let rate = sane_rate(rate);
         // The peak counts only modes a bank at this rate runs (m21).
         spec.peak = audible_peak(&spec, rate);
-        let built = build_filters(&spec, rate);
+        let built = build::build_filters(&spec, rate);
         let mut gust_filter = OnePole::default();
         gust_filter.set(built.gust_k);
         let mut voice = Self {
@@ -177,18 +101,24 @@ impl Voice {
             contact: built.contact,
             radiate: built.radiate,
             noise: built.noise,
+            roar: built.roar,
             noisy: built.noisy,
+            roar_noisy: built.roar_noisy,
             gust: (0.0, gust_filter),
             gust_norm: built.gust_norm,
             rng: Rng::new(spec.seed),
             rate,
             dt: if silent { 0.0 } else { 1.0 / rate },
-            ease_level: ease_coeff(96.0, rate),
-            ease_wind: ease_coeff(24.0, rate),
+            ease_level: build::ease_coeff(96.0, rate),
+            ease_wind: build::ease_coeff(24.0, rate),
             t: 0.0,
             wait,
             grains: Grains::default(),
             creak: Creaking::default(),
+            teeth: match spec.excite {
+                Excite::Teeth { first_tooth, .. } => first_tooth.max(0.0),
+                _ => 0.0,
+            },
             level: 0.0,
             stopping: false,
         };
@@ -224,11 +154,13 @@ impl Voice {
             return;
         }
         let old = self.rate;
-        let built = build_filters(&self.spec, rate);
+        let built = build::build_filters(&self.spec, rate);
         self.contact.retune(&built.contact);
         self.radiate.retune(&built.radiate);
         self.noise.retune(&built.noise);
+        self.roar.retune(&built.roar);
         self.noisy = built.noisy;
+        self.roar_noisy = built.roar_noisy;
         self.bank = self.bank.retuned(&self.spec.modes, old, rate);
         self.gust.1.set(built.gust_k);
         self.gust_norm = built.gust_norm;
@@ -238,8 +170,8 @@ impl Voice {
         }
         self.rate = rate;
         self.dt = 1.0 / rate;
-        self.ease_level = ease_coeff(96.0, rate);
-        self.ease_wind = ease_coeff(24.0, rate);
+        self.ease_level = build::ease_coeff(96.0, rate);
+        self.ease_wind = build::ease_coeff(24.0, rate);
     }
 
     /// A continuous sound's drive changed (its kind kept), or its place. The peak and
@@ -250,12 +182,22 @@ impl Voice {
             match excite {
                 Excite::Rub { corner, .. } => {
                     self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                    self.noisy = unit_noise(corner, rate);
+                    self.noisy = build::unit_noise(corner, rate);
                 }
                 Excite::Wind { speed, .. } => {
                     let corner = 200.0 + 40.0 * speed;
                     self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
-                    self.noisy = unit_noise(corner, rate);
+                    self.noisy = build::unit_noise(corner, rate);
+                }
+                Excite::Sever { corner, .. } => {
+                    self.noise.retune(&Biquad::lowpass(corner, 0.707, rate));
+                    self.noisy = build::unit_noise(corner, rate);
+                }
+                Excite::Fire { hiss, roar, .. } => {
+                    self.noise.retune(&Biquad::lowpass(hiss, 0.707, rate));
+                    self.noisy = build::unit_noise(hiss, rate);
+                    self.roar.retune(&Biquad::lowpass(roar, 0.707, rate));
+                    self.roar_noisy = build::unit_noise(roar, rate);
                 }
                 _ => {}
             }
@@ -274,6 +216,18 @@ impl Voice {
         }
         let out = if let Excite::Wind { level, .. } = self.spec.excite {
             self.wind(level)
+        } else if let Excite::Fire {
+            heat,
+            flow,
+            moisture,
+            hiss,
+            roar,
+            roar_f,
+            hiss_f,
+            crackle,
+        } = self.spec.excite
+        {
+            self.fire(heat, flow, moisture, hiss, roar, roar_f, hiss_f, crackle)
         } else {
             let (modes, click) = self.drive();
             let clicked = self.radiate.run(self.contact.run(click)) * self.spec.click.gain;
@@ -299,10 +253,17 @@ impl Voice {
         let asked = match self.spec.excite {
             Excite::Rub { force: asked, .. }
             | Excite::Creak { level: asked, .. }
-            | Excite::Wind { level: asked, .. } => asked,
+            | Excite::Wind { level: asked, .. }
+            | Excite::Teeth { tooth: asked, .. }
+            | Excite::Sever { force: asked, .. }
+            | Excite::Fire { heat: asked, .. } => asked,
             _ => 0.0,
         };
-        let pa = self.spec.peak * (self.level / asked);
+        let pa = if asked <= 0.0 {
+            0.0
+        } else {
+            self.spec.peak * (self.level / asked)
+        };
         if pa.is_finite() { pa } else { 0.0 }
     }
 
@@ -344,6 +305,12 @@ impl Voice {
 
 #[path = "voice_drive.rs"]
 mod drive;
+
+#[path = "voice_fire.rs"]
+mod fire_impl;
+
+#[path = "voice_build.rs"]
+mod build;
 
 #[cfg(test)]
 #[path = "voice_tests.rs"]

@@ -53,11 +53,11 @@ fn wind_change_keeps_rms() {
         DVec3::ZERO,
         RATE,
     );
-    let want_noisy = super::unit_noise(1000.0, RATE);
+    let want_noisy = super::build::unit_noise(1000.0, RATE);
     eprintln!(
         "wind noisy after 0->20 m/s retune: {} (want {want_noisy:.3}, at 0 m/s {:.3})",
         voice.noisy,
-        super::unit_noise(200.0, RATE)
+        super::build::unit_noise(200.0, RATE)
     );
     assert!(
         (voice.noisy - want_noisy).abs() < 1e-3,

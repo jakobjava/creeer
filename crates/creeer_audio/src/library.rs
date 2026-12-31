@@ -9,6 +9,8 @@ use creeer_data::merge::ron_list;
 use creeer_materials::MaterialTable;
 use serde::Deserialize;
 
+use crate::sound_data::{FireData, Strokes};
+
 /// How a material breaks (`materials.ron`).
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -154,6 +156,8 @@ pub struct Library {
     pub grounds: Vec<Ground>,
     pub drivers: Vec<Driver>,
     pub hearing: Hearing,
+    pub strokes: Strokes,
+    pub fire: FireData,
 }
 
 /// Room temperature (°C): the material's constants taken there.
@@ -178,6 +182,11 @@ impl Library {
         let hearing: Hearing =
             ron::from_str(data.file("sound/hearing.ron").map_err(|e| e.to_string())?)
                 .map_err(|e| format!("sound/hearing.ron: {e}"))?;
+        let strokes: Strokes =
+            ron::from_str(data.file("sound/strokes.ron").map_err(|e| e.to_string())?)
+                .map_err(|e| format!("sound/strokes.ron: {e}"))?;
+        let fire: FireData = ron::from_str(data.file("sound/fire.ron").map_err(|e| e.to_string())?)
+            .map_err(|e| format!("sound/fire.ron: {e}"))?;
         for e in &entries {
             if materials.get(&e.material).is_none() {
                 return Err(format!("sound/materials.ron: no material {}", e.material));
@@ -206,6 +215,8 @@ impl Library {
             grounds,
             drivers,
             hearing,
+            strokes,
+            fire,
         };
         library.check()?;
         Ok(library)
@@ -227,6 +238,8 @@ impl Library {
                 .ok_or(format!("sound/hearing.ron: no material {name}"))?;
         }
         h.validate()?;
+        self.strokes.validate()?;
+        self.fire.validate()?;
         if !self.grounds.iter().any(|g| g.rock == "default") {
             return Err("sound/grounds.ron: no default ground".into());
         }

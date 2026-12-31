@@ -1,0 +1,30 @@
+// How a fire sounds (ADR-0037 addendum): by the heat it gives, its gas flow and its fuel's
+// moisture. Nothing here the physics does not already say; the estimates between the quantities
+// and the ear.
+//
+// - `roar`: the flame's own low roar's corner (Hz) — the burning gas's rumble, low.
+// - `hiss`: the gas it draws hisses at this corner (Hz), brighter as it flows.
+// - `roar_f`, `hiss_f`: the shares of the sound's level the roar and the hiss carry; the rest is
+//   the crackle's pops.
+// - `crackle`: pops a second at full moisture and full heat (moisture popping in the fuel).
+// - `level`: the sound's level (dB SPL) of a kilowatt of fire at a metre.
+// - `flow_ref`: the gas flow (kg/s) the hiss is calibrated at; more flow, brighter hiss by the
+//   square root of the share.
+// - `pop_gain`, `pop_contact`, `pop_corner`: a moisture pop's click (Pa per its impulse, its
+//   length, its corner).
+(
+    roar: 120.0,
+    hiss: 500.0,
+    roar_f: 0.6,
+    hiss_f: 0.2,
+    crackle: 140.0,
+    level: 65.0,
+    flow_ref: 0.01,
+    kw: 1000.0,
+    heat_clamp: 4.0,
+    flow_clamp: 4.0,
+    moisture_clamp: 2.0,
+    pop_gain: 150.0,
+    pop_contact: 1e-4,
+    pop_corner: 8000.0,
+)
