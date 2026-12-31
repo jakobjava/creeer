@@ -64,6 +64,8 @@ pub struct DrawnEdge {
     pub pushed: bool,
     pub wide: f64,
     pub thick: f64,
+    /// How far apart its teeth are and how wide a kerf they cut (m; 0, 0: a smooth edge).
+    pub teeth: (f64, f64),
     /// How sharp a pushed one is: its wedge's whole angle (rad) and its edge's radius (m).
     pub keen: (f64, f64),
     /// It is a bit's point, turned by a crank (ADR-0157): `at` is its screw's tip, `out` the way in.
@@ -97,6 +99,8 @@ impl Encode for DrawnEdge {
         w.u8(u8::from(self.pushed));
         w.f64(self.wide);
         w.f64(self.thick);
+        w.f64(self.teeth.0);
+        w.f64(self.teeth.1);
         w.f64(self.keen.0);
         w.f64(self.keen.1);
         w.u8(u8::from(self.bit.is_some()));
@@ -120,6 +124,7 @@ impl Decode for DrawnEdge {
             },
             wide: r.finite()?,
             thick: r.finite()?,
+            teeth: (r.finite()?, r.finite()?),
             keen: (r.finite()?, r.finite()?),
             bit: match r.u8()? {
                 0 => None,

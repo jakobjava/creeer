@@ -8,11 +8,10 @@ use serde::Deserialize;
 pub struct Strokes {
     pub jitter: f64,
     pub contact: f64,
-    pub wref: f64,
+    pub smooth: f64,
     pub rough: f64,
-    pub tear_per: f64,
+    pub tear: f64,
     pub tool_share: f64,
-    pub len: f64,
     pub click_share: f64,
     pub corner_lo: f64,
     pub corner_hi: f64,
@@ -25,16 +24,13 @@ impl Strokes {
             || !(0.0..=1.0).contains(&self.jitter)
             || !self.contact.is_finite()
             || self.contact <= 0.0
-            || !self.wref.is_finite()
-            || self.wref <= 0.0
+            || !(0.0..=1.0).contains(&self.smooth)
             || !self.rough.is_finite()
             || self.rough <= 0.0
-            || !self.tear_per.is_finite()
-            || self.tear_per < 0.0
+            || !self.tear.is_finite()
+            || self.tear < 1e-5
             || !self.tool_share.is_finite()
             || !(0.0..=1.0).contains(&self.tool_share)
-            || !self.len.is_finite()
-            || self.len <= 0.0
             || !self.click_share.is_finite()
             || !(0.0..=1.0).contains(&self.click_share)
             || !self.corner_lo.is_finite()

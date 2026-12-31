@@ -223,6 +223,7 @@ impl ServerWorld {
                         pushed,
                         wide: a.files().unwrap_or(0.0),
                         thick: a.files_on_edge().unwrap_or(0.0),
+                        teeth: item.head().map_or((0.0, 0.0), |h| h.contact().teeth()),
                         keen: item.head().map_or((0.0, 0.0), keen),
                         bit: a.bit().map(told),
                     },

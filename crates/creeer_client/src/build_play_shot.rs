@@ -360,7 +360,7 @@ impl Player {
         let tick = (self.view.session.tick_times()).and_then(|t| t.0.max_ms());
         format!(
             "\n    screen: {} {:?} | {} | hands: {} | heard (wind, bodies, breaks, fastenings, \
-             blows, steps): {heard:?} | slowest frame {slowest:.0} ms, slowest tick {:.0} ms",
+             blows, steps, strokes): {heard:?} | slowest frame {slowest:.0} ms, slowest tick {:.0} ms",
             name.unwrap_or_default(),
             p.state,
             said(&p.aimed),

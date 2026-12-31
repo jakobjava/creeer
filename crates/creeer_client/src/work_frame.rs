@@ -234,6 +234,9 @@ impl PlanetView {
             };
             work.leant = (work.leant + if work.leaving { -step } else { step }).clamp(0.0, 1.0);
         }
+        let (now, last) = (c.drawn_at(), work.told);
+        let heard = (work.at.as_ref()).and_then(|a| a.heard(strokes.last()?, now, last.as_ref()));
+        work.told = heard.or(last);
         if work.leaving && work.leant <= 0.0 {
             work = WorkView {
                 angle: work.angle(),

@@ -50,8 +50,7 @@ fn the_rasp_pitches_at_speed_over_tooth_spacing() {
         let s = Stroke {
             speed,
             spacing,
-            force: Some(20.0),
-            energy: None,
+            force: 20.0,
             width: 0.003,
         };
         let sound = alone(saw(&l, &s), RATE, 1.0);
@@ -64,20 +63,18 @@ fn the_rasp_pitches_at_speed_over_tooth_spacing() {
 }
 
 #[test]
-fn twice_the_energy_is_so_much_louder() {
+fn twice_the_force_is_so_much_louder() {
     let l = lib();
     let base = Stroke {
         speed: 0.5,
         spacing: 0.003,
-        force: None,
-        energy: Some(20.0),
+        force: 20.0,
         width: 0.003,
     };
     let loud = Stroke {
         speed: 0.5,
         spacing: 0.003,
-        force: None,
-        energy: Some(40.0),
+        force: 40.0,
         width: 0.003,
     };
     let a = alone(saw(&l, &base), RATE, 0.8);
@@ -91,7 +88,7 @@ fn twice_the_energy_is_so_much_louder() {
     let db = 20.0 * (rb / ra.max(1e-12)).log10();
     assert!(
         (db - 3.0).abs() < 0.5,
-        "twice the energy came out {db:.2} dB louder, expected 3 dB"
+        "twice the force came out {db:.2} dB louder, expected 3 dB"
     );
 }
 
@@ -103,8 +100,7 @@ fn silence_at_rest() {
     let still = Stroke {
         speed: 0.0,
         spacing: 0.003,
-        force: Some(20.0),
-        energy: None,
+        force: 20.0,
         width: 0.003,
     };
     let a = alone(
@@ -119,8 +115,7 @@ fn silence_at_rest() {
     let edge = Stroke {
         speed: 0.0,
         spacing: 0.0,
-        force: Some(40.0),
-        energy: None,
+        force: 40.0,
         width: 0.002,
     };
     let b = alone(
@@ -133,8 +128,7 @@ fn silence_at_rest() {
     let limp = Stroke {
         speed: 0.5,
         spacing: 0.003,
-        force: Some(0.0),
-        energy: None,
+        force: 0.0,
         width: 0.003,
     };
     let c = alone(
@@ -154,8 +148,7 @@ fn no_click_at_the_beginning() {
     let s = Stroke {
         speed: 0.5,
         spacing: 0.003,
-        force: Some(20.0),
-        energy: None,
+        force: 20.0,
         width: 0.003,
     };
     let sound = alone(saw(&l, &s), RATE, 0.6);
@@ -176,8 +169,7 @@ fn no_click_at_the_end() {
     let s = Stroke {
         speed: 0.5,
         spacing: 0.003,
-        force: Some(20.0),
-        energy: None,
+        force: 20.0,
         width: 0.003,
     };
     let spec = saw(&l, &s);
@@ -207,8 +199,7 @@ fn the_edge_hisses_brighter_as_it_moves_faster() {
         let s = Stroke {
             speed,
             spacing: 0.0,
-            force: Some(40.0),
-            energy: None,
+            force: 40.0,
             width: 0.002,
         };
         let a = alone(
@@ -227,4 +218,110 @@ fn the_edge_hisses_brighter_as_it_moves_faster() {
         fast > 1.5 * slow,
         "doubling the speed should brighten the hiss: {slow:.0} to {fast:.0} Hz centroid"
     );
+}
+
+/// A stroke begun slowly and then made faster is as loud as one that was fast from the start: how it
+/// began must not stay in it.
+#[test]
+fn a_stroke_sounds_as_it_goes_now_not_as_it_began() {
+    let l = lib();
+    let solid = plank(&l);
+    let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+    for (spacing, of) in [
+        (
+            0.003,
+            toothed
+                as fn(
+                    &Library,
+                    &Body<'_>,
+                    Option<&Body<'_>>,
+                    &Stroke,
+                    (DVec3, DVec3),
+                    u64,
+                    u64,
+                ) -> VoiceSpec,
+        ),
+        (0.0, edged),
+    ] {
+        let spec = |speed: f64| {
+            let s = Stroke {
+                speed,
+                spacing,
+                force: 40.0,
+                width: 0.003,
+            };
+            of(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 1, 7)
+        };
+        let late = |first: f64| {
+            let mut v = crate::voice::Voice::new(spec(first), RATE, 0);
+            let run = |v: &mut crate::voice::Voice| -> Vec<f32> {
+                (0..RATE as usize).map(|_| v.sample()).collect()
+            };
+            run(&mut v);
+            v.change(spec(0.8).excite, DVec3::ZERO, RATE);
+            rms(&run(&mut v)[RATE as usize / 4..])
+        };
+        let (grown, whole, slow) = (late(0.05), late(0.8), {
+            let a = alone(spec(0.05), RATE, 1.0);
+            rms(&a[RATE as usize / 4..])
+        });
+        let db = |a: f32, b: f32| 20.0 * (a / b).log10();
+        assert!(
+            db(grown, whole).abs() < 1.0,
+            "{spacing}: {:.1} dB off",
+            db(grown, whole)
+        );
+        assert!(
+            db(whole, slow) > 6.0,
+            "{spacing}: only {:.1} dB louder fast",
+            db(whole, slow)
+        );
+    }
+}
+
+/// What hands do with tools is louder than a step and no louder than a blow, however wide the tool
+/// and whatever it works: a wide knife once came to 143 dB.
+#[test]
+fn no_stroke_of_a_hand_is_louder_than_its_work() {
+    let l = lib();
+    let spruce = l.matter("spruce_c24").unwrap();
+    for half in [
+        DVec3::new(0.4, 0.07, 0.02),
+        DVec3::new(0.12, 0.12, 0.02),
+        DVec3::splat(0.02),
+    ] {
+        let solid = Body::boxed(spruce, half, (DVec3::ZERO, DQuat::IDENTITY), None);
+        for (tool, spacing, width, force, least, most) in [
+            ("saw", 0.008, 0.0022, 40.0, 70.0, 92.0),
+            ("file", 0.001, 0.02, 40.0, 70.0, 92.0),
+            ("knife", 0.0, 0.02, 200.0, 50.0, 82.0),
+            ("wide knife", 0.0, 0.095, 200.0, 50.0, 82.0),
+            ("bit", 0.0, 0.0125, 100.0, 40.0, 82.0),
+        ] {
+            for speed in [0.1, 0.4, 0.8] {
+                let s = Stroke {
+                    speed,
+                    spacing,
+                    force,
+                    width,
+                };
+                let of = if spacing > 0.0 { toothed } else { edged };
+                let spec = of(&l, &solid, None, &s, (DVec3::ZERO, DVec3::X), 1, 7);
+                let a = &alone(spec, RATE, 1.0)[RATE as usize / 4..];
+                let mean = a.iter().map(|x| f64::from(x * x)).sum::<f64>() / a.len() as f64;
+                let db = |square: f64| 10.0 * det::log10(square / 4e-10);
+                let told = db(f64::from(spec.peak * spec.peak));
+                let loud = db(mean);
+                println!("{tool} {half} {speed} m/s: {loud:.0} dB, told {told:.0}");
+                // (A cube of 4 cm rings above what is heard, and an edge that creeps hardly shakes
+                // what it cuts: they may be as good as silent.)
+                let soft = half.x < 0.03 || (spacing == 0.0 && speed < 0.2);
+                let least = if soft { 0.0 } else { least };
+                assert!(
+                    (least..most).contains(&loud),
+                    "{tool} {half} {speed} m/s: {loud:.0} dB"
+                );
+            }
+        }
+    }
 }

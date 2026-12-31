@@ -549,7 +549,7 @@ in staging runs, so formation under player hands only is unproven in the test.
 | **Hearing the place**: radiation's directivity and near field, the ground's reflection, reverberation of rooms and valleys, occlusion by terrain, HRTF (front from back), Doppler | Outdoors and stereo first | R, G | Medium | ADR-0037, Limits |
 | **More sounds**: water, fire, digging, chopping into a standing tree beyond a tool's blow, felling, lashing, creatures, members whistling in the wind (Dobashi 2003) | Fundamentals first: the bridge's sounds first | G | Medium | ADR-0037, Limits |
 | **Measured sound data**: the estimates in `data/sound/` (cracks' vibration share, creaks, grains underfoot, the heel, the wind's level, the drivers' blows) from recordings and acoustic-emission counts; `creeer_tools validate` checking `data/sound/` | No recordings yet; the tests check the data now | R | Small | ADR-0037, Limits |
-| **Strokes heard**: a toothed or edged thing working a solid sounds by its stroke's quantities, and fire by its heat, flow and moisture (built and tested in `creeer_audio`); but the client is not told a stroke's teeth (DrawnEdge carries no pitch or kerf), a tool body's material, a fire's watts or kg/s flow, and no hook begins a stroke sound yet | The bench's stroke flow is being reworked; the mapping function `sounds_strokes::stroke` waits for its call site, and the protocol does not carry the quantities | R | Small | ADR-0037 addendum, Limits |
+| **A fire is not heard, nor another player's strokes, a point's or a palm's; the tool's own body does not ring** (your own saw, file, knife and bit are heard: ADR-0037 addendum) | The client is not told a fire's watts and draught, a tool's material, or others' strokes; `creeer_audio::fire` is built and tested | R | Small | ADR-0037 addendum, Limits |
 
 ## Other plants (placeholder)
 
@@ -655,7 +655,7 @@ diameter range. Until then hazel stays out of the pack.
 | **A file runs square across its piece** | It is held where the mouse has it and rolled to any angle (ADR-0158), but not swung aside or tipped along its length, and it is pressed always as hard. Both its edges have teeth; a file with a safe edge is to come with the other shapes. |
 | **A knife on a broad face or a board that lies flat is pushed the old way** | One smooth shaving laid out as it bites is for an edge across all of a piece that stands (ADR-0160). The same over the middle of a face needs a floor with two sides. |
 | **A struck or dragged wedge opens far more than it bites** | `solid/work/sizing.rs` makes its cut 16 to 40 cm wide and `ops_planes.rs` opens it at least 15 cm back, whatever the bite: 83 cm3 for one of 1.4 mm. Hand tools with an edge no longer go that way (ADR-0160), but an axe does, and felling is tuned to it. To do: size it by the edge and the bite, and measure felling anew. `wedge_drag_chamfers_square_billet_corners_toward_round` fails for this reason and is switched off (the user, 2026-12-30): switch it on again with this. |
-| **A knife knows no grain and makes no sound** | No split runs ahead of the edge, nothing tears out, against the grain costs no more (ADR-0160). |
+| **A knife knows no grain** | No split runs ahead of the edge, nothing tears out, against the grain costs no more (ADR-0160). |
 | **Filing, the wrist is at the end of its range to its side** | 30 degrees, all through a stroke (ADR-0161): the other hand on the file's tip, or the piece clamped lower, is how people ease it. |
 | **A vice holds one piece at a time** | What goes in beside the first is refused (ADR-0149). |
 | **The back bends up to 11 degrees too far** as they reach across a bench | For a tool at its far side (ADR-0161): a step nearer, or a hand on the bench. |
@@ -688,7 +688,7 @@ diameter range. Until then hazel stays out of the pack.
 | **"It only bruised the bark"** is said of a planed bench too | One sentence for every blunt blow on wood (`work/sizing.rs`), pinned by several tests. |
 | **A push does not push back**: the board is not shoved by the knife | The 200 N goes into the cut only. Hold the board by the free hand or the hook, then give it the force. |
 | **How hard a hand pushes a blade (200 N) is an estimate** | A measured push of a carver's hand. |
-| **No sound** from a shaving, and the curls (ADR-0137) are a look, not things: they cannot be picked up or burnt, and are gone when the game is closed | Their matter is laid as chips below the work. To make them things: a light body that sleeps at once, or a heap that is drawn as shavings. |
+| **The curls of a shaving** (ADR-0137) are a look, not things: they cannot be picked up or burnt, and are gone when the game is closed | Their matter is laid as chips below the work. To make them things: a light body that sleeps at once, or a heap that is drawn as shavings. |
 | **A solid's mass goes down a layer at a time**, not with each shaving | It is owed by the strips until then (ADR-0137): at most 1.5 mm of a place. |
 | **The own shadow loses its chest** while leaning in with a knife | It is drawn from the same meshes as the body: hands and forearms alone then. |
 | **The saw has no weight in the hand**: it follows the mouse however hard the cut | Its lag with the cut's resistance, to be judged by the user. |

@@ -139,6 +139,7 @@ fn played(
             aimed: &aim,
             member: &|_| None,
             fastener: Some("nail_75"),
+            working: None,
         };
         sounds.gather(&heard, dt);
     }
@@ -167,7 +168,7 @@ fn played(
     println!(
         "{}: {:.0} s, {} sounds asked for ({} begun, {} not, {} given way), the mix's peak {:.1} dBFS; \
          gathering a frame: mean {:.1} µs, worst {:.1} µs over {} frames (opening once: {:.1} ms); \
-         commands by kind (wind, bodies, breaks, fastenings, blows, steps): {:?}",
+         commands by kind (wind, bodies, breaks, fastenings, blows, steps, strokes): {:?}",
         path.display(),
         seconds,
         cost.sounds,

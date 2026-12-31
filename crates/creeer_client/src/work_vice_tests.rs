@@ -351,6 +351,8 @@ mod file;
 mod gentle_tests;
 #[path = "work_hand_tests.rs"]
 mod hand_tests;
+#[path = "work_heard_tests.rs"]
+mod heard_tests;
 #[path = "work_knock_tests.rs"]
 mod knock_tests;
 #[path = "work_line_tests.rs"]

@@ -1,15 +1,20 @@
 //! A toothed or edged thing working a solid (ADR-0037, addendum): one synthesis from the stroke's
 //! physical quantities, never by the name of the tool. A toothed thing's teeth pass
-//! `speed / spacing` times a second, each carrying the stroke's force over its period; an edge
-//! severs smoothly, hissing at the roughness it reads at speed, tearing shavings away as bursts
-//! of micro-fractures. Both ring the solid at its own modes (its material's resonance and
-//! damping) and the tool's own body where it has one (a file rings with its own body).
+//! `speed / spacing` times a second, each with the work the hand does over its spacing; an edge
+//! severs smoothly: little tears of power-law energies, close together, and a hiss at the roughness
+//! it reads at speed. Both ring the solid at its own modes (its material's resonance and damping) and
+//! the tool's own body where it has one. All that sounds is a share of the work done: how wide the cut
+//! is changes nothing, the hand's force being the same.
 
 use crate::acoustic::click;
 use crate::events::Body;
 use crate::library::{Library, Matter};
 use crate::voice::{Bus, Click, Excite, VoiceSpec};
+use creeer_math::det;
 use creeer_math::glam::DVec3;
+
+/// How many times the least a tear's energy is at most (`voice_drive.rs`).
+pub(crate) const TEARS_UP_TO: f32 = 1000.0;
 
 /// A stroke: what the physics knows of a toothed or edged thing working a solid.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,19 +23,10 @@ pub struct Stroke {
     pub speed: f64,
     /// The teeth's spacing along it (m); 0 for an edge, which severs smoothly.
     pub spacing: f64,
-    /// The force it spends (N), or the energy of the stroke (J) instead.
-    pub force: Option<f64>,
-    pub energy: Option<f64>,
-    /// The cut's width (m): how much matter each tooth or edge meets.
+    /// The force spent on it (N).
+    pub force: f64,
+    /// The cut's width (m): as large a patch of the solid is what its hiss comes from.
     pub width: f64,
-}
-
-impl Stroke {
-    /// The stroke's force: given, or its energy over the reference stroke length.
-    pub fn force_of(&self, len: f64) -> f64 {
-        self.force
-            .unwrap_or_else(|| self.energy.unwrap_or(0.0) / len.max(1e-6))
-    }
 }
 
 /// The vibration share of a severance: what the physics does not know, an estimate (the material's
@@ -39,20 +35,12 @@ fn vibration(m: &Matter) -> f64 {
     m.crack.vibration.clamp(0.0, 1.0)
 }
 
-/// The impulse one tooth carries: the force sustained over its period, or, by energy, what the
-/// stroke's vibration share gives a tooth of the solid's effective mass (J = sqrt(2·m·E)).
-fn tooth_impulse(s: &Stroke, solid: &Body<'_>, rate: f64, len: f64) -> f64 {
-    if rate <= 0.0 {
-        return 0.0; // no tooth passes: nothing to carry
-    }
-    if let Some(e) = s.energy {
-        let teeth = (len / s.spacing.max(1e-6)).ceil().max(1.0);
-        let per = e * vibration(solid.matter) / teeth;
-        let m = solid.mass.max(1e-6);
-        (2.0 * m * per).sqrt()
-    } else {
-        s.force_of(len) / rate
-    }
+/// The impulse one tooth carries (N·s): of the work the hand does from one tooth to the next, the
+/// share that shakes the solid (E = J²/2m). The same however fast they pass, so a faster stroke is
+/// louder by its more teeth.
+fn tooth_impulse(s: &Stroke, solid: &Body<'_>) -> f64 {
+    let work = s.force.max(0.0) * s.spacing.max(0.0);
+    (2.0 * solid.mass.max(1e-6) * work * vibration(solid.matter)).sqrt()
 }
 
 /// A toothed thing working `solid` at `at` along `along`: its teeth pass `rate` times a second,
@@ -70,7 +58,7 @@ pub fn toothed(
 ) -> VoiceSpec {
     let st = &lib.strokes;
     let rate = (s.speed / s.spacing.max(1e-9)).max(0.0);
-    let tooth = tooth_impulse(s, solid, rate, lib.strokes.len);
+    let tooth = tooth_impulse(s, solid);
     let tau = st.contact;
     // The solid rung by one tooth's impulse along the cut, at its own modes.
     let mut modes = solid.modes(at, along * tooth, tau);
@@ -86,8 +74,6 @@ pub fn toothed(
         corner: corner as f32,
         baffled: false,
     };
-    let width = (s.width.max(1e-6) / st.wref).sqrt();
-    modes.scale(width);
     let excite = Excite::Teeth {
         rate: rate as f32,
         jitter: st.jitter as f32,
@@ -106,8 +92,18 @@ pub fn toothed(
     }
 }
 
-/// An edge severing `solid` smoothly at `at` along `along`: it hisses at the roughness it reads at
-/// speed, and shavings tear away as bursts of micro-fractures through the solid's own modes.
+/// The mean of [`crate::rng::Rng::power_law`] up to `most`, which its energies are shared out by.
+fn mean_of_law(exponent: f64, most: f64) -> f64 {
+    let left = 2.0 - exponent;
+    let tail = det::exp(left * det::ln(most));
+    if left.abs() < 1e-6 {
+        return 1.0 + det::ln(most);
+    }
+    (exponent - 1.0) / left * (tail - 1.0) + tail
+}
+
+/// An edge severing `solid` smoothly at `at` along `along`: tears `tear` apart, which have the share
+/// `smooth` of what so much work torn by teeth would shake the solid with, and the hiss of the edge.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::cast_possible_truncation)] // Pa, s, Hz and counts as f32
 pub fn edged(
@@ -120,36 +116,41 @@ pub fn edged(
     seed: u64,
 ) -> VoiceSpec {
     let st = &lib.strokes;
-    // Its severance power is the force times the speed: at rest it severs nothing (silence).
-    let force = s.force_of(st.len) * s.speed.max(0.0).sqrt();
-    let corner = (s.speed / st.rough).clamp(st.corner_lo, st.corner_hi);
-    let band = ((corner - st.corner_lo) / corner).clamp(0.0, 1.0);
-    let tear_rate = st.tear_per * s.speed * s.width.max(1e-6);
-    // The solid rung by its own severance noise, along the cut; tears carry its force between
-    // them through the solid's modes.
+    let speed = s.speed.max(0.0);
+    // The force's fluctuation; its power goes with the speed, at rest it severs nothing (silence).
+    let force = st.smooth * s.force.max(0.0) * speed.sqrt();
+    let corner = (speed / st.rough).clamp(st.corner_lo, st.corner_hi);
+    let crack = solid.matter.crack;
+    let torn = Stroke {
+        spacing: st.tear,
+        force: s.force * st.smooth,
+        ..*s
+    };
+    let mean = mean_of_law(crack.exponent, f64::from(TEARS_UP_TO));
+    let tear = tooth_impulse(&torn, solid) / mean.sqrt();
     let tau = st.contact;
     let mut modes = solid.modes(at, along, tau);
+    // (Pushes as slow as the roughness goes by ring it as a contact that long does.)
+    let rings = solid.modes(at, along, 1.0 / (std::f64::consts::PI * corner));
     if let Some(t) = tool {
         let across = along.any_orthonormal_vector();
         modes.extend(&t.modes(at, across * st.tool_share, tau));
     }
-    let width = (s.width.max(1e-6) / st.wref).sqrt();
-    modes.scale(width);
-    let m = solid.matter.crack;
     let excite = Excite::Sever {
         force: force as f32,
         corner: corner as f32,
-        tear_rate: tear_rate as f32,
-        tear_level: (force / tear_rate.max(1e-3)) as f32,
-        exponent: m.exponent as f32,
+        tear_rate: (speed / st.tear) as f32,
+        tear_level: tear as f32,
+        exponent: crack.exponent as f32,
     };
-    let (gain, corner_click) = click(s.width.max(1e-3) * 0.5);
+    let (gain, corner_click) = click(s.width.clamp(1e-3, 0.02) * 0.5);
     let click = Click {
-        gain: (gain * force / solid.mass.max(1e-6) * st.click_share) as f32,
+        gain: (gain / solid.mass.max(1e-6) * st.click_share) as f32,
         contact: tau as f32,
         corner: corner_click as f32,
         baffled: false,
     };
+    let loud = if force > 0.0 { mean.sqrt() * tear } else { 0.0 };
     VoiceSpec {
         at,
         bus: Bus::Effects,
@@ -158,7 +159,7 @@ pub fn edged(
         click,
         excite,
         // The rub calibration (happenings): the contact's fluctuation at a hundredth of the force.
-        peak: (modes.peak() * force * 0.01 * band + click.reach() as f64 * force) as f32,
+        peak: (rings.peak() * (force * 0.01 + 3.0 * loud)) as f32 + click.reach() * force as f32,
         seed,
     }
 }

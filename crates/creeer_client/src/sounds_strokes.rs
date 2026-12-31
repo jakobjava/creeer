@@ -1,80 +1,111 @@
-//! A stroke's sound, mapped from what the bench knows to the synthesis (`creeer_audio::teeth`):
-//! a toothed thing rasps in time with its teeth, an edge severs smoothly hissing and tearing.
-//! [`stroke`] is to be called where a stroke's quantities are known (the bench's stroke tick), and
-//! the returned voice stopped by its key when the stroke ends.
+//! What a blade at work sounds like (ADR-0037): each stroke the player's hand makes (`work_heard.rs`)
+//! put to the synthesis (`creeer_audio::teeth`) by its quantities alone. A toothed thing rasps in time
+//! with its teeth, a smooth edge hisses and tears; the piece it works rings with it.
 
+use crate::sounds::{Heard, Sounds};
+use crate::work_view::Working;
+use creeer_audio::VoiceSpec;
 use creeer_audio::events::Body;
 use creeer_audio::library::Library;
 use creeer_audio::teeth::{Stroke, edged, toothed};
-use creeer_audio::voice::VoiceSpec;
 use creeer_math::glam::{DQuat, DVec3};
+use creeer_net::entity::{EntityId, Kind};
+use creeer_server::Connection;
 
-/// The stroke's sound: `speed` m/s along `along` at `at`, teeth `pitch` m apart (0 an edge) taking
-/// a kerf `kerf` m wide, spending `force` N or `energy` J; the solid `material` rings as a box of
-/// `half` about `centre` turned `turn` of `mass` kg (None its material's), and the tool's own body
-/// `tool` (None if it does not ring) rings with a share of every tooth.
-#[allow(clippy::too_many_arguments, dead_code)] // (no caller yet: future-improvements, Sound)
-pub fn stroke(
-    lib: &Library,
-    speed: f64,
-    pitch: f64,
-    kerf: f64,
-    force: Option<f64>,
-    energy: Option<f64>,
-    material: &str,
+/// The key a stroke's sound goes by (a hand makes one at a time).
+const KEY: u64 = 0x5354_524F_4B45;
+
+/// The piece at work, as it was when the sound of it began: a cut changes its ring by less than is
+/// heard, and to look a piece over for each stroke costs more than to sound it.
+#[derive(Clone, Debug)]
+pub(crate) struct Worked {
+    body: EntityId,
+    toothed: bool,
+    material: String,
     half: DVec3,
-    (centre, turn): (DVec3, DQuat),
-    mass: Option<f64>,
-    tool: Option<Body<'_>>,
-    (at, along): (DVec3, DVec3),
-    key: u64,
-    seed: u64,
-) -> Option<VoiceSpec> {
-    let Some(matter) = lib.matter(material) else {
-        return None; // an unknown material is data error, never a silent default (law 2)
-    };
-    let solid = Body::boxed(matter, half, (centre, turn), mass);
-    let s = Stroke {
-        speed,
-        spacing: pitch,
-        force,
-        energy,
-        width: kerf.max(1e-6),
-    };
-    if pitch > 0.0 {
-        Some(toothed(
-            lib,
-            &solid,
-            tool.as_ref(),
-            &s,
-            (at, along),
-            key,
-            seed,
-        ))
-    } else {
-        Some(edged(
-            lib,
-            &solid,
-            tool.as_ref(),
-            &s,
-            (at, along),
-            key,
-            seed,
-        ))
+    middle: DVec3,
+    mass: f64,
+    /// What it was last told to sound as.
+    sounds: Working,
+}
+
+impl Worked {
+    fn of(c: &Connection, w: Working) -> Option<Self> {
+        let solid = c.solids.get(&w.body)?;
+        let Kind::Solid(told) = c.kinds.get(&w.body)? else {
+            return None;
+        };
+        let (lo, hi) = solid.bounds()?;
+        Some(Self {
+            body: w.body,
+            toothed: w.pitch > 0.0,
+            material: solid.material.clone(),
+            half: 0.5 * (hi - lo),
+            middle: 0.5 * (lo + hi),
+            mass: told.matter.mass,
+            sounds: w,
+        })
+    }
+
+    /// Its sound now, the piece lying so.
+    fn spec(&self, lib: &Library, (p, q): (DVec3, DQuat), seed: u64) -> Option<VoiceSpec> {
+        let w = &self.sounds;
+        // (A material that is not in the data is its fault, and silent, never another's sound.)
+        let matter = lib.matter(&self.material)?;
+        let piece = Body::boxed(matter, self.half, (p + q * self.middle, q), Some(self.mass));
+        let stroke = Stroke {
+            speed: w.speed,
+            spacing: w.pitch,
+            force: w.force,
+            width: w.width,
+        };
+        let of = if self.toothed { toothed } else { edged };
+        Some(of(lib, &piece, None, &stroke, (w.at, w.along), KEY, seed))
     }
 }
 
-/// A fire's sound from what it gives off: `heat` W, its gas `flow` kg/s, its fuel `moisture`
-/// (share of dry mass), heard from `at` under `key` (to stop or retune it); `flow` in kg/s derives
-/// from bellows m3/s or the draught's m/s by the gas's density.
-#[allow(dead_code)] // (no caller yet: future-improvements, Sound)
-pub fn fire_sound(
-    lib: &Library,
-    heat: f64,
-    flow: f64,
-    moisture: f64,
-    at: DVec3,
-    key: u64,
-) -> creeer_audio::voice::VoiceSpec {
-    creeer_audio::fire::fire(lib, heat, flow, moisture, at, key)
+impl Sounds {
+    /// The blade in the player's hand going through something: begun, changed or stopped.
+    pub(crate) fn strokes(&mut self, h: &Heard<'_>) {
+        let was = self.worked.take();
+        let still =
+            |w: &Working, was: &Worked| w.body == was.body && (w.pitch > 0.0) == was.toothed;
+        let Some(w) = h.working else {
+            return self.falls_still(was);
+        };
+        let went_on = was.as_ref().is_some_and(|was| still(&w, was));
+        if let Some(was) = was.as_ref().filter(|was| went_on && was.sounds == w) {
+            self.worked = Some(was.clone());
+            return;
+        }
+        let mut now = match was {
+            Some(was) if went_on => was,
+            was => {
+                self.falls_still(was);
+                let Some(now) = Worked::of(h.connection, w) else {
+                    return;
+                };
+                now
+            }
+        };
+        now.sounds = w;
+        let seed = self.next_seed();
+        let lies = crate::sounds_things::pose(h.connection, w.body);
+        let spec = (self.lib.as_ref().zip(lies)).and_then(|(lib, lies)| now.spec(lib, lies, seed));
+        let Some(spec) = spec else {
+            return self.falls_still(went_on.then_some(now));
+        };
+        if !went_on {
+            self.play(spec, h.ears.0);
+        } else if let Some(out) = &mut self.out {
+            out.change(KEY, spec.excite, spec.at);
+        }
+        self.worked = Some(now);
+    }
+
+    fn falls_still(&mut self, was: Option<Worked>) {
+        if let (Some(_), Some(out)) = (was, &mut self.out) {
+            out.stop(KEY);
+        }
+    }
 }

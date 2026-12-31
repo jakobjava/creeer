@@ -70,6 +70,14 @@ impl ContactProfile {
             _ => None,
         }
     }
+
+    /// How far apart its teeth are and how wide a kerf they cut (m; 0, 0: it has none).
+    pub fn teeth(&self) -> (f64, f64) {
+        match self {
+            Self::Toothed { kerf, pitch, .. } => (*pitch, *kerf),
+            _ => (0.0, 0.0),
+        }
+    }
 }
 
 /// Whether a head engages a dragged/pushed stroke (ADR-00XX round 1):

@@ -70,7 +70,7 @@ pub(crate) struct Player {
     pub(crate) profiler: crate::profiler_ui::ProfilerWindow,
     /// The sounds asked for by kind when the last step was logged (`Sounds::cost`), and the
     /// slowest of the script's frames since (s), the one after a frame was saved left out.
-    pub(crate) heard: [u64; 6],
+    pub(crate) heard: [u64; 7],
     pub(crate) slowest: f64,
     pub(crate) shot_taken: bool,
 }
@@ -182,7 +182,7 @@ impl Player {
             screen: Screen::default(),
             game: GameSettings::default(),
             profiler: crate::profiler_ui::ProfilerWindow::default(),
-            heard: [0; 6],
+            heard: [0; 7],
             slowest: 0.0,
             shot_taken: false,
             view,

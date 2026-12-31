@@ -25,6 +25,9 @@ mod bore;
 #[path = "work_frame.rs"]
 mod frame;
 use bore::Bore;
+#[path = "work_heard.rs"]
+mod heard;
+pub use heard::Working;
 #[path = "work_laying.rs"]
 mod laying;
 #[path = "work_push.rs"]
@@ -181,6 +184,8 @@ pub struct WorkView {
     leant: f64,
     /// How a file was held last.
     angle: Angle,
+    /// The last of its strokes told, to be heard.
+    told: Option<heard::Told>,
     /// The way they looked before.
     from: Option<DVec3>,
     /// Where the drawn head's eyes are, which lean in from there and come back to it.

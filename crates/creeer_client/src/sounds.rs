@@ -33,6 +33,8 @@ pub struct Heard<'a> {
     pub member: &'a dyn Fn(DVec3) -> Option<creeer_net::message::StruckMember>,
     /// The fastener chosen.
     pub fastener: Option<&'a str>,
+    /// The blade in the player's hand going through something.
+    pub working: Option<crate::work_view::Working>,
 }
 
 /// What gathering cost the frame.
@@ -42,9 +44,9 @@ pub struct Cost {
     pub total: Duration,
     pub worst: Duration,
     /// Sounds asked for, and of each kind: wind, bodies (struck, rolling), breaks, fastenings,
-    /// blows, footsteps (each a command to the mixer: a sound begun, changed or stopped).
+    /// blows, footsteps, strokes (each a command to the mixer: a sound begun, changed or stopped).
     pub sounds: u64,
-    pub kinds: [u64; 6],
+    pub kinds: [u64; 7],
     /// Loading the sound data and opening the device (the first frame's, once).
     pub opening: Duration,
 }
@@ -98,6 +100,8 @@ pub struct Sounds {
     /// Whooshes playing, to stop at their clock (key, when): a miss sounds for the
     /// downswing's length, then stops.
     pub(crate) stops: Vec<(u64, f64)>,
+    /// What the player's blade is going through (`sounds_strokes.rs`).
+    pub(crate) worked: Option<crate::sounds_strokes::Worked>,
     down: HashMap<u32, [bool; 2]>,
     wind: Option<f64>,
     pub(crate) clock: f64,
@@ -175,6 +179,7 @@ impl Sounds {
             aimed: &aimed,
             member: &member,
             fastener: view.fastening.name(),
+            working: view.work.working(view.session.connection.drawn_at()),
         };
         self.gather(&heard, dt);
     }
@@ -217,13 +222,14 @@ impl Sounds {
             out.advance(dt);
             out.listen(h.ears.0, h.ears.1);
         }
-        let steps: [fn(&mut Self, &Heard<'_>); 6] = [
+        let steps: [fn(&mut Self, &Heard<'_>); 7] = [
             Self::air,
             Self::bodies,
             Self::breaks,
             Self::fastenings,
             Self::swings,
             Self::footsteps,
+            Self::strokes,
         ];
         for (k, step) in steps.into_iter().enumerate() {
             let before = self.out.as_ref().map_or(0, |o| o.sent);

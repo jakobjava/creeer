@@ -109,8 +109,8 @@ Each also in `docs/future-improvements.md` (Sound).
 
 ## Addendum (cut-and-fire sounds, 2026-12-30): a toothed or edged thing working a solid, and fire
 
-**Status:** Built on the cut-and-fire branch: synthesis, excite kinds, data and tests in
-`creeer_audio`; a mapping function in the client (`sounds_strokes.rs`), called by nothing yet. Addendum to decision 5's list; no protocol change yet (Limits).
+**Status:** Built (first by an agent, `codex/prime-cut-sound`; the levels reworked and the player's own
+strokes wired on review, 2026-12-31). A fire is not heard yet (Limits). Awaiting the user's ears.
 
 **Context:** cutting wood and metal by hand, and fire, are heard as they sound in life. ADR-0037
 decision 5 left them out ("Not synthesised: ... fire; chopping ... felling").
@@ -128,7 +128,7 @@ the flame's low roar). What is taken, as models only:
 | FoleyAutomatic scraping (ADR-0037's table, van den Doel, Kry and Pai 2001) | A rough contact read at the slip speed | **Taken:** an edge's severance hiss at speed over the roughness, through the solid's modes |
 | Modal ringing of the tool's own body (ADR-0037 decision 2) | A struck body rings at its own modes | **Taken:** a share of every tooth's impulse rings the tool's own body (`strokes.ron tool_share`): a file rings with its own body |
 | Fire's three parts (Verron and Drettakis) | Crackle, hiss, the flame's low roar | **Taken:** moisture pops as clicks at a rate from moisture and heat, the drawn gas hisses at a flow-brightened corner, the burning gas rumbles low; pressure as the square root of each quantity (energy in, pressure out) |
-| The repo's own toothed work (ADR-0126 `kerf.rs`) | sawing_energy scales by sqrt(reference pitch / pitch): coarser teeth clear more matter per joule | **Taken as the level's width law:** the cut's width scales the sound by sqrt(width / wref) — more fibres severed per tooth, never more |
+| The repo's own toothed work (ADR-0126 `kerf.rs`) | sawing_energy scales by sqrt(reference pitch / pitch): coarser teeth clear more matter per joule | Not taken: the hand's force is the same whatever the width, so the width adds no work to sound with |
 
 ### Decision
 
@@ -138,16 +138,17 @@ the flame's low roar). What is taken, as models only:
    by the name of the tool: the caller passes spacing and kerf, which a saw, a file and an auger
    all have (`creeer_sim`'s `ContactProfile::Toothed { kerf, pitch, length, tip }` is the same
    data read physically).
-   - **Toothed:** teeth pass `speed / spacing` times a second, each carrying the force over its
-     period (N·s), ringing the solid along the cut and the tool's own body across its teeth with a
-     data share; each tooth's click at the contact's length. The rasp keeps the teeth's pitch.
-   - **Edged:** the severance hiss at speed over the roughness (FoleyAutomatic, clamped to the ear's
-     band) through the solid's modes, and shavings tearing away at a rate from speed and width as
-     power-law micro-fractures through the solid's modes. Its level follows the severance power
-     (force times speed): at rest it severs nothing and is silent.
-   - **By energy** the tooth impulse is what the stroke's vibration share gives a tooth of the
-     solid's effective mass, J = sqrt(2·m·E): twice the energy is 3 dB louder (pressure as the
-     square root of energy), measured 3.01 dB.
+   - **Toothed:** teeth pass `speed / spacing` times a second, each with the work the hand does over
+     its spacing; the share of it that shakes the solid (its material's crack's `vibration`) is the
+     tooth's impulse, J = √(2·m·E), ringing the solid along the cut. The rasp keeps the teeth's pitch.
+   - **Edged:** little tears `tear` apart, each lasting as long as the edge takes over the roughness,
+     their energies the power law of the material's crack, and a hiss at speed over the roughness
+     (FoleyAutomatic). They have the share `smooth` of what teeth doing so much work would give.
+   - All of it is a share of force times way: twice the force 3 dB, measured 3.01 dB; silent at rest;
+     a stroke sounds as it goes now, however it began.
+   - **When:** the strokes the client tells the server (`work_heard.rs`) say that the blade is in the
+     wood and how fast: they are what sounds, and nothing else does. `DrawnEdge::teeth` (protocol 83)
+     tells the teeth's spacing and kerf; the force is the one the server spends (`creeer_sim::carry`).
 2. **Fire** (`creeer_audio::fire`) sounds by the heat it gives (W), its gas flow and its fuel's
    moisture: the low roar (the burning gas's rumble, LP at the data corner), the hiss (the air it
    draws, brighter as it flows) and the crackle (moisture popping in the fuel, clicks at a rate
@@ -169,20 +170,19 @@ the flame's low roar). What is taken, as models only:
 | A tooth's click as the whole stopped body's (click of the solid's curvature, gain j/m) | Per-tooth clicks of 1.8 Pa at a metre, a hammer's blow every tooth | The edge meets the solid locally: its click at `click_share` 0.02 of the stopped body's, 1.5 Pa peaks in the rasp's superposition |
 | Fire's shares by ear (roar .45 hiss .35) | Spectral centroid 886 Hz, hiss-dominated | Shares tuned to roar .6 hiss .2 crackle the rest: centroid 200 Hz, low roar 74 Hz |
 | The hiss at rest pressing (edge force at speed 0) | Noise ran with no severance | Level follows the severance power force*sqrt(speed): silence at rest, measured exact zeros |
-| Teeth impulse from force alone at any speed | Slower stroke, fewer, larger teeth: same RMS | Per-tooth impulse force/rate kept; silence at rest falls out of rate 0 |
+| A tooth's impulse as the force over its period | A slow stroke's teeth are the heavier: the same RMS slow and fast, and a stroke begun slowly stayed too loud as it went faster | The work over a tooth's spacing, the same at any speed: 76, 82, 85 dB at 0.1, 0.4, 0.8 m/s |
+| The edge's whole force as its fluctuation, tears carrying it over their period, wider cuts louder (as handed in) | A knife's cut 95 mm wide: 107 dB at a metre at 0.4 m/s, 136 to 143 dB at 0.8 | A share of the work: 60 dB at 0.4 m/s, 73 at 0.8, however wide (`no_stroke_of_a_hand_is_louder_than_its_work`) |
+| Tears as sharp clicks at any speed | The centroid 5.50 kHz at 0.5 m/s, 5.53 at 1 m/s: no brighter faster | Through the edge's own low-pass, as the hiss |
 | Fire pops at full amplitude from the first sample | A click at begin | Pops eased by the heat's share; begin/end clicks tested away |
 
 ### Limits (also docs/future-improvements.md, Sound)
 
-- **The client is not told a stroke's teeth**: `ItemLook.edge` (`DrawnEdge`) carries at, along,
-  out, length, pushed, wide, thick, bit — pitch and kerf never replicate (server+data only,
-  `ContactProfile::Toothed`). The mapping function takes them as quantities; the lead's call site
-  must read the tool's data (`creeer_sim::tools::Recipe::teeth`) or the protocol must carry them.
-- **A tool's own body's material** is not told (ItemLook parts carry colour, not material): the
-  tool rings as the structures' material unless the lead passes its matter.
+- **Hand tools' levels are estimates**: no measured ones were found (HSE and NIOSH list power tools
+  only). A bit in a brace comes out very quiet (45 dB at a rim speed of 0.4 m/s); a point's and a
+  palm's strokes, and pieces knocked off, make no sound of their own.
+- **The tool's own body** does not ring (its look tells no material).
 - **Fire's heat in W is server-side books** (J per step, `hot_site.rs`); the client sees a solid's
   temperature, not a fire's watts. The mapping takes W; the lead's call site derives it or the
   protocol carries it. Gas flow reaches the client as bellows m³/s (`HotSite.airflow_m3_s`), not
   kg/s; the mapping takes kg/s (flow_ref 0.01).
-- **Other players' strokes** are not heard: no stroke sound is begun anywhere yet (the hooks today
-  receive blows, bodies, breaks, fastenings only).
+- **Other players' strokes** are not heard: no message tells of them.
