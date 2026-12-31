@@ -311,7 +311,8 @@ impl Store {
 
 mod assembly;
 mod bit;
-mod bulk;
+pub mod bulk;
+pub mod called;
 pub mod casting;
 mod codec;
 mod contact;

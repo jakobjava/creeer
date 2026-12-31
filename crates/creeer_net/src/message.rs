@@ -171,7 +171,7 @@ mod laid;
 mod marks;
 mod stroke;
 pub use knock::Knock;
-pub use laid::{Hollow, ItemLook, Jaws, Laid, Part, SwingParams};
+pub use laid::{Heat, Hollow, ItemLook, Jaws, Laid, Part, SwingParams};
 pub use marks::Marks;
 pub use stroke::{Bit, DrawnEdge, Stroke};
 mod mech;

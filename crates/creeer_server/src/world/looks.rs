@@ -42,6 +42,8 @@ pub enum Drawn {
         foliage_seed: Option<u64>,
         /// Its compound's other pieces (a bonded crown's branches), if any.
         pieces: Vec<creeer_net::entity::SolidPiece>,
+        /// How it glows (`glows.rs`).
+        glow: Option<creeer_net::entity::Glow>,
     },
 }
 
@@ -124,6 +126,7 @@ impl ServerWorld {
                 colour,
                 foliage_seed,
                 pieces,
+                glow: self.glow(id),
             };
         }
         self.item_colour(id)

@@ -174,7 +174,7 @@ fn vessel_link(
         return None;
     };
     let footprint_m2 = size.x * size.y;
-    let exchange_m2 = 2.0 * (size.x * size.y + size.y * size.z + size.z * size.x) - footprint_m2;
+    let exchange_m2 = exchange_m2(v)?;
     if !(emissivity > 0.0 && exchange_m2 > 0.0) {
         return None;
     }
@@ -194,6 +194,23 @@ fn vessel_link(
         exchange_m2,
         emissivity,
         reducible,
+    })
+}
+
+/// What of the outside of vessel `v` faces the fire (m2): down among the coals all but its bottom,
+/// which stands on the hearth; on top of the heap its bottom, and what its sides see of coals that
+/// fall away from it at the angle they lie at: of a wall's half space (1 - sin a) / 2 (the view
+/// from a wall onto a wide plane at its foot, Howell's catalogue C-3).
+pub(super) fn exchange_m2(v: &Vessel) -> Option<f64> {
+    let Form::Block { size } = v.piece.form else {
+        return None;
+    };
+    Some(if v.on_heap {
+        let (bottom, sides) = (size.x * size.z, 2.0 * size.y * (size.x + size.z));
+        let (sin, _) = creeer_math::det::sin_cos(creeer_sim::items::bulk::REPOSE);
+        bottom + sides * 0.5 * (1.0 - sin)
+    } else {
+        2.0 * (size.x * size.y + size.y * size.z + size.z * size.x) - size.x * size.y
     })
 }
 

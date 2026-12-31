@@ -137,7 +137,7 @@ impl Decode for SwingParams {
 /// material), the pieces it is drawn as if it is made of them (about its centre), its mass
 /// (kg), and, a made tool, where a hand holds it, about its centre (G1.10: carried in one hand
 /// at its balance; drawn there in the hand). `swing`: as swung, if it can be swung.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ItemLook {
     pub word: String,
     pub parts: Vec<Part>,
@@ -156,11 +156,47 @@ pub struct ItemLook {
     pub head: String,
     /// Its hollow, open upward, if it is a vessel (ADR-0168).
     pub hollow: Option<Hollow>,
+    /// What it is called by sight (ADR-0169; empty: its word tells it).
+    pub called: String,
+    /// Loose matter: its grains' size (m; 0 for anything else), and how it glows.
+    pub grain: f64,
+    pub heat: Heat,
+}
+
+/// How a heap glows, side to side (ADR-0169): how hot each slab of it is (K; 0: too cold to glow),
+/// from the side it was lit at, and which side that is (a unit vector in its own x and z). Empty:
+/// none of it glows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Heat {
+    pub slabs: Vec<u16>,
+    pub from: [f64; 2],
+}
+
+impl Encode for Heat {
+    fn encode(&self, w: &mut Writer) {
+        #[allow(clippy::cast_possible_truncation)] // a heap is a few dozen lumps across
+        w.u16(self.slabs.len() as u16);
+        for k in &self.slabs {
+            w.u16(*k);
+        }
+        w.f64(self.from[0]);
+        w.f64(self.from[1]);
+    }
+}
+
+impl Decode for Heat {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let count = r.u16()?;
+        Ok(Self {
+            slabs: (0..count).map(|_| r.u16()).collect::<Result<_, _>>()?,
+            from: [r.finite()?, r.finite()?],
+        })
+    }
 }
 
 /// What a vessel looks like from above: how thick its walls and floor are (m), how high what is
 /// in it stands over that floor (m; 0 empty), and what that is: its colour cold, and how hot (K).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hollow {
     pub wall: f64,
     pub full: f64,
@@ -232,6 +268,9 @@ impl Encode for ItemLook {
         w.put(&self.jaws);
         text(w, &self.head);
         w.put(&self.hollow);
+        text(w, &self.called);
+        w.f64(self.grain);
+        w.put(&self.heat);
     }
 }
 
@@ -250,6 +289,9 @@ impl Decode for ItemLook {
             jaws: r.get()?,
             head: read_text(r)?,
             hollow: r.get()?,
+            called: read_text(r)?,
+            grain: r.finite()?,
+            heat: r.get()?,
         })
     }
 }

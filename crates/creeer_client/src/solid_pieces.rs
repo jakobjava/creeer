@@ -4,7 +4,7 @@
 
 use crate::solid_view::*;
 use creeer_math::Frame64;
-use creeer_net::entity::{EntityId, Kind};
+use creeer_net::entity::{EntityId, Glow, Kind};
 use creeer_render::{MeshArena, Scene};
 use creeer_server::client::Connection;
 
@@ -28,6 +28,7 @@ impl SolidView {
                 id,
                 &sol.spec,
                 sol.matter.colour,
+                Some(sol.matter.glow),
                 pose.position,
                 pose.orientation,
                 arena,
@@ -42,6 +43,7 @@ impl SolidView {
                     EntityId(piece.id),
                     &piece.spec,
                     sol.matter.colour,
+                    None,
                     ppos,
                     pturn,
                     arena,
@@ -69,7 +71,8 @@ impl SolidView {
     /// entry only when its spec bytes changed. Staleness is byte equality
     /// against the spec bytes cached at rebuild (ADR-0104's entity sequel):
     /// an unchanged solid costs a memcmp, not an FNV fold per frame, so frame
-    /// work stays independent of a solid's cut history.
+    /// work stays independent of a solid's cut history. How it glows is as
+    /// `told`, where that is told apart from its shape (its heat there is as old as that).
     #[allow(clippy::too_many_arguments)]
     fn emit_piece(
         &mut self,
@@ -77,6 +80,7 @@ impl SolidView {
         paint_id: EntityId,
         spec: &[u8],
         matter_colour: Option<[u8; 3]>,
+        told: Option<Option<Glow>>,
         position: creeer_math::glam::DVec3,
         orientation: creeer_math::glam::DQuat,
         arena: &mut MeshArena,
@@ -92,7 +96,10 @@ impl SolidView {
             .entities_specs
             .get(&key)
             .is_none_or(|s| s.as_slice() != spec);
-        if stale && let Some(solid) = decode_solid(spec) {
+        if stale && let Some(mut solid) = decode_solid(spec) {
+            if told.is_some() {
+                solid.heat = creeer_sim::heat_state::SolidHeat::cold();
+            }
             let h = fnv64(spec);
             let paint = entity_paint(paint_id, &solid, matter_colour);
             let old = self.entities.get(&key);
@@ -107,7 +114,7 @@ impl SolidView {
             position + orientation * cached.to_mesh_offset,
             orientation * cached.to_mesh,
         );
-        emit_paint(cached, frame, scene);
+        emit_paint(cached, frame, told.flatten(), scene);
     }
 }
 

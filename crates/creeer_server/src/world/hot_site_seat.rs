@@ -13,9 +13,6 @@ use creeer_sim::solid::SolidBody;
 /// rest within millimetres; the AABB/heap approximations add centimetres.
 /// A stated measurement tolerance at the scale of the shapes modelled.
 const CONTACT_BAND_M: f64 = 0.03;
-/// Angle of repose (rad) a loose heap stands at — the same stated value
-/// `item_bodies::heap` builds bulk bodies with (0.61 rad, dry sand/gravel).
-const REPOSE_RAD: f64 = 0.61;
 
 /// A body seated on a solid, in the solid's tangent frame: the solid's
 /// projected AABB range and the body's centre/offset range in that frame
@@ -131,20 +128,36 @@ pub(super) fn solid_geom(
     })
 }
 
-/// Slope of a loose heap's side.
-pub(super) fn repose_tan() -> f64 {
-    creeer_math::det::tan(REPOSE_RAD)
+/// Whether the plumb line through `at` (along `up`) meets the box of `solid`, posed at `centre`
+/// turned `turn`. (The box about it east and north is half as wide again for a hearth lying
+/// askew: a pot tipped beside it was as good as in the coals; ADR-0169.)
+pub(super) fn plumb_over(
+    solid: &SolidBody,
+    (centre, turn): (DVec3, DQuat),
+    at: DVec3,
+    up: DVec3,
+) -> bool {
+    let Some((lo, hi)) = solid.bounds() else {
+        return false;
+    };
+    let (p, way) = (turn.inverse() * (at - centre), turn.inverse() * up);
+    let (mut from, mut to) = (f64::NEG_INFINITY, f64::INFINITY);
+    for k in 0..3 {
+        if way[k].abs() < 1e-9 {
+            if p[k] < lo[k] || p[k] > hi[k] {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[k] - p[k]) / way[k], (hi[k] - p[k]) / way[k]);
+        (from, to) = (from.max(a.min(b)), to.min(a.max(b)));
+    }
+    from <= to
 }
 
-/// A heap bulk's bounding half extents (its body is the repose cone of
-/// `item_bodies::heap`): cone radius from the volume at the repose angle.
-/// Note: a cone's centroid sits `h/4` above its base (`0.5 * heap_half.y`),
-/// not `h/2`; use [`projected_body_lo`] for seating checks against real hulls.
-pub(super) fn heap_half(bulk: &Bulk) -> DVec3 {
-    let v = bulk.volume().max(0.0);
-    let tan = repose_tan();
-    let r = creeer_math::det::cbrt(3.0 * v / (std::f64::consts::PI * tan));
-    DVec3::new(r, 0.5 * r * tan, r)
+/// Slope of a loose heap's side.
+pub(super) fn repose_tan() -> f64 {
+    creeer_math::det::tan(creeer_sim::items::bulk::REPOSE)
 }
 
 /// Projects the actual physics shapes of `body` onto `basis`, returning the

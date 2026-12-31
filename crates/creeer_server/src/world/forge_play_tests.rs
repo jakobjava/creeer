@@ -161,18 +161,10 @@ impl Smith {
             .is_some_and(|e| e.caught)
     }
 
-    /// Lays the chert on the tinder against the back wall and strikes it with the steel until
-    /// the tinder glows: the blows it took.
+    /// Strikes the chert where it lies by the tinder, before the hearth, with the steel until the
+    /// tinder glows: the blows it took.
     pub(super) fn light_tinder(&mut self) -> usize {
         let (flint, steel) = (self.site.flint_cobble, self.site.striker);
-        self.take(flint);
-        let turn = self.square(0.0);
-        self.steer(
-            &[DVec3::new(0.2, 0.25, 0.1), DVec3::new(0.2, 0.09, 0.262)],
-            turn,
-            1.0,
-        );
-        self.put_down();
         self.take(steel);
         for blow in 1..=8 {
             self.blow(flint).expect("the blow begins");

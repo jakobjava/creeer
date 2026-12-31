@@ -78,6 +78,8 @@ pub struct Densities {
     friction: Arc<creeer_materials::FrictionTable>,
     rock_law: Option<creeer_materials::RockLaw>,
     alloys: Arc<creeer_materials::AlloyTable>,
+    /// What each material is called by sight.
+    words: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 // The material-law facade (`law`, pair friction, spawn surfaces) over the same
@@ -103,6 +105,7 @@ impl Densities {
             friction: Arc::new(creeer_materials::FrictionTable::from_data(data)?),
             rock_law: creeer_materials::RockLaw::from_data(data)?,
             alloys: Arc::new(creeer_materials::AlloyTable::from_data(data)?),
+            words: Arc::new(super::called::words(data)?),
         })
     }
 
@@ -183,23 +186,38 @@ impl Densities {
     /// The colour of `material` (sRGB), as it is drawn: a rock's own, or the palette's token
     /// for an engineering material's kind (`art-style.md` §3).
     pub fn colour(&self, material: &str) -> Option<[u8; 3]> {
-        use creeer_materials::engineering::Kind;
         if let Some(rock) = self.rocks.rock(material) {
             return Some(self.rocks.rocks[usize::from(rock)].color);
         }
+        self.token_colour(self.token(material)?)
+    }
+
+    /// The palette's token engineering material `material` is drawn in: its own, or its kind's.
+    pub fn token(&self, material: &str) -> Option<&str> {
+        use creeer_materials::engineering::Kind;
         let material = self.materials.get(material)?;
         if let Some(look) = &material.look {
-            return self.token_colour(look);
+            return Some(look);
         }
-        let token = match material.kind {
+        Some(match material.kind {
             Kind::Metal => "steel",
             Kind::Wood => "timber",
             Kind::Concrete | Kind::Rock => "concrete",
             Kind::Glass => "glass",
             Kind::Ice => "ice",
             Kind::Hide => "leather",
-        };
-        Some(self.palette.token(token)?.shade.fixed()?.0)
+        })
+    }
+
+    /// What `material` is called by sight (`names.ron`); by its own name if it has no word.
+    pub fn called<'a>(&'a self, material: &'a str) -> &'a str {
+        self.words.get(material).map_or(material, String::as_str)
+    }
+
+    /// Whether `material`'s grains are seen, a millimetre or more across, if it is a rock.
+    pub fn coarse_rock(&self, material: &str) -> Option<bool> {
+        let rock = &self.rocks.rocks[usize::from(self.rocks.rock(material)?)];
+        Some(rock.breaks.is_some_and(|b| b.grain >= 0.001))
     }
 
     /// The sRGB colour of palette token `name`, if fixed (e.g. `"timber_weathered"`).

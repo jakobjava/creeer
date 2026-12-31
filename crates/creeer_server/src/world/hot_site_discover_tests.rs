@@ -176,3 +176,44 @@ fn seated_matter_forms_a_site_and_the_charge_heats() {
     );
     assert_eq!(w.hot.entries.len(), 1, "the site persists while seated");
 }
+
+/// A film of metal left in a poured pot (0.35 mg) is as hot as the coals and no hotter, and they
+/// burn on as they did. (It swung past them, farther at every step, and the bed was told as
+/// 4,000 K; 2026-12-31.)
+#[test]
+fn a_drop_left_in_the_pot_heats_no_bed() {
+    let d = densities();
+    let bronze = d.material("bronze_sn10_cast").expect("bronze row");
+    let charcoal = d.material("charcoal_wood").expect("charcoal row");
+    let mut bed = Bulk::of(charcoal, 0.2, 1150.0);
+    bed.grain = 0.03;
+    let (mut w, _) = stage(
+        crucible(vec![Item::Bulk(Bulk::of(bronze, 3.5e-7, 900.0))]),
+        bed,
+    );
+    for _ in 0..600 {
+        w.step();
+        let site = &w.hot.entries[0].site;
+        let (bed, drop) = (site.bed_temperature_k(), site.charge_temperature_k());
+        assert!(bed < 1155.0, "no hotter than it was lit: {bed} K");
+        assert!(
+            (drop - bed).abs() < 25.0,
+            "the drop {drop} K, the bed {bed} K"
+        );
+    }
+}
+
+/// What is over a hearth lying askew is over the hearth itself, not over the box round it.
+#[test]
+fn over_a_hearth_lying_askew() {
+    let half = DVec3::new(0.4, 0.025, 0.4);
+    let cell = shapes::cell_box(DVec3::ZERO, half, FaceSurface::CutWood).expect("a slab");
+    let slab = SolidBody::from_cells(vec![cell], "fired_clay", 1900.0, None);
+    let turn = DQuat::from_rotation_y(std::f64::consts::FRAC_PI_4);
+    let over = |x: f64, z: f64| {
+        let at = DVec3::new(x, 0.1, z);
+        super::super::hot_site_seat::plumb_over(&slab, (DVec3::ZERO, turn), at, DVec3::Y)
+    };
+    assert!(over(0.0, 0.0) && over(0.5, 0.0) && over(0.0, -0.5));
+    assert!(!over(0.45, 0.45) && !over(0.6, 0.0));
+}

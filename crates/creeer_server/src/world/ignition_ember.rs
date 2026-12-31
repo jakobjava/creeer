@@ -174,7 +174,7 @@ impl ServerWorld {
         // Real shrinking-core / Arrhenius oxidation at the active glowing front.
         // A caught spot burns at ~1050 K (glowing cherry-red front) until the
         // bulk ember reaches that temperature; radiation equilibrates it naturally.
-        let t_front = t_now.max(1050.0);
+        let t_front = t_now.max(super::super::glows::FRONT_K);
         let k_s = oxidation_surface(re, t_front);
         let k_eff = if k_s > 0.0 {
             1.0 / (1.0 / k_s + 1.0 / FILM_M_S)

@@ -165,6 +165,9 @@ impl ServerWorld {
         if q <= 0.0 {
             return;
         }
+        if super::laid::shown(t_cold) <= 0.0 {
+            self.lit_by(bid, id);
+        }
         self.ember_deliver(id, bid, q, t_hot, densities);
     }
 

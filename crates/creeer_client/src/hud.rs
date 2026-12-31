@@ -115,6 +115,10 @@ pub(crate) fn draw(
             .mech
             .draw_hud(ctx, camera, &planet.session.connection, mech_y);
     }
+    let free = screen.menu.is_none() && !planet.draft.pad.open && !planet.work.is_active();
+    if let Some(sheet) = planet.sheet.filter(|_| free) {
+        crate::work_sheet::draw(ctx, sheet, &game.bindings);
+    }
     // M1: a gone server is told standing, never a silent ghost world.
     if let Some(why) = planet.session.disconnected() {
         disconnected_note(ctx, why);

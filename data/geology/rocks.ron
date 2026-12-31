@@ -104,8 +104,8 @@
         ("plagioclase", 0.35), ("augite", 0.35), ("ilmenite", 0.18), ("olivine", 0.12)]),
     // Tool stone (G1.6c): found loose, as nodules in its host (`loose.ron`), never as ground.
     // Chert (flint where it grows in chalk): microcrystalline quartz, a little calcite and iron
-    // staining left from the limestone it formed in; grey-brown.
-    (name: "chert", color: "#5f5a55", porosity: 0.01, strength: Some("300 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("32 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.20, minerals: [
+    // staining left from the limestone it formed in; its weathered rind is pale buff.
+    (name: "chert", color: "#b9ad95", porosity: 0.01, strength: Some("300 MPa"), grain: Some("0.01 mm"), fracture_energy: Some("32 J/m^2"), surface_modulus: "70 GPa", surface_poisson: 0.20, minerals: [
         ("quartz", 0.97), ("calcite", 0.02), ("goethite", 0.01)]),
     // Obsidian: rhyolitic volcanic glass with a little magnetite dust, which makes it black.
     (name: "obsidian", color: "#1e1c22", porosity: 0.0, strength: Some("250 MPa"), grain: Some("0.00001 mm"), fracture_energy: Some("10 J/m^2"), surface_modulus: "65 GPa", surface_poisson: 0.25, minerals: [

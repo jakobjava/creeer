@@ -89,10 +89,7 @@ fn wiring_reads_the_replicated_facts() {
         grip: None,
         swing: None,
         drag_engages,
-        edge: None,
-        jaws: None,
-        head: String::new(),
-        hollow: None,
+        ..Default::default()
     };
     let character = |carries: Option<Carried>| Kind::Character {
         player: "ada".into(),
@@ -133,6 +130,7 @@ fn wiring_reads_the_replicated_facts() {
                 surface: [1e9, 0.3, 0.002],
                 predicted: false,
                 colour: None,
+                glow: None,
             },
             foliage_seed: None,
             pieces: Vec::new(),
@@ -166,6 +164,7 @@ fn wiring_reads_the_replicated_facts() {
                 surface: [1e9, 0.3, 0.002],
                 predicted: false,
                 colour: None,
+                glow: None,
             },
         ),
     );

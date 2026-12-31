@@ -50,6 +50,7 @@ mod tests {
     fn paint() -> SolidPaint {
         let (bark_material, inner) = plain_paints(None, true);
         SolidPaint {
+            face: None,
             bark_token: None,
             marks_token: None,
             bark_tone: 0.5,

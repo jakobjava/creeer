@@ -24,6 +24,14 @@
     (name: "ice", group: Material, colour: Hex("#d8e8ef"), roughness: 0.20, pattern: Glass),
     (name: "rubber", group: Material, colour: Hex("#2b2a29"), roughness: 0.85, pattern: Leather),
     (name: "plastic", group: Material, colour: Hex("#d8d2c4"), roughness: 0.55),
+    (name: "tin", group: Material, colour: Hex("#c4c5c2"), roughness: 0.38, metalness: 1.0, pattern: Metal),
+    (name: "bronze", group: Material, colour: Hex("#a47a3e"), roughness: 0.42, metalness: 1.0, pattern: Metal, ages_to: Some("copper_patina"), weathers_in: Some(15.0)),
+    (name: "clay_fired", group: Material, colour: Hex("#9a5d45"), roughness: 0.90, pattern: Clay),
+    (name: "clay_raw", group: Material, colour: Hex("#b8a88a"), roughness: 0.80, pattern: Clay),
+    (name: "fireclay", group: Material, colour: Hex("#d4c39c"), roughness: 0.90, pattern: Clay),
+    (name: "charcoal", group: Material, colour: Hex("#211c18"), roughness: 0.80, pattern: Char),
+    (name: "slag", group: Material, colour: Hex("#4d5a55"), roughness: 0.30, pattern: Stone),
+    (name: "tallow", group: Material, colour: Hex("#d9cdb4"), roughness: 0.45),
 
     // §3.3 The character
     (name: "coverall", group: Character, colour: Hex("#4a5a73"), roughness: 0.85, pattern: Fabric, wears_to: Some("coverall_worn")),
@@ -47,6 +55,9 @@
     (name: "leaves_birch", group: Vegetation, colour: Hex("#6f8a3c"), roughness: 0.75),
     (name: "leaves_oak", group: Vegetation, colour: Hex("#4d6b30"), roughness: 0.80),
     (name: "grass", group: Vegetation, colour: Hex("#6b7a3f"), roughness: 0.90),
+    (name: "moss", group: Vegetation, colour: Hex("#5f6f34"), roughness: 0.95),
+    (name: "litter", group: Vegetation, colour: Hex("#5d4a36"), roughness: 0.95),
+    (name: "leaves_fallen", group: Vegetation, colour: Hex("#7f6344"), roughness: 0.85),
     (name: "wood_cut", group: Vegetation, colour: Hex("#d9b47c"), roughness: 0.75, pattern: Wood),
 
     // §3.5 Accents

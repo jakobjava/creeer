@@ -5,11 +5,13 @@ use creeer_math::det;
 use creeer_physics::world::hull::Hull;
 use creeer_sim::items::{Form, Item};
 
-/// The angle a heap of loose matter stands at (rad): 35°, dry sand and gravel's angle of repose.
-const REPOSE: f64 = 0.61;
+/// What lies on a heap sits between its grains, and does not slip over their faces: it goes only
+/// where the grains go, and at their angle of repose they stay. As a friction (the pair's is the
+/// geometric mean with the other's): enough for a smooth pot, 0.3, on a slope of 0.7.
+const GRAINS_HOLD: f64 = 2.0;
 
 /// A body for `item` with its centre at `at`, at rest: a piece as its shape, a bulk as a heap
-/// (a cone at its angle of repose). Its surface friction and restitution are its
+/// (at its angle of repose, level at the top). Its surface friction and restitution are its
 /// (dominant) material's self pair and law values from pack data, falling back
 /// to the kernel's untagged values only without data.
 pub(super) fn body_of(
@@ -24,7 +26,7 @@ pub(super) fn body_of(
             Form::Rod { radius, length } => prism(radius, length),
             Form::Lump { size } => lump(size),
         },
-        Item::Bulk(b) => heap(b.volume()),
+        Item::Bulk(b) => heap(&b.mound()),
         Item::Made(a) => made(a),
     };
     let mut body = Body::rigid(shape, item.mass(), at, DT);
@@ -61,6 +63,11 @@ pub(super) fn body_of(
         if let Some(material) = material {
             d.tag(&mut body, material);
         }
+    }
+    if let Item::Bulk(b) = item
+        && b.grain > 0.0
+    {
+        body.friction = body.friction.max(GRAINS_HOLD);
     }
     body.solver.reset_history(&body.structure);
     body
@@ -121,19 +128,21 @@ fn lump(size: DVec3) -> Shape {
     ))
 }
 
-/// A heap of `volume` (m³): a cone at the angle of repose, as a hull.
-fn heap(volume: f64) -> Shape {
-    // V = π·r²·h/3 with h = r·tan(repose).
-    let tan = det::tan(REPOSE);
-    let r = det::cbrt(3.0 * volume / (std::f64::consts::PI * tan));
-    let mut points: Vec<DVec3> = (0..16)
-        .map(|k| {
+/// A heap as a hull: its foot and its flat top, each as a ring of 16 (pointed: one point).
+fn heap(mound: &creeer_sim::items::bulk::Mound) -> Shape {
+    let ring = |radius: f64, high: f64| {
+        (0..16).map(move |k| {
             let (s, c) = det::sin_cos(f64::from(k) * std::f64::consts::TAU / 16.0);
-            DVec3::new(r * c, 0.0, r * s)
+            DVec3::new(radius * c, high, radius * s)
         })
-        .collect();
-    points.push(DVec3::new(0.0, r * tan, 0.0));
-    Shape::Hull(Arc::new(Hull::new(&points).expect("a cone is a hull").0))
+    };
+    let mut points: Vec<DVec3> = ring(mound.foot, 0.0).collect();
+    if mound.top > 1e-3 * mound.foot {
+        points.extend(ring(mound.top, mound.high));
+    } else {
+        points.push(DVec3::Y * mound.high);
+    }
+    Shape::Hull(Arc::new(Hull::new(&points).expect("a heap is a hull").0))
 }
 
 /// A piece's box: its half extents in its own frame.

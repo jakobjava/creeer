@@ -175,6 +175,17 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         aimed.bench = true;
         name = "bench".to_owned();
     }
+    if let Some(laid) = t
+        .loose
+        .and_then(|id| c.laid.get(&id))
+        .filter(|l| l.parts.is_empty())
+    {
+        let d = crate::solid_face::densities();
+        if !laid.material.is_empty() && !d.is_wood(&laid.material) {
+            let size = (laid.half * 2.0).to_array();
+            name = creeer_sim::items::called::solid(d, &laid.material, size);
+        }
+    }
     if what == What::Ground {
         name = ground_name(view, t.aimed.point);
     }
@@ -201,18 +212,24 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
                 let axis = if axis.dot(up) < 0.0 { -axis } else { axis };
                 let along = (t.aimed.point - pose.position).dot(axis);
                 let word = kit.map_or(t.what.as_str(), |k| k.name.as_str());
-                name = named(word, l, (standing, kit.is_some()), along);
+                name = match called(c, id).filter(|_| kit.is_none()) {
+                    Some(called) => called.to_owned(),
+                    None => named(word, l, (standing, kit.is_some()), along),
+                };
                 aimed.part = l.length >= PART && l.length >= SLENDER * l.thickness;
                 aimed.standing = standing;
             }
         }
         if let Some(Kind::Solid(sol)) = kind {
             // (A sheet is nothing to nail or to take apart.)
-            aimed.part = !c.solids.get(&id).is_some_and(|s| s.is_sheet());
+            // (Nor is stone or clay.)
+            let d = crate::solid_face::densities();
+            aimed.part =
+                !(c.solids.get(&id)).is_some_and(|s| s.is_sheet() || !d.is_wood(&s.material));
             aimed.mass = Some(sol.matter.mass);
             // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
             // and then the hands' panel names what is held.
-            name = crate::planet_aim::solid_word(c, id).to_owned();
+            name = crate::planet_aim::solid_name(c, id);
         }
         // Whether it is fastened to anything the client is not told: U is offered on any part.
         aimed.built = aimed.part;
@@ -222,6 +239,12 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
     }
     seen.aimed = Some(aimed);
     (seen, Some(name))
+}
+
+/// What thing `id` is called by sight, if it is by what it is made of (`ItemLook::called`).
+fn called(c: &creeer_server::Connection, id: creeer_net::entity::EntityId) -> Option<&str> {
+    let name = c.items.get(&id)?.called.as_str();
+    (!name.is_empty()).then_some(name)
 }
 
 /// What the hands hold, named as the crosshair names it (a pole, not a "stick" 1.6 m long).
@@ -235,9 +258,8 @@ pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
                 .map_or_else(|| word.clone(), |l| l.word.clone()),
         );
     }
-    let item = c.own_load().and_then(|id| c.items.get(&id));
-    if let Some(vessel) = item.filter(|l| l.hollow.is_some()) {
-        return Some(vessel.word.clone());
+    if let Some(name) = c.own_load().and_then(|id| called(c, id)) {
+        return Some(name.to_owned());
     }
     match c.own_load().and_then(|id| c.kinds.get(&id)) {
         Some(Kind::Body(shape, matter)) => {
@@ -245,12 +267,7 @@ pub(crate) fn held_name(view: &PlanetView) -> Option<String> {
             let word = kit.map_or(word.as_str(), |k| k.name.as_str());
             Some(named(word, look(shape), (false, kit.is_some()), 0.0))
         }
-        Some(Kind::Solid(_)) => (c.own_load())
-            .filter(|id| c.solids.get(id).is_some_and(|s| s.is_sheet()))
-            .map_or_else(
-                || Some(word.clone()),
-                |id| Some(crate::planet_aim::solid_word(c, id).to_owned()),
-            ),
+        Some(Kind::Solid(_)) => (c.own_load()).map(|id| crate::planet_aim::solid_name(c, id)),
         _ => Some(word.clone()),
     }
 }

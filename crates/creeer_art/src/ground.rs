@@ -79,6 +79,10 @@ pub enum Shape {
     Tuft,
     /// A rounded stone half in the ground (grit).
     Pebble,
+    /// Fronds arching out from one root (a fern).
+    Fern,
+    /// A fallen leaf, lying.
+    Leaf,
 }
 
 /// One kind of decorative.
@@ -96,6 +100,10 @@ pub struct Decorative {
     pub height: (f64, f64),
     /// Its width (m), least and most.
     pub width: (f64, f64),
+    /// How unlike one another's colour theirs are (0–1: a share to either side; leaves that fell
+    /// long ago are darker and greyer than new ones).
+    #[serde(default)]
+    pub vary: f64,
 }
 
 /// The ground's look: its layers (in the order they are laid, lowest first) and decoratives.
@@ -188,10 +196,13 @@ impl Ground {
                     "a decorative stone over {LARGEST_GRIT} m would be taken for one to pick up"
                 ));
             }
-            if d.shape == Shape::Tuft && d.width.1 > WIDEST_TUFT {
+            if d.shape != Shape::Pebble && d.width.1 > WIDEST_TUFT {
                 bad(format!(
                     "a tuft wider than {WIDEST_TUFT} m would hide what lies on the ground"
                 ));
+            }
+            if !(0.0..=0.6).contains(&d.vary) {
+                bad("vary must be 0–0.6".into());
             }
             if !(d.per_m2.is_finite() && (0.0..=MOST_PER_M2).contains(&d.per_m2)) {
                 bad(format!("per_m2 must be finite, 0 or at most {MOST_PER_M2}"));

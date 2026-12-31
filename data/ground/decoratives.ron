@@ -9,38 +9,34 @@
 // by name).
 //
 // Each decorative:
-// - shape: Tuft (blades from one root, leaning out) or Pebble (a rounded stone half sunk in).
+// - shape: Tuft (blades from one root, leaning out), Pebble (a rounded stone half sunk in), Fern
+//   (fronds arching out from one root) or Leaf (a fallen leaf, lying).
 // - token: the palette token it is drawn in; None: the ground's own rock colour.
 // - layer: the ground layer (ground/layers.ron) it grows in: it stands only where that
 //   layer covers the ground; None: on any ground.
 // - per_m2: how many stand on a square metre where it grows.
 // - height, width: least and most (m).
+// - vary: how unlike in colour one is to another (0-0.6, a share to either side; none: 0).
 [
     (
-        name: "grass tuft",
-        shape: Tuft,
-        token: Some("grass"),
-        layer: Some("grass"),
-        per_m2: 8.0,
-        height: (0.07, 0.2),
-        width: (0.06, 0.14),
+        name: "grass tuft", shape: Tuft, token: Some("grass"), layer: Some("grass"),
+        per_m2: 20.0, height: (0.08, 0.24), width: (0.09, 0.2), vary: 0.18,
     ),
     (
-        name: "forest grass",
-        shape: Tuft,
-        token: Some("grass"),
-        layer: Some("moss"),
-        per_m2: 5.0,
-        height: (0.08, 0.22),
-        width: (0.05, 0.1),
+        name: "forest grass", shape: Tuft, token: Some("moss"), layer: Some("moss"),
+        per_m2: 9.0, height: (0.05, 0.2), width: (0.06, 0.16), vary: 0.18,
+    ),
+    // Lady fern and wood fern stand 30-90 cm; here young ones, below the knee.
+    (
+        name: "fern", shape: Fern, token: Some("leaves_pine"), layer: Some("moss"),
+        per_m2: 0.7, height: (0.14, 0.34), width: (0.28, 0.5), vary: 0.15,
     ),
     (
-        name: "grit",
-        shape: Pebble,
-        token: None,
-        layer: None,
-        per_m2: 3.0,
-        height: (0.006, 0.014),
-        width: (0.01, 0.025),
+        name: "fallen leaf", shape: Leaf, token: Some("leaves_fallen"), layer: Some("litter"),
+        per_m2: 24.0, height: (0.006, 0.02), width: (0.03, 0.075), vary: 0.35,
+    ),
+    (
+        name: "grit", shape: Pebble, token: None, layer: None,
+        per_m2: 3.0, height: (0.006, 0.014), width: (0.01, 0.025), vary: 0.12,
     ),
 ]

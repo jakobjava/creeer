@@ -38,6 +38,9 @@ fn pattern(p: Pattern) -> u32 {
         Pattern::Glass => 7,
         Pattern::Hair => 8,
         Pattern::Skin => 9,
+        // (10 is a coarse rock's crystals: `parts::CRYSTALS`.)
+        Pattern::Clay => 11,
+        Pattern::Char => 12,
     }
 }
 

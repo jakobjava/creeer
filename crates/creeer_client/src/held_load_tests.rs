@@ -11,6 +11,7 @@ fn a_held_box_and_a_pole_are_bounded_by_their_shapes() {
         surface: [1e9, 0.3, 0.002],
         predicted: false,
         colour: None,
+        glow: None,
     };
     let (id, pose) = (
         EntityId(4),
@@ -65,6 +66,7 @@ fn a_solids_bounds_are_decoded_once() {
             surface: [1e9, 0.3, 0.002],
             predicted: false,
             colour: None,
+            glow: None,
         },
         foliage_seed: None,
         pieces: Vec::new(),

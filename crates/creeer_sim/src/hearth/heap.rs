@@ -273,6 +273,18 @@ impl Heap {
         }
     }
 
+    /// How hot it is from the side it is lit from to the other (K): the hottest lump of each slab.
+    pub fn across_k(hearth: &Hearth) -> Vec<f64> {
+        let hottest = |lumps: Range<usize>| {
+            (hearth.lumps[lumps].iter())
+                .map(|h| h.lump.temperature_k())
+                .fold(0.0, f64::max)
+        };
+        (Self::slabs(hearth).into_iter())
+            .map(|(_, lumps)| hottest(lumps))
+            .collect()
+    }
+
     /// Gives `joules` to the lit side.
     pub fn light(&self, hearth: &mut Hearth, joules: f64) {
         if !hearth.lumps.is_empty() {

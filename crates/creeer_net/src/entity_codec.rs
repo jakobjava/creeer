@@ -1,7 +1,8 @@
 //! Binary codec (`creeer_math::codec`) for [`crate::entity::Kind`].
 
 use crate::entity::{
-    Carried, Frame, GRIP_SCALE, Kind, Matter, Shape, SolidEntity, SolidPiece, Steadied, tenths,
+    Carried, Frame, GRIP_SCALE, Glow, Kind, Matter, Shape, SolidEntity, SolidPiece, Steadied,
+    tenths,
 };
 use crate::quant::Quantised;
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
@@ -229,6 +230,15 @@ fn encode_matter(w: &mut Writer, matter: &Matter) {
         }
         None => w.u8(0),
     }
+    // (0 %: it does not glow.)
+    let glow = matter.glow.unwrap_or(Glow {
+        kelvin: 0,
+        share: 0,
+    });
+    w.u8(glow.share);
+    if glow.share > 0 {
+        w.u16(glow.kelvin);
+    }
 }
 
 fn flag(r: &mut Reader<'_>) -> Result<bool, DecodeError> {
@@ -249,6 +259,14 @@ fn matter(r: &mut Reader<'_>) -> Result<Matter, DecodeError> {
     } else {
         None
     };
+    let glow = match r.u8()? {
+        0 => None,
+        share @ 1..=100 => Some(Glow {
+            kelvin: r.u16()?,
+            share,
+        }),
+        _ => return Err(r.error("glows over more than all of it")),
+    };
     if mass <= 0.0 || friction < 0.0 || !(0.0..=1.0).contains(&restitution) {
         return Err(r.error("a body's matter out of range"));
     }
@@ -259,5 +277,6 @@ fn matter(r: &mut Reader<'_>) -> Result<Matter, DecodeError> {
         surface,
         predicted,
         colour,
+        glow,
     })
 }

@@ -12,6 +12,23 @@ pub enum CoverShape {
     Tuft = 0,
     /// A rounded stone half in the ground.
     Pebble = 1,
+    /// Fronds arching out from one root (`cover_plants.rs`).
+    Fern = 2,
+    /// A fallen leaf, lying.
+    Leaf = 3,
+}
+
+/// How many shapes there are.
+pub const SHAPES: usize = 4;
+
+/// The shapes' meshes, in [`CoverShape`]'s order.
+pub fn shapes() -> [(Vec<CoverVertex>, Vec<u32>); SHAPES] {
+    [
+        tuft(),
+        pebble(),
+        crate::cover_plants::fern(),
+        crate::cover_plants::leaf(),
+    ]
 }
 
 /// One decorative as the GPU draws it (32 bytes).
@@ -28,7 +45,7 @@ pub struct CoverInstance {
     pub up: [i8; 4],
     /// Its colour (sRGB) and its tone (w: 0–255, ±10 % about 128).
     pub colour: [u8; 4],
-    /// How far its blades lean out (0–1).
+    /// How far its blades lean out (0–1); below 0: no plant, but a stone (no light through it).
     pub lean: f32,
 }
 
@@ -44,11 +61,11 @@ pub struct CoverVertex {
 }
 
 /// Blades in a tuft.
-const BLADES: u32 = 7;
+const BLADES: u32 = 11;
 /// Segments of a blade, root to tip.
 const SEGMENTS: u32 = 3;
 /// A blade's width at its root, in the tuft's widths (a tuft 10 cm wide: blades of 6 mm).
-const BLADE_WIDTH: f32 = 0.06;
+const BLADE_WIDTH: f32 = 0.05;
 
 /// A tuft: `BLADES` tapering blades around its root, each leaning out and curving (the shader
 /// leans them by the instance's `lean`). Normals lean up, so a tuft is lit as the ground it
@@ -136,7 +153,7 @@ pub fn pebble() -> (Vec<CoverVertex>, Vec<u32>) {
     (vertices, indices)
 }
 
-fn normalize(v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn normalize(v: [f32; 3]) -> [f32; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
     [v[0] / l, v[1] / l, v[2] / l]
 }
@@ -156,7 +173,7 @@ mod tests {
     /// outside the unit footprint or above its height.
     #[test]
     fn the_shapes_are_small_and_whole() {
-        for (vertices, indices) in [tuft(), pebble()] {
+        for (vertices, indices) in shapes() {
             assert_eq!(indices.len() % 3, 0);
             assert!(indices.len() / 3 <= 200, "{} triangles", indices.len() / 3);
             assert!(indices.iter().all(|&i| (i as usize) < vertices.len()));

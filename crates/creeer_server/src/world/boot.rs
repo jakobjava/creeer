@@ -69,6 +69,7 @@ impl ServerWorld {
             people: std::collections::BTreeMap::new(),
             changed: Vec::new(),
             in_other_hands: Vec::new(),
+            glows: Default::default(),
             structural: super::solid_tick::StructuralTickState::default(),
             ages: ageing::Ages::default(),
             looks: std::collections::BTreeMap::new(),

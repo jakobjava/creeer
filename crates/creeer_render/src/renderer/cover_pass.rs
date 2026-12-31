@@ -4,7 +4,7 @@
 //! each frame, camera-relative and already culled (`Renderer::set_cover`).
 
 use super::*;
-use crate::cover::{CoverInstance, CoverVertex, pebble, tuft};
+use crate::cover::{CoverInstance, CoverVertex, SHAPES, shapes};
 use wgpu::util::DeviceExt;
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 3] =
@@ -28,6 +28,11 @@ fn layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     ]
 }
 
+/// Which shapes (in `CoverShape`'s order) are whole enough for the depth prepass, and so take
+/// and give the screen's occlusion and contact shadows. Grass blades and fern leaflets are finer
+/// than those can see: they peppered the ground about them with black dots (ADR-0169).
+const WHOLE: [bool; SHAPES] = [false, true, false, true];
+
 /// The decoratives' pipelines, shapes and this frame's instances.
 pub(super) struct CoverPass {
     /// Drawn alone, and after the depth prepass.
@@ -36,11 +41,11 @@ pub(super) struct CoverPass {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     /// Each shape's indices (first, count) and base vertex, in `CoverShape` order.
-    shapes: [(u32, u32, i32); 2],
+    shapes: [(u32, u32, i32); SHAPES],
     instances: wgpu::Buffer,
     capacity: usize,
     /// This frame's instances of each shape, one after the other.
-    counts: [u32; 2],
+    counts: [u32; SHAPES],
 }
 
 impl CoverPass {
@@ -92,13 +97,15 @@ impl CoverPass {
             &layouts(),
             None,
         );
-        let (mut vertices, mut indices) = tuft();
-        let tuft_indices = u32::try_from(indices.len()).expect("small mesh");
-        let base = i32::try_from(vertices.len()).expect("small mesh");
-        let (pebble_vertices, pebble_indices) = pebble();
-        let pebble_count = u32::try_from(pebble_indices.len()).expect("small mesh");
-        vertices.extend(pebble_vertices);
-        indices.extend(pebble_indices);
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        let ranges = shapes().map(|(v, i)| {
+            let small = |n: usize| u32::try_from(n).expect("small mesh");
+            let base = i32::try_from(vertices.len()).expect("small mesh");
+            let range = (small(indices.len()), small(i.len()), base);
+            vertices.extend(v);
+            indices.extend(i);
+            range
+        });
         let buffer = |label, contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -119,10 +126,10 @@ impl CoverPass {
                 bytemuck::cast_slice(&indices),
                 wgpu::BufferUsages::INDEX,
             ),
-            shapes: [(0, tuft_indices, 0), (tuft_indices, pebble_count, base)],
+            shapes: ranges,
             instances: instance_buffer(device, 1024),
             capacity: 1024,
-            counts: [0; 2],
+            counts: [0; SHAPES],
         }
     }
 
@@ -131,9 +138,9 @@ impl CoverPass {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        shapes: [&[CoverInstance]; 2],
+        shapes: &[Vec<CoverInstance>; SHAPES],
     ) {
-        let total = shapes[0].len() + shapes[1].len();
+        let total = shapes.iter().map(Vec::len).sum::<usize>();
         if total > self.capacity {
             self.capacity = total.next_power_of_two();
             self.instances = instance_buffer(device, self.capacity);
@@ -141,18 +148,19 @@ impl CoverPass {
         let mut at = 0;
         for (k, list) in shapes.iter().enumerate() {
             queue.write_buffer(&self.instances, at, bytemuck::cast_slice(list));
-            at += std::mem::size_of_val(*list) as u64;
+            at += std::mem::size_of_val(list.as_slice()) as u64;
             self.counts[k] = u32::try_from(list.len()).expect("instance count");
         }
     }
 
-    fn issue(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Draws the shapes that are `whole` ([`WHOLE`]) or those that are not.
+    fn issue(&self, pass: &mut wgpu::RenderPass<'_>, whole: bool) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut first = 0;
-        for (&(start, count, base), &n) in self.shapes.iter().zip(&self.counts) {
-            if n > 0 {
+        for (k, (&(start, count, base), &n)) in self.shapes.iter().zip(&self.counts).enumerate() {
+            if n > 0 && WHOLE[k] == whole {
                 pass.draw_indexed(start..start + count, base, first..first + n);
             }
             first += n;
@@ -166,21 +174,23 @@ impl CoverPass {
         groups: [&wgpu::BindGroup; 3],
         prepassed: bool,
     ) {
-        if self.counts == [0; 2] {
+        if self.counts == [0; SHAPES] {
             return;
         }
-        pass.set_pipeline(&self.pipeline[usize::from(prepassed)]);
         for (k, group) in groups.into_iter().enumerate() {
             pass.set_bind_group(u32::try_from(k + 1).expect("four groups"), group, &[]);
         }
-        self.issue(pass);
+        pass.set_pipeline(&self.pipeline[usize::from(prepassed)]);
+        self.issue(pass, true);
+        pass.set_pipeline(&self.pipeline[0]);
+        self.issue(pass, false);
     }
 
     /// Draws them into the depth prepass (globals bound by the caller).
     pub(super) fn draw_prepass(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.counts != [0; 2] {
+        if self.counts != [0; SHAPES] {
             pass.set_pipeline(&self.prepass);
-            self.issue(pass);
+            self.issue(pass, true);
         }
     }
 }

@@ -88,3 +88,92 @@ fn tick_budget_holds_while_the_hearth_burns() {
     println!("worst tick with the fire burning {best:.2} ms");
     assert!(best <= 5.0, "{best} ms");
 }
+
+/// What is set down on the coals stays there: the pot on their level top, wherever on it.
+#[test]
+fn a_pot_set_down_on_the_coals_stands_on_them() {
+    for (east, north) in [
+        (0.0, 0.05),
+        (0.03, 0.05),
+        (0.0, 0.01),
+        (0.09, 0.05),
+        (0.0, -0.05),
+    ] {
+        let mut s = Smith::arrive();
+        s.take(s.site.crucible);
+        let turn = s.square(0.0);
+        s.steer(
+            &[DVec3::new(east, 0.40, north), DVec3::new(east, 0.17, north)],
+            turn,
+            1.0,
+        );
+        s.put_down();
+        s.wait(20.0);
+        let pot = s.site.crucible;
+        let (_, q) = s.w.pose(pot).expect("there");
+        let level = (q * DVec3::Y).dot(s.site.up());
+        let at = s.local(pot);
+        let off = creeer_math::det::hypot(at.x - east, at.z - north);
+        assert!(
+            level > 0.97,
+            "set at {east}, {north}: level {level:.3}, at {at:.3}"
+        );
+        assert!(off < 0.03, "set at {east}, {north}: now at {at:.3}");
+        assert!(
+            at.y > 0.08,
+            "set at {east}, {north}: beside the heap, at {at:.3}"
+        );
+    }
+}
+
+/// The hearth's floor is not taken from under its walls and its coals by a hand that missed.
+#[test]
+fn the_floor_does_not_come_up_from_under_the_fire() {
+    let mut s = Smith::arrive();
+    let floor = s.site.hearth_floor;
+    let at = s.site.at(0.1, 0.05, -0.28);
+    let i = s.w.index(floor).expect("the floor");
+    let said = s.w.take_hold(s.me, (i, 0), at).expect_err("held down");
+    assert!(said.contains("too heavy"), "{said}");
+}
+
+/// Tin in a pot stood on top of the coals melts, as it is told to be done at the forge; held over
+/// them it is no part of the fire.
+#[test]
+fn a_pot_stood_on_top_of_the_coals_melts_its_tin() {
+    let mut s = Smith::arrive();
+    let (pot, bed) = (s.site.crucible, s.site.charcoal_bed);
+    for ingot in s.site.tin_ingots {
+        s.take(ingot);
+        let target = s.aim(pot);
+        s.ask(&Command::PutIn(target)).expect("the ingot fits");
+        s.wait(0.5);
+    }
+    // (Alight all through already: how it is lit is `the_player_lights_…`'s.)
+    let Some(Item::Bulk(b)) = s.w.items.bodies.get_mut(&bed) else {
+        panic!("the coals");
+    };
+    b.temperature = 1150.0;
+    s.take(pot);
+    let turn = s.square(0.0);
+    let middle = s.local(bed);
+    let over = DVec3::new(middle.x, middle.y + 0.25, middle.z);
+    s.steer(&[DVec3::new(0.0, 0.45, -0.3), over], turn, 1.0);
+    s.wait(5.0);
+    let hot = |s: &Smith| {
+        let item = &s.w.items.bodies[&pot];
+        s.w.hollow_look(item).expect("a vessel").kelvin
+    };
+    assert!(hot(&s) < 300.0, "held over it: {} K", hot(&s));
+    s.steer(&[over - DVec3::Y * 0.13], turn, 1.0);
+    s.put_down();
+    assert!(s.w.bodies_contact(pot, bed), "it stands on the coals");
+    assert!(s.local(pot).y - 0.045 > 0.075, "on top: {}", s.local(pot));
+    let molten = (1..=40).find(|_| {
+        s.wait(5.0);
+        let (melted, all) = super::melt(&super::inside(&s, pot));
+        melted > 0.95 * all
+    });
+    println!("molten {:?} s after, {} K", molten.map(|k| 5 * k), hot(&s));
+    assert!(molten.is_some(), "{} K after 200 s", hot(&s));
+}

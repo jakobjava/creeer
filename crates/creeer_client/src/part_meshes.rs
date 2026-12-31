@@ -24,10 +24,18 @@ pub struct TreeVariantMeshes {
     pub foliage: [MeshId; creeer_render::tree_mesh::TREE_LODS],
 }
 
+/// So many shapes of lump each material has; the most segments around one, and around a stone.
+const LUMPS: usize = 3;
+const LUMP_FINE: u32 = 48;
+const STONE_FINE: u32 = 96;
+
+/// A vessel's token, half extents and wall, to a tenth of a millimetre.
+type VesselKey = (u16, [i64; 4]);
+
 /// The things' meshes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PartMeshes {
-    /// Each wooden token's part worked round (a pole, a haft) and sawn (a board, a beam).
+    /// Each material's part worked round (a pole, a haft) and with flat faces (a board, a bar).
     round: BTreeMap<u16, MeshId>,
     board: BTreeMap<u16, MeshId>,
     /// Each species' felled-branch foliage clusters: [clump, tier] × distance LOD.
@@ -43,10 +51,15 @@ pub struct PartMeshes {
     pub built_board: Option<MeshId>,
     /// Half a turn of a twisted bar (ADR-0157).
     pub half_turn: Option<MeshId>,
-    /// A stone, in its instance's colour (its rock's), speckled; and a coarse-grained rock's,
-    /// with its crystals (granite's, G2.11 L2).
-    pub stone: Option<MeshId>,
-    pub coarse_stone: Option<MeshId>,
+    /// Broken lumps of each material that is no wood (`creeer_render::stones`).
+    lumps: BTreeMap<u16, [MeshId; LUMPS]>,
+    /// Vessels, each at its own size ([`PartMeshes::prepare`]).
+    vessels: BTreeMap<VesselKey, MeshId>,
+    /// Stones, in their instance's colour (their rock's), speckled; and a coarse-grained rock's,
+    /// with its crystals (granite's, G2.11 L2). Of several shapes, so that no two alike lie side
+    /// by side.
+    pub stones: Vec<MeshId>,
+    pub coarse_stones: Vec<MeshId>,
     /// A block of solid rock, dressed (a granite block, a test weight: fine and coarse-grained),
     /// and a filled sack (loose ground held in a block's shape), each in its instance's colour
     /// with its pattern (G2.11 L2).
@@ -55,6 +68,8 @@ pub struct PartMeshes {
     /// The colour a sack's cloth is drawn in: `plastic`'s, woven polypropylene, until the palette
     /// has a sacking token (the user's approval).
     pub cloth: [u8; 3],
+    /// The tokens that are wood's.
+    woody: Vec<u16>,
     /// The materials' tokens by their colour (an item's colour is its material's token's: what
     /// it is made of shows, `creeer_sim::items::kit::Densities::colour`).
     materials: Vec<([u8; 3], u16)>,
@@ -72,6 +87,8 @@ pub struct Rock {
     pub coarse: bool,
 }
 
+/// The token of hide, the one material among the character's tokens.
+const HIDE: &str = "leather";
 /// The token a sack's cloth is drawn in (see `PartMeshes::cloth`).
 const CLOTH: &str = "plastic";
 /// The patterns of `surface.wgsl` (`PATTERN_FABRIC`).
@@ -92,7 +109,8 @@ impl PartMeshes {
         let index = |name: &str| palette.index(name).and_then(|k| u16::try_from(k).ok());
         for (k, t) in palette.tokens.iter().enumerate() {
             let Ok(k) = u16::try_from(k) else { continue };
-            if t.pattern == Pattern::Wood {
+            let matter = t.group == Group::Material || t.name == HIDE;
+            if t.pattern == Pattern::Wood || matter {
                 out.round.insert(
                     k,
                     arena.add_levels(&parts::cylinder(Faces::round(k)), round()),
@@ -102,7 +120,17 @@ impl PartMeshes {
                     arena.add_levels(&parts::board(k), creeer_render::mesh::Round::Box),
                 );
             }
-            if let (Group::Material, Some(colour)) = (t.group, t.shade.fixed()) {
+            if t.pattern == Pattern::Wood {
+                out.woody.push(k);
+            } else if matter {
+                let of = |v: creeer_render::MeshVertex| v.as_part(k, Grain::Solid, None);
+                let lump = |n| {
+                    let levels = creeer_render::stones::stone(n, LUMP_FINE, of);
+                    arena.add_levels(&levels, creeer_render::mesh::Round::Sphere)
+                };
+                out.lumps.insert(k, std::array::from_fn(lump));
+            }
+            if let (true, Some(colour)) = (matter, t.shade.fixed()) {
                 out.materials.push((colour.0, k));
             }
         }
@@ -163,14 +191,14 @@ impl PartMeshes {
             .map_or([0x5e, 0x4f, 0x3f], |c| c.0);
         out.built = index(BUILT).and_then(|t| out.round.get(&t).copied());
         out.built_board = index(BUILT).and_then(|t| out.board.get(&t).copied());
-        out.stone = Some(arena.add_levels(
-            &parts::patterned_sphere(STONE),
-            creeer_render::mesh::Round::Sphere,
-        ));
-        out.coarse_stone = Some(arena.add_levels(
-            &parts::patterned_sphere(parts::CRYSTALS),
-            creeer_render::mesh::Round::Sphere,
-        ));
+        [out.stones, out.coarse_stones] = [STONE, parts::CRYSTALS].map(|pattern| {
+            let stone = |k| {
+                let paint = |v: creeer_render::MeshVertex| v.with_pattern(pattern);
+                let levels = creeer_render::stones::stone(k, STONE_FINE, paint);
+                arena.add_levels(&levels, creeer_render::mesh::Round::Sphere)
+            };
+            (0..creeer_render::stones::STONES).map(stone).collect()
+        });
         out.dressed = Some([STONE, parts::CRYSTALS].map(|pattern| {
             arena.add_levels(
                 &parts::patterned_box(pattern),
@@ -215,13 +243,28 @@ impl PartMeshes {
             .map(|(_, rock)| *rock)
     }
 
-    /// A lump of the rock coloured `colour` (a stone, a boulder): with its crystals if it is
-    /// coarse-grained.
-    pub fn lump_of(&self, colour: [u8; 3]) -> Option<MeshId> {
+    /// A lump coloured `colour`: a material's in its token's surface, a rock's (a stone, a
+    /// boulder) with its crystals if it is coarse-grained; `key` tells which of the shapes.
+    pub fn lump_of(&self, colour: [u8; 3], key: u64) -> Option<MeshId> {
+        let one = |of: &[MeshId]| {
+            let at = key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33;
+            let at = usize::try_from(at).ok()?.checked_rem(of.len())?;
+            of.get(at).copied()
+        };
         match self.rock(colour) {
-            Some(Rock { coarse: true, .. }) => self.coarse_stone,
-            _ => self.stone,
+            Some(Rock { coarse: true, .. }) => one(&self.coarse_stones),
+            Some(_) => one(&self.stones),
+            None => match self.material(colour).and_then(|t| self.lumps.get(&t)) {
+                Some(lumps) => one(lumps),
+                None => one(&self.stones),
+            },
         }
+    }
+
+    /// Whether the material coloured `colour` is a wood.
+    pub fn is_wood(&self, colour: [u8; 3]) -> bool {
+        colour == self.deadwood_colour
+            || (self.material(colour)).is_some_and(|t| self.woody.contains(&t))
     }
 
     /// A block of the rock coloured `colour`: a sack of loose ground, else dressed stone.
@@ -237,14 +280,9 @@ impl PartMeshes {
     /// block, a sack.
     pub fn plain(&self, mesh: MeshId) -> bool {
         let dressed = self.dressed.map_or([None; 2], |d| d.map(Some));
-        [
-            self.stone,
-            self.coarse_stone,
-            self.sack,
-            dressed[0],
-            dressed[1],
-        ]
-        .contains(&Some(mesh))
+        [self.sack, dressed[0], dressed[1]].contains(&Some(mesh))
+            || self.stones.contains(&mesh)
+            || self.coarse_stones.contains(&mesh)
     }
 
     /// Whether a wooden block of `half` extents and `mass` (kg; 0 unknown) is hollow, a box of
@@ -271,7 +309,7 @@ impl PartMeshes {
             .map(|(_, t)| *t)
     }
 
-    /// A round part of the wooden material coloured `colour`, if it is one.
+    /// A round part of the material coloured `colour`, if it is one.
     pub fn round_of(&self, colour: [u8; 3]) -> Option<MeshId> {
         if colour == self.deadwood_colour {
             return self.deadwood;
@@ -279,7 +317,7 @@ impl PartMeshes {
         self.round.get(&self.material(colour)?).copied()
     }
 
-    /// A sawn part of the wooden material coloured `colour`, if it is one.
+    /// A sawn part, or a block, of the material coloured `colour`, if it is one.
     pub fn board_of(&self, colour: [u8; 3]) -> Option<MeshId> {
         self.board.get(&self.material(colour)?).copied()
     }
@@ -325,3 +363,5 @@ fn round() -> creeer_render::mesh::Round {
 #[cfg(test)]
 #[path = "part_meshes_tests.rs"]
 mod tests;
+#[path = "part_vessels.rs"]
+mod vessels;

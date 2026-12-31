@@ -15,6 +15,9 @@ use std::time::Instant;
 const TIPS: f64 = 0.6;
 const RIGHTS: f64 = 2.4;
 const MOST: f64 = 2.1;
+/// The crosshair farther off what it runs out over than this (rad: 1.4 degrees), the player has
+/// turned to something else.
+const TURNED: f64 = 0.025;
 /// So near its place (m) it begins to be tipped.
 const THERE: f64 = 0.08;
 /// Over what is on the ground they stand so near to it (m, level): bent down there the head is over
@@ -81,7 +84,12 @@ impl Holding {
         let (eye, way) = self.aims.unwrap_or((camera.position, camera.forward()));
         // (Stepping up to it, they take the crosshair along: it is over what it was over. Aimed anew
         // from there at every step, it ran on before them, 70 cm past the mould.)
-        let aims = t.on && (t.over.is_none() || t.steps.way == DVec3::ZERO);
+        // (And only as the player turns the view: aimed anew as the body bent over it, it was poured
+        // 10 cm beside the mould the crosshair had been on; 2026-12-31.)
+        let turned = |(at, _): (DVec3, DVec3)| (at - eye).angle_between(way) > TURNED;
+        let aims = t.on
+            && t.over
+                .is_none_or(|o| t.steps.way == DVec3::ZERO && turned(o));
         if aims
             && let Some(met) = c.aim_skipping(eye, way, 2.0 * reach::REACH, self.load)
             && reach::within(me, up, met.point)

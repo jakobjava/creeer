@@ -88,7 +88,7 @@ fn sky_radiance(mu_s: f32) -> vec3<f32> {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let smooth_normal = normalize(in.normal);
     let footprint = max(length(fwidth(in.local)), 1e-4);
-    let floor = ground_at(in.local, in.color, in.cover, footprint);
+    let floor = ground_at(in.local, smooth_normal, in.color, in.cover, footprint);
     let ground = canopy_over(floor, in.local, in.forest, length(in.world), footprint);
     // The fine relief turns the normal the light sees (not the shadows' offset).
     let n = relief(smooth_normal, in.world, ground.height);

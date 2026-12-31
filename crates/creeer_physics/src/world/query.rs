@@ -222,7 +222,7 @@ impl World {
                     if v.index < 3 || corners.len() < 4 {
                         return false;
                     }
-                    let middle = pressed_middle(&corners[corners.len() - 4..]);
+                    let middle = pressed_middle(&corners[corners.len() - 4..], margin);
                     corners.clear();
                     middle
                 }
@@ -277,9 +277,10 @@ impl World {
     }
 }
 
-/// A patch's four corners as one contact: at its pressing polygon's middle (on both sides),
-/// with the polygon's least gap.
-fn pressed_middle(four: &[RawContact]) -> RawContact {
+/// A patch's four corners as one contact: at the middle of what of its pressing polygon is no
+/// further apart than `margin` (on both sides), with the polygon's least gap. (A board standing on
+/// its edge on another, a third of a radian open, was said to touch it in the middle of both.)
+fn pressed_middle(four: &[RawContact], margin: f64) -> RawContact {
     let at = |points: [DVec3; 4], [s, t]: [f64; 2]| {
         points[0] * ((1.0 - s) * (1.0 - t))
             + points[1] * (s * (1.0 - t))
@@ -291,6 +292,9 @@ fn pressed_middle(four: &[RawContact]) -> RawContact {
     let normal = four[0].normal;
     let domain = four[0].patch.as_ref().map(|v| v.domain.points().to_vec());
     let points = domain.unwrap_or_default();
+    let apart = |p: [f64; 2]| normal.dot(at(a, p) - at(b, p)) - four[0].offset();
+    let near = within(&points, |p| apart(p) - margin);
+    let points = if near.is_empty() { points } else { near };
     #[allow(clippy::cast_precision_loss)] // a few corners
     let n = points.len().max(1) as f64;
     let middle = points
@@ -307,6 +311,24 @@ fn pressed_middle(four: &[RawContact]) -> RawContact {
         patch: None,
         ..four[0].clone()
     }
+}
+
+/// The polygon `points` cut down to where `over` is not above 0 (between two of its corners `over`
+/// is taken to run straight).
+fn within(points: &[[f64; 2]], over: impl Fn([f64; 2]) -> f64) -> Vec<[f64; 2]> {
+    let mut out = Vec::with_capacity(points.len() + 1);
+    for (k, &p) in points.iter().enumerate() {
+        let q = points[(k + 1) % points.len()];
+        let (op, oq) = (over(p), over(q));
+        if op <= 0.0 {
+            out.push(p);
+        }
+        if (op <= 0.0) != (oq <= 0.0) {
+            let t = op / (op - oq);
+            out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+        }
+    }
+    out
 }
 
 impl World {

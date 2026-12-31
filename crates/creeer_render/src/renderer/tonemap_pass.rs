@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "bloom_pass.rs"]
+mod bloom_pass;
+use bloom_pass::BloomPass;
+
 /// HDR → output conversion.
 pub(super) struct TonemapPass {
     pipeline: wgpu::RenderPipeline,
@@ -9,6 +13,7 @@ pub(super) struct TonemapPass {
     bind_group: wgpu::BindGroup,
     /// Current exposure from the exposure pass (read in the fragment shader).
     exposure: wgpu::Buffer,
+    bloom: BloomPass,
 }
 
 impl TonemapPass {
@@ -42,6 +47,18 @@ impl TonemapPass {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: bloom_pass::picture(),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let module = shader(device, "tonemap", include_str!("../shaders/tonemap.wgsl"));
@@ -71,21 +88,25 @@ impl TonemapPass {
             multiview_mask: None,
             cache: None,
         });
-        let bind_group = Self::bind(device, &layout, targets, exposure);
+        let bloom = BloomPass::new(device, globals_layout, targets, exposure);
+        let bind_group = Self::bind(device, &layout, targets, exposure, &bloom);
         Self {
             pipeline,
             layout,
             bind_group,
             exposure: exposure.clone(),
+            bloom,
         }
     }
 
-    pub(super) fn bind(
+    fn bind(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         targets: &Targets,
         exposure: &wgpu::Buffer,
+        bloom: &BloomPass,
     ) -> wgpu::BindGroup {
+        let (spread, sampler) = bloom.result();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap input"),
             layout,
@@ -98,12 +119,26 @@ impl TonemapPass {
                     binding: 1,
                     resource: exposure.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(spread),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
             ],
         })
     }
 
     pub(super) fn rebind(&mut self, device: &wgpu::Device, targets: &Targets) {
-        self.bind_group = Self::bind(device, &self.layout, targets, &self.exposure);
+        self.bloom.rebind(device, targets, &self.exposure);
+        self.bind_group = Self::bind(device, &self.layout, targets, &self.exposure, &self.bloom);
+    }
+
+    /// What blooms, spread, before it is drawn.
+    pub(super) fn bloom(&self, encoder: &mut wgpu::CommandEncoder, globals: &wgpu::BindGroup) {
+        self.bloom.encode(encoder, globals);
     }
 
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

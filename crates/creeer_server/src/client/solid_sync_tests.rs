@@ -33,6 +33,7 @@ fn solid_kind(half: DVec3) -> Kind {
             surface: [1e9, 0.3, 0.002],
             predicted: false,
             colour: None,
+            glow: None,
         },
         foliage_seed: None,
         pieces: Vec::new(),

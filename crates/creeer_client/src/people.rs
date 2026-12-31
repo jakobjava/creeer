@@ -89,7 +89,7 @@ pub struct People {
     pub working: Option<Work>,
     /// Where that person's eyes look (the view's way): standing, the body faces it.
     pub looking: Option<DVec3>,
-    /// Where their eyes stay, however the body leans under them (ADR-0144).
+    /// Where their eyes stay, however the body leans under them or past them (ADR-0144, 0169).
     pub stays: Option<DVec3>,
     /// What of the thing in their hands goes down into a vice (`Load::sunk`).
     pub sunk: Option<(DVec3, f64)>,

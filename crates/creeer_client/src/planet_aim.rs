@@ -219,6 +219,26 @@ pub(crate) fn solid_word(
     }
 }
 
+/// What the solid `id` is called (ADR-0169): a sheet or timber by its word, else by what it is
+/// made of and its shape.
+pub(crate) fn solid_name(
+    connection: &creeer_server::Connection,
+    id: creeer_net::entity::EntityId,
+) -> String {
+    let word = solid_word(connection, id);
+    let solid = connection.solids.get(&id);
+    let paper = solid.is_some_and(|s| s.material == "paper");
+    let (Some(solid), false) = (solid, word == "worked timber" || paper || word == "drawing")
+    else {
+        return word.to_owned();
+    };
+    let Some((lo, hi)) = solid.bounds() else {
+        return word.to_owned();
+    };
+    let d = crate::solid_face::densities();
+    creeer_sim::items::called::solid(d, &solid.material, (hi - lo).to_array())
+}
+
 /// A word for what was aimed at: an item by what the server says it is (G1.6), else by its kind.
 pub(crate) fn name(aimed: Aimed, connection: &creeer_server::Connection) -> String {
     let Some(id) = aimed.body else {

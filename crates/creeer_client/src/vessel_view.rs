@@ -31,8 +31,8 @@ fn hot(colour: [u8; 3], kelvin: f64) -> Made {
     Made::Hot(colour, kelvin)
 }
 
-/// A vessel of `half` extents and `colour` at `p` turned `q`: its floor, its four walls, and what
-/// is in it, up to where that stands.
+/// A vessel of `half` extents and `colour` at `p` turned `q`, with what is in it, up to where that
+/// stands.
 pub fn vessel(
     out: &mut Vec<Thing>,
     (p, q): (DVec3, DQuat),
@@ -40,31 +40,36 @@ pub fn vessel(
     colour: [u8; 3],
     hollow: &Hollow,
 ) {
-    let w = 0.5 * hollow.wall;
-    let mut block = |at: DVec3, half: DVec3, made: Made| {
-        out.push(thing(p + q * at, q, Form::Block(half), made));
-    };
-    let clay = Made::Colour(colour);
-    block(
-        DVec3::new(0.0, w - half.y, 0.0),
-        DVec3::new(half.x, w, half.z),
-        clay,
-    );
-    let high = half.y - w;
-    for s in [-1.0, 1.0] {
-        let long = DVec3::new(w, high, half.z);
-        block(DVec3::new(s * (half.x - w), w, 0.0), long, clay);
-        let short = DVec3::new(half.x - 2.0 * w, high, w);
-        block(DVec3::new(0.0, w, s * (half.z - w)), short, clay);
-    }
+    let form = Form::Vessel(half, hollow.wall);
+    out.push(thing(p, q, form, Made::Colour(colour)));
     if hollow.full > 0.0 {
-        let floor = 2.0 * w - half.y;
-        block(
-            DVec3::new(0.0, floor + 0.5 * hollow.full, 0.0),
-            DVec3::new(half.x - 2.0 * w, 0.5 * hollow.full, half.z - 2.0 * w),
+        let floor = hollow.wall - half.y;
+        out.push(thing(
+            p + q * DVec3::Y * (floor + 0.5 * hollow.full),
+            q,
+            Form::Block(DVec3::new(
+                half.x - hollow.wall,
+                0.5 * hollow.full,
+                half.z - hollow.wall,
+            )),
             hot(hollow.colour, hollow.kelvin),
-        );
+        ));
     }
+}
+
+/// A vessel's floor and four walls (each its middle and half extents about the vessel's): for
+/// where it has no mesh of its own.
+pub fn walls(half: DVec3, wall: f64) -> [(DVec3, DVec3); 5] {
+    let w = 0.5 * wall;
+    let long = DVec3::new(w, half.y - w, half.z);
+    let short = DVec3::new(half.x - wall, half.y - w, w);
+    [
+        (DVec3::Y * (w - half.y), DVec3::new(half.x, w, half.z)),
+        (DVec3::new(w - half.x, w, 0.0), long),
+        (DVec3::new(half.x - w, w, 0.0), long),
+        (DVec3::new(0.0, w, w - half.z), short),
+        (DVec3::new(0.0, w, half.z - w), short),
+    ]
 }
 
 /// What runs out of a vessel: as thick as so much is at the speed it falls with there, and round

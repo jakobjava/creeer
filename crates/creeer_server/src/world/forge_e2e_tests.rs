@@ -269,11 +269,10 @@ fn forge_e2e_hinged_bellows_boosts_hearth_temp_and_melts_crucible() {
     w.solids.bodies.insert(floor_id, floor_solid);
     clamp_id(&mut w, floor_id);
     let bed_item = Item::Bulk(hot_bed);
-    let bed_h = super::hot_site_seat::heap_half(match &bed_item {
-        Item::Bulk(bk) => bk,
+    let bed_h = match &bed_item {
+        Item::Bulk(bk) => bk.mound().middle(),
         _ => unreachable!(),
-    })
-    .y * 0.5;
+    };
     let mut bed_body = super::item_bodies::body_of(
         &bed_item,
         floor_top + up_h * (bed_h + 0.002),

@@ -9,6 +9,7 @@
 const GRAIN_ROUND: u32 = 1u;
 const GRAIN_SAWN: u32 = 2u;
 const GRAIN_BARK: u32 = 3u;
+const GRAIN_SOLID: u32 = 4u;
 const GRAIN_LEAVES: u32 = 5u;
 const GRAIN_END: u32 = 11u;
 
@@ -124,11 +125,15 @@ fn marks_at(p: vec3<f32>, footprint: f32, seed: f32) -> f32 {
 /// `vs_main` gives it), `scale` its instance's size along its axes.
 fn part_pattern(token: Token, part: vec4<f32>, scale: vec3<f32>, at: Place, end_params: vec3<f32>) -> vec2<f32> {
     let grain = u32(part.x);
-    if token.pattern != PATTERN_WOOD {
-        return vec2<f32>(pattern_of(token.pattern, at), 0.0);
-    }
     let axis = u32(part.y);
     let p = in_wood(at.local, axis);
+    if token.pattern != PATTERN_WOOD {
+        // (Brushed along the part, woven along and across it.)
+        var along = at;
+        along.grain = vec2<f32>(p.z, p.x + p.y);
+        along.grain_footprint = vec2<f32>(at.footprint);
+        return vec2<f32>(pattern_of(token.pattern, along), 0.0);
+    }
     switch grain {
         case GRAIN_BARK: {
             let marked = select(0.0, marks_at(p, at.footprint, part.z), part.w >= 0.0);
@@ -166,6 +171,9 @@ fn leaves_surface(token: Token, tone: f32, at: Place) -> Surface {
 /// A part's edge wear from its unit normal `n` (0 on its faces, 1 on its rounded edges): a box's
 /// edges and corners, a cylinder's rims.
 fn part_wear(n: vec3<f32>, grain: u32) -> f32 {
+    if grain == GRAIN_SOLID {
+        return 0.0;
+    }
     var flat = max(abs(n.y), length(n.xz));
     if grain == GRAIN_SAWN {
         flat = max(abs(n.x), max(abs(n.y), abs(n.z)));

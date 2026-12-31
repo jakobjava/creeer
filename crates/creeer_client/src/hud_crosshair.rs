@@ -1,10 +1,10 @@
 //! The crosshair and what it tells (G2.11 A3, ADR-0038): what it is on, named as a person would
 //! (`hud_seen.rs`), whether it is in reach, and what can be done with it now, each with its key
-//! from the controls' table; and, low in the middle by the hands, what can be done with what
-//! they hold. Only what a person on site would know (plan.md, principle 13).
+//! from the controls' table; and, at the lower left, what can be done with what the hands
+//! hold. Only what a person on site would know (plan.md, principle 13).
 //!
 //! Where the plate of what the crosshair is on goes is the player's setting (G2.11 Q): at the
-//! bottom, above what the hands can do, so the screen's centre stays the world's (`art-style.md`
+//! bottom, so the screen's centre stays the world's (`art-style.md`
 //! §10), or beside the crosshair. The crosshair itself rings in the highlight wherever the plate
 //! is, when something can be done.
 
@@ -12,16 +12,13 @@ use crate::bindings::Bindings;
 use crate::prompts::{Prompt, Prompts};
 use creeer_ui::egui::{self, Align2, Color32, pos2, vec2};
 use creeer_ui::paint::{self, Cross, Row};
-use creeer_ui::theme::{BODY, TEXT, WARN};
+use creeer_ui::theme::{BODY, SMALL, TEXT, WARN};
 
 /// The name's size, a little above the prompts'.
 const NAME: f32 = 17.0;
-/// The room the bottom corners' panels take (the hands' at the right, the vitals' at the left),
-/// from each side of the screen (points): the prompts at the bottom stay between them.
-pub(crate) const CORNER: f32 = crate::hud_hands::WIDE + 32.0;
-/// The gap above the screen's bottom and between the bottom's plates (points).
+/// The gap above the screen's bottom, and the room the vitals take there (points).
 const EDGE: f32 = 16.0;
-const GAP: f32 = 8.0;
+const VITALS: f32 = 60.0;
 
 /// Draws the crosshair, the plate of what it is on (`beside` it, else at the bottom) and the
 /// hands' strips.
@@ -45,12 +42,17 @@ pub(crate) fn draw(
         Cross::Plain
     };
     paint::crosshair(&painter, centre, cross);
-    // What the hands can do, at the bottom between the corners' panels.
-    let most = (screen.width() - 2.0 * CORNER).max(240.0);
+    // What the hands can do: one plate at the left, over the vitals', so what is held and worked
+    // on stays in sight (in the middle, eight strips lay over it: ADR-0169).
     let names: Vec<String> = p.hands.iter().map(|x| keys.name(x.action)).collect();
-    let hands: Vec<Row<'_>> = prompt_rows(&p.hands, &names).collect();
+    let hands: Vec<Row<'_>> = prompt_rows(&p.hands, &names)
+        .map(|r| Row { size: SMALL, ..r })
+        .collect();
     let bottom = pos2(centre.x, screen.bottom() - EDGE);
-    let taken = paint::strips(&painter, bottom, &hands, most);
+    if !hands.is_empty() {
+        let corner = pos2(screen.left() + EDGE, screen.bottom() - VITALS);
+        paint::plate_at(&painter, (Align2::LEFT_BOTTOM, corner), &hands);
+    }
     // What the crosshair is on.
     let names: Vec<String> = p.aimed.iter().map(|x| keys.name(x.action)).collect();
     let mut rows: Vec<Row<'_>> = Vec::new();
@@ -75,12 +77,7 @@ pub(crate) fn draw(
     let at = if beside {
         (Align2::LEFT_TOP, centre + vec2(26.0, 18.0))
     } else {
-        let above = if hands.is_empty() {
-            bottom.y
-        } else {
-            taken.top() - GAP
-        };
-        (Align2::CENTER_BOTTOM, pos2(centre.x, above))
+        (Align2::CENTER_BOTTOM, bottom)
     };
     paint::plate_at(&painter, at, &rows);
 }

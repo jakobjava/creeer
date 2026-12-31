@@ -58,7 +58,12 @@ fn keep_or_build(
     reduction: Option<&ReductionTable>,
 ) -> Option<Entry> {
     if let Some(i) = old.iter().position(|e| e.key() == d.key() && !e.stale(d)) {
-        return Some(old.remove(i));
+        let mut kept = old.remove(i);
+        // (Set down from the heap among the coals, or the other way.)
+        if let Some(m2) = (d.vessel.as_ref()).and_then(super::hot_site_build::exchange_m2) {
+            kept.site.exchange_area_m2 = m2;
+        }
+        return Some(kept);
     }
     let table = densities.materials();
     let mut site = super::hot_site_build::build_hot_site(d, densities, table, reduction)?;

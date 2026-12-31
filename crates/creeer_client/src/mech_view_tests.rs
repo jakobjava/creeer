@@ -110,6 +110,7 @@ fn measured_gear_rendered_outline_matches_its_cells() {
     let solid = SolidBody::from_cells(cells, "test_timber", 800.0, Some(DVec3::Z));
     let (bark_material, inner) = plain_paints(None, true);
     let paint = crate::solid_meshes::SolidPaint {
+        face: None,
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,

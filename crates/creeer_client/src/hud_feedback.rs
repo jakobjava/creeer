@@ -12,8 +12,9 @@ use std::time::Instant;
 /// How long an answer is shown (s), the last of it fading.
 const SHOWN: f32 = 4.0;
 const FADES: f32 = 1.0;
-/// How far above the crosshair the doing is told (points).
-const LIFT: f32 = 34.0;
+/// How far over the screen's lower edge it is told else, over what is aimed at (points). (Over the
+/// crosshair it lay on the cloth the sparks had just lit; 2026-12-31.)
+const OVER_AIMED: f32 = 190.0;
 
 /// Work under way, from the server's note ("backfilling: 8 s", "nailing (nail_75, 2 blows):
 /// 1.0 s"): what is being done in a word (what is in brackets left out), and how far along it is
@@ -152,7 +153,7 @@ pub(crate) fn refusal(ctx: &egui::Context, c: &creeer_server::Connection) {
 /// Draws the doing at work and the answer; a note of what failed that is told at the top
 /// already (`failed`, a creative server's) not again (G2.11 Q: it was told three times).
 pub(crate) fn draw(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String]) {
-    let at = ctx.content_rect().center() - egui::vec2(0.0, LIFT);
+    let at = ctx.content_rect().center_bottom() - egui::vec2(0.0, OVER_AIMED);
     draw_at(ctx, c, failed, at);
 }
 
@@ -175,14 +176,31 @@ fn draw_at(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String]
     };
     if let Some((text, refusal, opacity)) = shown {
         painter.multiply_opacity(opacity);
-        let row = Row {
-            key: None,
-            text: &text,
-            colour: if refusal { WARN } else { TEXT },
-            size: 16.0,
-        };
-        paint::strip(&painter, at, &[row]);
+        for (k, text) in lines(&text).into_iter().enumerate() {
+            let row = Row {
+                key: None,
+                text,
+                colour: if refusal { WARN } else { TEXT },
+                size: 16.0,
+            };
+            #[allow(clippy::cast_precision_loss)] // two or three
+            let down = egui::vec2(0.0, k as f32 * LINE);
+            paint::strip(&painter, at + down, &[row]);
+        }
         ctx.request_repaint();
+    }
+}
+
+/// From one line of an answer to the next (points).
+const LINE: f32 = 30.0;
+
+/// A long answer in its parts, each on a line: they stay between the plates at the sides.
+fn lines(text: &str) -> Vec<&str> {
+    const LONG: usize = 56;
+    if text.chars().count() > LONG {
+        text.split("; ").collect()
+    } else {
+        vec![text]
     }
 }
 
@@ -190,6 +208,14 @@ fn draw_at(ctx: &egui::Context, c: &creeer_server::Connection, failed: &[String]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_long_answer_is_told_in_its_parts() {
+        let flake =
+            "A flake came off: a stone of 4 × 3 × 1 cm, 0.01 kg; an edge 3 cm long, 30°, sharp";
+        assert_eq!(lines(flake).len(), 2);
+        assert_eq!(lines("Dug 0.2 kg; it is wet").len(), 1);
+    }
 
     #[test]
     fn work_notes_time_the_doing_and_others_do_not() {

@@ -34,6 +34,20 @@ fn snorm(x: f64) -> i8 {
     v
 }
 
+/// `colour` as one of many has it: up to `vary` lighter or darker, and as much redder or greener.
+fn varied(colour: [u8; 3], vary: f64, (light, hue): (f64, f64)) -> [u8; 3] {
+    let light = 1.0 + vary * (2.0 * light - 1.0);
+    let warm = 0.3 * vary * (2.0 * hue - 1.0);
+    let by = [
+        light * (1.0 + warm),
+        light * (1.0 - 0.3 * warm),
+        light * (1.0 - warm),
+    ];
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
+    let own = |k: usize| (f64::from(colour[k]) * by[k]).clamp(0.0, 255.0) as u8;
+    [own(0), own(1), own(2)]
+}
+
 impl Builder {
     /// What stands in cell `key`.
     pub(super) fn cell(&self, (face, i, j): Key) -> Cell {
@@ -117,6 +131,14 @@ impl Builder {
                         continue;
                     }
                 }
+                // A leaf lies as it fell, not flat; and no two are quite of a colour.
+                let normal = if d.shape == Shape::Leaf {
+                    let tilt = |r: f64| 0.8 * (r - 0.5);
+                    (normal + DVec3::new(tilt(lean), tilt(tone), tilt(keep))).normalize_or(normal)
+                } else {
+                    normal
+                };
+                let own = varied(colour, d.vary, (rng.unit(), rng.unit()));
                 let lerp = |(a, b): (f64, f64), t: f64| a + (b - a) * t;
                 #[allow(clippy::cast_possible_truncation)] // sizes and offsets within a cell
                 let instance = CoverInstance {
@@ -129,8 +151,13 @@ impl Builder {
                         snorm(normal.z),
                         snorm(turn * 2.0 - 1.0),
                     ],
-                    colour: [colour[0], colour[1], colour[2], (tone * 255.0) as u8],
-                    lean: lean as f32,
+                    colour: [own[0], own[1], own[2], (tone * 255.0) as u8],
+                    // (A stone has none: `CoverInstance::lean`.)
+                    lean: if d.shape == Shape::Pebble {
+                        -1.0
+                    } else {
+                        lean as f32
+                    },
                 };
                 #[allow(clippy::cast_possible_truncation)] // within a cell
                 let offset = (p - origin).as_vec3();
@@ -141,8 +168,6 @@ impl Builder {
                 });
             }
         }
-        // Tufts' share of the ground is not grit's: keep both kinds apart for the renderer.
-        placed.sort_by_key(|p| p.shape == Shape::Pebble);
         Cell { origin, placed }
     }
 }

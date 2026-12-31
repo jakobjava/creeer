@@ -73,6 +73,10 @@ pub enum Pattern {
     Hair,
     /// Skin: reflects less than other non-metals (its index, 1.38; ADR-0026).
     Skin,
+    /// Clay worked by hand: broad soft patches, a few dark grits.
+    Clay,
+    /// Charred: checked into small plates by dark cracks, some greyed by ash.
+    Char,
 }
 
 /// One token.

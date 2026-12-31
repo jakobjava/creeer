@@ -197,6 +197,8 @@ impl Running {
         // availability that gates the data, never the local toggle alone.
         let available = planet.session.inspection_available();
         stress.leave_out_when(&mut snapshot, available);
+        let parts = &mut self.meshes.parts;
+        parts.prepare(&mut self.renderer.meshes, snapshot.all_things());
         physics_view::draw(
             &mut self.scene,
             &self.meshes,
@@ -228,7 +230,7 @@ impl Running {
             people.own = own.filter(|_| planet.walking);
             people.first_person = own.filter(|_| planet.first_person && planet.walking);
             people.looking = Some(self.camera.forward());
-            people.stays = planet.session.connection.eyes.filter(|_| planet.eyes.stays);
+            people.stays = (planet.session.connection.eyes).filter(|_| planet.eyes.kept());
             let c = &planet.session.connection;
             (planet.holding).lay_easily(&self.camera, c, &people.animator);
             people.sunk = planet.holding.sinks();

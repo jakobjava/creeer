@@ -16,6 +16,8 @@ pub enum Form {
     Block(DVec3),
     Lump(DVec3),
     Piece(DVec3),
+    /// An open vessel of so many half extents, its walls and floor so thick (ADR-0169).
+    Vessel(DVec3, f64),
     /// A flat bar along x twisted so many turns (ADR-0157).
     Twisted(DVec3, f64),
 }
@@ -27,6 +29,8 @@ pub enum Made {
     Deadwood,
     /// Coloured so when cold, at so many kelvin (it glows).
     Hot([u8; 3], u16),
+    /// Coloured so when cold and still solid, glowing at so many kelvin.
+    Glowing([u8; 3], u16),
     /// Built structure piece broken free (drawn as timber).
     Built,
     /// Built structure member (stress overlay draws it itself).
@@ -183,15 +187,16 @@ pub fn made_form(part: &creeer_net::message::Part) -> Form {
     }
 }
 
-/// Piece form by box: round wooden rods stay rods, other wood stays blocks, else lumps.
-pub fn piece(half: DVec3, wooden: bool) -> Form {
+/// Piece form by box: round wooden rods stay rods, other wood and what is worked of any other
+/// material stay blocks, else lumps.
+pub fn piece(half: DVec3, wooden: bool, worked: bool) -> Form {
     if wooden && (half.y - half.z).abs() <= 1e-3 * half.y.max(half.z) && half.x > half.y {
         Form::Rod {
             radius: half.y,
             length: 2.0 * half.x,
             taper: 1.0,
         }
-    } else if wooden {
+    } else if wooden || worked {
         Form::Block(half)
     } else {
         Form::Lump(half)
@@ -219,7 +224,10 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
         return None;
     }
     let form = match (thing.form, thing.made) {
-        (Form::Piece(half), Made::Colour(c)) => piece(half, meshes.round_of(c).is_some()),
+        (Form::Piece(half), Made::Colour(c)) => match meshes.rock(c) {
+            Some(_) => Form::Lump(half),
+            None => piece(half, meshes.is_wood(c), meshes.material(c).is_some()),
+        },
         (Form::Piece(half), _) => Form::Lump(half),
         (form, _) => form,
     };
@@ -248,7 +256,7 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
             let mesh = match made {
                 Made::Colour(c) => meshes.round_of(c)?,
                 Made::Deadwood => meshes.deadwood?,
-                Made::Hot(..) => return None,
+                Made::Hot(..) | Made::Glowing(..) => return None,
                 Made::Built | Made::Member => meshes.built?,
             };
             let d = (2.0 * radius) as f32;
@@ -270,11 +278,17 @@ pub fn placed(thing: &Thing, meshes: &PartMeshes) -> Option<(MeshId, Frame64, Ve
         )),
         (Form::Lump(half), made) => Some((
             match made {
-                Made::Colour(c) => meshes.lump_of(c)?,
-                _ => meshes.stone?,
+                Made::Colour(c) => meshes.lump_of(c, thing.key)?,
+                _ => *meshes.stones.first()?,
             },
             Frame64::new(thing.centre, thing.turn),
             (half * 2.0).as_vec3(),
+            1.0,
+        )),
+        (Form::Vessel(half, wall), Made::Colour(c)) => Some((
+            meshes.vessel_of(half, wall, c)?,
+            Frame64::new(thing.centre, thing.turn),
+            Vec3::ONE,
             1.0,
         )),
         _ => None,
@@ -287,9 +301,19 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
     let mut rest = Vec::new();
     let mut boards = Vec::new();
     for thing in things {
+        let (thing, kelvin) = &match thing.made {
+            Made::Glowing(c, k) => (
+                Thing {
+                    made: Made::Colour(c),
+                    ..*thing
+                },
+                Some(k),
+            ),
+            _ => (*thing, None),
+        };
         // A hollow wooden block is a crate: drawn as its boards (`part_crate.rs`).
         if let (Form::Block(half), Made::Colour(c)) = (thing.form, thing.made)
-            && meshes.board_of(c).is_some()
+            && meshes.is_wood(c)
             && meshes.hollow(half, thing.mass)
         {
             boards.clear();
@@ -327,7 +351,9 @@ pub fn draw(scene: &mut Scene, meshes: &PartMeshes, origin: DVec3, things: &[Thi
             Instance {
                 frame: Frame64::new(origin + frame.position, frame.rotation),
                 scale,
-                material: material.aged(thing.age.0, thing.age.1),
+                material: kelvin
+                    .map_or(material, |k| crate::solid_view::glow::burning(material, k))
+                    .aged(thing.age.0, thing.age.1),
                 heat,
             },
         );

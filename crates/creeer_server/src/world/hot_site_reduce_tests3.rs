@@ -43,6 +43,7 @@ fn ore_charge_builds_a_stratified_site_through_production_build() {
             piece,
             charge,
             pieces: false,
+            on_heap: false,
         }),
         solid: creeer_net::entity::EntityId(9002),
         bed: creeer_net::entity::EntityId(9003),

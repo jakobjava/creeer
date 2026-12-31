@@ -68,6 +68,8 @@ pub(crate) struct Steered {
     let_go: Option<Box<Steered>>,
     /// The tick drawn when the law was started ([`Connection::steered_start`]).
     begun: f64,
+    /// The tick drawn from which it comes from where it lay to the hands (`steered/drawn.rs`).
+    came: Option<f64>,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
     /// The tick drawn when the player last reached for something to take (`hold.rs`).
@@ -292,6 +294,7 @@ impl Connection {
             self.steered.probe_one_hand = one_hand;
         }
         if input.hold.is_none() {
+            self.steered.came.get_or_insert(self.drawn_at);
             self.steered_left();
             return;
         }
@@ -329,7 +332,7 @@ impl Connection {
         if !s.pending.front().is_some_and(|p| f64::from(p.0) <= applied) {
             return;
         }
-        let (Some(me), Some(drawn)) = (self.avatar(), self.poses().get(&load).copied()) else {
+        let (Some(me), Some(drawn)) = (self.avatar(), self.borne_with(load)) else {
             return;
         };
         let start = Follow {
@@ -353,6 +356,7 @@ impl Connection {
         };
         s.follows.push_back((seq, start));
         s.begun = begun;
+        s.came.get_or_insert(begun);
         while let Some((seq, hold)) = s.pending.pop_front() {
             let last = s.follows.back().map_or(start, |f| f.1);
             let supports = match self.predicted.as_ref() {
@@ -365,23 +369,6 @@ impl Connection {
             let next = stepped(last, hold, grip, &probe, &supports, avatar, one_hand, DT);
             s.follows.push_back((seq, next));
         }
-    }
-
-    /// The input the server had applied at tick `tick` of the timeline drawn (fractional: one a
-    /// tick between the snapshots that say; past the newest, its).
-    fn applied_at(&self, tick: f64) -> f64 {
-        let mut before: Option<(f64, f64)> = None;
-        for s in self.receiver().snapshots() {
-            let (t, l) = (f64::from(s.tick), f64::from(s.last_input));
-            if t > tick {
-                return match before {
-                    Some((t0, l0)) => l0 + (l - l0) * (tick - t0) / (t - t0),
-                    None => l,
-                };
-            }
-            before = Some((t, l));
-        }
-        before.map_or(0.0, |(_, l)| l)
     }
 
     /// The timeline drawn moved on: what the server has applied for good is forgotten (one

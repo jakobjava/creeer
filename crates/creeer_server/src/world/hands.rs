@@ -138,12 +138,12 @@ impl ServerWorld {
             );
             (DVec3::ZERO, step.rest_share, step.world_velocity)
         } else {
-            let a = Self::planned(
-                c,
-                (target - centre, turn, held - centre, held_turn),
-                mass,
-                (gravity, turning),
-            );
+            let to = (target - centre, turn, held - centre, held_turn);
+            let a = if c.steady.is_some() {
+                Self::stands(c, (target - centre, turn), v)
+            } else {
+                Self::planned(c, to, mass, (gravity, turning))
+            };
             (a, 0.0, v + c.plan.velocity)
         };
         let c = self.carrying.get(&by).expect("a carrier");

@@ -112,8 +112,7 @@ fn the_crates_are_drawn_where_the_server_rests_them() {
 fn a_body_resting_on_a_structure_is_not_predicted() {
     use creeer_math::glam::DQuat;
     use creeer_net::entity::{Carried, EntityId, Frame, Kind, Look, Matter, Shape, Steadied};
-    use creeer_net::quant::BodyState;
-    use creeer_net::snapshot::Snapshot;
+    use creeer_net::{quant::BodyState, snapshot::Snapshot};
     use std::collections::BTreeMap;
     let still = |p: DVec3| BodyState::new(p, DQuat::IDENTITY, (DVec3::ZERO, DVec3::ZERO), true);
     // A deck board 1 m long, 50 mm thick; a 1 t test weight on it, and one 2 m along beside it.
@@ -133,6 +132,7 @@ fn a_body_resting_on_a_structure_is_not_predicted() {
             surface: [1e10, 0.3, 0.002],
             predicted: true,
             colour: None,
+            glow: None,
         };
         Kind::Body(Shape::Box(DVec3::new(0.5, 0.3, 0.315)), matter)
     };

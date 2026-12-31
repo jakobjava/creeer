@@ -18,6 +18,7 @@ fn species() -> Vec<Species> {
 fn paint(growth: &creeer_sim::trees::species::Growth) -> SolidPaint {
     let (bark_material, inner) = plain_paints(None, true);
     SolidPaint {
+        face: None,
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,

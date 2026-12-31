@@ -72,6 +72,12 @@ fn item_messages_read_back_as_written() {
                 colour: [1, 2, 3],
                 kelvin: 510.0,
             }),
+            called: "clay pot".into(),
+            grain: 0.03,
+            heat: crate::message::Heat {
+                slabs: vec![1210, 950, 0],
+                from: [0.6, -0.8],
+            },
         }),
     ));
     back(&ServerMessage::Item(
@@ -93,6 +99,9 @@ fn item_messages_read_back_as_written() {
             jaws: None,
             head: String::new(),
             hollow: None,
+            called: String::new(),
+            grain: 0.0,
+            heat: crate::message::Heat::default(),
         }),
     ));
 }

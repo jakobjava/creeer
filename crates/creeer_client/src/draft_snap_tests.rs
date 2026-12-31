@@ -161,6 +161,7 @@ fn a_slot_is_not_filled_by_the_held_part_itself() {
         surface: [1e9, 0.3, 0.002],
         predicted: false,
         colour: None,
+        glow: None,
     };
     let kinds = std::collections::BTreeMap::from([(
         id,
@@ -268,6 +269,7 @@ fn no_guide_shape_computed_when_nothing_is_staked() {
             surface: [1e9, 0.3, 0.002],
             predicted: false,
             colour: None,
+            glow: None,
         },
         foliage_seed: None,
         pieces: Vec::new(),

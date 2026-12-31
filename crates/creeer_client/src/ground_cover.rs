@@ -13,7 +13,7 @@
 use crate::ground_look::GroundLook;
 use creeer_art::ground::{Decorative, Ground, Shape};
 use creeer_math::glam::{DVec3, Vec3};
-use creeer_render::cover::CoverInstance;
+use creeer_render::cover::{CoverInstance, SHAPES};
 use creeer_terrain::Terrain;
 use creeer_terrain::cube::CubeCoord;
 use std::collections::{HashMap, HashSet};
@@ -24,10 +24,21 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 pub const CELL: f64 = 4.0;
 /// How far from the camera decoratives stand (m).
 pub const RADIUS: f64 = 24.0;
+/// Each is drawn as far as so many times its size (it is then a few pixels).
+const REACH: f64 = 320.0;
 /// Nothing stands on ground steeper than this (rad, about 50°).
 const STEEPEST: f64 = 0.87;
 /// Tufts within this of a thing lying on the ground are pressed flat (m, beyond its size).
 const PRESSED: f64 = 0.12;
+
+// (The renderer's shapes are the data's, in one order.)
+const _: () = {
+    use creeer_render::cover::CoverShape as Drawn;
+    assert!(Shape::Tuft as usize == Drawn::Tuft as usize);
+    assert!(Shape::Pebble as usize == Drawn::Pebble as usize);
+    assert!(Shape::Fern as usize == Drawn::Fern as usize);
+    assert!(Shape::Leaf as usize == Drawn::Leaf as usize);
+};
 
 /// A cell: its face and place on the face's grid.
 type Key = (u8, i32, i32);
@@ -137,14 +148,14 @@ impl GroundCover {
         }
     }
 
-    /// This frame's decoratives about `camera` (tufts, grit), camera-relative, `forward` the
+    /// This frame's decoratives about `camera` (each shape's), camera-relative, `forward` the
     /// way it looks; `things` lying about (centre, radius) press tufts flat.
     pub fn frame(
         &mut self,
         camera: DVec3,
         forward: DVec3,
         things: &[(DVec3, f64)],
-    ) -> (Vec<CoverInstance>, Vec<CoverInstance>) {
+    ) -> [Vec<CoverInstance>; SHAPES] {
         for (key, epoch, cell) in self.done.try_iter() {
             if self.asked.get(&key) == Some(&epoch) {
                 self.asked.remove(&key);
@@ -164,7 +175,7 @@ impl GroundCover {
                 let _ = self.ask.send((*key, self.generation));
             }
         }
-        let (mut tufts, mut grit) = (Vec::new(), Vec::new());
+        let mut out: [Vec<CoverInstance>; SHAPES] = Default::default();
         for cell in self.cells.values() {
             let to = cell.origin - camera;
             // Behind the camera beyond the cell's own size: not seen.
@@ -179,7 +190,7 @@ impl GroundCover {
                 let distance = (at - camera).length();
                 let mut i = p.instance;
                 // Shrinks into the ground over the last quarter of its reach.
-                let reach = (600.0 * f64::from(i.height.max(i.width))).min(RADIUS);
+                let reach = (REACH * f64::from(i.height.max(i.width))).min(RADIUS);
                 let fade = ((reach - distance) / (0.25 * reach)).clamp(0.0, 1.0);
                 #[allow(clippy::cast_possible_truncation)] // a share
                 let fade = fade as f32;
@@ -191,18 +202,16 @@ impl GroundCover {
                 #[allow(clippy::cast_possible_truncation)] // camera-relative: near
                 let rel = (at - camera).as_vec3();
                 i.position = rel.to_array();
-                if p.shape == Shape::Tuft {
-                    if near.iter().any(|(c, r)| (at - *c).length() < r + PRESSED) {
-                        i.height *= 0.2;
-                        i.lean = 1.0;
-                    }
-                    tufts.push(i);
-                } else {
-                    grit.push(i);
+                if p.shape != Shape::Pebble
+                    && near.iter().any(|(c, r)| (at - *c).length() < r + PRESSED)
+                {
+                    i.height *= 0.2;
+                    i.lean = 1.0;
                 }
+                out[p.shape as usize].push(i);
             }
         }
-        (tufts, grit)
+        out
     }
 
     /// The cells within [`RADIUS`] of `p`: the disc about it sampled at a third of a cell.
@@ -252,8 +261,8 @@ impl crate::planet_view::PlanetView {
                 .filter(|p| (*p - camera.position).length() < RADIUS + 2.0)
                 .map(|p| (p, 0.3)),
         );
-        let (tufts, grit) = cover.frame(camera.position, camera.forward(), &things);
-        renderer.set_cover(&tufts, &grit);
+        let shapes = cover.frame(camera.position, camera.forward(), &things);
+        renderer.set_cover(&shapes);
         cover.asked.len()
     }
 }

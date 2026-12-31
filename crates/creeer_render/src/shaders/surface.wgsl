@@ -30,6 +30,8 @@ const PATTERN_HAIR: u32 = 8u;
 const PATTERN_SKIN: u32 = 9u;
 // A coarse-grained rock's (no palette token's: `parts::CRYSTALS`): stone with its crystals.
 const PATTERN_CRYSTALS: u32 = 10u;
+const PATTERN_CLAY: u32 = 11u;
+const PATTERN_CHAR: u32 = 12u;
 // Its crystals per metre: dark ones (mica, hornblende) and light ones (feldspar), a few in ten.
 // Granite's are about 3 mm (`geology/rocks.ron`), finer than a pixel a step away at 1600 × 900:
 // drawn as the clusters the eye makes of them, about a centimetre, seen within a few metres.
@@ -118,6 +120,12 @@ fn local_fbm(at: Place, scale: f32, octaves: u32) -> f32 {
     return fbm(at.local * scale, octaves, at.footprint * scale);
 }
 
+/// Stone: soft clouds of a few centimetres, and its speckle.
+fn stone_speckle(at: Place) -> f32 {
+    return 1.0 + 0.4 * (local_fbm(at, 11.0, 3u) - 0.5)
+        + 0.2 * (local_fbm(at, 40.0, 4u) + local_fbm(at, 220.0, 2u) - 1.0);
+}
+
 /// The pattern's brightness factor, about 1.
 fn pattern_of(kind: u32, at: Place) -> f32 {
     switch kind {
@@ -140,12 +148,25 @@ fn pattern_of(kind: u32, at: Place) -> f32 {
             return 0.93 + 0.14 * grain_fbm(at, vec2<f32>(4.0, 300.0), 5.3, 3u);
         }
         case PATTERN_STONE: {
-            return 0.88 + 0.12 * (local_fbm(at, 40.0, 4u) + local_fbm(at, 220.0, 2u));
+            return stone_speckle(at);
+        }
+        case PATTERN_CLAY: {
+            // Where hands pressed it and smoke stained it, and its grits.
+            let pressed = local_fbm(at, 26.0, 3u) - 0.5;
+            let seen = 1.0 - smoothstep(0.25, 0.5, at.footprint * 330.0);
+            let grit = seen * smoothstep(0.74, 0.82, noise(at.local * 330.0));
+            return 1.0 + 0.45 * pressed + 0.12 * (local_fbm(at, 240.0, 2u) - 0.5) - 0.22 * grit;
+        }
+        case PATTERN_CHAR: {
+            // Plates about a centimetre across, the cracks between them the valleys of a noise.
+            let crack = 1.0 - smoothstep(0.0, 0.16, abs(2.0 * local_fbm(at, 85.0, 2u) - 1.0));
+            let ash = smoothstep(0.52, 0.72, local_fbm(at, 34.0, 3u));
+            return (1.0 + 1.5 * ash + 0.5 * (local_fbm(at, 260.0, 2u) - 0.5)) * (1.0 - 0.6 * crack);
         }
         case PATTERN_CRYSTALS: {
             // The stone's speckle, and its crystals as spots of a few millimetres: seen within a
             // few metres, their mean (about the rock's own colour) beyond.
-            let speckle = 0.88 + 0.12 * (local_fbm(at, 40.0, 4u) + local_fbm(at, 220.0, 2u));
+            let speckle = stone_speckle(at);
             let seen = 1.0 - smoothstep(0.25, 0.5, at.footprint * CRYSTALS);
             var spots = 1.0;
             if seen > 0.0 {
@@ -288,6 +309,14 @@ fn surface_bump(
             case PATTERN_STONE, PATTERN_CRYSTALS: {
                 freq = vec3<f32>(95.0);
                 strength = 0.22;
+            }
+            case PATTERN_CLAY: {
+                freq = vec3<f32>(75.0);
+                strength = 0.13;
+            }
+            case PATTERN_CHAR: {
+                freq = vec3<f32>(120.0);
+                strength = 0.3;
             }
             case PATTERN_METAL: {
                 freq = vec3<f32>(220.0);

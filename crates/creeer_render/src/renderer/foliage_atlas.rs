@@ -7,6 +7,10 @@
 
 use std::f32::consts::{PI, TAU};
 
+#[path = "foliage_spray.rs"]
+mod foliage_spray;
+use foliage_spray::{CARD, Leaf, one_leaf, one_twig, spray};
+
 const SIZE: u32 = 256;
 const LAYERS: u32 = 4;
 const MIPS: u32 = 9; // 256 -> 128 -> 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1
@@ -166,6 +170,8 @@ fn bake_layer(layer: u32) -> Vec<[f32; 4]> {
     #[allow(clippy::cast_precision_loss)]
     let inv = 1.0 / SIZE as f32;
     let seed = 0.37f32;
+    let sprig = spray(seed, layer == 3);
+    let edge = if layer < 2 { 0.011 } else { 0.004 };
     for y in 0..n {
         for x in 0..n {
             let mut acc_a = 0.0f32;
@@ -177,8 +183,8 @@ fn bake_layer(layer: u32) -> Vec<[f32; 4]> {
                     let u = ((x as f32 + 0.25 + 0.5 * sx as f32) * inv) * 2.0 - 1.0;
                     #[allow(clippy::cast_precision_loss)]
                     let v = (y as f32 + 0.25 + 0.5 * sy as f32) * inv;
-                    let res = eval_card(layer, [u, v], seed);
-                    let a = smoothstep(0.014, -0.008, res[0]);
+                    let res = eval_card(layer, [u, v], seed, &sprig);
+                    let a = smoothstep(edge, 0.7 * -edge, res[0]);
                     acc_a += a * 0.25;
                     let w = a.max(1e-4);
                     w_sum += w;
@@ -200,35 +206,6 @@ fn leaf_hash(x: f32) -> f32 {
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-fn one_leaf(
-    uv: [f32; 2],
-    origin: [f32; 2],
-    angle: f32,
-    len: f32,
-    half_w: f32,
-    lobed: bool,
-) -> [f32; 2] {
-    let (dx, dy) = (uv[0] - origin[0], uv[1] - origin[1]);
-    let (s, c) = angle.sin_cos();
-    let along = dx * s + dy * c;
-    let across = dx * c - dy * s;
-    let t = along / len.max(1e-4);
-    if !(-0.15..=1.15).contains(&t) {
-        return [1.0, 0.0];
-    }
-    let tc = t.clamp(0.0, 1.0);
-    let mut profile = (tc * PI).sin().max(0.0).powf(0.72) * (1.08 - 0.28 * tc);
-    profile *= if lobed {
-        0.68 + 0.36 * (tc * 15.2 - 0.55).sin()
-    } else {
-        0.94 + 0.07 * (tc * 22.0).sin()
-    };
-    let w = half_w * profile.max(0.0);
-    let sdf = (-along).max(along - len).max(across.abs() - w);
-    let vein = 1.0 - smoothstep(0.0, (half_w * 0.18).max(0.012), across.abs());
-    [sdf, vein * (1.0 - tc * 0.5)]
 }
 
 fn conifer_shoot(
@@ -285,7 +262,7 @@ fn pine_tuft(uv: [f32; 2], center: [f32; 2], radius: f32, seed: f32) -> [f32; 2]
     [sdf, leaf_hash(id * 5.1 + seed * 19.0)]
 }
 
-fn eval_card(layer: u32, uv: [f32; 2], seed: f32) -> [f32; 4] {
+fn eval_card(layer: u32, uv: [f32; 2], seed: f32, sprig: &(Vec<[f32; 4]>, Vec<Leaf>)) -> [f32; 4] {
     let (mut best_d, mut tone, mut is_twig, mut vein) = (1.0f32, 0.5f32, 0.0f32, 0.0f32);
     match layer {
         0 => {
@@ -331,38 +308,17 @@ fn eval_card(layer: u32, uv: [f32; 2], seed: f32) -> [f32; 4] {
         }
         _ => {
             let lobed = layer == 3;
-            let bend = 0.06 * (uv[1] * 5.2 + seed * TAU).sin();
-            best_d = (-uv[1] + 0.02)
-                .max(uv[1] - 0.90)
-                .max((uv[0] - bend).abs() - 0.014 * (1.0 - 0.5 * uv[1]));
+            let p = [uv[0] * CARD, uv[1]];
+            for &twig in &sprig.0 {
+                best_d = best_d.min(one_twig(p, twig));
+            }
             is_twig = 1.0;
-            let count = if lobed { 12usize } else { 16 };
-            for k in 0..count {
-                #[allow(clippy::cast_precision_loss)]
-                let (fk, fc) = (k as f32, count as f32);
-                let u = (fk + 0.5) / fc;
-                let side = if k & 1 == 0 { 1.0f32 } else { -1.0 };
-                let is_tip = k + 1 == count;
-                let oy = if is_tip { 0.82 } else { 0.08 + 0.80 * u };
-                let ox = if is_tip {
-                    bend
-                } else {
-                    bend + side * (0.04 + 0.22 * (u * PI).sin())
-                };
-                let jitter = leaf_hash(fk * 4.7 + seed * 41.0) - 0.5;
-                let ang = if is_tip {
-                    0.18 * jitter
-                } else {
-                    side * (0.68 + 0.48 * (1.0 - u) + 0.34 * jitter)
-                };
-                let base_len = (if lobed { 0.31 } else { 0.24 }) * (0.76 + 0.34 * (u * PI).sin());
-                let base_w = base_len * if lobed { 0.54 } else { 0.45 };
-                let res = one_leaf(uv, [ox, oy], ang, base_len, base_w, lobed);
-                if res[0] < best_d {
-                    best_d = res[0];
-                    tone = leaf_hash(fk * 9.3 + seed * 67.0);
-                    is_twig = 0.0;
-                    vein = res[1];
+            // Each leaf over the ones before it.
+            for leaf in &sprig.1 {
+                let res = one_leaf(p, leaf, lobed);
+                if res[0] < 0.0 || res[0] < best_d {
+                    best_d = best_d.min(res[0]);
+                    (tone, is_twig, vein) = (leaf.tone, 0.0, res[1]);
                 }
             }
         }

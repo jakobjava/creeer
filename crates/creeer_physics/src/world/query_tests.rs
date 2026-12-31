@@ -57,3 +57,28 @@ fn directed_body_query_matches_full_contact_search() {
         }
     }
 }
+
+/// A board on another, one end of it raised, touches it along its lower edge and is told to touch
+/// there, not in the middle of both; flat on it, in the middle.
+#[test]
+fn a_raised_board_touches_where_its_edge_is() {
+    use creeer_math::{det, glam::DQuat};
+    let half = DVec3::new(0.24, 0.0125, 0.11);
+    let at = |tilt: f64| {
+        let mut world = World::new(DT);
+        world.add(Body::rigid(Shape::Box { half }, 1.0, DVec3::ZERO, DT));
+        // Its lower edge at x = 0.24, a millimetre over the other's top.
+        let (sin, cos) = det::sin_cos(tilt);
+        let to_edge = DVec3::new(0.24 * cos - 0.0125 * sin, -0.24 * sin - 0.0125 * cos, 0.0);
+        let middle = DVec3::new(0.24, 0.0135, 0.0) - to_edge;
+        let k = world.add(Body::rigid(Shape::Box { half }, 1.0, middle, DT));
+        world.bodies[k].structure.orientation[0] = DQuat::from_rotation_z(-tilt);
+        let touches = world.touching(k, 0.03);
+        assert_eq!(touches.len(), 1, "{touches:?}");
+        assert!((touches[0].gap - 0.001).abs() < 1e-6, "{touches:?}");
+        touches[0].point
+    };
+    let edge = at(0.35);
+    assert!(edge.x > 0.19 && edge.x < 0.241, "{edge}");
+    assert!(at(0.0).x.abs() < 1e-9);
+}

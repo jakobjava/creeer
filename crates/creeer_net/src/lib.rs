@@ -112,4 +112,5 @@ pub use renet;
 /// without its shape again (ADR-0167).
 /// 85 (save v42 unchanged): `ServerMessage::Pouring` (tag 27); `ItemLook::hollow`; `Command::Pour` (tag 37) is gone, a
 /// tipped vessel runs out by itself (ADR-0168).
-pub const PROTOCOL_VERSION: u32 = 85;
+/// 86 (save v42 unchanged): `ItemLook::called`, `grain` and `heat`; `Matter::glow` (ADR-0169).
+pub const PROTOCOL_VERSION: u32 = 86;

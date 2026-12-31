@@ -85,6 +85,16 @@ pub struct Matter {
     pub predicted: bool,
     /// Its material's colour (sRGB), if it is an item (G1.6c): what it is made of shows.
     pub colour: Option<[u8; 3]>,
+    /// How it glows, if it does (a carved piece's; protocol 86).
+    pub glow: Option<Glow>,
+}
+
+/// How a thing glows: so hot (K), and what share of its surface (%: under 100 an ember creeps over
+/// it from where the spark fell).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Glow {
+    pub kelvin: u16,
+    pub share: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]

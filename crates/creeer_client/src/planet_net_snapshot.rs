@@ -195,6 +195,13 @@ fn build_snapshot(c: &Connection, poses: &BTreeMap<EntityId, Pose>, out: &mut Ph
                 }
                 let parts = c.items.get(id).map_or(&[][..], |l| l.parts.as_slice());
                 let at = (p, q);
+                if let (Some(item), Some(colour)) = (c.items.get(id), matter.colour) {
+                    let look = (colour, &item.heat);
+                    let (things, grain) = (&mut out.things, item.grain);
+                    if crate::heap_view::heap(things, at, corners, look, grain, id.0) {
+                        continue;
+                    }
+                }
                 if !parts.is_empty() || matter.colour.is_some() {
                     let colour = matter.colour.unwrap_or([128, 120, 110]);
                     crate::part_view::item(&mut out.things, at, corners, colour, parts, id.0);

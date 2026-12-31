@@ -304,12 +304,7 @@ fn made_tool_in_hand_is_not_steered_or_braced_by_holding() {
                     parts: vec![],
                     mass: 1.0,
                     grip: Some(DVec3::ZERO),
-                    swing: None,
-                    drag_engages: false,
-                    edge: None,
-                    jaws: None,
-                    head: String::new(),
-                    hollow: None,
+                    ..Default::default()
                 },
             );
         }

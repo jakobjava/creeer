@@ -3,13 +3,61 @@
 
 use super::{Bulk, kit::Densities};
 use creeer_materials::Material;
+use creeer_math::det;
 use creeer_thermal::Enthalpy;
 
 /// Standard outdoor ground/chip temperature (K): 15 °C (ISA sea-level mean).
 /// Distinct from [`crate::heat_state::AMBIENT_K`] (293.15 K, thermal room ref).
 pub const OUTDOOR_TEMP_K: f64 = 288.15;
 
+/// The angle a heap of loose matter stands at (rad): 35°, dry sand and gravel's angle of repose.
+pub const REPOSE: f64 = 0.61;
+/// A heap has no point: what tops it is a few grains side by side, so many across from its middle.
+const TOPPED: f64 = 4.5;
+/// And at most this share of the foot it would have if it were pointed.
+const TOP_MOST: f64 = 0.6;
+
+/// How a heap stands: its foot's and its flat top's radius, and its height (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mound {
+    pub foot: f64,
+    pub top: f64,
+    pub high: f64,
+}
+
+impl Mound {
+    /// A heap of `volume` (m³) with its gaps, of grains `grain` (m): a cone at its angle of
+    /// repose, level at the top over a few of its grains.
+    pub fn of(volume: f64, grain: f64) -> Self {
+        let tan = det::tan(REPOSE);
+        // Pointed: V = π·R³·tan/3. Topped at radius a: V = π·(R³ − a³)·tan/3.
+        let cubed = 3.0 * volume.max(0.0) / (std::f64::consts::PI * tan);
+        let top = (TOPPED * grain).min(TOP_MOST * det::cbrt(cubed)).max(0.0);
+        let foot = det::cbrt(cubed + top * top * top);
+        Self {
+            foot,
+            top,
+            high: (foot - top) * tan,
+        }
+    }
+
+    /// How high over its foot its centre of mass is (m).
+    pub fn middle(&self) -> f64 {
+        let (r, a) = (self.foot, self.top);
+        let all = r * r + r * a + a * a;
+        if all <= 0.0 {
+            return 0.0;
+        }
+        0.25 * self.high * (r * r + 2.0 * r * a + 3.0 * a * a) / all
+    }
+}
+
 impl Bulk {
+    /// How it stands heaped.
+    pub fn mound(&self) -> Mound {
+        Mound::of(self.volume(), self.grain)
+    }
+
     /// `mass` kg of `material` at `temperature_k` (K), as one bulk: its
     /// specific heat read from the material row at that temperature, its
     /// composition the single material. The packed density is the row's solid

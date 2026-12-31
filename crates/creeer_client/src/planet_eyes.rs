@@ -27,7 +27,10 @@ pub struct Eyes {
     /// Whether the body steps up to that by itself meanwhile; and whether they stay as they are,
     /// the player moving nothing but the wheel (ADR-0144).
     pub goes: bool,
+    pub pours: bool,
     pub stays: bool,
+    /// Whether they are kept short of where the drawn head goes: it bends on past what it works at.
+    short: bool,
     /// They stay as they are until the head is back up from what it bends to now.
     bent: bool,
     /// For how long the head has been still by now, nothing there to stay on (s).
@@ -65,6 +68,8 @@ const BACK: f64 = 0.05;
 /// the body still turns to it as it steps (m, level).
 const STEEPEST: f64 = 1.4;
 const BESIDE: f64 = 0.3;
+/// And how far short of what the free hand steadies they stay (m, level).
+const BEHIND: f64 = 0.15;
 /// How far above it the eyes stay at least (m): a head goes over a bench, never under it. (Where
 /// the game stood still for 0.3 s the body stepped too far, and its eyes looked up from below.)
 const OVER: f64 = 0.35;
@@ -98,8 +103,7 @@ fn leaning(standing: DVec3, drawn: Option<DVec3>) -> DVec3 {
 impl crate::planet_view::PlanetView {
     /// From where the player aims what they put down, before it is held there this frame.
     pub(crate) fn aims_from(&mut self, camera: &Camera) {
-        let aims = self.holding.turning_down() == Some(true) || self.holding.tips_over().is_some();
-        self.eyes.aiming(aims);
+        self.eyes.aiming(self.holding.turning_down() == Some(true));
         self.holding.aims = self.eyes.aims(camera);
     }
 
@@ -115,7 +119,9 @@ impl crate::planet_view::PlanetView {
         // (Let go of already, they go to its place as to what they take.)
         let taken = taken.or(goes.filter(|_| aimed.is_none()));
         self.eyes.steps |= taken.is_some();
-        self.eyes.leans |= aimed.is_some();
+        // (What they pour over they stay on as on anything they work at, and as they step to it.)
+        self.eyes.pours = self.holding.tips_over().is_some();
+        self.eyes.leans |= aimed.is_some() && !self.eyes.pours;
         taken.or(aimed)
     }
 }
@@ -154,6 +160,11 @@ impl Eyes {
         self.from = now.then(|| self.from.unwrap_or(self.off));
     }
 
+    /// Whether they are not where the drawn head is: they stay, or are kept short of it.
+    pub fn kept(&self) -> bool {
+        self.stays || self.short
+    }
+
     /// `camera`, at the standing eyes, moved to where the drawn head's are ([`Self::follow`]);
     /// and turned as it moves so that what the free hand steadies (`thing`) stays where it is in
     /// the view, if the player looks at it: the eyes stay on what a person works at as the head
@@ -167,6 +178,7 @@ impl Eyes {
         dt: f64,
     ) {
         let (standing, was) = (camera.position, self.off);
+        self.short = false;
         let stood = std::mem::replace(&mut self.stood, standing);
         // (Setting a piece in a vice the head goes a forearm lower than the piece's top: the view
         // dived to a hand's breadth over the bench and up again, the vice out of it; 2026-12-26.)
@@ -236,7 +248,17 @@ impl Eyes {
             }
             return;
         }
-        let (from, to) = (at - standing - was, at - camera.position);
+        // (No further on than right behind it: with the head past what lay at the feet the view spun
+        // round to look back at it, and the next blow fell on a pot behind; 2026-12-31.)
+        let up = camera.frame * DVec3::Y;
+        let out = (at - standing).reject_from(up);
+        let on = out.normalize_or_zero();
+        let past = self.off.dot(on) - (out.length() - BEHIND).max(0.0);
+        self.short = past > 0.0;
+        self.off -= on * past.max(0.0);
+        camera.position = standing + self.off;
+        let before = if self.pours { stood } else { standing };
+        let (from, to) = (at - before - was, at - camera.position);
         if from.angle_between(camera.forward()) < WATCHES && to.length() > 0.1 {
             let angles = |v: DVec3| {
                 let v = camera.frame.inverse() * v.normalize();

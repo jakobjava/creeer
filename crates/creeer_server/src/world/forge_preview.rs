@@ -1,7 +1,6 @@
 //! Playable G3.3 raw-matter forge clearing (`creeer_client --forge-preview`):
 //! real physical matter only, pack-derived densities, no prebuilt machines (LAWS 1, 2, 6, 7).
 
-use super::hot_site_seat::heap_half;
 use super::item_bodies::body_of;
 use super::solids::body_for_solid;
 use super::*;
@@ -115,8 +114,8 @@ impl ServerWorld {
         let pad_c = patch - up_p * (PAD_SIZE.y * 0.5);
         let pad_item = Item::Piece(
             Piece::solid(
-                "basalt",
-                density_of(self, "basalt"),
+                "shale",
+                density_of(self, "shale"),
                 Form::Block { size: PAD_SIZE },
             ),
             Vec::new(),
@@ -147,15 +146,44 @@ impl ServerWorld {
         let (nat, cut) = (FaceSurface::Natural, FaceSurface::CutWood);
 
         // 1. Hearth enclosure (open front) + charcoal bed & loose lumps.
-        let fl = DVec3::new(0.56, 0.04, 0.56);
-        let hearth_floor = solid_box(self, fl, "fired_clay", nat, at(0.0, fl.y * 0.5, 0.0), q);
-        let wb = DVec3::new(0.56, 0.14, 0.10);
-        let wall_back = solid_box(self, wb, "granite", nat, at(0.0, wb.y * 0.5, 0.35), q);
-        let we = DVec3::new(0.10, 0.14, 0.52);
-        let wall_east = solid_box(self, we, "granite", nat, at(0.35, we.y * 0.5, 0.0), q);
-        let ww = DVec3::new(0.10, 0.14, 0.20);
-        let wall_west_back = solid_box(self, ww, "granite", nat, at(-0.35, ww.y * 0.5, 0.16), q);
-        let wall_west_front = solid_box(self, ww, "granite", nat, at(-0.35, ww.y * 0.5, -0.16), q);
+        // The floor lies under the walls, which hold it down.
+        let fl = DVec3::new(0.80, 0.04, 0.80);
+        let hearth_floor = solid_box(self, fl, "fired_clay", nat, at(0.0, fl.y * 0.5, 0.06), q);
+        let wb = DVec3::new(0.56, 0.18, 0.10);
+        let wall_back = solid_box(
+            self,
+            wb,
+            "granite",
+            nat,
+            at(0.0, fl.y + wb.y * 0.5, 0.35),
+            q,
+        );
+        let we = DVec3::new(0.10, 0.18, 0.52);
+        let wall_east = solid_box(
+            self,
+            we,
+            "granite",
+            nat,
+            at(0.35, fl.y + we.y * 0.5, 0.0),
+            q,
+        );
+        let ww = DVec3::new(0.10, 0.18, 0.20);
+        let wall_west_back = solid_box(
+            self,
+            ww,
+            "granite",
+            nat,
+            at(-0.35, fl.y + ww.y * 0.5, 0.16),
+            q,
+        );
+        let wall_west_front = solid_box(
+            self,
+            ww,
+            "granite",
+            nat,
+            at(-0.35, fl.y + ww.y * 0.5, -0.16),
+            q,
+        );
 
         let char_row = self
             .items
@@ -167,12 +195,13 @@ impl ServerWorld {
         let mut bed_bulk = Bulk::of(&char_row, 0.50, AMBIENT_K);
         // 3 cm lumps lying loose, half the heap gaps (as charcoal is sold and stacked).
         (bed_bulk.grain, bed_bulk.bulk_density) = (0.03, 0.5 * char_row.density);
-        let bed_half = heap_half(&bed_bulk);
-        let bed_h = bed_half.y * 0.5;
+        // Left of the middle: there is room beside it for what is to catch fire.
+        let bed_x = -0.03;
+        let bed_h = bed_bulk.mound().middle();
         let bed_item = Item::Bulk(bed_bulk);
         let mut bed_body = body_of(
             &bed_item,
-            at(0.0, fl.y + bed_h + 0.002, 0.05),
+            at(bed_x, fl.y + bed_h + 0.002, 0.05),
             self.items.densities.as_ref(),
         );
         bed_body.structure.orientation[0] = q;
@@ -277,14 +306,15 @@ impl ServerWorld {
             q,
         );
 
-        // 4. Fire-starting kit: hardened steel striker, chert cobble, dry tinder.
+        // 4. Fire-starting kit, laid out together before the hearth: hardened steel striker,
+        // chert cobble, and the dry tinder its sparks fall on (near, but clear of the blows).
         let st = DVec3::new(0.11, 0.022, 0.032);
         let striker = solid_box(
             self,
             st,
             "steel_hardened",
             nat,
-            at(0.05, st.y * 0.5, -0.39),
+            at(0.30, st.y * 0.5, -0.58),
             q,
         );
         let fn_s = DVec3::new(0.09, 0.055, 0.07);
@@ -293,12 +323,11 @@ impl ServerWorld {
             "chert",
             Form::Lump { size: fn_s },
             0.0,
-            at(0.22, fn_s.y * 0.5, -0.39),
+            at(0.44, fn_s.y * 0.5, -0.59),
             q,
         );
         let td = DVec3::new(0.10, 0.015, 0.10);
-        let (x_t, y_t) = (bed_half.x + td.x * 0.5 - 0.001, fl.y + td.y * 0.5 + 0.002);
-        let tinder = solid_box(self, td, "char_cloth", nat, at(x_t, y_t, 0.05), q);
+        let tinder = solid_box(self, td, "char_cloth", nat, at(0.44, td.y * 0.5, -0.46), q);
 
         let stand = self.ground_under(ground - north * STAND_SOUTH_M);
         self.set_spawn(stand);

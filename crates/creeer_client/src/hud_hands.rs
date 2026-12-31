@@ -51,10 +51,11 @@ pub(crate) fn draw(
         egui::Id::new("hands"),
     ));
     let line = BODY + 6.0;
-    let rows = 2
-        + usize::from(tool.is_some())
-        + usize::from(creative)
-        + inventory.pockets.len().div_ceil(2);
+    // (Only those with something in them: empty ones are no news.)
+    let pockets: Vec<_> = (inventory.pockets.iter())
+        .filter(|p| !p.items.is_empty())
+        .collect();
+    let rows = 2 + usize::from(tool.is_some()) + usize::from(creative) + pockets.len().div_ceil(2);
     #[allow(clippy::cast_precision_loss)] // a few rows
     let tall = line * rows as f32 + 16.0;
     let screen = ctx.content_rect();
@@ -88,7 +89,7 @@ pub(crate) fn draw(
         y += line;
     }
     // The pockets two to a row: a bar each, its name's first word beside it.
-    for pair in inventory.pockets.chunks(2) {
+    for pair in pockets.chunks(2) {
         for (k, pocket) in pair.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)] // 0 or 1
             let x = left + k as f32 * (WIDE - 20.0) * 0.5;

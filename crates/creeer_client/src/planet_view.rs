@@ -97,6 +97,7 @@ pub struct PlanetView {
     pub fastening: crate::fastening::Fastening,
     pub sound: crate::sounds::Sounds,
     pub stress: crate::stress_view::StressView,
+    pub sheet: Option<&'static crate::work_sheet::Sheet>,
 }
 
 impl std::fmt::Debug for PlanetView {
@@ -144,6 +145,7 @@ impl PlanetView {
         Self {
             session,
             walking: false,
+            sheet: None,
             first_person: true,
             swing_held: false,
             inventory: false,

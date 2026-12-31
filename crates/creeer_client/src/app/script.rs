@@ -15,6 +15,7 @@ use super::*;
 use crate::bindings::{Input, TABLE};
 use creeer_server::play::cog::CogSite;
 use std::collections::VecDeque;
+use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 
 /// A frame of a scripted game (s).
@@ -218,7 +219,7 @@ impl Running {
                 }
                 Step::Circle((wide, high), turns, s) => {
                     let at = |t: f64| {
-                        let round = std::f64::consts::TAU * turns * (t / s.max(dt)).min(1.0);
+                        let round = 2.0 * PI * turns * (t / s.max(dt)).min(1.0);
                         let (sin, cos) = creeer_math::det::sin_cos(round);
                         (wide * sin, -high * cos)
                     };
@@ -237,9 +238,13 @@ impl Running {
                         (yaw, creeer_math::det::asin(v.y.clamp(-1.0, 1.0)))
                     };
                     let ((y1, p1), (y0, p0)) = (angles(to), angles(way));
-                    // (Evenly over its time, however many frames that has.)
-                    let share = (dt / (s - script.into).max(dt)).min(1.0) * FACING;
-                    self.mouse_moved((-(y1 - y0) * share, -(p1 - p0) * share));
+                    // (Evenly over its time, however many frames that has; over a long one as a
+                    // person does, on and on: the eyes move as the view turns.)
+                    let within = if s > 1.0 { 0.3 } else { s - script.into };
+                    let share = (dt / within.max(dt)).min(1.0) * FACING;
+                    // (The short way round: due south, it went once about.)
+                    let round = (y1 - y0 + PI).rem_euclid(2.0 * PI) - PI;
+                    self.mouse_moved((-round * share, -(p1 - p0) * share));
                 }
                 Step::Walk(to, s) => self.walk_to(script, to, script.into + dt >= s),
                 Step::Key(input, pressed) => self.input(input, pressed),
@@ -350,15 +355,12 @@ impl Running {
         );
         let ground = script.site.as_ref().map_or(DVec3::ZERO, |s| s.ground);
         for (id, look) in &c.items {
-            if let (Some(pose), Some(hollow)) = (c.poses().get(id), &look.hollow) {
-                println!(
-                    "  {} at {:.3}, up {:.2}: {:.1} mm deep, {} K",
-                    look.word,
-                    place(pose.position),
-                    place(ground + pose.orientation * DVec3::Y),
-                    1e3 * hollow.full,
-                    hollow.kelvin
-                );
+            if let Some(pose) = c.poses().get(id) {
+                let (at, up) = (pose.position, ground + pose.orientation * DVec3::Y);
+                let full = look.hollow.map_or((0.0, 0.0), |h| (1e3 * h.full, h.kelvin));
+                let (at, up, (deep, k)) = (place(at), place(up), full);
+                let word = &look.word;
+                println!("  {word} at {at:.3}, up {up:.2}: {deep:.1} mm deep, {k} K");
             }
         }
         for (id, solid) in &c.solids {

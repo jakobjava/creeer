@@ -100,6 +100,8 @@ pub(crate) fn ao_height(mode: HeightMode, canonical_y: f32) -> (f32, f32) {
 /// whole against the cached paint, so a mesh rebuilds exactly when its look would change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SolidPaint {
+    /// What its faces are drawn in, if it is no wood.
+    pub face: Option<crate::solid_face::Face>,
     /// Palette token of the bark faces (`None`: drawn plain, in `bark_material`).
     pub bark_token: Option<u16>,
     /// A second token drawn over the bark in patches (a birch's marks), if the species has one.

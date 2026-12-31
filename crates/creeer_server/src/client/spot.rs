@@ -26,6 +26,9 @@ const FLOOR_UP: f64 = 0.3;
 const SPREAD: f64 = 0.004;
 /// Normals farther apart than this (rad) are two surfaces', met at an edge.
 const EDGE: f64 = 0.2;
+/// Nearer than this (rad), though, the edge is so blunt that a thing lies over it aslant as the two
+/// lie. (Between two sides of a heap a bar was let go level, and rolled to the foot; 2026-12-31.)
+const BLUNT: f64 = 0.45;
 /// How far before the eyes a thing being put down comes from (m), and how far apart the points
 /// of its underside are that may meet something on the way (m): closer than a bench's boards
 /// are wide; and for the last [`LOW`] of it, closer than a tool's handle lying there is thick
@@ -45,7 +48,7 @@ const ALIKE: f64 = 0.5;
 const DOWN: f64 = 2.5;
 
 /// A thing reaching no farther than this (m) is turned in the hands onto its flat side from
-/// however it is held, within [`TURNED`] (rad: 60°). A longer one as it came to hand is laid
+/// however it is held; turned by the player, within [`TURNED`] (rad: 60°). A longer one as it came to hand is laid
 /// along, never stood on its end; leant or stood by the player, only squared up within
 /// [`SQUARED`] (10°).
 const COMPACT: f64 = 0.15;
@@ -60,11 +63,12 @@ const END: f64 = 0.75;
 const STANDS: (f64, f64) = (0.4, 2.5);
 
 /// The flat sides a part can rest on: each side's outward normal (its frame), whether it rests
-/// firmly there and whether it is an end; how far it reaches (m); and the planes of all its sides
+/// firmly there, whether it is an end, and up to how steep a slope (its rise over its run) its
+/// middle stays over it; how far it reaches (m); and the planes of all its sides
 /// (outward normal, distance from its middle (m)). And its outline, off its own middle by so much.
 #[derive(Clone, Debug, Default)]
 pub struct Rests {
-    sides: Vec<(DVec3, bool, bool)>,
+    sides: Vec<(DVec3, bool, bool, f64)>,
     reach: f64,
     planes: Vec<(DVec3, f64)>,
     outline: Option<(DVec3, [Shape; 1])>,
@@ -96,7 +100,7 @@ impl Rests {
                     .fold(f64::MAX, f64::min);
                 let far = ring[0].dot(face.normal);
                 let end = far > END * reach || (far > STANDS.0 * reach && far > STANDS.1 * least);
-                (inside > 0.0).then_some((face.normal, inside > FIRM * reach, end))
+                (inside > 0.0).then_some((face.normal, inside > FIRM * reach, end, inside / far))
             })
             .collect();
         Self {
@@ -116,7 +120,7 @@ impl Rests {
             if !kept.is_empty() {
                 break;
             }
-            for (n, f, end) in &self.sides {
+            for (n, f, end, _) in &self.sides {
                 if (*f || !firm) && !end && kept.iter().all(|k| k.dot(*n) < ALIKE) {
                     kept.push(*n);
                 }
@@ -174,12 +178,27 @@ impl Rests {
     /// side it rests on firmly if one is near enough, else any; as it is if none is. `meant`:
     /// the player turned it so.
     pub(crate) fn flat(&self, turn: DQuat, floor: DVec3, meant: bool) -> DQuat {
+        self.flat_on(turn, (floor, floor), meant)
+    }
+
+    /// The same on a floor that slopes, `up` being up: a small thing on a side broad enough not to
+    /// tip over there. (Bars laid on a heap on their narrow side rolled to its foot; 2026-12-31.)
+    fn flat_on(&self, turn: DQuat, (floor, up): (DVec3, DVec3), meant: bool) -> DQuat {
+        let steep = floor.reject_from(up).length() / floor.dot(up).max(1e-6);
         let compact = self.reach <= COMPACT;
         let laid = !compact && !meant;
-        let most = if compact || laid { TURNED } else { SQUARED };
+        // (As it came to hand, a small thing goes on its flat from however it is held: a cloth held
+        // upright was let go on its edge on a heap's side, and tumbled to the foot; 2026-12-31.)
+        let most = match (compact, meant) {
+            (true, false) => std::f64::consts::PI,
+            (false, true) => SQUARED,
+            _ => TURNED,
+        };
         let nearest = |firm: bool, most: f64| {
             (self.sides.iter())
-                .filter(|(_, f, end)| (*f || !firm) && !(laid && *end))
+                .filter(|(_, f, end, stays)| {
+                    (!firm || *f && (!compact || *stays > steep)) && !(laid && *end)
+                })
                 .map(|(n, ..)| turn * *n)
                 .map(|n| (n, n.angle_between(-floor)))
                 .filter(|(_, off)| *off <= most)
@@ -235,6 +254,10 @@ impl Connection {
         if !reach::within(centre, up, at.point) {
             return None;
         }
+        let upright = sides.flat(turn, up, meant);
+        if let Some(on) = self.level_on_heap((load, upright), at.body, at.point) {
+            return Some((on + up * (support(&corners, upright, -up) + ABOVE), upright));
+        }
         let normal = self.normal_there(eye, way, at.point, load).unwrap_or(up);
         // (A gap it does not fit into, between a bench's boards say, is no wall it lies at the foot
         // of: it lies over it. A board was laid 28 cm beside where it was aimed; 2026-12-25.)
@@ -247,7 +270,7 @@ impl Connection {
         let floor = normal.dot(up) >= FLOOR_UP;
         if floor || !fits() {
             let normal = if floor { normal } else { up };
-            let turn = sides.flat(turn, normal, meant);
+            let turn = sides.flat_on(turn, (normal, up), meant);
             let below = support(&corners, turn, -normal) + ABOVE;
             let to = at.point + normal * below;
             return Some((self.lies_over(eye, way, (to, turn), sides, load), turn));
@@ -347,10 +370,15 @@ impl Connection {
             Some(if n.dot(way) > 0.0 { -n } else { n })
         };
         let (n, other) = (of(1.0, 1.0), of(-1.0, -1.0));
-        if let (Some(n), Some(other)) = (n, other)
-            && n.angle_between(other) < EDGE
-        {
-            return Some(n);
+        if let (Some(n), Some(other)) = (n, other) {
+            let off = n.angle_between(other);
+            if off < BLUNT {
+                return Some(if off < EDGE {
+                    n
+                } else {
+                    (n + other).normalize()
+                });
+            }
         }
         let up = point.normalize();
         let mut met = [n, other, of(1.0, -1.0), of(-1.0, 1.0)]
@@ -361,6 +389,8 @@ impl Connection {
     }
 }
 
+#[path = "on_heap.rs"]
+mod on_heap;
 #[cfg(test)]
 #[path = "spot_tests.rs"]
 mod tests;

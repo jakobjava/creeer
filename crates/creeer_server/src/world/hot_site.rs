@@ -255,6 +255,12 @@ impl HotSite {
             } else {
                 q_formula_j
             };
+            // No farther than to the bed's own temperature: a drop left in a poured pot takes
+            // that on within the step. (It flew past it, back and forth, to 1e31 K, and the bed
+            // glowed white by what it gave back; 2026-12-31.)
+            if let Some(level_j) = self.levels_out_j(table, out.bed_temperature_k) {
+                exchange_j = exchange_j.clamp(level_j.min(0.0), level_j.max(0.0));
+            }
             if exchange_j < 0.0 {
                 self.warm_bed(-exchange_j);
             }
@@ -286,6 +292,16 @@ impl HotSite {
             self.gas_co_fraction(),
             &outcome,
         )
+    }
+
+    /// The heat (J, signed) that brings the charge to `bed_k`.
+    fn levels_out_j(&self, table: &MaterialTable, bed_k: f64) -> Option<f64> {
+        let (mass, now) = (self.charge.mass(), self.charge.temperature_k());
+        if let Some(alloy) = self.charge.alloy_enthalpy(table) {
+            return Some(mass * (alloy.at(bed_k) - alloy.at(now)));
+        }
+        let heat = mass * self.charge.bulk().specific_heat;
+        (heat > 0.0).then_some(heat * (bed_k - now))
     }
 
     /// Settles `joules` into the bed lumps by mass share: each lump's

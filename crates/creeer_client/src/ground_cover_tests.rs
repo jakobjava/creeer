@@ -42,7 +42,7 @@ fn a_cell_is_the_same_every_time_and_on_the_ground() {
         // Its root on the ground (the terrain's density there within a centimetre).
         let at = one.origin + p.offset.as_dvec3();
         assert!(b.terrain.density(at).abs() < 0.01, "{at}");
-        assert!(p.instance.height <= 0.25 && p.instance.width <= 0.15);
+        assert!(p.instance.height <= 0.35 && p.instance.width <= 0.5);
     }
 }
 
@@ -100,7 +100,7 @@ fn invalidate_discards_in_flight_pre_edit_cells() {
     cover.invalidate(lo, hi);
 
     // Wait for all post-edit cells to finish building.
-    let mut final_cover = (Vec::new(), Vec::new());
+    let mut final_cover: [Vec<CoverInstance>; SHAPES] = Default::default();
     for _ in 0..400 {
         final_cover = cover.frame(cam, east, &[]);
         if cover.asked.is_empty() && !cover.cells.is_empty() {
@@ -110,11 +110,11 @@ fn invalidate_discards_in_flight_pre_edit_cells() {
     }
     assert!(cover.asked.is_empty(), "cover worker did not finish");
     assert!(
-        !final_cover.0.is_empty() || !final_cover.1.is_empty(),
+        final_cover.iter().any(|s| !s.is_empty()),
         "bank should still have cover"
     );
     // Zero decoratives floating in air over the dug gully.
-    for inst in final_cover.0.iter().chain(&final_cover.1) {
+    for inst in final_cover.iter().flatten() {
         let world = cam + Vec3::from_array(inst.position).as_dvec3();
         assert!(
             terrain.density(world).abs() < 0.05,

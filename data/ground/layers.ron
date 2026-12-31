@@ -23,12 +23,10 @@
 // of it and needle litter between (Hart & Chen 2006, Crit. Rev. Plant Sci. 25); in the open,
 // grass. ESTIMATES of cover and patch sizes, to be refined.
 //
-// Tokens: `bark_spruce` stands in for fallen needles and `leaves_spruce` for moss until the
-// palette has tokens of their own (art-style.md changes only with the user's approval).
 [
     (
         name: "litter",
-        token: "bark_spruce",
+        token: "litter",
         on: ["soil", "gravel"],
         latitude: (20.0, 72.0), elevation: (5.0, 2200.0), slope: 40.0,
         forest: Only,
@@ -36,7 +34,7 @@
     ),
     (
         name: "moss",
-        token: "leaves_spruce",
+        token: "moss",
         on: ["soil", "gravel"],
         latitude: (30.0, 72.0), elevation: (5.0, 2000.0), slope: 45.0,
         forest: Only,

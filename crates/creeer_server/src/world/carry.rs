@@ -165,14 +165,15 @@ impl ServerWorld {
             return Err("not to be carried".into());
         }
         // Two hands can raise at least one end of what weighs up to twice their strength (its
-        // other end resting where it lies); beyond, nothing moves it.
-        let mass = self.mass_of(load);
+        // other end resting where it lies); beyond, nothing moves it. What stands on it counts:
+        // a hearth's floor does not come up from under its walls and its fire.
+        let (mass, all) = (self.mass_of(load), self.burden(load));
         let s = &self.world.bodies[i].structure;
         let centre = s.position[0];
         let up = character::plumb(&self.world, centre);
         let g = (self.world.planet.as_ref()).map_or(9.806_65, |p| p.acceleration(centre).length());
-        if mass * g > 2.0 * carry::STRENGTH {
-            return Err(format!("{mass:.0} kg: too heavy to move"));
+        if all * g > 2.0 * carry::STRENGTH {
+            return Err(format!("{all:.0} kg: too heavy to move"));
         }
         let facing = (point - centre)
             .reject_from(up)
@@ -348,6 +349,27 @@ impl ServerWorld {
         (0..s.node_count())
             .filter(|&n| !s.held_fast(n) && self.tied_tree(index, n).is_none())
             .map(|n| self.world.effective_mass(index, n, s.position[n], DVec3::X))
+            .sum()
+    }
+
+    /// What rises with body `index` if it is lifted (kg): itself and all that rests on it.
+    fn burden(&self, index: usize) -> f64 {
+        let up = character::plumb(&self.world, self.world.bodies[index].structure.position[0]);
+        let (mut on, mut next) = (vec![index], 0);
+        while let Some(&i) = on.get(next) {
+            for t in self.world.touching(i, 0.002) {
+                let Some((o, _)) = t.other.filter(|_| t.normal.dot(up) < -0.5) else {
+                    continue;
+                };
+                if self.players[o].is_none() && !on.contains(&o) {
+                    on.push(o);
+                }
+            }
+            next += 1;
+        }
+        // (What is held fast does not rise, and weighs nothing on the hands.)
+        (on.into_iter().map(|i| self.mass_of(i)))
+            .filter(|m| m.is_finite())
             .sum()
     }
 

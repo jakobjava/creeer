@@ -226,6 +226,7 @@ impl Server {
         self.tell_inventories();
         self.tell_stances();
         let changed = self.world.take_changed();
+        self.world.tell_glows();
         let in_other_hands = self.world.take_in_other_hands();
         let aged = self.world.take_aged();
         let cut_notes = self.world.take_cut_notes();

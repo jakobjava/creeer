@@ -11,7 +11,79 @@ use std::collections::BTreeMap;
 /// What the player steers is drawn ahead of the server's by all their lead after so many ticks.
 const LEADS: f64 = 9.0;
 
+/// How much of what comes over [`LEADS`] ticks has come, `ticks` after it began.
+fn come(ticks: f64) -> f64 {
+    let part = (ticks / LEADS).clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
+}
+
+/// `pose` (the server's, a little in the past) as it is to the avatar there (`from`), now about
+/// the avatar as `predicted`.
+fn about(pose: Pose, from: Pose, predicted: Pose) -> Pose {
+    let on = predicted.orientation * from.orientation.conjugate();
+    Pose {
+        position: predicted.position + on * (pose.position - from.position),
+        orientation: (on * pose.orientation).normalize(),
+    }
+}
+
 impl Connection {
+    /// What the player's own avatar carries is drawn where it is to the avatar, both as drawn a
+    /// little in the past (`interpolated`), from the avatar as predicted (`predicted`), so it moves
+    /// with the hands (G1.4f: drawn in the past behind a predicted avatar, it floated behind them).
+    ///
+    /// Just taken it still lies where it lay, and is drawn there till the hands have it, coming to
+    /// them over [`LEADS`] ticks. (Drawn about the avatar at once, what was taken on the run leapt
+    /// by as far as they had gone in the round trip, 0.4 m; the hands were told to hold it there,
+    /// and it was torn after, against what stood by: a pot leant 32 degrees; ADR-0169.)
+    pub(in crate::client) fn in_own_hands(
+        &self,
+        poses: &mut BTreeMap<EntityId, Pose>,
+        interpolated: Option<Pose>,
+        predicted: Pose,
+    ) {
+        let (Some(load), Some(from)) = (self.own_load(), interpolated) else {
+            return;
+        };
+        let s = &self.steered;
+        let came =
+            (s.came.filter(|_| s.load == Some(load))).map_or(0.0, |t| come(self.drawn_at - t));
+        if let Some(pose) = poses.get_mut(&load) {
+            let borne = about(*pose, from, predicted);
+            pose.position = pose.position.lerp(borne.position, came);
+            pose.orientation = pose.orientation.slerp(borne.orientation, came).normalize();
+        }
+    }
+
+    /// Where `load` is about the player's avatar as the server has them, as if it had come to the
+    /// hands: what their law starts from.
+    pub(super) fn borne_with(&self, load: EntityId) -> Option<Pose> {
+        let poses = self.playback.sample(&self.receiver);
+        let from = poses.get(&self.welcome.as_ref()?.avatar)?;
+        Some(about(
+            *poses.get(&load)?,
+            *from,
+            self.predicted.as_ref()?.pose()?,
+        ))
+    }
+
+    /// The input the server had applied at tick `tick` of the timeline drawn (fractional: one a
+    /// tick between the snapshots that say; past the newest, its).
+    pub(super) fn applied_at(&self, tick: f64) -> f64 {
+        let mut before: Option<(f64, f64)> = None;
+        for s in self.receiver().snapshots() {
+            let (t, l) = (f64::from(s.tick), f64::from(s.last_input));
+            if t > tick {
+                return match before {
+                    Some((t0, l0)) => l0 + (l - l0) * (tick - t0) / (t - t0),
+                    None => l,
+                };
+            }
+            before = Some((t, l));
+        }
+        before.map_or(0.0, |(_, l)| l)
+    }
+
     /// The player's own load in `poses` moved on by how far the hands' law takes it that the
     /// server has not yet shown (`Steered`).
     pub(crate) fn steered_drawn(&self, poses: &mut BTreeMap<EntityId, Pose>) {
@@ -102,8 +174,7 @@ impl Connection {
     /// `pose` moved on from what the server has `shown` to the `newest` steered: over its first
     /// moments, not all at once. (A board picked up leapt 17 cm from one frame to the next.)
     fn led(&self, s: &super::Steered, pose: &mut Pose, (newest, shown): (Follow, Follow)) {
-        let part = ((self.drawn_at - s.begun) / LEADS).clamp(0.0, 1.0);
-        let part = part * part * (3.0 - 2.0 * part);
+        let part = come(self.drawn_at - s.begun);
         pose.position += (newest.offset - shown.offset) * part;
         let turned = DQuat::IDENTITY.slerp(newest.turn * shown.turn.conjugate(), part);
         pose.orientation = (turned * pose.orientation).normalize();

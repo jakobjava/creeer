@@ -42,8 +42,9 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
     // The palette (G1.3a; the eyes' and the worn coverall's tokens since, G1.3f), with no
-    // style warnings beyond its approved exceptions.
-    assert_eq!(count("palette tokens"), Some(49));
+    // style warnings beyond its approved exceptions; and the eleven of ADR-0169 (tin, bronze, two
+    // clays and fireclay, charcoal, slag, tallow, moss, litter, fallen leaves).
+    assert_eq!(count("palette tokens"), Some(60));
     // The models (G1.3b): the crate, the engineer (G1.3f), its skeleton the ragdoll's and its
     // wearables its pieces (no errors above), and the tools (G1.4c and the G3
     // hand-work rows), each in the tools' table.

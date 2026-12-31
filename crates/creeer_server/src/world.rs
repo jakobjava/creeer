@@ -40,6 +40,7 @@ pub struct ServerWorld {
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
     in_other_hands: Vec<EntityId>, // or fast, or freed: of the same shape (ADR-0167)
+    glows: glows::Glows,           // as told (ADR-0169)
     structural: solid_tick::StructuralTickState,
     ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
@@ -71,7 +72,7 @@ pub struct ServerWorld {
     pub creative: bool,
     hot: hot_site_discover::HotSites,
     streams: Vec<creeer_net::message::Pouring>, // what runs out of vessels now (ADR-0168)
-    vessels: std::collections::BTreeMap<EntityId, creeer_net::message::Hollow>, // as last told
+    vessels: glows::Vessels,                    // as last told
     spilling: Vec<pour_spill::Spill>,           // and what of it has missed and still runs
     casts: hot_site_cast::Castings,             // mould-pool freeze nodes (G3.2 S6)
     heat_live: heat_live::HeatLive,
@@ -144,6 +145,7 @@ pub mod forge_preview;
 #[cfg(test)]
 mod forge_preview_tests;
 mod friction_heat;
+mod glows;
 mod grip_told;
 #[cfg(test)]
 mod grip_told_tests;

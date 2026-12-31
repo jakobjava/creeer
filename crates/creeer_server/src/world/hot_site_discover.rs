@@ -11,6 +11,10 @@ use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 
+/// A vessel no further than this off a heap stands on it (m: a settled body rests within
+/// millimetres).
+const ON_HEAP_M: f64 = 0.005;
+
 /// One discovered site's matter, cloned out for building/sync checks.
 #[derive(Clone)]
 pub(super) struct Discovered {
@@ -35,6 +39,8 @@ pub(super) struct Vessel {
     pub(super) charge: Bulk,
     /// Whole pieces are part of the charge (`hot_site_charge.rs`).
     pub(super) pieces: bool,
+    /// It stands on the heap, not down in the bed on the hearth.
+    pub(super) on_heap: bool,
 }
 
 impl Discovered {
@@ -117,6 +123,26 @@ impl ServerWorld {
             rel_centre,
             lo,
         })
+    }
+
+    /// Whether vessel `id` stands on the heap `bed`: its middle over the heap's foot, and touching
+    /// it. (Seated on the hearth it is down among the coals; stood on top of them, where a player
+    /// puts it, it was no part of the fire, and stayed cold on red coals for ten minutes.)
+    fn stands_on_bed(&self, id: EntityId, bed: EntityId) -> bool {
+        let (Some((at, _)), Some((middle, _))) = (self.pose(id), self.pose(bed)) else {
+            return false;
+        };
+        let (Some(i), Some(j)) = (self.index(id), self.index(bed)) else {
+            return false;
+        };
+        let up = middle.normalize();
+        let foot = (self.world.bodies[j].shapes.iter())
+            .map(|(_, s)| s.bounding_radius())
+            .fold(0.0, f64::max);
+        let off = at - middle;
+        off.dot(up) > 0.0
+            && off.reject_from(up).length() < foot
+            && self.world.touches_body(i, j, ON_HEAP_M)
     }
 
     /// First seated fuel bulk on the solid (dominant constituent names a row).
@@ -215,12 +241,17 @@ impl ServerWorld {
                 let Some(seat) = self.seat_of(*cid, size * 0.5, scentre, slo, shi, basis) else {
                     continue;
                 };
-                if seat.seated() {
+                let over = (self.pose(*cid)).is_some_and(|(at, _)| {
+                    super::hot_site_seat::plumb_over(solid, (scentre, sturn), at, basis.2)
+                });
+                let on_heap = !(over && seat.seated());
+                if !on_heap || self.stands_on_bed(*cid, bed) {
                     vessel = Some(Vessel {
                         crucible: *cid,
                         piece: p.clone(),
                         charge,
                         pieces,
+                        on_heap,
                     });
                     break;
                 }

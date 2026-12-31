@@ -91,6 +91,10 @@ pub(super) fn charge_of(w: &ServerWorld, crucible_id: EntityId) -> Bulk {
 pub(super) fn staged_forge() -> (ServerWorld, ForgeSite, EntityId) {
     let mut w = world();
     let site = w.prepare_forge_preview();
+    // The tinder laid already between the coals and the wall.
+    let q = frame_quat(site.east, site.up(), site.north);
+    set_pose(&mut w, site.tinder, site.at(0.249, 0.0495, 0.05), q);
+    (0..30).for_each(|_| w.step());
     let ada = w.avatar_of("forge_e2e");
     (w, site, ada)
 }
@@ -333,7 +337,7 @@ pub(super) fn verify_sustained_blast_melts_crucible(
     let mut mb = Bulk::of(char_row, 1.0, 950.0);
     mb.grain = 0.03;
     let mbi = Item::Bulk(mb.clone());
-    let mbh = super::hot_site_seat::heap_half(&mb).y * 0.5;
+    let mbh = mb.mound().middle();
     let mut mbb = super::item_bodies::body_of(
         &mbi,
         sitem.at(0.05, 0.10 + mbh + 0.002, -0.5),

@@ -78,6 +78,15 @@ impl ServerWorld {
         }
     }
 
+    /// Carrier `c`'s plan while what they hold is held still in the world, they going `v` (m/s): it
+    /// goes back past them as fast. (Planned towards there from rest beside them, it went along with
+    /// them at first: what was taken on the walk slid 6 cm before it was led away; ADR-0169.)
+    pub(super) fn stands(c: &mut Carry, (at, turn): (DVec3, DQuat), v: DVec3) -> DVec3 {
+        (c.plan.at, c.plan.velocity) = (at, -v);
+        (c.plan.turn, c.plan.spin) = (turn, DVec3::ZERO);
+        DVec3::ZERO
+    }
+
     /// Carrier `c`'s unsteered plan one step on towards `(target, turn)`: critically damped, its
     /// acceleration within what its spare strength gives a load of `mass`, its speed and turn
     /// within the hands', and never more than [`LEAD`] ahead of the point `held` (where the

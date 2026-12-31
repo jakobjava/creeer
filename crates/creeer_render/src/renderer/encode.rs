@@ -39,6 +39,15 @@ pub(super) struct Globals {
     ground_canopy: [f32; 4],
 }
 
+/// The sky's light as an eye used to the shade sees it: a grey thing in the open shade is taken
+/// for grey, though what lights it is blue (von Kries 1902; about 60 % complete for a scene seen
+/// at once: Fairchild 1996).
+fn adapted(sky: [f32; 3]) -> [f32; 3] {
+    const COMPLETE: f32 = 0.6;
+    let grey = 0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2];
+    sky.map(|c| c + COMPLETE * (grey - c))
+}
+
 impl Renderer {
     /// Records all passes of one frame into command buffers targeting `output`.
     pub(super) fn encode(
@@ -91,7 +100,7 @@ impl Renderer {
             view_proj: view_proj.to_cols_array_2d(),
             sun_direction: lighting.sun_direction.as_vec3().extend(0.0).to_array(),
             sun_color: rgb(lighting.sun_color),
-            sky_ambient: rgb(lighting.sky_ambient),
+            sky_ambient: rgb(adapted(lighting.sky_ambient)),
             ground_ambient: rgb(lighting.ground_ambient),
             up: lighting.up.as_vec3().extend(0.0).to_array(),
             #[allow(clippy::cast_precision_loss)] // map sizes are small powers of two
@@ -292,6 +301,7 @@ impl Renderer {
             self.timer.as_ref(),
         );
 
+        self.tonemap.bloom(&mut encoder, &self.globals_bind_group);
         // Pass 2: tonemap HDR → output.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

@@ -125,7 +125,7 @@ def _pattern(t, kind, uv, obj):
     if kind == "Paint":
         peel = t.noise(obj, 260.0, 2.0)
         return t.math("ADD", t.math("MULTIPLY", peel, 0.08), 0.96)
-    if kind == "Stone":
+    if kind in ("Stone", "Clay", "Char"):
         coarse = t.noise(obj, 40.0, 4.0)
         fine = t.noise(obj, 220.0, 2.0)
         return t.math("ADD", t.math("MULTIPLY", t.math("ADD", coarse, fine), 0.12), 0.88)

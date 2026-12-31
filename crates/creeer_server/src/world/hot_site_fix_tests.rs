@@ -141,6 +141,7 @@ fn bed_solver_mass_follows_the_burn() {
             piece,
             charge: charge0.clone(),
             pieces: false,
+            on_heap: false,
         }),
         solid: staged.solid_id,
         bed: staged.bed_id,

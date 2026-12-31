@@ -57,3 +57,40 @@ fn tree_bark_surface(
     col = mix(col, col * vec3<f32>(0.52, 0.56, 0.44), collar * 0.55);
     return Surface(col, clamp(token.roughness, 0.65, 0.98), 0.0, 0.0);
 }
+
+struct CutoutPrepassOut {
+    @builtin(position) @invariant clip: vec4<f32>,
+    @location(0) grain: vec2<f32>,
+    @location(1) @interpolate(flat) tag: u32,
+    @location(2) @interpolate(flat) seed: f32,
+    @location(3) @interpolate(flat) fade: f32,
+};
+
+/// Depth-prepass vertex shader for cutout/dithered procedural trees (`@invariant` matches `vs_main`).
+@vertex
+fn vs_prepass_cutout(v: VertexIn, i: InstanceIn) -> CutoutPrepassOut {
+    let local = v.position * i.scale;
+    let world = rotate(i.rotation, local) + i.position_metal.xyz;
+    var out: CutoutPrepassOut;
+    out.clip = globals.view_proj * vec4<f32>(world, 1.0);
+    out.grain = v.grain;
+    out.tag = (v.detail >> 8u) & 0xffu;
+    out.seed = f32(v.material >> 24u) / 255.0;
+    out.fade = i.color.g;
+    return out;
+}
+
+/// Depth-prepass fragment discard matching `shade_model` bit-for-bit so `Equal` scene pass and
+/// GTAO agree on every leaf pixel and Bayer LOD cross-fade pixel.
+@fragment
+fn fs_prepass_cutout(in: CutoutPrepassOut) {
+    let uv_fw = max(length(dpdx(in.grain)), length(dpdy(in.grain)));
+    if lod_dither_discard(in.clip.xy, in.fade) {
+        discard;
+    }
+    if in.tag >= GRAIN_LEAF_NEEDLE_SPRAY && in.tag <= GRAIN_LEAF_LOBED {
+        if botanical_card(in.tag, in.grain, in.seed, uv_fw).x < 0.5 {
+            discard;
+        }
+    }
+}

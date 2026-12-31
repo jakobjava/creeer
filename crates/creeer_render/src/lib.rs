@@ -7,12 +7,14 @@ pub mod atmosphere;
 pub mod camera;
 pub mod capture;
 pub mod cover;
+mod cover_plants;
 pub mod debug_lines;
 pub mod extrude;
 pub mod extrude_shapes;
 pub mod ground_pattern;
 mod half;
 pub mod heatmap;
+mod material;
 pub mod mesh;
 pub mod parts;
 pub mod primitives;
@@ -22,11 +24,13 @@ mod shadow;
 #[cfg(test)]
 mod shadow_filter;
 pub mod skin;
+pub mod stones;
 pub mod terrain;
 pub mod tree_foliage;
 pub mod tree_mesh;
 pub mod twisted;
 pub mod vertex;
+pub mod vessel;
 
 pub use atmosphere::{Atmosphere, SeaSurface, Sky};
 pub use camera::Camera;

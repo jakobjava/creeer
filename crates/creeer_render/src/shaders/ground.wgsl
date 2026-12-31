@@ -53,16 +53,62 @@ fn band(local: vec3<f32>, size: f32, salt: f32, footprint: f32) -> f32 {
     return (noise_at(local, size, salt) * 2.0 - 1.0) * fade;
 }
 
+/// Four random numbers in [0, 1) of a cell (Jarzynski & Olano 2020, pcg3d; the fourth mixed in).
+fn cell_random(c: vec3<i32>, salt: u32) -> vec4<f32> {
+    var v = vec3<u32>(c) * 1664525u + 1013904223u + salt * 7919u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v = v ^ (v >> vec3<u32>(16u));
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return vec4<f32>(vec4<u32>(v, v.x ^ (v.y >> 7u) ^ (v.z << 9u)) >> vec4<u32>(8u)) / 16777216.0;
+}
+
+/// The bits a layer is made of (needles, blades, crumbs), about `size` metres long and a sixth
+/// as wide, lying every way on the ground of normal `n`: x their tone (−1..1), y how much of a
+/// bit is here (0..1), both 0 where a pixel (`footprint` metres) is wider than they are.
+fn bits(local: vec3<f32>, n: vec3<f32>, size: f32, salt: u32, footprint: f32) -> vec2<f32> {
+    let fade = kept(0.3 * size, footprint);
+    if fade <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    let cells = max(round(FINE_PERIOD / size), 1.0);
+    let q = (local - FINE_PERIOD * floor(local / FINE_PERIOD)) * (cells / FINE_PERIOD);
+    let base = floor(q - 0.5);
+    var tone = 0.0;
+    var there = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let c = base + vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32(k >> 2));
+        let wrapped = vec3<i32>(c - cells * floor(c / cells));
+        let r = cell_random(wrapped, salt);
+        var d = q - c - r.xyz;
+        d -= n * dot(d, n);
+        // Which way it lies: any, in the ground's plane.
+        var way = r.zxy * 2.0 - 1.0;
+        way -= n * dot(way, n);
+        way = way / max(length(way), 1e-3);
+        let along = dot(d, way);
+        let across = length(d - way * along);
+        let soft = 0.25 + footprint / (0.16 * size);
+        let m = 1.0 - smoothstep(1.0 - 0.5 * soft, 1.0 + 0.5 * soft, length(vec2<f32>(along / 0.5, across / 0.085)));
+        tone = mix(tone, r.w * 2.0 - 1.0, m);
+        there = max(there, m);
+    }
+    return vec2<f32>(tone, there) * fade;
+}
+
 /// The ground at one point: its colour (linear) and a height (m) for its fine relief.
 struct Ground {
     colour: vec3<f32>,
     height: f32,
 };
 
-/// The ground at pattern point `local`, of rock colour `rock` (linear), with the layers'
+/// The ground at pattern point `local` of normal `n_up`, of rock colour `rock` (linear), with the layers'
 /// `cover` (the share of the ground each covers here), seen by a pixel `footprint` metres
 /// across.
-fn ground_at(local: vec3<f32>, rock: vec3<f32>, cover: vec4<f32>, footprint: f32) -> Ground {
+fn ground_at(local: vec3<f32>, n_up: vec3<f32>, rock: vec3<f32>, cover: vec4<f32>, footprint: f32) -> Ground {
     // The rock: broad tones (±6 % at 40 m, so distant land is not one flat colour), mottling
     // (±12 % at 5 m and 1.2 m) and speckle at two scales (±9 %: crumbs, grains).
     let broad = band(local, 40.0, 0.0, footprint);
@@ -91,12 +137,18 @@ fn ground_at(local: vec3<f32>, rock: vec3<f32>, cover: vec4<f32>, footprint: f32
         var mask = smoothstep(threshold - soft, threshold + soft, n) * smoothstep(0.0, 0.1, amount);
         // Patches smaller than a pixel: their share instead.
         mask = mix(amount, mask, kept(size, footprint)) * globals.ground_density[k];
-        // Its grain: blades, cushions, needles (±22 %), and its own patchy tone (±10 %).
+        // What it is made of, large bits and small (±40 %), and its own patchy tone (±10 %).
         let fine = 0.6 * band(local, grain, salt + 2.0, footprint) + 0.4 * band(local, 3.0 * grain, salt + 3.0, footprint);
         let tone = band(local, 0.5 * size, salt + 4.0, footprint);
-        let colour = layer.rgb * (1.0 + 0.22 * fine + 0.1 * tone);
+        var made = vec2<f32>(0.0);
+        if mask > 0.02 {
+            let large = bits(local, n_up, 4.0 * grain, 2u * k + 1u, footprint);
+            let small = bits(local, n_up, 1.5 * grain, 2u * k + 2u, footprint);
+            made = 0.6 * large + 0.5 * small;
+        }
+        let colour = layer.rgb * (0.94 + 0.16 * fine + 0.1 * tone + 0.4 * made.x + 0.1 * made.y);
         out.colour = mix(out.colour, colour, mask);
-        out.height += mask * (0.006 + 0.003 * fine);
+        out.height += mask * (0.006 + 0.003 * fine + 0.0022 * made.y);
     }
     return out;
 }

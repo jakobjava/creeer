@@ -21,9 +21,11 @@ const FREE: usize = 1;
 const SHOULDER_ON: f64 = 0.44;
 
 /// How far the eyes are from the hips (m: they come on by its sine as the trunk leans); how far
-/// short of what the free hand steadies they stay; and the most the hips go back for it.
+/// short of what the free hand steadies the trunk's end stays (the neck bent, the head comes on by
+/// most of this: with less, the eyes were past it and looked at their own back; 2026-12-31); and
+/// the most the hips go back for it.
 const EYES: f64 = 0.69;
-const BEHIND: f64 = 0.12;
+const BEHIND: f64 = 0.36;
 const MOST_BACK: f64 = 0.2;
 /// The most they go on to what lies further off, kneeling (m: the server's, `steadying.rs`).
 const KNEEL_ON: f64 = 0.4;
@@ -218,7 +220,7 @@ impl State {
                 + 200.0 * (sunk + tight)
                 + 0.1 * (down / deepest.max(1e-6)) * (down / deepest.max(1e-6))
                 + 2.0 * back * back
-                + 10.0 * past;
+                + 20.0 * past;
             // (Its arms are looked at only where it could be the best.)
             if bent >= than {
                 return (bent, f64::MAX, 0.0);

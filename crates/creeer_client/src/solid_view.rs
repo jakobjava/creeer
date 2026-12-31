@@ -12,7 +12,7 @@ use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
-use creeer_net::entity::EntityId;
+use creeer_net::entity::{EntityId, Glow};
 use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
 use creeer_server::client::Connection;
 use creeer_sim::solid::SolidBody;
@@ -109,7 +109,7 @@ impl SolidView {
                 standing.base + turn * cached.to_mesh_offset,
                 turn * cached.to_mesh,
             );
-            emit_paint(cached, frame, scene);
+            emit_paint(cached, frame, None, scene);
         }
         let dead: Vec<u64> = self
             .standing
@@ -126,8 +126,13 @@ impl SolidView {
     }
 }
 
-/// Adds one instance of each of a cached solid's meshes, in its paint's materials.
-pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene) {
+/// Adds one instance of each of a cached solid's meshes, in its paint's materials, glowing so.
+pub(crate) fn emit_paint(
+    cached: &CachedSolid,
+    frame: Frame64,
+    glow: Option<Glow>,
+    scene: &mut Scene,
+) {
     let (paint, bark, cut, natural) = (&cached.paint, cached.bark, cached.cut, cached.natural);
     // Marks are drawn in their matter's own colours (a dark groove, pale
     // chalk), never the face's: plain vertices take the instance material.
@@ -151,7 +156,7 @@ pub(crate) fn emit_paint(cached: &CachedSolid, frame: Frame64, scene: &mut Scene
                 Instance {
                     frame,
                     scale: Vec3::ONE,
-                    material,
+                    material: glow.map_or(material, |g| glowing_so(material, g)),
                     heat,
                 },
             );
@@ -194,17 +199,9 @@ pub(crate) fn build_cached(
 mod arena;
 pub(crate) use arena::free_cached;
 use arena::put_mesh;
-
-/// The material glowing at the solid's replicated surface
-/// temperature (fire step 9): the spec's heat state rode the wire
-/// since protocol 51, so the paint reads it — Planck colour and
-/// strength above the Draper point, the base material unchanged
-/// below (continuous from zero strength: no pop, LAWS 4).
-fn glowing(material: Material, solid: &SolidBody) -> Material {
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)] // presentation only
-    let celsius = (solid.heat.surface_k - 273.15) as f32;
-    crate::physics_view::incandescent(material, celsius)
-}
+#[path = "solid_glow.rs"]
+pub(crate) mod glow;
+use glow::{glowing, glowing_so};
 
 pub(crate) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: SolidSpec = Reader::new(bytes).get().ok()?;
@@ -231,6 +228,7 @@ pub(crate) fn standing_paint(
     let (tone, seed) = crate::part_view::tone_seed(standing.id.wrapping_mul(64));
     let cut_material = Material::part(tone, seed, 1.0);
     SolidPaint {
+        face: None,
         bark_token: token_of_bark(species, wood),
         marks_token: species.tokens.marks.as_deref().and_then(token_index),
         bark_tone: 0.5,
@@ -275,6 +273,7 @@ pub(crate) fn entity_paint(
         let variation = crate::tree_draw::tree_variation(species);
         let (_, plain_inner) = plain_paints(matter_colour, true);
         return SolidPaint {
+            face: None,
             bark_token: token_of_bark(species, true),
             marks_token: species.tokens.marks.as_deref().and_then(token_index),
             bark_tone: tone,
@@ -294,7 +293,18 @@ pub(crate) fn entity_paint(
     }
     let (bark_material, inner) = plain_paints(matter_colour, wood);
     let (tone, seed) = crate::part_view::tone_seed(u64::from(seed_id));
+    // (A wood whose grain is not told is wood still.)
+    let own = crate::solid_paint::own_look(&solid.material);
+    let bare = crate::solid_face::densities().is_wood(&solid.material) && !own;
+    let face = (!wood && !bare)
+        .then(|| crate::solid_face::Face::of(&solid.material))
+        .flatten();
+    let inner = match face {
+        Some(crate::solid_face::Face::Token(_)) => Material::part(tone, seed, 1.0),
+        _ => inner,
+    };
     SolidPaint {
+        face,
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,
@@ -327,7 +337,7 @@ fn token_of_bark(species: &Species, wood: bool) -> Option<u16> {
 }
 
 /// The palette's tokens by name (loaded once; the renderer holds the same palette).
-fn token_index(name: &str) -> Option<u16> {
+pub(crate) fn token_index(name: &str) -> Option<u16> {
     static TOKENS: OnceLock<BTreeMap<String, u16>> = OnceLock::new();
     let tokens = TOKENS.get_or_init(|| {
         crate::models::palette().map_or_else(BTreeMap::new, |palette| {

@@ -1,8 +1,8 @@
 //! The bodies near the avatar, predicted with it (G1.2e, ADR-0025): at each reconciliation the
 //! nearest predictable bodies within [`NEARBY`] of the avatar are put into the prediction world as
 //! the server had them at the snapshot's tick (or, for one the snapshot left out, as this client had
-//! predicted it then), and the inputs not yet applied are replayed on all of them, as in Unreal's
-//! resimulation bubble. Walking into a crate is then predicted, not corrected late.
+//! predicted it then), and the inputs not yet applied are replayed on all of them (Unreal's
+//! resimulation bubble). Walking into a crate is then predicted, not corrected late.
 
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};
@@ -170,14 +170,12 @@ fn body(shape: &NetShape, matter: &Matter) -> Option<Body> {
     Some(body)
 }
 
-/// Room for what the motions do not show (m): a body set turning, pushed from outside.
+/// Room for what the motions do not show (m).
 const MARGIN: f64 = 0.5;
 /// How much farther a body predicted now may go and still be predicted (m): one at the edge
-/// would otherwise come and go at every snapshot, each a rewind (Unity's prediction switching
-/// keeps such a margin).
+/// would come and go at every snapshot, each a rewind (Unity's switching keeps such a margin).
 const STAY: f64 = 1.0;
-/// Ticks of motion past the inputs replayed that the prediction runs before it is corrected
-/// again: to the next snapshot (one every two ticks) and one lost.
+/// Ticks past the inputs replayed till it is corrected again: two to a snapshot, and one lost.
 const AFTER: usize = 4;
 
 /// What the avatar could reach before its next correction.
@@ -227,7 +225,7 @@ pub(super) fn chosen<'a>(
     reach: &Reach,
     kept: &[EntityId],
 ) -> Vec<(EntityId, &'a BodyState, &'a NetShape, &'a Matter)> {
-    // (A little inside the server's radius: what it lists as stale reaches a little further.)
+    // (A little inside the server's radius: what it lists as stale reaches further.)
     let within = 0.95 * NEARBY;
     // Not what a free hand holds down: the prediction has no hand on it, and a blow sent it off
     // here for a round trip while the server's stayed (0.2 m, 2026-12-23; ADR-0128).
@@ -264,7 +262,9 @@ pub(super) fn chosen<'a>(
             !on[k - 1]
         });
     }
-    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    // By how near they come, not their middles: what is stood on before what lies about on it.
+    let gap = |n: &(f64, EntityId, &BodyState, &NetShape, &Matter)| n.0 - radius(n.3);
+    near.sort_by(|a, b| gap(a).total_cmp(&gap(b)).then(a.1.cmp(&b.1)));
     // Spheres that could touch: the avatar's (its box's), then each body one of them reaches.
     let mut touching = vec![(reach.at, character::torso().length(), reach.speed)];
     let mut picked = vec![false; near.len()];
@@ -352,7 +352,7 @@ fn against(structures: &[Placed<'_>], at: DVec3, r: f64) -> bool {
     })
 }
 
-/// The bodies kept to clone from, by entity.
+/// The bodies to clone from, by entity.
 #[derive(Debug, Default)]
 pub(super) struct Templates(BTreeMap<EntityId, Body>);
 

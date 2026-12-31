@@ -1,5 +1,5 @@
 //! The forge scene's bellows by hand (`forge_play_tests.rs`), as far as a player gets: its two
-//! planks lashed into a leaf that stands open, and the clay pipe laid from them to the coals.
+//! planks lashed into a leaf at the mouth, and the clay pipe laid from them to the coals.
 //! The hide between them is where it stops (`docs/future-improvements.md`): it is a stiff slab
 //! that nothing fastens, and pushed in under the leaf it breaks the lashing or the plank.
 
@@ -65,7 +65,8 @@ fn the_player_lashes_the_bellows_boards_and_lays_the_pipe_to_the_coals() {
     s.carry_to(upper, DVec3::new(-0.2, 0.02, -0.62), quarter);
     s.carry_to(lower, DVec3::new(MOUTH.0 - 0.24, 0.016, MOUTH.1), quarter);
 
-    // Held open like a book, edge on board, they hinge, and the leaf stays up let go.
+    // Held open like a book, edge on board, they hinge there: at the mouth, not at the middle of
+    // the boards, where a hinge once was made and propped the leaf open (ADR-0169).
     s.take(upper);
     let (at, turn) = s.upper(0.35);
     s.steer(&[at + DVec3::Y * 0.2, at], turn, 1.5);
@@ -75,7 +76,17 @@ fn the_player_lashes_the_bellows_boards_and_lays_the_pipe_to_the_coals() {
         "{told:?}"
     );
     s.put_down();
-    assert!(s.top(upper) > 0.15, "open: {} m", s.top(upper));
+    let hinge = s.w.world.joints().iter().map(|j| {
+        let a = &s.w.world.bodies[j.a.0].structure;
+        let at = a.position[j.a.1] + a.orientation[j.a.1] * j.at_a - s.site.ground;
+        (at.dot(s.site.east) - MOUTH.0).abs()
+    });
+    let off = hinge.fold(f64::MAX, f64::min);
+    assert!(off < 0.05, "hinged {off} m from the mouth");
+    // Let go, its weight (3 N·m about the mouth) shuts it against the lashing's 2 N·m.
+    s.wait(1.5);
+    let shut = s.top(upper);
+    assert!((0.03..0.07).contains(&shut), "shut: {shut} m");
 
     // The pipe: one end by the boards' mouth, the other in the coals.
     s.take(pipe);

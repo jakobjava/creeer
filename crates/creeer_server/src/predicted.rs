@@ -18,6 +18,7 @@ mod rewind;
 mod smooth;
 #[cfg(test)]
 mod tests;
+mod unseen;
 
 use crate::world::DT;
 use creeer_math::glam::{DQuat, DVec3};

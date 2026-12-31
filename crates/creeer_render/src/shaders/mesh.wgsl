@@ -179,6 +179,33 @@ fn normal_spread(normal: vec3<f32>) -> f32 {
     return min(2.0 * PIXEL_VARIANCE * (dot(du, du) + dot(dv, dv)), SPREAD_CAP);
 }
 
+// Second radiation constant (m K), and the display's primaries' wavelengths (m).
+const C2: f32 = 0.014388;
+const PRIMARIES: vec3<f32> = vec3<f32>(611e-9, 549e-9, 465e-9);
+// The least heat that is seen in the dark (K, Draper), and how far over it a glow is strongest.
+const DRAPER: f32 = 798.0;
+
+/// The light of its own a surface sends out whose instance's metalness slot is `slot` (−K if it
+/// is hot: scene.rs), where its pattern's brightness is `pattern`: it glows more in its cracks,
+/// less where ash lies on it. The strength is `physics_view::incandescent`'s. A slot between whole
+/// kelvins is an ember creeping over that share of it: bright along its front, dull behind.
+fn hot_light(slot: f32, pattern: f32, local: vec3<f32>) -> vec3<f32> {
+    let kelvin = -slot;
+    if kelvin <= DRAPER {
+        return vec3<f32>(0.0);
+    }
+    let radiance = pow(PRIMARIES * 1e9 / 611.0, vec3<f32>(-5.0)) * exp(-C2 / (PRIMARIES * kelvin));
+    let glow = clamp((kelvin - DRAPER) / 800.0, 0.0, 1.0);
+    var through = clamp(1.9 - 0.9 * pattern, 0.2, 1.6);
+    let share = fract(kelvin);
+    if share > 0.0 {
+        let late = 0.75 * noise(local * 38.0) + 0.25 * noise(local * 190.0);
+        let since = 0.12 + 0.76 * share - late;
+        through *= smoothstep(0.0, 0.015, since) * (0.35 + 2.4 * exp(-since * 14.0));
+    }
+    return radiance / radiance.r * (1.9 * glow * glow * sqrt(glow) * through);
+}
+
 @fragment
 fn fs_plain(in: PlainOut) -> @location(0) vec4<f32> {
     // Derivatives first: they need uniform control flow.
@@ -189,10 +216,11 @@ fn fs_plain(in: PlainOut) -> @location(0) vec4<f32> {
         return vec4<f32>(in.color * (in.material.x - 2.0), 1.0);
     }
     let at = Place(in.local, normalize(in.local_normal), vec2<f32>(0.0), footprint, vec2<f32>(0.0));
-    let surface = plain_surface(in.color, in.material.y, in.material.x, at, in.pattern);
+    let surface = plain_surface(in.color, in.material.y, max(in.material.x, 0.0), at, in.pattern);
     let bumped = surface_bump(in.normal, in.rot, at, in.pattern, false);
     let occlusion = ambient_occlusion(in.clip.xy, surface.colour, 1.0);
-    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
+    let glow = hot_light(in.material.x, 1.0, in.local);
+    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion) + glow, 1.0);
 }
 
 /// Opaque model / solid tree wood fragment entry point: ZERO `discard` statements so hardware
@@ -272,7 +300,8 @@ fn shade_opaque(in: ModelOut) -> vec4<f32> {
     let is_bark = tag == GRAIN_BARK;
     let bumped = surface_bump(in.normal, in.rot, at, palette[in.token].pattern, is_bark);
     let occlusion = ambient_occlusion(in.clip.xy, surface.colour, occ_m);
-    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion), 1.0);
+    let glow = hot_light(in.material.x, pattern.x, in.local);
+    return vec4<f32>(lit(in.world, bumped, spread, surface, in.heat, occlusion) + glow, 1.0);
 }
 
 /// A model drawn two-sided (G1.3e: the engineer's garments are single shells): a back face
@@ -339,41 +368,4 @@ fn lit(
         globals.ground_ambient.rgb,
     );
     return direct + ambient;
-}
-
-struct CutoutPrepassOut {
-    @builtin(position) @invariant clip: vec4<f32>,
-    @location(0) grain: vec2<f32>,
-    @location(1) @interpolate(flat) tag: u32,
-    @location(2) @interpolate(flat) seed: f32,
-    @location(3) @interpolate(flat) fade: f32,
-};
-
-/// Depth-prepass vertex shader for cutout/dithered procedural trees (`@invariant` matches `vs_main`).
-@vertex
-fn vs_prepass_cutout(v: VertexIn, i: InstanceIn) -> CutoutPrepassOut {
-    let local = v.position * i.scale;
-    let world = rotate(i.rotation, local) + i.position_metal.xyz;
-    var out: CutoutPrepassOut;
-    out.clip = globals.view_proj * vec4<f32>(world, 1.0);
-    out.grain = v.grain;
-    out.tag = (v.detail >> 8u) & 0xffu;
-    out.seed = f32(v.material >> 24u) / 255.0;
-    out.fade = i.color.g;
-    return out;
-}
-
-/// Depth-prepass fragment discard matching `shade_model` bit-for-bit so `Equal` scene pass and
-/// GTAO agree on every leaf pixel and Bayer LOD cross-fade pixel.
-@fragment
-fn fs_prepass_cutout(in: CutoutPrepassOut) {
-    let uv_fw = max(length(dpdx(in.grain)), length(dpdy(in.grain)));
-    if lod_dither_discard(in.clip.xy, in.fade) {
-        discard;
-    }
-    if in.tag >= GRAIN_LEAF_NEEDLE_SPRAY && in.tag <= GRAIN_LEAF_LOBED {
-        if botanical_card(in.tag, in.grain, in.seed, uv_fw).x < 0.5 {
-            discard;
-        }
-    }
 }

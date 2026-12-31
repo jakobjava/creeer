@@ -97,6 +97,7 @@ mod gpu_passes;
 mod ground_cover;
 mod ground_look;
 mod headless;
+mod heap_view;
 mod held_load;
 mod holding;
 mod hud;
@@ -180,6 +181,7 @@ mod sleep_ui;
 #[cfg(test)]
 mod sleep_ui_tests;
 mod solid_end_grain;
+mod solid_face;
 mod solid_foliage;
 mod solid_marks;
 mod solid_meshes;
@@ -222,6 +224,7 @@ mod tree_view;
 mod vessel_view;
 mod water_bench;
 mod woodworking_site;
+mod work_sheet;
 mod work_view;
 
 use app::App;

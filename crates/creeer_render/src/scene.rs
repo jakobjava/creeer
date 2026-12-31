@@ -2,88 +2,12 @@
 //!
 //! Instances are described in f64 simulation space and converted to camera-relative f32 only when the frame is built, so they stay precise anywhere in a solar system.
 
+pub use crate::material::Material;
 use crate::mesh::MeshId;
 use crate::vertex::quantise;
 use bytemuck::{Pod, Zeroable};
 use creeer_math::Frame64;
 use creeer_math::glam::{DVec3, Mat4, Vec3, Vec4};
-
-/// "PBR-lite" surface description (ADR-0003).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Material {
-    /// Base colour in sRGB (0–1).
-    pub base_color: [f32; 3],
-    /// 0 = mirror-smooth, 1 = fully matte.
-    pub roughness: f32,
-    /// 0 = dielectric, 1 = bare metal.
-    pub metalness: f32,
-    /// Emitted light multiplier (0: none).
-    pub emission: f32,
-    /// Years weathered outdoors (0: new).
-    pub exposure: f32,
-    /// Wear from use, 0 (none) to 1 (battered).
-    pub wear: f32,
-}
-
-impl Material {
-    pub const fn dielectric(base_color: [f32; 3], roughness: f32) -> Self {
-        Self {
-            base_color,
-            roughness,
-            metalness: 0.0,
-            emission: 0.0,
-            exposure: 0.0,
-            wear: 0.0,
-        }
-    }
-
-    pub const fn metal(base_color: [f32; 3], roughness: f32) -> Self {
-        Self {
-            base_color,
-            roughness,
-            metalness: 1.0,
-            emission: 0.0,
-            exposure: 0.0,
-            wear: 0.0,
-        }
-    }
-
-    pub const fn emissive(base_color: [f32; 3], strength: f32) -> Self {
-        Self {
-            base_color,
-            roughness: 1.0,
-            metalness: 0.0,
-            emission: strength,
-            exposure: 0.0,
-            wear: 0.0,
-        }
-    }
-
-    /// A part's tone (0–1), grain seed (0–1) and taper (`top / bottom`, 1 for none).
-    pub fn part(tone: f32, seed: f32, taper: f32) -> Self {
-        Self::dielectric(
-            [tone, seed, taper].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
-            1.0,
-        )
-    }
-
-    /// A tree's tone, Bayer LOD fade (1 solid, <1 fading) and variation amplitude.
-    pub fn tree(tone: f32, fade: f32, variation: f32) -> Self {
-        Self::dielectric(
-            [tone, fade, variation].map(|x| linear_to_srgb(x.clamp(0.0, 1.0))),
-            0.85,
-        )
-    }
-
-    /// This material weathered `exposure` years with `wear` from use.
-    pub const fn aged(self, exposure: f32, wear: f32) -> Self {
-        Self {
-            exposure,
-            wear,
-            ..self
-        }
-    }
-}
 
 /// One placed copy of a mesh.
 #[derive(Clone, Copy, Debug)]
@@ -259,8 +183,9 @@ impl InstanceRaw {
         Self {
             rotation: instance.frame.rotation.as_quat().to_array(),
             position: (instance.frame.position - camera).as_vec3().to_array(),
-            // Emission travels in the metalness slot: values from 2 up mean "emits w − 2".
-            metalness: if m.emission > 0.0 {
+            // Emission travels in the metalness slot: values from 2 up mean "emits w − 2",
+            // below 0 "at −w kelvin".
+            metalness: if m.emission > 0.0 && m.metalness >= 0.0 {
                 2.0 + m.emission
             } else {
                 m.metalness

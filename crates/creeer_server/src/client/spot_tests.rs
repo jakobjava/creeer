@@ -61,3 +61,32 @@ fn a_thing_is_set_down_on_its_flat_and_a_leant_post_left_leaning() {
         assert!(along.abs() < 1e-9, "flat along {floor}: {along}");
     }
 }
+
+/// On a heap's side a small bar is laid on its broad side, not on a narrow one it would tip over
+/// from, however it came to hand; and a cloth held on edge is laid flat.
+#[test]
+fn a_small_thing_is_laid_on_a_slope_so_that_it_stays() {
+    let block = |h: DVec3| {
+        let c: Vec<DVec3> = (0..8)
+            .map(|k| {
+                let s = |b: u32| if k & b == 0 { -1.0 } else { 1.0 };
+                h * DVec3::new(s(1), s(2), s(4))
+            })
+            .collect();
+        Rests::of(&c)
+    };
+    let lean = 35f64.to_radians();
+    let slope = DVec3::new(
+        creeer_math::det::sin(lean),
+        creeer_math::det::cos(lean),
+        0.0,
+    );
+    for h in [DVec3::new(0.03, 0.01, 0.018), DVec3::new(0.05, 0.004, 0.05)] {
+        for k in 0..36 {
+            let held = DQuat::from_rotation_z(f64::from(k) * 0.175) * DQuat::from_rotation_x(0.3);
+            let turn = block(h).flat_on(held, (slope, DVec3::Y), false);
+            let flat = (turn * DVec3::Y).dot(slope).abs();
+            assert!(flat > 1.0 - 1e-9, "{h} held {held}: {flat}");
+        }
+    }
+}

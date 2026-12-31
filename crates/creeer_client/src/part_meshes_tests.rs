@@ -13,7 +13,7 @@ fn things_find_their_meshes_by_what_they_are_made_of() {
     let timber = timber.expect("timber's colour").0;
     assert!(meshes.round_of(timber).is_some() && meshes.board_of(timber).is_some());
     assert_eq!(meshes.foliage.len(), species.len());
-    assert!(meshes.deadwood.is_some() && meshes.stone.is_some());
+    assert!(meshes.deadwood.is_some() && !meshes.stones.is_empty());
     assert_eq!(meshes.built, meshes.round_of(timber));
     let granite = [0xc4, 0xa1, 0x94];
     assert!(
@@ -47,7 +47,8 @@ fn rocks_and_crates_are_told_by_what_they_weigh() {
         meshes.block_of(colour("granite")),
         meshes.block_of(colour("basalt"))
     );
-    assert_eq!(meshes.lump_of(colour("granite")), meshes.coarse_stone);
+    let lump = meshes.lump_of(colour("granite"), 7).expect("a stone");
+    assert!(meshes.coarse_stones.contains(&lump));
     let half = creeer_math::glam::DVec3::new(0.4, 0.25, 0.25);
     for blocks in 0..=16 {
         let mass = 18.0 + 25.5 * f64::from(blocks);

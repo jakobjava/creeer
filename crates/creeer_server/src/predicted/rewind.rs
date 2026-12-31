@@ -92,6 +92,7 @@ impl Predicted {
                 self.nearby.push(chosen.0);
             }
         }
+        super::unseen::hold_up(&mut world, snapshot, &self.nearby);
         self.history.forget_before(last_input);
         let around = self.around.take();
         let (ids, history, load) = (&self.nearby, &mut self.history, self.load);

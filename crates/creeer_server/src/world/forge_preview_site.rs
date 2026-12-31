@@ -46,7 +46,7 @@ impl ForgeSite {
         self.ground.normalize()
     }
 
-    /// Every raw physical piece staged at the site (excluding the basalt pad).
+    /// Every raw physical piece staged at the site (excluding the pad).
     pub fn staged_items(&self) -> Vec<(&'static str, EntityId)> {
         vec![
             ("hearth_floor", self.hearth_floor),

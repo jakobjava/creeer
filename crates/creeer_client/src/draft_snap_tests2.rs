@@ -256,6 +256,7 @@ fn test_matter() -> creeer_net::entity::Matter {
         surface: [1e9, 0.3, 0.002],
         predicted: false,
         colour: None,
+        glow: None,
     }
 }
 

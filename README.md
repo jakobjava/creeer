@@ -38,6 +38,7 @@ Start with `status.md` for where things stand today, then `plan.md` for why.
 - [`status.md`](status.md) — current truth: branches, current milestone, known failures, next steps.
 - [`plan.md`](plan.md) — stable vision, architecture and gameplay principles (incl. Principle 14), tech stack, workspace, system designs, budgets, and the compact roadmap.
 - [`docs/milestones/g3-plan.md`](docs/milestones/g3-plan.md) — current milestone: pen-and-paper drafting, mechanical power, physical metal (G3.0 done, G3.1 in progress).
+- [`docs/milestones/g3-from-nothing.md`](docs/milestones/g3-from-nothing.md) — the order G3 is finished in: every step from spawning with nothing to metal, what works and what is missing.
 - [`docs/milestones/playability-plan.md`](docs/milestones/playability-plan.md) — G2.11 playability (merged with G2; follow-ups in `status.md`).
 - [`docs/milestones/future-roadmap.md`](docs/milestones/future-roadmap.md) — full pre-trim roadmap detail for G4–G11, performance track P1–P8, Phase A exit criteria, archived F0 steps.
 - [`docs/milestones/done/f6-plan.md`](docs/milestones/done/f6-plan.md) — F6 simulation domains (done).

@@ -193,7 +193,15 @@ impl ServerWorld {
             jaws: self.jaws_of(id),
             head: item.head().map_or_else(String::new, |p| p.material.clone()),
             hollow: self.hollow_look(item),
+            called: (self.items.densities.as_ref())
+                .and_then(|d| creeer_sim::items::called::item(d, item))
+                .unwrap_or_default(),
+            grain: 0.0,
+            heat: creeer_net::message::Heat::default(),
         };
+        if let Item::Bulk(b) = item {
+            (look.grain, look.heat) = (b.grain, self.heat_look(id, b));
+        }
         if look.hollow.is_some() {
             look.word = "vessel".to_owned();
         }
@@ -252,6 +260,12 @@ impl ServerWorld {
     pub fn take_notes(&mut self) -> Vec<(EntityId, String)> {
         std::mem::take(&mut self.items.notes)
     }
+}
+
+/// A temperature as it is shown (K): told to 10 K, and only from where a thing glows.
+pub(super) fn shown(kelvin: f64) -> f64 {
+    let told = (kelvin / 10.0).round() * 10.0;
+    if told >= 790.0 { told } else { 0.0 }
 }
 
 /// How sharp a wedge's edge is (its angle and its radius).

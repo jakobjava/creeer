@@ -94,6 +94,16 @@ pub(crate) fn solid_meshes(
         .and_then(|_| crate::solid_end_grain::EndGrainFrame::new(solid, turn));
     let ring_lines = 1.0 / paint.ring_width_m.max(0.0005);
     let (mut cut, mut natural) = (MeshData::default(), MeshData::default());
+    let face_vertex = paint.face.map(|f| move |p: Vec3, n: Vec3| f.vertex(p, n));
+    if let Some(whole) = paint.face.and_then(|f| f.whole(solid)) {
+        return (
+            MeshData::default(),
+            cut,
+            whole,
+            MeshData::default(),
+            to_mesh,
+        );
+    }
     let mut fresh = MeshData::default();
     let cut_vertex = paint.cut_token.map(|token| {
         let frame = &end_frame;
@@ -184,6 +194,10 @@ pub(crate) fn solid_meshes(
                 }
                 FaceSurface::CutWood | FaceSurface::Split => {
                     let ring = face.ring.iter().map(|&vi| at(cell.vertices[vi]));
+                    if let Some(face_vertex) = &face_vertex {
+                        push_flat(&mut natural, ring, facing(face.normal), Some(face_vertex));
+                        continue;
+                    }
                     push_flat(&mut cut, ring, facing(face.normal), cut_vertex.as_ref());
                     let open = crate::solid_slots::open(solid, cell, face);
                     crate::solid_slots::shade(&mut cut.vertices, &open);
@@ -192,7 +206,7 @@ pub(crate) fn solid_meshes(
                     &mut natural,
                     face.ring.iter().map(|&vi| at(cell.vertices[vi])),
                     facing(face.normal),
-                    None::<&fn(Vec3, Vec3) -> MeshVertex>,
+                    face_vertex.as_ref(),
                 ),
             }
         }

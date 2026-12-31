@@ -44,13 +44,10 @@ impl Renderer {
         self.terrain.layers.canopy = [colour[0], colour[1], colour[2], from.max(0.0)];
     }
 
-    /// The decoratives to draw this frame, camera-relative: grass tufts and grit (`cover.rs`).
-    pub fn set_cover(
-        &mut self,
-        tufts: &[crate::cover::CoverInstance],
-        pebbles: &[crate::cover::CoverInstance],
-    ) {
-        (self.terrain.cover).set(&self.device, &self.queue, [tufts, pebbles]);
+    /// The decoratives to draw this frame, camera-relative, each shape's in
+    /// [`crate::cover::CoverShape`]'s order.
+    pub fn set_cover(&mut self, shapes: &[Vec<crate::cover::CoverInstance>; crate::cover::SHAPES]) {
+        self.terrain.cover.set(&self.device, &self.queue, shapes);
     }
 
     /// Number of terrain chunks on the GPU.

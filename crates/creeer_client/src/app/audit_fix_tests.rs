@@ -340,12 +340,7 @@ fn a_fallen_player_never_enters_the_bench_view() {
             parts: Vec::new(),
             mass: 3.5,
             grip: Some(DVec3::ZERO),
-            swing: None,
-            drag_engages: false,
-            edge: None,
-            jaws: None,
-            head: String::new(),
-            hollow: None,
+            ..Default::default()
         },
     );
     let solid = view.session.connection.solids.get(&part).expect("slab");

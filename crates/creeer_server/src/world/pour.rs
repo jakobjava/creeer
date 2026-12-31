@@ -8,7 +8,7 @@ use super::pour_geo::{Outflow, box_corners, outflow};
 use super::*;
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_net::message::{Hollow, Pouring};
+use creeer_net::message::{Heat, Hollow, Pouring};
 use creeer_sim::items::pool::LiquidPool;
 use creeer_sim::items::pour::{DrainParams, drain};
 use creeer_sim::items::{Bulk, Item};
@@ -305,11 +305,20 @@ impl ServerWorld {
         })
     }
 
-    /// The vessels that look different from when this was last asked.
+    /// The vessels, and the glowing heaps, that look different from when this was last asked.
     pub fn vessels_changed(&mut self) -> Vec<EntityId> {
-        let now: Vec<(EntityId, Hollow)> = (self.items.bodies.iter())
-            .filter(|(_, i)| matches!(i, Item::Piece(_, inside) if !inside.is_empty()))
-            .filter_map(|(id, i)| Some((*id, self.hollow_look(i)?)))
+        let looks = |id: EntityId, i: &Item| match i {
+            Item::Piece(_, inside) if !inside.is_empty() => {
+                Some((self.hollow_look(i)?, Heat::default()))
+            }
+            Item::Bulk(b) => {
+                let heat = self.heat_look(id, b);
+                (!heat.slabs.is_empty()).then_some((Hollow::default(), heat))
+            }
+            _ => None,
+        };
+        let now: Vec<(EntityId, (Hollow, Heat))> = (self.items.bodies.iter())
+            .filter_map(|(id, i)| Some((*id, looks(*id, i)?)))
             .collect();
         let was = std::mem::take(&mut self.vessels);
         let emptied = (was.keys()).filter(|id| !now.iter().any(|(n, _)| n == *id));

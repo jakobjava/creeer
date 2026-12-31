@@ -56,13 +56,17 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
             colour,
             foliage_seed,
             pieces,
+            glow,
         } => {
             return Kind::Solid(creeer_net::entity::SolidEntity {
                 spec: spec.clone(),
                 revision: *revision,
                 // A compound is never client-predicted: its pieces move as one
                 // body the client does not simulate.
-                matter: matter(body, joined || !pieces.is_empty(), *colour),
+                matter: Matter {
+                    glow: *glow,
+                    ..matter(body, joined || !pieces.is_empty(), *colour)
+                },
                 foliage_seed: *foliage_seed,
                 pieces: pieces.clone(),
             });
@@ -96,9 +100,15 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
 /// What clients are told `body` is made of (as [`kind`] tells it), where its shape goes without it.
 pub fn matter_of(body: &Body, drawn: &Drawn, joined: bool) -> Option<Matter> {
     match drawn {
-        Drawn::Solid { colour, pieces, .. } => {
-            Some(matter(body, joined || !pieces.is_empty(), *colour))
-        }
+        Drawn::Solid {
+            colour,
+            pieces,
+            glow,
+            ..
+        } => Some(Matter {
+            glow: *glow,
+            ..matter(body, joined || !pieces.is_empty(), *colour)
+        }),
         _ => match kind(body, drawn, joined) {
             Kind::Body(_, matter) => Some(matter),
             _ => None,
@@ -146,6 +156,7 @@ fn matter(body: &Body, joined: bool, colour: Option<[u8; 3]>) -> Matter {
         surface: [s.youngs_modulus, s.poisson_ratio, s.rounding],
         predicted: !joined && !body.held && !body.structure.held_fast(0),
         colour,
+        glow: None,
     }
 }
 

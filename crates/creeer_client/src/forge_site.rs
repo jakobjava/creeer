@@ -5,10 +5,25 @@
 //! by hand. Unsaved temporary session, matching `--cog` and `--mech`.
 
 use crate::planet_view::PlanetView;
+use crate::work_sheet::Sheet;
 use creeer_render::Camera;
 use creeer_server::ServerWorld;
 use creeer_server::world::forge_preview::ForgeSite;
 use creeer_server::world::load_terrain;
+
+/// What to do there: the shortest whole piece of work, a bar cast in tin.
+pub const SHEET: Sheet = Sheet {
+    title: "At the forge: cast a bar of tin",
+    lines: &[
+        "1. Take a tin bar ({take}), aim at the clay pot and put it in ({put in}). All three.",
+        "2. In front lie flint, steel and charred cloth. Take the steel bar and strike",
+        "    the flint with it ({use}): sparks fall on the cloth, till it glows.",
+        "3. Put the steel down. Lay the glowing cloth on the coals: the fire creeps on.",
+        "4. Stand the pot on the coals. Tin melts once they glow all round it.",
+        "5. Take the pot, aim at the long clay mould and hold {pour} to pour.",
+        "6. Let it set and cool. Then the bar can be taken out of the mould.",
+    ],
+};
 
 /// Mid-morning sun elevation (deg): crisp shadows across the hearth stones and tools.
 const SUN: f64 = 35.0;
@@ -29,6 +44,7 @@ pub fn view() -> Result<(PlanetView, ForgeSite), String> {
     let mut view = PlanetView::hosting(world)?;
     view.walking = true;
     view.first_person = true;
+    view.sheet = Some(&SHEET);
     view.day_fraction = crate::planet_shot::day_for_sun(&view, site.ground.normalize(), SUN);
     Ok((view, site))
 }

@@ -30,6 +30,15 @@ const DOWN_BY: f64 = 0.55;
 /// lay under their knees.
 const UNDER_KNEES: f64 = 0.25;
 pub(super) const LOW: f64 = 0.3;
+/// So near where they come to a stand (m) they slow down, to this part of their pace at the least:
+/// a body at a walk comes to a stand in 0.4 m. (Told to stop only there, they went on over what
+/// they laid down, and stood in the hearth; 2026-12-31.)
+const SLOWS: f64 = 0.5;
+const SLOWEST: f64 = 0.3;
+/// What stands this much over their feet (m), their toes so far before them (m), is trodden on only
+/// if the arms do not reach over it.
+const STEP: f64 = 0.025;
+const TOES: f64 = 0.2;
 
 /// How far the body goes down for what is `above` its feet (m): not at all for what lies as high as
 /// a table, on its haunches for what lies on the ground. (With the trunk's bend alone the hand
@@ -110,7 +119,15 @@ impl StepsUp {
         // (So near it, stepping up brings the hand no nearer; and a place that is always so far
         // before the feet they walked after.)
         let near = level - self.stands.1;
-        let mut short = if down > LOW { near } else { short };
+        // (Over what lies before their feet the arms reach out, if they go so far.)
+        let over = down > LOW && near > 0.0 && treads_on(c, (me, up), out, near);
+        let mut short = if over {
+            near.min(short)
+        } else if down > LOW {
+            near
+        } else {
+            short
+        };
         let mut to = at;
         if down > LOW && level < self.stands.0 - SHORT && level > 0.0 {
             (short, to) = (self.stands.0 - level, at - 2.0 * out);
@@ -128,6 +145,9 @@ impl StepsUp {
             };
             self.nearest = short;
         }
+        if down > LOW {
+            self.way = self.way.normalize_or_zero() * (short / SLOWS).clamp(SLOWEST, 1.0);
+        }
         self.stepped = if self.way == DVec3::ZERO {
             STEPPING // (No nearer from here: as far as the arm goes.)
         } else {
@@ -135,6 +155,16 @@ impl StepsUp {
         };
         true
     }
+}
+
+/// Whether a body at `me` comes to tread on some thing, going on `far` along `out` (m).
+fn treads_on(c: &Connection, (me, up): (DVec3, DVec3), out: DVec3, far: f64) -> bool {
+    let (tall, out) = (creeer_sim::character::heights().0, out.normalize_or_zero());
+    [0.0, 0.5, 1.0].iter().any(|part| {
+        let from = me + out * (TOES + part * far);
+        c.aim(from, -up, tall - STEP)
+            .is_some_and(|a| a.body.is_some())
+    })
 }
 
 /// The way a body at `me` steps nearer to `at`: straight there, or as little beside it as takes it

@@ -68,6 +68,14 @@ The surface columns (§6): **Pattern** is what the renderer draws within the col
 | `ice` | `#d8e8ef` | 0.20 | 0 | Glass | | | | |
 | `rubber` | `#2b2a29` | 0.85 | 0 | Leather | | | | |
 | `plastic` | `#d8d2c4` | 0.55 | 0 | Plain | | | | Unpigmented polyethylene (G5) |
+| `tin` | `#c4c5c2` | 0.38 | 1 | Metal | | | | Silver-white, a little warm |
+| `bronze` | `#a47a3e` | 0.42 | 1 | Metal | | `copper_patina` | 15 | Tin bronze as cast, golden brown |
+| `clay_fired` | `#9a5d45` | 0.90 | 0 | Clay | | | | Earthenware, red from its iron |
+| `clay_raw` | `#b8a88a` | 0.80 | 0 | Clay | | | | Clay dried, not fired |
+| `fireclay` | `#d4c39c` | 0.90 | 0 | Clay | | | | Refractory clay, buff: it has little iron |
+| `charcoal` | `#211c18` | 0.80 | 0 | Char | | | | Charcoal, charred cloth: warm black, greying with ash where it is cracked |
+| `slag` | `#4d5a55` | 0.30 | 0 | Stone | | | | Smelting slag: a dark green-grey glass |
+| `tallow` | `#d9cdb4` | 0.45 | 0 | Plain | | | | Rendered fat |
 
 ### 3.3 The character
 
@@ -103,6 +111,9 @@ Buckles, eyelets and hooks, the zip and the goggles' rims are `steel`; the soles
 | `leaves_birch` | `#6f8a3c` | 0.75 | Plain | |
 | `leaves_oak` | `#4d6b30` | 0.80 | Plain | |
 | `grass` | `#6b7a3f` | 0.90 | Plain | Never brighter than the objects standing in it |
+| `moss` | `#5f6f34` | 0.95 | Plain | The forest floor's; as good as `grass`, so what differs from one differs from the other |
+| `litter` | `#5d4a36` | 0.95 | Plain | Needles and rotted leaves; as good as `soil`, for the same reason |
+| `leaves_fallen` | `#7f6344` | 0.85 | Plain | Leaves lying on the litter, each its own shade (±35 %) |
 | `wood_cut` | `#d9b47c` | 0.75 | Wood | Fresh cut faces and stumps: a bright tell of where work was done |
 
 ### 3.5 Accents
@@ -152,6 +163,7 @@ Measured in CIELAB, automated in tests over the palette.
 - **Shadows** are strong and crisp near the camera, softening with distance (cascades).
 - **Ambient occlusion** (SSAO, G1.3) is the main tool for grounding: contact darkening under and between things, at most 50 % darkening in creases.
 - **Bloom** only on emissive surfaces (hot metal, lamps), subtle.
+- **Heat** is shown by its real colour, from a dull red at 525 °C. What is not yet hot all through glows in part of its surface: a bright front, dull behind it (embers, charred cloth).
 - **Forbidden effects:** film grain, chromatic aberration, vignette, lens flares, depth of field in play, motion blur by default, outlines, cel shading, and fog beyond the atmosphere's real scattering.
 
 ## 6. Surfaces: grainy, weathered, used
@@ -176,6 +188,8 @@ Factorio's things look worked and old: grain in everything, dirt where it gather
    - *Fabric*: a fine weave;
    - *Leather*: pebbling;
    - *Hair*: fine strands along the way it lies, about 1.7 mm apart, each wandering, darker and lighter ones in long streaks;
+   - *Clay*: worked by hand: broad soft patches where it was pressed and smoked, a few dark grits;
+   - *Char*: checked into small plates by dark cracks, as burnt wood is, some plates greyed by ash;
    - *Glass* and *Plain*: none.
 3. **Mottling and grain.** Over everything: mottling ±15 % at about 30 cm, and fine grain ±10 % at a few millimetres. Detail finer than a pixel fades out (filtered noise), so nothing shimmers at a distance.
 4. **Age.** Each token weathers at its material's real rate (§6b): wood greys all over, and more in patches; steel rusts and copper greens in patches, first where dirt holds water. Each part's age differs a little from its object's (±0.3, by its tone).
@@ -185,6 +199,20 @@ Factorio's things look worked and old: grain in everything, dirt where it gather
 
 - **Roughness** follows the layers: grime is rougher, and chipped edges smoother.
 - **No textures from images,** except the UI's icons (themselves renders, §9) and fonts.
+
+### 6a. One look
+
+The rules that keep every surface and effect of one world. The user, 2026-12-31: *"make sure do document a consistent visual style. textures are still not allowed. keep it coherent and not 'ai slop'"*. A change that breaks one of them is wrong, however good it looks by itself.
+
+1. **One pipeline.** Every solid thing is drawn as a palette token (or a rock's own colour) through §6's layers. No thing has a shader, a colour or an effect of its own; what a new substance needs is a token and, if none fits, a pattern in the tables above.
+2. **No images.** Everything is a formula in world metres: no photo, painted or generated texture, no imported material.
+3. **One scale of detail.** Three sizes, never more: the shape (centimetres and up) by geometry; the hand of the maker, cracks and grain (2 mm to 3 cm) by the pattern; the finest tooth (under 2 mm) by the bump alone. Nothing finer than a pixel is drawn.
+4. **One strength of detail.** A pattern stays within ±25 % in value of its token (Char alone goes further up, being nearly black: to ash grey). Its colour does not change hue. If a pattern is the first thing seen, it is too strong: the shape and the substance come first.
+5. **Every detail has a cause.** An edge is worn because it was struck, a crack is there because it dried or burned, dirt lies where water leaves it. Detail put on to fill a surface is left out.
+6. **Shapes by their making.** What was broken has faces and dulled corners (stones, ore, charcoal); what was sawn or hewn has flat faces and small bevels; what was cast or modelled by hand is round at every edge (pots, moulds, bars); what lies loose is its real grains. No sharp box and no smooth egg is drawn for any of them.
+7. **Colour is quiet, light speaks.** The world lies between C* 0 and 40. The strongest colour on screen is a hot thing, by its real temperature.
+8. **Glow is rare.** Only what sends out light of its own blooms (§5): embers, hot metal, a lamp, the sun's disc. It spreads a few per cent of the picture's height and never veils a face.
+9. **Judged together.** A new surface is looked at in the game beside the others, in sun and in shade, near (0.5 m), at play distance (3 m) and far (20 m), before it is kept.
 
 ### 6b. Ageing
 
@@ -243,7 +271,7 @@ The server keeps each object's age (its exposure so far, the rate it ages at now
 - **Tools.** Wooden handles (`timber`, darkened with use), forged steel heads (`steel` with wear), simple and sturdy. Their outlines differ: pick, axe, shovel and saw are unmistakable. These four are the creative kit. Tools that players make (G1.6d) are drawn procedurally from their pieces: the head in its rock's or metal's colour, the haft in `timber`, and the binding.
 - **Trees.** Masses of foliage in clumps, not individual leaves; dark undersides from AO; bark with vertical detail. Stumps and cut ends in `wood_cut`. Species are told apart by shape first (spruce cone, pine umbrella, birch's white trunk, oak's broad crown), colour second.
 - **Machines and structures** (G2 on): painted steel by default, bare where machined or worn, hazard stripes where they move or burn.
-- **Decoratives.** Muted and low, never competing with objects: grass tufts below knee height, pebbles in the ground's own rock colour.
+- **Decoratives.** Muted and low, never competing with objects: grass tufts below knee height, pebbles in the ground's own rock colour, ferns below the knee, fallen leaves lying singly on the forest's litter. No two of a kind are quite alike in size or shade.
 
 ## 9. Icons
 
@@ -326,3 +354,9 @@ In Factorio's spirit, not a copy of it.
   - **Hair** ("proper hair and facial hair (eye brows and maybe a light beard)"; "make it look like real hair on the head"): the Hair pattern (§6), the haircut and eyebrows. A light beard was made and taken out ("the beard looks bad, remove it").
   - **§7's close-up budget raised to 50,000** from 40,000 for the detail (the user's choice; one close-up player measured at 0.02 ms at 40,000).
 - 2026-10-22, G1.3i: **measured skin** (§3.3, §4). The user, reviewing the look: "the skin looks horribly pale, like plastic". The Monk scale's swatches (L* up to 94) gave way to ten tones from measured faces (L* 70 to 32), so skin 1–3 need no exception any more; skin has its own measured specular (ADR-0026).
+- 2026-12-31, ADR-0169: **better graphics everywhere** (the user, of the forge: "it looks like random blobs without any labels [...] what the hell are those graphics. the entire game needs better graphics", then "go all in and make this game beautiful" and "make sure do document a consistent visual style. textures are still not allowed. keep it coherent and not 'ai slop'"):
+  - **§6a, One look**, is new: the rules every surface and effect is held to.
+  - **§3.2** gained `tin`, `bronze`, `clay_fired`, `clay_raw`, `fireclay`, `charcoal`, `slag` and `tallow`: until then clay was drawn as concrete, tin and bronze as steel, charcoal as rubber and tallow as ice. All keep §4's limits without an exception.
+  - **§6** gained the patterns *Clay* and *Char*.
+  - **§5**: bloom is built, and embers creep.
+  - **§8**: ferns and fallen leaves on the ground; a heap is drawn as its grains; chert has its pale rind.

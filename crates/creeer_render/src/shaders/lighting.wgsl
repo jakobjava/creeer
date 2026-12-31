@@ -141,6 +141,18 @@ fn direct_light(
     return (diffuse + specular) * irradiance * ndl * visibility;
 }
 
+/// The share of light from all round that a surface reflects towards the eye: the microfacet
+/// model's own integral, as Karis fitted it ("Physically Based Shading on Mobile", 2014). A
+/// Fresnel term alone took no account of how a rough surface's grains hide one another: soil and
+/// bark seen from the side reflected six times too much sky, a grey wash over all that lay more
+/// than a few metres off (ADR-0169).
+fn sky_reflectance(f0: vec3<f32>, roughness: f32, ndv: f32) -> vec3<f32> {
+    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a = min(r.x * r.x, exp2(-9.28 * ndv)) * r.x + r.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a + r.zw;
+    return f0 * ab.x + max(ab.y, 0.0);
+}
+
 /// Hemispheric ambient light: diffuse from the normal, a rough "reflection" from the mirror
 /// ray, between the ground's radiance `ground` and the sky's `sky` about `up`.
 fn ambient_light(
@@ -154,6 +166,5 @@ fn ambient_light(
     let ambient_diffuse = mix(ground, sky, sky_amount);
     let r = reflect(-v, n);
     let reflection = mix(ground, sky, dot(r, up) * 0.5 + 0.5);
-    let ambient_fresnel = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - ndv, 5.0);
-    return ambient_diffuse * base * (1.0 - metal) + reflection * ambient_fresnel;
+    return ambient_diffuse * base * (1.0 - metal) + reflection * sky_reflectance(f0, roughness, ndv);
 }

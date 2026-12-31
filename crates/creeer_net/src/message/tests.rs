@@ -165,6 +165,7 @@ fn server_messages_read_back() {
         surface: [210.0e9, 0.3, 0.002],
         predicted: true,
         colour: None,
+        glow: None,
     };
     let still = Matter {
         predicted: false,

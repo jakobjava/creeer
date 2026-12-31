@@ -259,7 +259,7 @@ pub fn draw_things(
 fn plain_thing(scene: &mut Scene, meshes: &DemoMeshes, origin: DVec3, t: &crate::part_view::Thing) {
     use crate::part_view::{Form, Made};
     let [r, g, b] = match t.made {
-        Made::Colour(c) | Made::Hot(c, _) => c,
+        Made::Colour(c) | Made::Hot(c, _) | Made::Glowing(c, _) => c,
         _ => [128; 3],
     };
     let mut material = Material::dielectric([r, g, b].map(|c| f32::from(c) / 255.0), 0.85);
@@ -308,6 +308,12 @@ fn plain_thing(scene: &mut Scene, meshes: &DemoMeshes, origin: DVec3, t: &crate:
                 at += long;
             }
         }
+        Form::Vessel(half, wall) => {
+            for (at, half) in crate::vessel_view::walls(half, wall) {
+                let place = (t.centre + t.turn * at, t.turn, half);
+                add_box(scene, meshes, origin, place, material, None);
+            }
+        }
         Form::Block(half) | Form::Lump(half) | Form::Piece(half) => {
             add_box(
                 scene,
@@ -345,24 +351,17 @@ pub(crate) fn add_box(
     );
 }
 
-/// `base` glowing at `celsius`: steel shows a dull red from the Draper point (798 K), orange
-/// by 900 °C, yellow-white past 1300 °C. The colour is the blackbody
-/// chromaticity at the temperature (Planck integration cached in a LUT,
-/// `creeer_art::blackbody`, fire step 8 — replacing the ad-hoc ramp
-/// that interpolated three cited table values). The LUT holds
-/// chromaticity only: this sandbox applies its own ad-hoc strength
-/// curve below, and planet glow from replicated temperature waits
-/// for step 9 (fix round 1, R7).
+/// `base` glowing at `celsius`: a dull red from the Draper point (798 K), orange by 900 °C,
+/// yellow-white past 1300 °C (`mesh.wgsl`'s `hot_light`: Planck's law at the three primaries'
+/// wavelengths), over what it reflects, so it comes on without a step.
 pub(crate) fn incandescent(base: Material, celsius: f32) -> Material {
-    let t = f64::from(celsius) + 273.15;
-    // Below the Draper point, or no temperature at all (NaN).
-    let Some(colour) = creeer_art::blackbody::glow_srgb(t) else {
+    let kelvin = celsius + 273.15;
+    // (Below it, or of no temperature at all: NaN.)
+    if kelvin.is_nan() || kelvin <= 798.0 {
         return base;
-    };
-    #[allow(clippy::cast_possible_truncation)] // presentation strength in f32
-    let glow = ((t - 798.0) / 800.0).clamp(0.0, 1.0) as f32;
-    let rgb = colour.0.map(|c| f32::from(c) / 255.0);
-    Material::emissive(rgb, 8.0 * glow * glow * glow.sqrt())
+    }
+    let glow = ((kelvin - 798.0) / 800.0).clamp(0.0, 1.0);
+    base.hot(kelvin, 1.9 * glow * glow * glow.sqrt())
 }
 
 /// A fire's bed: its glow follows its gas temperature.
