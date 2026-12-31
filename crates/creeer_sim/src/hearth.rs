@@ -394,6 +394,6 @@ mod state;
 mod step;
 mod strata;
 
-pub use heap::{Cone, Heap};
+pub use heap::Heap;
 pub use state::{HearthLumpState, HearthState};
 pub use strata::LayerGas;

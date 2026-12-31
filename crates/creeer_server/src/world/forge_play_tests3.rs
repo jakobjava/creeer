@@ -1,4 +1,4 @@
-//! Feeding the fire by hand, and a pot by the coals (`hot_site_takein.rs`, `hot_site_view.rs`).
+//! Feeding the fire by hand (`hot_site_takein.rs`).
 
 use super::Smith;
 use super::*;
@@ -70,59 +70,4 @@ fn a_board_on_the_heap_stays_a_board() {
     s.wait(1.0);
     assert_eq!(s.w.carried(s.me), Some(lump));
     assert_eq!(s.heap(), before);
-}
-
-/// Two minutes of a pot of tin against glowing coals: what it, the coals and the gas gain is what the
-/// air brings and the fire gives, less what leaves, to a millionth.
-#[test]
-fn a_pot_by_the_coals_closes_the_books() {
-    let mut s = Smith::arrive();
-    let (pot, bed) = (s.site.crucible, s.site.charcoal_bed);
-    let target = s.aim(pot);
-    s.take(s.site.tin_ingots[0]);
-    s.ask(&Command::PutIn(target)).expect("the ingot fits");
-    s.wait(0.5);
-    s.take(pot);
-    let turn = s.square(0.0);
-    let (over, coals) = (DVec3::new(-0.23, 0.30, 0.05), DVec3::new(-0.23, 0.09, 0.05));
-    s.steer(&[DVec3::new(0.0, 0.45, -0.3), over, coals], turn, 1.0);
-    s.put_down();
-    // (The rig's part: glowing all through, no need of ten minutes' lighting.)
-    let glowing = |e: &&mut super::super::hot_site_registry::Entry| e.bed == bed;
-    let entry = (s.w.hot.entries.iter_mut()).find(glowing).expect("a bed");
-    for h in &mut entry.site.hearth.lumps {
-        while h.lump.temperature_k() < 1000.0 {
-            h.lump.add_sensible_j(20.0);
-        }
-    }
-    s.wait(1.0);
-    let table = s.w.items.densities.clone().expect("materials");
-    let table = table.materials();
-    let entry = (s.w.hot.entries.iter_mut()).find(glowing).expect("a bed");
-    let site = &mut entry.site;
-    assert!(site.stand.is_some(), "the pot stands by it");
-    let held = |site: &super::super::hot_site::HotSite| {
-        site.hearth.solid_sensible_j()
-            + site.hearth.gas_enthalpy_j()
-            + site.charge.enthalpy_j(table).expect("tin melts")
-    };
-    let (start, cold) = (held(site), site.charge_temperature_k());
-    let (mut books, mut through, mut lost) = (0.0, 0.0, 0.0);
-    for _ in 0..1200 {
-        let out = site.step(0.1, table);
-        books += out.air_enthalpy_j - out.exhaust_enthalpy_j - out.radiation_j - out.wall_loss_j
-            + out.transfer_correction_j
-            + out.exchange_j.max(0.0)
-            - out.lost_j;
-        through += out.contact_j;
-        lost += out.lost_j;
-    }
-    let gained = held(site) - start;
-    let warm = site.charge_temperature_k();
-    println!("{cold:.0} to {warm:.0} K; {through:.0} J through the lumps, {lost:.0} J to the room");
-    assert!(
-        (gained - books).abs() < 1e-6 * gained.abs().max(1e4),
-        "{gained} J of {books}"
-    );
-    assert!(warm > cold + 20.0 && lost > 0.0);
 }

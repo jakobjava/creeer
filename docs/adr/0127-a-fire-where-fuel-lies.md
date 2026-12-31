@@ -56,14 +56,11 @@ Played by hand (`forge_play_tests.rs`): tinder caught in 2 blows, 1.38 kg of tin
 
 Measured with the decision (`heap_tests.rs`, 0.5 kg, lit by 850 W for 400 s): crosses the heap in about 10 minutes, 1050 to 1110 K, 8.6 kW at most, still burning after 45 minutes, out at 50 with 0.09 kg left. A thirteenth of that heat (850 W for 30 s) does not light it.
 
-## Addendum (2026-12-31): fuel laid on the heap joins it, and a vessel is heated where it stands
+## Addendum (2026-12-31): fuel laid on the heap joins it
 
 - **Status:** Built (first by an agent, `codex/prime-forge-fuel`; reworked on review, below).
-- **Prior work:** the view factor from a small face to a surface, summed over patches (Incropera, *Fundamentals of Heat and Mass Transfer*, Eq. 13.2), reciprocity (13.3) and the exchange of two grey surfaces (13.4.2, `creeer_thermal::grey_exchange`); a packed bed's conductivity with radiation between its lumps (Schotte 1960, as decision 4).
-- **Fuel (`hot_site_takein.rs`):** a loose piece of the heap's own fuel that lies in it becomes one more of its lumps, with its mass, heat, water and char; the heap weighs that much more. It lies in the heap if it touches it, its middle is over the heap's foot and above the heap's own middle, and it is no longer than the heap is high. Everything else stays the body it is: another matter, a board, a glowing ember, what a hand holds.
-- **Heat (`hot_site_view.rs`):** each face of the vessel takes radiation by how much of the glowing slope it sees, at most all of its view. A face within a lump of the slope also takes heat by conduction over one lump; one among the lumps, by the bed's own conductivity. What a face does not see of the heap it sees of the room, and loses to it and the air as a vessel lifted off the fire does (`hot_vessel_loss_w`).
-- **The books** of a pot by glowing coals close to a millionth over two minutes, contact and loss included (`a_pot_by_the_coals_closes_the_books`).
-- **Limits:** a heap knows one fuel, so wood laid on charcoal lies on it and does not burn with it. A bed as dense as its solid takes nothing in and heats as the closed cavity it was. The pot's own wall holds no heat of its own. Hot gas rising past the pot gives it nothing.
+- **Decision (`hot_site_takein.rs`):** a loose piece of the heap's own fuel that lies in it becomes one more of its lumps, with its mass, heat, water and char; the heap weighs that much more. It lies in the heap if it touches it, its middle is over the heap's foot and above the heap's own middle, and it is no longer than the heap is high. Everything else stays the body it is: another matter, a board, a glowing ember, what a hand holds.
+- **Limits:** a heap knows one fuel, so wood laid on charcoal lies on it and does not burn with it. A bed as dense as its solid takes nothing in.
 
 **What the review changed**
 
@@ -71,9 +68,18 @@ Measured with the decision (`heap_tests.rs`, 0.5 kg, lit by 850 W for 400 s): cr
 |---|---|
 | Any matter that burns joined any heap | The heap is saved as one fuel: wood would have come back as charcoal (law 3) |
 | Of any size | A whole board touching the coals vanished into them |
-| A face's view of the heap as summed | Close by, the sum over patches goes over 1, and the pot took more than the fire has; now at most 1 |
-| No loss to the room | A pot 40 cm off came to the fire's own heat, only later |
-| Contact heat by the step's first temperatures | Could pass the point where both are level; now implicit in both |
-| Contact heat booked with no lumps left | Heat from nothing; now none flows |
+
+### Held back: a vessel heated by where it stands
+
+The agent's second half, reworked, is on the branch `forge-heat-by-place`: each face of the vessel takes radiation by how much of the glowing slope it sees (Incropera Eq. 13.2 over patches, two grey surfaces 13.4.2), heat through the lumps where it is against or among them (Schotte 1960), and loses to the air and the room by what is open to them. Its books close to a millionth. The review mended there: a view of more than everything close by, no loss to the room (a pot 40 cm off came to the fire's own heat, only later), contact heat that could pass the level of both, and heat from a bed with no lumps left.
+
+It waits, because the place that heats a pot well cannot be reached. Measured with 1.4 kg of tin and coals at 1100 K:
+
+| The pot | After 7.5 minutes |
+|---|---|
+| Beside the heap, one face to it | 454 K and hardly rising (tin melts at 505 K): some 200 W come in at one side, and at tin's melting point some 210 W leave by the others |
+| Set down on the heap | It slides off: the heap is a stiff cone with a point. While on it, it counts as not in the fire |
+
+In life it stands in the coals: they give way under it. By the bearing capacity of loose grains (Terzaghi) a pot of 2 kg and 9 cm sinks some 4 cm into charcoal of 80 kg/m³. So heaps must give way first (`docs/future-improvements.md`); until then a vessel on the hearth is heated as in a closed cavity, as before.
 
 **Measured and rejected (by the agent):** the vessel's wall as a heat node between bed and charge (what it stores was in no book); the heap's whole foot as the glowing face (too much for a pot 40 cm off); contact only while the bodies touch (a pot leaning on the slope flickers in and out of touch).
