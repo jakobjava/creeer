@@ -113,7 +113,8 @@ impl ServerWorld {
             .planet
             .as_ref()
             .map_or(9.806_65, |p| p.acceleration(centre).length());
-        let liquid_m3 = src_bulk.mass / src_bulk.bulk_density;
+        let liquid_kg = src_bulk.mass * (1.0 - src_bulk.phase_fraction_solid);
+        let liquid_m3 = liquid_kg / src_bulk.bulk_density;
         let Some(stream) = pour_stream(centre, turn, src_inner, liquid_m3, up, LIP_DISCHARGE, g)
         else {
             return Err("the pot is not tilted enough to pour".into());
