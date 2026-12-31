@@ -25,7 +25,7 @@ impl Smith {
     }
 
     /// How high the highest point of a body's frame stands over the pad (m).
-    fn top(&self, id: EntityId) -> f64 {
+    pub(super) fn top(&self, id: EntityId) -> f64 {
         let s = &self.w.world.bodies[self.w.index(id).expect("there")].structure;
         (s.position.iter())
             .map(|p| (*p - self.site.ground).dot(self.site.up()))

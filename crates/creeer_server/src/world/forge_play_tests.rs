@@ -94,6 +94,7 @@ impl Smith {
                     offset: to - self.at(self.me),
                     turn,
                     steady: false,
+                    lays: false,
                 };
                 self.w.steer(
                     self.me,

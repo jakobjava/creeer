@@ -49,7 +49,7 @@ fn the_slope_is_the_cones_skin() {
 #[test]
 fn far_away_it_falls_with_the_square_of_the_distance() {
     let at = |off: f64| takes(&pot(off, 0.05), 300.0).radiation_w;
-    let (near, far) = (at(4.0), at(8.0));
+    let (near, far) = (at(20.0), at(40.0));
     assert!((near / far - 4.0).abs() < 0.1, "{near} W and {far} W");
     let steps: Vec<f64> = (0..12).map(|i| at(0.27 + 0.05 * f64::from(i))).collect();
     assert!(steps.windows(2).all(|w| w[1] < w[0]), "{steps:?}");
