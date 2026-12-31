@@ -27,6 +27,20 @@ use creeer_math::glam::{DMat3, DVec3};
 /// Number of deformation measures per element.
 pub(crate) const MEASURES: usize = 6;
 
+/// Where K may hold something ([`Stiffness::entry`]), row by row.
+pub(crate) const ENTRIES: [(usize, usize); 10] = [
+    (0, 0),
+    (1, 1),
+    (2, 2),
+    (2, 3),
+    (3, 2),
+    (3, 3),
+    (4, 4),
+    (4, 5),
+    (5, 4),
+    (5, 5),
+];
+
 /// Gradient of one measure with respect to the element's degrees of freedom: position of
 /// node a, rotation of a, position of b, rotation of b (rotations as small world-frame
 /// rotation vectors).

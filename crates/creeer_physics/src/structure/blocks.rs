@@ -4,29 +4,25 @@
 //! bench's nodes costs three blocks' work and not a row of the whole matrix. Compiled for AVX2 too,
 //! without fused operations: the same bits on every machine (`sparse/kernels.rs`).
 
+use crate::kept::{Element, Kept, Pool};
 use multiversion::multiversion;
+use std::sync::Mutex;
 
 pub(super) type Block = [[f64; 6]; 6];
 
 /// A symmetric matrix of `n` × `n` blocks, and once factored its L and D⁻¹.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Blocks {
     n: usize,
     /// Where each block is held, row by row up to the diagonal: [`EMPTY`] if it is not.
     at: Vec<usize>,
-    held: Vec<Block>,
+    held: Kept<Block>,
 }
 
-/// (With room for all its blocks, as [`Blocks::new`] makes it.)
-impl Clone for Blocks {
-    fn clone(&self) -> Self {
-        let mut held = Vec::with_capacity(self.at.len());
-        held.extend_from_slice(&self.held);
-        Self {
-            n: self.n,
-            at: self.at.clone(),
-            held,
-        }
+impl Element for Block {
+    fn pool() -> &'static Pool<Self> {
+        static KEPT: Pool<Block> = Mutex::new(Vec::new());
+        &KEPT
     }
 }
 
@@ -46,7 +42,7 @@ impl Blocks {
             n,
             at: vec![EMPTY; place(n, 0)],
             // (Room for all: grown as blocks fill in, it cost as much as the factoring.)
-            held: Vec::with_capacity(place(n, 0)),
+            held: Kept::with_room(place(n, 0)),
         }
     }
 
@@ -107,41 +103,53 @@ pub(super) fn times(b: &Block, x: &[f64; 6]) -> [f64; 6] {
     std::array::from_fn(|r| b[r].iter().zip(x).map(|(b, x)| b * x).sum())
 }
 
-/// a −= l·m.
+/// a −= l·m, a row in four lanes and two (left to find them itself, the compiler made code of twice the
+/// time in one caller and not in another).
 #[inline(always)]
 fn less(a: &mut Block, l: &Block, m: &Block) {
     for (a, l) in a.iter_mut().zip(l) {
+        let mut four = [a[0], a[1], a[2], a[3]];
+        let mut two = [a[4], a[5]];
         for (l, m) in l.iter().zip(m) {
-            for (a, m) in a.iter_mut().zip(m) {
-                *a -= l * m;
+            for c in 0..4 {
+                four[c] -= l * m[c];
+            }
+            for c in 0..2 {
+                two[c] -= l * m[4 + c];
             }
         }
+        *a = [four[0], four[1], four[2], four[3], two[0], two[1]];
     }
 }
 
 #[multiversion(targets("x86_64+avx+avx2"))]
 fn factor(at: &mut [usize], blocks: &mut Vec<Block>, n: usize) -> bool {
     // Each column's blocks: its row, L, and D·Lᵀ.
-    let mut column: Vec<(usize, Block, Block)> = Vec::with_capacity(n);
+    let mut rows = Vec::with_capacity(n);
+    let (mut ls, mut turns) = (Vec::with_capacity(n), Vec::with_capacity(n));
     for j in 0..n {
         let own = at[place(j, j)];
         let Some(inverse) = blocks.get(own).and_then(inverse) else {
             return false;
         };
         blocks[own] = inverse;
-        column.clear();
+        rows.clear();
+        ls.clear();
+        turns.clear();
         for i in j + 1..n {
             if let Some(b) = blocks.get_mut(at[place(i, j)]) {
                 let mut l = [[0.0; 6]; 6];
                 less(&mut l, b, &inverse);
                 l.iter_mut().flatten().for_each(|x| *x = -*x);
-                column.push((i, l, turned(b)));
+                rows.push(i);
+                ls.push(l);
+                turns.push(turned(b));
                 *b = l;
             }
         }
-        for (k, (row, l, _)) in column.iter().enumerate() {
-            for (other, _, turned) in &column[..=k] {
-                let to = held(&mut at[place(*row, *other)], blocks);
+        for (k, (&row, l)) in rows.iter().zip(ls.iter()).enumerate() {
+            for (&other, turned) in rows[..=k].iter().zip(turns.iter()) {
+                let to = held(&mut at[place(row, other)], blocks);
                 less(&mut blocks[to], l, turned);
             }
         }

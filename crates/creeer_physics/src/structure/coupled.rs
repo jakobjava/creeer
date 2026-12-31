@@ -45,7 +45,7 @@ fn touching(
     system: Option<&RigidSystem>,
 ) -> (bool, Vec<(usize, usize)>, Vec<usize>) {
     let structure = |m: usize| rigid[m].is_none() && !members[m].0.elements.is_empty();
-    let all_rigid = rigid.iter().filter(|r| r.is_some()).count() <= MOST_RIGID;
+    let all_rigid = Coupled::has_all(rigid);
     let taken =
         |m: usize| rigid[m].is_some() && (all_rigid || !system.is_some_and(|j| j.contains(m)));
     let (mut joints, mut bodies) = (Vec::new(), Vec::new());
@@ -110,6 +110,11 @@ fn against(
 }
 
 impl Coupled {
+    /// Whether it takes all loose bodies, those that touch no structure too.
+    pub(super) fn has_all(rigid: &[Option<Block>]) -> bool {
+        rigid.iter().flatten().count() <= MOST_RIGID
+    }
+
     /// Structure joints (member, node) coupled to rigid bodies (none past [`MOST`]).
     pub(super) fn joints(
         members: &[Member<'_>],

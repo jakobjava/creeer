@@ -345,7 +345,7 @@ impl ImplicitSolver {
         s.elements
             .par_iter()
             .zip(w.s_hat.par_iter_mut().zip(&mut w.s_start))
-            .zip(w.limits.par_iter_mut().zip(&mut w.built))
+            .zip(w.limits.par_iter_mut().zip(&mut w.flows.built))
             .with_min_len(128)
             .for_each(|((e, (s_hat, start)), (limits, built))| {
                 *s_hat = e.measures(x_hat[e.a], rotations[e.a], x_hat[e.b], rotations[e.b]);

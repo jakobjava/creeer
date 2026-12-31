@@ -94,7 +94,7 @@ impl Work {
         let mut guesses = std::mem::take(&mut self.flow_guess);
         guesses.resize(s.elements.len(), [0.0; 2 * MEASURES]);
         let mut flows = std::mem::take(&mut self.flows);
-        let mut built = std::mem::take(&mut self.built);
+        flows.all();
         let this = &*self;
         element_energy
             .par_iter_mut()
@@ -102,7 +102,7 @@ impl Work {
             .zip(
                 guesses
                     .par_iter_mut()
-                    .zip(flows.par_iter_mut().zip(&mut built)),
+                    .zip(flows.each.par_iter_mut().zip(&mut flows.built)),
             )
             .enumerate()
             .with_min_len(CHUNK)
@@ -125,7 +125,7 @@ impl Work {
         self.element_force = element_force;
         self.element_energy = element_energy;
         self.flow_guess = guesses;
-        (self.flows, self.built) = (flows, built);
+        self.flows = flows;
         let value = value + self.dashpot_energy(s, x, q) + self.added_energy(s, x);
         let total = self.element_energy.iter().fold(value, |sum, e| sum + e[0]);
         let elastic = self.element_energy.iter().fold(0.0, |sum, e| sum + e[1]);

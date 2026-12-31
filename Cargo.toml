@@ -101,6 +101,11 @@ opt-level = 2
 lto = false
 debug = "line-tables-only"
 
+# The solver as the shipping build has it: the tick budgets are measured on this one, and in sixteen
+# parts it is a twentieth slower, with the same bits (ADR-0164).
+[profile.release.package.creeer_physics]
+codegen-units = 1
+
 # Shipping builds: maximum optimisation (plan.md §5).
 [profile.dist]
 inherits = "release"
