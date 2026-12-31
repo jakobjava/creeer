@@ -10,7 +10,7 @@ use creeer_math::det;
 /// 293 K values (1.6e-5 and 2.0e-5, Incropera air tables) scaled by the
 /// kinetic-theory exponents (nu ~ T^1.7, D ~ T^1.75): standard property
 /// scalings, stated here once.
-fn air_transport(t: f64) -> (f64, f64) {
+pub(super) fn air_transport(t: f64) -> (f64, f64) {
     let ratio = t / 293.15;
     (
         1.6e-5 * det::pow(ratio, 1.7),

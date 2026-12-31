@@ -150,6 +150,22 @@ fn out_of_domain_solute_refuses_instead_of_clamping() {
     );
 }
 
+/// The solute alone is no alloy of the family: pure tin is cast and worked by its own row,
+/// not refused as a bronze of 100 % tin.
+#[test]
+fn the_pure_solute_is_not_refused_as_an_alloy() {
+    let alloys = AlloyTable::from_data(&Data::base()).expect("alloy curves parse");
+    let tin = |share: f64| {
+        vec![
+            ("copper_c11000".to_owned(), 1.0 - share),
+            ("tin_white".to_owned(), share),
+        ]
+    };
+    assert!(!alloys.family_domain_refused(&tin(1.0)));
+    assert!(alloys.family_for(&tin(1.0)).is_none());
+    assert!(alloys.family_domain_refused(&tin(0.9)));
+}
+
 /// A composition naming no family (a single shipped row, or strangers)
 /// resolves no alloy law: the caller falls back, never a guessed family.
 #[test]

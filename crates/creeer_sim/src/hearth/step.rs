@@ -10,7 +10,7 @@
 
 use super::booking::{film_coeff_m_s, volatile_parcel};
 use super::strata::layer_of_fraction;
-use super::{Hearth, HearthOutput, Port, series_port_flow_m3_s};
+use super::{Hearth, HearthOutput};
 use crate::fuel::FuelEnvironment;
 use creeer_chem::System;
 use creeer_materials::elements::atomic_weight;
@@ -70,6 +70,17 @@ pub(super) struct Totals {
     pub(super) volatile_mol: f64,
     pub(super) volatile_elements_kg: f64,
     pub(super) ash_retired_kg: f64,
+    /// The layers lie along one gas path (else side by side).
+    pub(super) in_series: bool,
+}
+
+/// How air passes the layers (m3/s at ambient conditions).
+#[derive(Clone, Copy)]
+enum Air<'a> {
+    /// Through each layer in turn, inlet to outlet.
+    Series(f64),
+    /// Each layer draws its own and exhausts it by itself (a heap's slabs).
+    Beside(&'a [f64]),
 }
 
 impl Hearth {
@@ -81,96 +92,22 @@ impl Hearth {
             dt > 0.0 && dt.is_finite() && air_flow_m3_s >= 0.0,
             "a hearth step needs a duration and a nonnegative inflow"
         );
-        let (fronts, mut totals) = self.front(dt, air_flow_m3_s);
+        let (fronts, mut totals) = self.front(dt, Air::Series(air_flow_m3_s));
         self.finish(fronts, &mut totals, dt)
     }
 
-    /// Steps the hearth `dt` seconds driven by ports (research 5.5, the
-    /// step-4 unified path): the stated inlet/outlet ports and buoyancy
-    /// draft `draft_pa` (from the enclosure registry, recomputed on
-    /// rebuild only) set the inflow through the series orifice law,
-    /// then the one step path above runs. Densities are the upstream
-    /// values now: ambient air in (cfg composition), outlet-layer
-    /// gas out (the last layer; the parcel itself at one layer).
-    pub fn step_ports(
-        &mut self,
-        dt: f64,
-        inlet: &Port,
-        outlet: &Port,
-        draft_pa: f64,
-    ) -> HearthOutput {
+    /// Steps the hearth `dt` seconds with its layers side by side, layer
+    /// `i` drawing `air_flows_m3_s[i]` of outside air (ADR-0127).
+    pub fn step_beside(&mut self, dt: f64, air_flows_m3_s: &[f64]) -> HearthOutput {
         assert!(
-            dt > 0.0 && dt.is_finite() && draft_pa >= 0.0,
-            "a port-driven step needs a duration and a nonnegative draft"
+            dt > 0.0
+                && dt.is_finite()
+                && air_flows_m3_s.len() == self.layers.len()
+                && air_flows_m3_s.iter().all(|q| *q >= 0.0),
+            "a hearth step needs a duration and an inflow for each layer"
         );
-        let sys = &self.sys;
-        let (i_o2, i_n2, _, _, _, _, _) = self.indices();
-        let m_air = self.cfg.oxygen_mole_fraction * sys.species[i_o2].molar_mass
-            + (1.0 - self.cfg.oxygen_mole_fraction) * sys.species[i_n2].molar_mass;
-        let rho_in = self.cfg.pressure_pa * m_air / (R * self.cfg.ambient_k);
-        let last = self.layers.last().expect("a hearth has a layer");
-        let gas_total: f64 = last.moles[..sys.gases].iter().sum();
-        let rho_out = if gas_total > 0.0 {
-            let mass: f64 = last.moles[..sys.gases]
-                .iter()
-                .zip(&sys.species[..sys.gases])
-                .map(|(n, s)| n * s.molar_mass)
-                .sum();
-            self.cfg.pressure_pa * (mass / gas_total) / (R * last.temperature_k)
-        } else {
-            rho_in
-        };
-        let q = series_port_flow_m3_s(inlet, outlet, draft_pa, rho_in, rho_out);
-        self.step(dt, q)
-    }
-
-    /// The output of a step that did not run (a sleeping enclosure,
-    /// step 4): current temperatures, every flow zero. State is not
-    /// touched, so a sleeping hearth is bit-identical across steps.
-    pub(crate) fn idle_output(&self) -> HearthOutput {
-        let bed: Vec<f64> = self.lumps.iter().map(|h| h.lump.temperature_k()).collect();
-        let mean = if bed.is_empty() {
-            self.gas.temperature_k
-        } else {
-            bed.iter().sum::<f64>() / bed.len() as f64
-        };
-        let (i_o2, _, i_co, _, _, _, _) = self.indices();
-        HearthOutput {
-            bed_temperatures_k: bed,
-            bed_temperature_k: mean,
-            gas_temperature_k: self.gas.temperature_k,
-            exhaust_total_mol: 0.0,
-            exhaust_co2_mol: 0.0,
-            exhaust_co_mol: 0.0,
-            exhaust_carbon_mol: 0.0,
-            exhaust_oxygen_mol: 0.0,
-            air_in_mol: 0.0,
-            oxidised_carbon_mol: 0.0,
-            gasified_carbon_mol: 0.0,
-            steam_mol: 0.0,
-            volatile_mol: 0.0,
-            volatile_elements_kg: 0.0,
-            ash_retired_kg: 0.0,
-            volatile_burn_mol_s: 0.0,
-            smoke_proxy_mol_s: 0.0,
-            radiation_j: 0.0,
-            wall_loss_j: 0.0,
-            air_enthalpy_j: 0.0,
-            exhaust_enthalpy_j: 0.0,
-            bath_transfer_j: 0.0,
-            transfer_correction_j: 0.0,
-            layer_gas_temperatures_k: self.layers.iter().map(|l| l.temperature_k).collect(),
-            layer_co_mole_fraction: self
-                .layers
-                .iter()
-                .map(|l| l.mole_fraction(&self.sys, i_co))
-                .collect(),
-            layer_o2_mole_fraction: self
-                .layers
-                .iter()
-                .map(|l| l.mole_fraction(&self.sys, i_o2))
-                .collect(),
-        }
+        let (fronts, mut totals) = self.front(dt, Air::Beside(air_flows_m3_s));
+        self.finish(fronts, &mut totals, dt)
     }
 
     /// Retires spent lumps (virgin/char/water all spent): their sensible
@@ -200,7 +137,7 @@ impl Hearth {
         (dead_h, ash_retired)
     }
 
-    fn front(&mut self, dt: f64, air_flow_m3_s: f64) -> (Vec<Front>, Totals) {
+    fn front(&mut self, dt: f64, flow: Air<'_>) -> (Vec<Front>, Totals) {
         let (dead_h, ash_retired) = self.retire_dead_lumps();
         let (i_o2, i_n2, i_co, i_co2, i_h2o, i_h2, i_ch4) = self.indices();
         let cfg = self.cfg;
@@ -212,15 +149,20 @@ impl Hearth {
         // state, exhaust parcel out of the last layer (gases only —
         // graphite never exhausts, as shipped; internal transfers
         // carry graphite with the gas).
-        let n_air = cfg.pressure_pa * air_flow_m3_s * dt / (R * cfg.ambient_k);
         let n_sp = sys.species.len();
-        let mut air = vec![0.0; n_sp];
-        air[i_o2] = n_air * cfg.oxygen_mole_fraction;
-        air[i_n2] = n_air * (1.0 - cfg.oxygen_mole_fraction);
-        let h_air = sys.enthalpy(&air, cfg.ambient_k);
-        let mut in_moles = air;
-        let mut in_h = h_air;
-        let mut in_count = n_air;
+        let parcel_in = |air_flow_m3_s: f64| {
+            let n_air = cfg.pressure_pa * air_flow_m3_s * dt / (R * cfg.ambient_k);
+            let mut air = vec![0.0; n_sp];
+            air[i_o2] = n_air * cfg.oxygen_mole_fraction;
+            air[i_n2] = n_air * (1.0 - cfg.oxygen_mole_fraction);
+            let h_air = sys.enthalpy(&air, cfg.ambient_k);
+            (air, h_air, n_air)
+        };
+        let (mut in_moles, mut in_h, mut in_count) = match flow {
+            Air::Series(q) => parcel_in(q),
+            Air::Beside(q) => parcel_in(q[0]),
+        };
+        let (mut h_air, mut n_air) = (in_h, in_count);
         let mut fronts: Vec<Front> = Vec::with_capacity(n_layers);
         let mut exh = vec![0.0; n_sp];
         let mut exh_h = 0.0;
@@ -230,7 +172,8 @@ impl Hearth {
             let n_tot = layer.gas_moles(sys);
             let out_count = in_count.min(n_tot);
             let frac = if n_tot > 0.0 { out_count / n_tot } else { 0.0 };
-            let upto = if i + 1 == n_layers { sys.gases } else { n_sp };
+            let leaves = i + 1 == n_layers || matches!(flow, Air::Beside(_));
+            let upto = if leaves { sys.gases } else { n_sp };
             let mut parcel_out = vec![0.0; n_sp];
             for (j, p) in parcel_out.iter_mut().enumerate().take(upto) {
                 *p = layer.moles[j] * frac;
@@ -253,9 +196,21 @@ impl Hearth {
                 tg_mix,
                 through_mol: in_count,
             });
-            if i + 1 == n_layers {
-                exh = parcel_out;
-                exh_h = h_out;
+            if leaves {
+                if let Air::Beside(q) = flow {
+                    for (e, p) in exh.iter_mut().zip(&parcel_out) {
+                        *e += *p;
+                    }
+                    exh_h += h_out;
+                    if let Some(q) = q.get(i + 1) {
+                        (in_moles, in_h, in_count) = parcel_in(*q);
+                        h_air += in_h;
+                        n_air += in_count;
+                    }
+                } else {
+                    exh = parcel_out;
+                    exh_h = h_out;
+                }
             } else {
                 in_moles = parcel_out;
                 in_h = h_out;
@@ -276,6 +231,7 @@ impl Hearth {
             volatile_mol: 0.0,
             volatile_elements_kg: 0.0,
             ash_retired_kg: ash_retired,
+            in_series: matches!(flow, Air::Series(_)),
         };
 
         // 2+3. Fuel lumps against their own layer, booking into it.
@@ -292,9 +248,17 @@ impl Hearth {
             } else {
                 0.0
             };
-            let c_o2 = x_o2 * cfg.pressure_pa / (R * tg_mix);
-            let q_hot = (n_air / dt) * R * tg_mix / cfg.pressure_pa;
-            let v_super = q_hot / cfg.bed_cross_section_m2;
+            let per_share = cfg.pressure_pa / (R * tg_mix);
+            let (n_through, section) = match flow {
+                Air::Series(_) => (n_air, cfg.bed_cross_section_m2),
+                #[allow(clippy::cast_precision_loss)]
+                Air::Beside(_) => (
+                    front.through_mol,
+                    cfg.bed_cross_section_m2 / n_layers as f64,
+                ),
+            };
+            let q_hot = (n_through / dt) * R * tg_mix / cfg.pressure_pa;
+            let v_super = q_hot / section;
             let gas_mass: f64 = front.moles[..sys.gases]
                 .iter()
                 .zip(&sys.species[..sys.gases])
@@ -310,10 +274,18 @@ impl Hearth {
             } else {
                 0.0
             };
+            // Side by side, air rises past the layer's lumps in turn: each
+            // meets what those before it left. In series the layer is mixed.
+            let mut passing = front.through_mol * cfg.oxygen_mole_fraction;
             for (k, hl) in self.lumps.iter_mut().enumerate() {
                 if lump_layer[k] != li {
                     continue;
                 }
+                let c_o2 = per_share
+                    * match flow {
+                        Air::Beside(_) if front.through_mol > 0.0 => passing / front.through_mol,
+                        _ => x_o2,
+                    };
                 let tb = hl.lump.temperature_k();
                 let q_rad_w = self.emissivity
                     * STEFAN_BOLTZMANN
@@ -378,6 +350,7 @@ impl Hearth {
                     *m += *p;
                 }
                 front.moles[i_o2] -= debit;
+                passing = (passing - debit).max(0.0);
                 front.h_feed += parcel_h - debit_h - bath_j;
                 totals.correction_j +=
                     out.reaction_heat_j() - out.latent_heat_j - out.departing_sensible_j

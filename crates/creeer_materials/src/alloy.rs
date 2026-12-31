@@ -262,7 +262,8 @@ impl AlloyTable {
         let total: f64 = composition.iter().map(|(_, f)| f).sum();
         self.families.iter().any(|family| {
             let (base, solute) = (share(&family.base), share(&family.solute));
-            base + solute > 0.0 && base + solute >= 0.999 * total
+            // (The solute alone, as pure tin, is no alloy: its own row speaks for it.)
+            solute < 0.999 * total && base + solute > 0.0 && base + solute >= 0.999 * total
         })
     }
 

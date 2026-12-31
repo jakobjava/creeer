@@ -123,7 +123,9 @@ impl ServerWorld {
         if brow.reaction.is_none() {
             return;
         }
-        let t_cold = bulk.temperature;
+        let Some((t_cold, heat_cold)) = self.lit_face(bid, densities) else {
+            return;
+        };
         if !(t_cold.is_finite() && t_cold < t_hot) {
             return;
         }
@@ -146,14 +148,13 @@ impl ServerWorld {
         let patch = (scale * scale).min(geom.area_m2);
         let g_w_per_k = k_hot * patch / CONTACT_GAP_M;
         let q = g_w_per_k * d_t * dt;
-        let cp_cold = brow.specific_heat.at(t_cold);
-        if !(q.is_finite() && q > 0.0 && cp_cold.is_finite() && cp_cold > 0.0) {
+        if !(q.is_finite() && q > 0.0) {
             return;
         }
         // Clamps: the heap never passes the ember (its own heat capacity
         // share of the gap), and the ember's surface shell never gives
         // more than its share of the gap holds in enthalpy.
-        let q_cap_equal = d_t * bulk.mass * cp_cold;
+        let q_cap_equal = d_t * heat_cold;
         let avail = geom.shell_kg * (enthalpy.at(t_hot) - enthalpy.at(t_cold));
         let q_cap_hot = if avail.is_finite() && avail > 0.0 {
             avail
@@ -193,54 +194,14 @@ impl ServerWorld {
         if row.reaction.is_none() {
             return;
         }
-        let t_cold = bulk.temperature;
-        let cp_cold = row.specific_heat.at(t_cold);
-        if !(t_cold.is_finite() && cp_cold.is_finite() && cp_cold > 0.0 && bulk.mass > 0.0) {
+        let Some((t_cold, heat)) = self.lit_face(bid, densities) else {
             return;
-        }
-        let t_new_raw = t_cold + q / (bulk.mass * cp_cold);
-        if !t_new_raw.is_finite() {
+        };
+        let q_eff = ((t_hot - t_cold) * heat).clamp(0.0, q);
+        if q_eff.is_nan() || q_eff <= 0.0 || !self.heat_bed(bid, q_eff, densities) {
+            // A bed whose lumps hold no mass takes nothing: the ember keeps
+            // its joules (LAWS 3).
             return;
-        }
-        let t_new = t_new_raw.min(t_hot);
-        if t_new <= t_cold {
-            return;
-        }
-        let q_eff = (t_new - t_cold) * bulk.mass * cp_cold;
-        let q_eff = q_eff.min(q).max(0.0);
-        if q_eff <= 0.0 {
-            return;
-        }
-        // A live site whose bed this heap is owns its temperature through its
-        // write-back while it steps: feed its bed lumps by mass share instead
-        // of the bulk alone, exactly once (as the spark deposit does).
-        let site_awake = self.hot.entries.iter().any(|e| {
-            e.bed == bid
-                && (e.site.bed_temperature_k() >= crate::world::hot_site::SLEEP_K
-                    || e.site.charge_temperature_k() >= crate::world::hot_site::SLEEP_K)
-        });
-        if site_awake {
-            let total: f64 = self
-                .hot
-                .entries
-                .iter()
-                .find(|e| e.bed == bid)
-                .map(|e| e.site.hearth.lumps.iter().map(|h| h.lump.mass_kg()).sum())
-                .unwrap_or(0.0);
-            if !(total.is_finite() && total > 0.0) {
-                // The awake bed's lumps hold no mass to receive: refusing the
-                // heap keeps the ember's joules (LAWS 3) instead of dropping
-                // them on zero-mass matter.
-                return;
-            }
-            if let Some(entry) = self.hot.entries.iter_mut().find(|e| e.bed == bid) {
-                for h in &mut entry.site.hearth.lumps {
-                    h.lump.add_sensible_j(q_eff * h.lump.mass_kg() / total);
-                }
-            }
-        } else if let Some(Item::Bulk(bulk_mut)) = self.items.bodies.get_mut(&bid) {
-            bulk_mut.temperature = t_new;
-            bulk_mut.specific_heat = row.specific_heat.at(t_new);
         }
         // The ember's surface shell loses exactly what the heap (or its site's
         // lumps) gained.

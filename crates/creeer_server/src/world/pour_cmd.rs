@@ -18,7 +18,7 @@ use creeer_sim::items::{Bulk, Form, Item};
 use creeer_sim::reach;
 
 /// Server-authoritative duration of one player pour pulse (s).
-pub(super) const POUR_PULSE_S: f64 = 0.25;
+pub const POUR_PULSE_S: f64 = 0.25;
 /// Discharge coefficient for a tipped foundry lip (research §1.8 band 0.6–0.9).
 const LIP_DISCHARGE: f64 = 0.8;
 /// Gas-lock fill fraction for a sealed cavity (unused for open vessels).

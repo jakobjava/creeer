@@ -4,7 +4,7 @@
 //! sibling test files.
 
 use super::super::pool::LiquidPool;
-use super::{CastingNode, effusivity_of, merge_pour};
+use super::{CastingNode, effusivity_of, hot_vessel_loss_w, merge_pour};
 use crate::items::kit::Densities;
 use crate::solid::FaceSurface;
 use crate::solid::shapes;
@@ -182,4 +182,44 @@ fn merge_pour_zero_mass_contract() {
         dst.temperature_k()
     );
     assert!((dst.mass() - 0.1).abs() < 1e-12, "mass merged whole");
+}
+
+/// A pot lifted off the fire is as hot as its melt: it loses heat by its outside only, minutes
+/// where a cold mould of the same clay takes seconds.
+#[test]
+fn a_hot_pot_keeps_its_melt_far_longer_than_a_cold_mould() {
+    let d = densities();
+    let (table, alloys) = (d.materials(), d.alloys().clone());
+    let clay = d.material("fired_clay").expect("clay");
+    let size = creeer_math::glam::DVec3::splat(0.09);
+    let watts = |melt_k: f64| hot_vessel_loss_w(clay, size, melt_k, 293.15, 101_325.0, 9.81);
+    assert!(watts(293.15).abs() < 1e-9, "as cool as the air: nothing");
+    let w = watts(510.0);
+    // By hand: 0.0486 m2 of about 9 W/(m2 K) film and 3.2 kW/m2 black-body shine.
+    assert!((150.0..300.0).contains(&w), "{w} W at 510 K");
+    let area = 6.0 * 0.074 * 0.074;
+    let node = || {
+        let tin = d.material("tin_white").expect("tin");
+        let pool = LiquidPool::from_bulk(crate::items::Bulk::of(tin, 1.0, 510.0));
+        CastingNode::new(
+            pool,
+            area,
+            effusivity_of(clay, 293.15),
+            293.15,
+            table,
+            &alloys,
+        )
+        .expect("it can freeze")
+    };
+    let (mut hot, mut cold) = (node(), node());
+    for _ in 0..600 {
+        let t = hot.pool().temperature_k();
+        hot.give_up(watts(t), 293.15, 0.1, table, &alloys);
+        cold.step(0.1, table, &alloys);
+    }
+    let (hot, cold) = (hot.pool().fraction_solid(), cold.pool().fraction_solid());
+    assert!(
+        hot < 0.25 && cold > 2.0 * hot,
+        "after a minute: hot {hot}, cold {cold}"
+    );
 }

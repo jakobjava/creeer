@@ -152,7 +152,7 @@ fn seated_matter_forms_a_site_and_the_charge_heats() {
         1,
         "seated crucible + charge + bed on a solid forms one site"
     );
-    assert_eq!(w.hot.entries[0].crucible, staged.crucible_id);
+    assert_eq!(w.hot.entries[0].crucible, Some(staged.crucible_id));
     assert_eq!(w.hot.entries[0].solid, staged.solid_id);
     assert_eq!(w.hot.entries[0].bed, staged.bed_id);
     // Six more seconds beside the tick (airflow 0: no mover discovered):

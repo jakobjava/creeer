@@ -284,7 +284,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             if empty { "Look inside" } else { "Put inside" },
         );
         if !empty && !seen.hands_part && !seen.tool && !a.in_hands {
-            add(Action::Pour, "Pour");
+            add(Action::Pour, "Pour (hold)");
         }
     }
     if a.stone && seen.hands.is_some() {

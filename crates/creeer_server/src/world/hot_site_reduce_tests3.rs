@@ -38,12 +38,15 @@ fn ore_charge_builds_a_stratified_site_through_production_build() {
     let _ = Item::Bulk(charge.clone());
     let top = std::f64::consts::PI * 0.075 * 0.075;
     let disc = super::super::hot_site_discover::Discovered {
-        crucible: creeer_net::entity::EntityId(9001),
+        vessel: Some(super::super::hot_site_discover::Vessel {
+            crucible: creeer_net::entity::EntityId(9001),
+            piece,
+            charge,
+            pieces: false,
+        }),
         solid: creeer_net::entity::EntityId(9002),
         bed: creeer_net::entity::EntityId(9003),
-        charge,
         bed_bulk: bed,
-        piece,
         bed_row: "charcoal_wood".to_string(),
         solid_row: "fired_clay".to_string(),
         top_area_m2: top,

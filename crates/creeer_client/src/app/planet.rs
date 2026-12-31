@@ -139,7 +139,7 @@ impl Running {
             let walk = planet.walk(&self.camera, self.fly.walk_axes(), speed);
             let walk = (planet.work.walk()).unwrap_or_else(|| planet.holding.steps_up(walk));
             let thrust = planet.thrust(walk, self.fly.thrusting());
-            // Direct spatial hold and mechanical cranking (G3.1).
+            planet.pour_on(&self.camera, dt);
             planet
                 .mech
                 .update_crank(&self.camera, &planet.session.connection, self.fly.running());

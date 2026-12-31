@@ -18,7 +18,7 @@ pub struct SavedHearth {
     pub bed: u32,
     /// The site's stated airflow (m3/s at ambient conditions).
     pub airflow_m3_s: f64,
-    /// The crucible's outer exchange area (m2).
+    /// The crucible's outer exchange area (m2; 0 with no crucible).
     pub exchange_area_m2: f64,
     /// The crucible material's emissivity.
     pub crucible_emissivity: f64,
@@ -46,7 +46,7 @@ impl Decode for SavedHearth {
             state: r.get()?,
         };
         let ok = saved.airflow_m3_s >= 0.0
-            && saved.exchange_area_m2 > 0.0
+            && saved.exchange_area_m2 >= 0.0
             && (0.0..=1.0).contains(&saved.crucible_emissivity);
         if !ok {
             return Err(r.error("saved hearth out of range"));

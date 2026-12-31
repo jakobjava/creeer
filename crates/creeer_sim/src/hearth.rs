@@ -389,9 +389,11 @@ impl Hearth {
 
 mod booking;
 mod finish;
+mod heap;
 mod state;
 mod step;
 mod strata;
 
+pub use heap::Heap;
 pub use state::{HearthLumpState, HearthState};
 pub use strata::LayerGas;

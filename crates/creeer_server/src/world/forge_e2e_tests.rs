@@ -24,7 +24,10 @@ use tests2::{
 #[test]
 fn forge_e2e_spark_strike_emits_events_deposits_heat_and_wakes_hearth() {
     let (mut w, site, ada) = staged_forge();
-    assert!(w.hot.entries.is_empty(), "starts with zero hot sites");
+    assert!(
+        w.hot.entries.iter().all(|e| e.site.sleeping()),
+        "starts with nothing burning"
+    );
     assert!(w.chambers.is_empty(), "starts with zero chambers");
     let bed0 = bulk_of(&w, site.charcoal_bed);
     assert!((bed0.temperature - AMBIENT_K).abs() < 1e-6);
@@ -147,6 +150,8 @@ fn forge_e2e_spark_strike_emits_events_deposits_heat_and_wakes_hearth() {
     for _ in 0..4000 {
         w.step_glowing_embers(0.1);
         w.transfer_contact_ignition(0.1);
+        // (As the world does each tenth of a second: the fire crosses the heap, ADR-0127.)
+        w.hot_sites_step(0.1);
         if let Some(s) = w.solids.bodies.get(&site.tinder) {
             ember_peak_k = ember_peak_k.max(s.heat.surface_k);
         }
@@ -391,3 +396,7 @@ mod tests2;
 #[cfg(test)]
 #[path = "forge_e2e_tests3.rs"]
 mod tests3;
+
+#[cfg(test)]
+#[path = "forge_play_tests.rs"]
+mod forge_play_tests;

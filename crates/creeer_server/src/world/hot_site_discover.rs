@@ -1,21 +1,24 @@
 //! Hot-site discovery, registry and stepping (G3.2 S2, ADR-0056): derived from
-//! matter (hollow piece + bulk charge + reaction-row bulk seated on one solid),
-//! cached between 10 Hz passes, synced to bulks, persisted in save v36.
+//! matter (a reaction-row bulk seated on a solid, with any hollow piece holding
+//! a bulk beside it: ADR-0127), cached between 10 Hz passes (`hot_site_sync.rs`),
+//! synced to bulks, persisted in save v36.
+use super::hot_site_charge::charge_in;
 use super::hot_site_registry::{Entry, ShaftEntry};
 use super::hot_site_seat::{Seat, body_seat, dominant, frame, projected, solid_geom};
+use super::hot_site_sync::Written;
 use super::*;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::entity::EntityId;
 use creeer_sim::items::{Bulk, Form, Item, Piece};
 
 /// One discovered site's matter, cloned out for building/sync checks.
+#[derive(Clone)]
 pub(super) struct Discovered {
-    pub(super) crucible: EntityId,
+    /// The hollow piece on the hearth and what it holds, if there is one.
+    pub(super) vessel: Option<Vessel>,
     pub(super) solid: EntityId,
     pub(super) bed: EntityId,
-    pub(super) charge: Bulk,
     pub(super) bed_bulk: Bulk,
-    pub(super) piece: Piece,
     pub(super) bed_row: String,
     pub(super) solid_row: String,
     pub(super) top_area_m2: f64,
@@ -24,11 +27,25 @@ pub(super) struct Discovered {
     pub(super) thickness_m: f64,
 }
 
+/// A hollow piece seated beside the bed, with the bulk it holds.
+#[derive(Clone)]
+pub(super) struct Vessel {
+    pub(super) crucible: EntityId,
+    pub(super) piece: Piece,
+    pub(super) charge: Bulk,
+    /// Whole pieces are part of the charge (`hot_site_charge.rs`).
+    pub(super) pieces: bool,
+}
+
 impl Discovered {
-    fn key(&self) -> (EntityId, EntityId, EntityId) {
-        (self.crucible, self.solid, self.bed)
+    pub(super) fn key(&self) -> SiteKey {
+        let vessel = self.vessel.as_ref().map(|v| v.crucible);
+        (vessel, self.solid, self.bed)
     }
 }
+
+/// What a site is made of: the vessel (if any), the solid under it, the bed.
+pub(super) type SiteKey = (Option<EntityId>, EntityId, EntityId);
 
 /// The world's hot sites: derived each call, cached between calls.
 #[derive(Debug, Default)]
@@ -43,6 +60,8 @@ pub(super) struct HotSites {
     #[cfg(test)]
     pub(super) reduction_builds: std::cell::Cell<u64>,
     pub(super) shaft_entries: Vec<ShaftEntry>,
+    /// Beds under a shaft in the last pass (the shaft burns them).
+    pub(super) shaft_beds: std::collections::BTreeSet<EntityId>,
     pub(super) shaft_params: Option<Option<super::hot_site_shaft_data::ShaftParams>>,
     #[cfg(test)]
     pub(super) shaft_builds: std::cell::Cell<u64>,
@@ -51,7 +70,7 @@ pub(super) struct HotSites {
 }
 
 /// The charge bulk discovery picks: first positive-mass bulk.
-fn charge_bulk(items: &[Item]) -> Option<&Bulk> {
+pub(super) fn charge_bulk(items: &[Item]) -> Option<&Bulk> {
     items.iter().find_map(|i| match i {
         Item::Bulk(b) if b.mass > 0.0 => Some(b),
         _ => None,
@@ -59,7 +78,7 @@ fn charge_bulk(items: &[Item]) -> Option<&Bulk> {
 }
 
 /// [`charge_bulk`], mutably (the write-back side of the same pick).
-fn charge_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
+pub(super) fn charge_bulk_mut(items: &mut [Item]) -> Option<&mut Bulk> {
     items.iter_mut().find_map(|i| match i {
         Item::Bulk(b) if b.mass > 0.0 => Some(b),
         _ => None,
@@ -163,9 +182,17 @@ impl ServerWorld {
                 continue;
             }
             // Bed: first seated fuel bulk in entity order.
-            let bed_found = self.find_seated_bed(scentre, slo, shi, basis);
+            let Some((bed, bed_bulk, bed_row)) = self.find_seated_bed(scentre, slo, shi, basis)
+            else {
+                continue;
+            };
+            // A bed burns once: under a shaft it is the shaft's, and one
+            // lying over two solids belongs to the first.
+            if self.hot.shaft_beds.contains(&bed) || out.iter().any(|d: &Discovered| d.bed == bed) {
+                continue;
+            }
             // Crucible: first seated hollow piece holding a bulk charge.
-            let mut crucible_found: Option<(EntityId, Piece, Bulk)> = None;
+            let mut vessel: Option<Vessel> = None;
             for (cid, item) in &self.items.bodies {
                 let Item::Piece(p, inside) = item else {
                     continue;
@@ -173,7 +200,7 @@ impl ServerWorld {
                 if p.inside().is_none() || densities.material(&p.material).is_none() {
                     continue;
                 }
-                let Some(charge) = charge_bulk(inside).cloned() else {
+                let Some((charge, pieces)) = charge_in(inside, densities) else {
                     continue;
                 };
                 let Form::Block { size } = p.form else {
@@ -189,35 +216,45 @@ impl ServerWorld {
                     continue;
                 };
                 if seat.seated() {
-                    crucible_found = Some((*cid, p.clone(), charge));
+                    vessel = Some(Vessel {
+                        crucible: *cid,
+                        piece: p.clone(),
+                        charge,
+                        pieces,
+                    });
                     break;
                 }
             }
-            if let (Some((bed, bed_bulk, bed_row)), Some((crucible, piece, charge))) =
-                (bed_found, crucible_found)
-            {
-                out.push(Discovered {
-                    crucible,
-                    solid: *sid,
-                    bed,
-                    charge,
-                    bed_bulk,
-                    piece,
-                    bed_row,
-                    solid_row: solid.material.clone(),
-                    top_area_m2: top_area,
-                    solid_volume_m3: volume,
-                    surface_area_m2: surface,
-                    thickness_m: thickness,
-                });
-            }
+            out.push(Discovered {
+                vessel,
+                solid: *sid,
+                bed,
+                bed_bulk,
+                bed_row,
+                solid_row: solid.material.clone(),
+                top_area_m2: top_area,
+                solid_volume_m3: volume,
+                surface_area_m2: surface,
+                thickness_m: thickness,
+            });
         }
         out
     }
     /// One 10 Hz hot-site step: sync, step sites, write matter back.
     pub(super) fn hot_sites_step(&mut self, dt: f64) {
-        let discs = self.discover_hot_sites();
-        self.hot.members = discs.iter().flat_map(|d| [d.crucible, d.bed]).collect();
+        let mut discs = self.discover_hot_sites();
+        if let Some(densities) = self.items.densities.clone() {
+            self.take_up_pieces(&mut discs, &densities);
+        }
+        self.hot.members = (discs.iter())
+            .flat_map(|d| {
+                d.vessel
+                    .as_ref()
+                    .map(|v| v.crucible)
+                    .into_iter()
+                    .chain([d.bed])
+            })
+            .collect();
         let densities_owned = self.items.densities.clone();
         let Some(densities) = densities_owned.as_ref() else {
             return;
@@ -228,84 +265,14 @@ impl ServerWorld {
             self.hot.reduction = Some(None);
         }
         let reduction = self.hot.reduction.as_ref().and_then(|o| o.as_ref());
-        // Saved hearths ride out while entries build (disjoint borrows), back below.
+        // Disjoint borrows: the registry leaves while its sites build.
+        let mut hot = std::mem::take(&mut self.hot.entries);
         let mut pending = std::mem::take(&mut self.hot.pending);
         // Stashes for beds whose matter is gone are dropped (ids are never
         // reused, so a dead bed's parcel can only be waste).
         pending.retain(|h| self.items.bodies.contains_key(&EntityId(h.bed)));
-        // Dropped entries stash their parcel pending (fix round 1, minor 2):
-        // waking restores it exactly if the bulk still matches (`persist.rs`).
-        let mut kept: Vec<Entry> = Vec::with_capacity(self.hot.entries.len());
-        for e in self.hot.entries.drain(..) {
-            if discs.iter().any(|d| d.key() == e.key()) {
-                kept.push(e);
-            } else if !pending.iter().any(|h| h.bed == e.bed.0) {
-                let (airflow, exchange, emissivity) = e.site.site_fields();
-                pending.push(creeer_sim::save::SavedHearth {
-                    bed: e.bed.0,
-                    airflow_m3_s: airflow,
-                    exchange_area_m2: exchange,
-                    crucible_emissivity: emissivity,
-                    state: e.site.hearth_snapshot(),
-                });
-            }
-        }
-        self.hot.entries = kept;
-        let mut drop_keys: Vec<(EntityId, EntityId, EntityId)> = Vec::new();
-        for d in &discs {
-            match self.hot.entries.iter().position(|e| e.key() == d.key()) {
-                Some(i) => {
-                    if self.hot.entries[i].stale(d) {
-                        match super::hot_site_build::build_hot_site(d, densities, table, reduction)
-                        {
-                            Some(mut site) => {
-                                super::hot_site_parked::apply_pending(
-                                    &mut pending,
-                                    d.bed,
-                                    &mut site,
-                                    d.bed_bulk.mass,
-                                    d.bed_bulk.temperature,
-                                    densities.material(&d.bed_row),
-                                );
-                                self.hot.entries[i].site = site;
-                                // Parked credit is the entry's clock, not
-                                // site state: rebuilds keep it (else an
-                                // unsynced bulk rebuilding each call never steps).
-                                self.hot.entries[i].bed_row = d.bed_row.clone();
-                            }
-                            // B2: unbuildable replacement matter drops the
-                            // old site (never write its stale bulk over).
-                            None => drop_keys.push(self.hot.entries[i].key()),
-                        }
-                    }
-                }
-                None => {
-                    if let Some(mut site) =
-                        super::hot_site_build::build_hot_site(d, densities, table, reduction)
-                    {
-                        super::hot_site_parked::apply_pending(
-                            &mut pending,
-                            d.bed,
-                            &mut site,
-                            d.bed_bulk.mass,
-                            d.bed_bulk.temperature,
-                            densities.material(&d.bed_row),
-                        );
-                        self.hot.entries.push(Entry {
-                            crucible: d.crucible,
-                            solid: d.solid,
-                            bed: d.bed,
-                            bed_row: d.bed_row.clone(),
-                            site,
-                            parked_credit_s: 0.0,
-                        });
-                    }
-                }
-            }
-        }
-        if !drop_keys.is_empty() {
-            self.hot.entries.retain(|e| !drop_keys.contains(&e.key()));
-        }
+        super::hot_site_sync::sync(&mut hot, &mut pending, &discs, densities, reduction);
+        self.hot.entries = hot;
         self.hot.pending = pending;
         let routed = self.routed_airflows(dt); // live-hook routing (`heat_live.rs`)
         // Parked flags measured before the step loop's mutable borrow.
@@ -315,17 +282,7 @@ impl ServerWorld {
             .iter()
             .map(|e| self.site_parked(e.solid))
             .collect();
-        // Step, collecting write-backs first (the items borrow then ends
-        // before the world items are mutated below).
-        struct Done {
-            crucible: EntityId,
-            bed: EntityId,
-            charge: Bulk,
-            bed_mass: f64,
-            bed_temp: f64,
-            bed_row: String,
-        }
-        let mut done: Vec<Done> = Vec::new();
+        let mut done: Vec<Written> = Vec::new();
         for (idx, (e, parked)) in self.hot.entries.iter_mut().zip(&parked_flags).enumerate() {
             let default_flow = e.site.airflow_m3_s();
             if let Some(q) = routed[idx] {
@@ -334,49 +291,11 @@ impl ServerWorld {
             let out = e.step_site(dt, table, *parked);
             e.site.set_airflow_m3_s(default_flow);
             if !out.asleep {
-                done.push(Done {
-                    crucible: e.crucible,
-                    bed: e.bed,
-                    charge: e.site.charge_bulk().clone(),
-                    bed_mass: e.site.bed_mass_kg(),
-                    bed_temp: e.site.bed_temperature_k(),
-                    bed_row: e.bed_row.clone(),
-                });
+                done.push(e.written());
             }
         }
         for w in done {
-            // The whole charge bulk (S3: mass and composition move as
-            // reactions convert species and gases leave; the S2 fields
-            // ride along bit-for-bit on the metal-charge path).
-            if let Some(Item::Piece(_, inside)) = self.items.bodies.get_mut(&w.crucible)
-                && let Some(b) = charge_bulk_mut(inside)
-            {
-                *b = w.charge.clone();
-            }
-            // The crucible body's solver mass follows its item mass (the
-            // bed invariant's other instance: conversion changes the
-            // charge's mass, and the body must carry it).
-            if let Some(i) = self.index(w.crucible) {
-                let mass = self.items.bodies[&w.crucible].mass();
-                let body = &mut self.world.bodies[i];
-                body.solver.set_mass(&mut body.structure, 0, mass);
-            }
-            if let Some(Item::Bulk(b)) = self.items.bodies.get_mut(&w.bed)
-                && let Some(row) = densities.material(&w.bed_row)
-            {
-                b.mass = w.bed_mass;
-                b.temperature = w.bed_temp;
-                b.specific_heat = row.specific_heat.at(w.bed_temp);
-            }
-            // The bed's burnt mass must reach its physics body in the
-            // same step (fix round 1, item 3): the `change_container`
-            // invariant (items.rs) — solver mass follows item mass, one
-            // path, here the bulk-body instance of it.
-            if let Some(i) = self.index(w.bed) {
-                let mass = self.items.bodies[&w.bed].mass();
-                let body = &mut self.world.bodies[i];
-                body.solver.set_mass(&mut body.structure, 0, mass);
-            }
+            self.write_site_back(w, densities);
         }
         // Bloomery shafts (S4) step beside the crucible sites.
         self.shaft_sites_step(dt);

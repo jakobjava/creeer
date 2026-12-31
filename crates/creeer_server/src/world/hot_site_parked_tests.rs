@@ -182,7 +182,7 @@ fn parked_credit_is_stepped_not_dropped_on_approach() {
         "banked 0.5 s parked (got {credit})"
     );
     let before = snapshot_of(&w);
-    let fields = w.hot.entries[0].site.site_fields();
+    let (airflow, _, _) = w.hot.entries[0].site.site_fields();
     let _ada = w.avatar_of("ada");
     w.hot_sites_step(0.1);
     let after = snapshot_of(&w);
@@ -196,12 +196,9 @@ fn parked_credit_is_stepped_not_dropped_on_approach() {
     let bed_row_name = w.hot.entries[0].bed_row.clone();
     let row = densities.material(&bed_row_name).expect("bed row");
     let table = densities.materials();
-    let (airflow, exchange, emissivity) = fields;
     w.hot.entries[0].site.restore_hearth(
         creeer_sim::hearth::Hearth::from_snapshot(before, row),
         airflow,
-        exchange,
-        emissivity,
     );
     w.hot.entries[0].site.step(0.5, table);
     w.hot.entries[0].site.step(0.1, table);

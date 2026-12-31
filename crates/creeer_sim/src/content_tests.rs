@@ -36,8 +36,8 @@ fn the_base_pack_validates_with_only_nasas_two_known_steps() {
     // rows + the four G3.2 steps 0-1 rows (charcoal_wood, clay_unfired,
     // clay_fired, fireclay)) + the four G3 hand-work rows (the three
     // species bast, tallow)) + the G3.2 step-5 leather row + the paper row
-    // + the char_cloth row (G3.2 ignition).
-    assert_eq!(count("materials"), Some(33));
+    // + the char_cloth row (G3.2 ignition) + charcoal_light (ADR-0127).
+    assert_eq!(count("materials"), Some(34));
     assert_eq!(count("tree species"), Some(4));
     assert_eq!(count("planets"), Some(4));
     assert_eq!(count("systems"), Some(1));
@@ -73,19 +73,19 @@ fn the_example_mod_replaces_adds_and_validates() {
     assert!(report.ok(), "{:#?}", report.errors);
     assert_ne!(data.hash(), Data::base().hash());
     let materials = MaterialTable::from_data(&data).unwrap();
-    // 33 base rows + the example's basalt (its granite and oak replace in place;
+    // 34 base rows + the example's basalt (its granite and oak replace in place;
     // steel_hardened, W3-4, sits at 2, after steel_s235; the G3.2 rows (S0 at
     // 16..22, steps 0-1 after), the G3 hand-work rows (species bast and
     // tallow after spruce_bast, pushing oak_green from 14 to 18), the
     // step-5 leather row after tallow (oak_green to 19) and the paper row
     // after spruce_bast (oak_green to 20) sit before the example's addition).
-    assert_eq!(materials.all().len(), 34);
+    assert_eq!(materials.all().len(), 35);
     // Replaced in place (same position), new ones after.
     let granite = materials.get("granite").unwrap();
     assert!((granite.youngs_modulus.at(20.0) - 60e9).abs() < 1.0);
     assert_eq!(materials.all()[9].id, "granite");
     assert_eq!(materials.all()[20].id, "oak_green");
-    assert_eq!(materials.all()[33].id, "basalt");
+    assert_eq!(materials.all()[34].id, "basalt");
     // A new rock goes after the base's, so the base's rocks keep their terrain ids.
     let base_rocks = RockTable::from_data(&Data::base()).unwrap();
     let rocks = RockTable::from_data(&data).unwrap();

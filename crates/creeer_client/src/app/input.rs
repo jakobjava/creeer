@@ -145,6 +145,12 @@ impl Running {
                 });
             }
         }
+        if action == Action::Pour
+            && !pressed
+            && let Some(planet) = &mut self.planet
+        {
+            planet.pouring = None;
+        }
         if !pressed {
             if action == Action::Take
                 && let Some(holding) = self.holding()

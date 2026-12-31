@@ -70,10 +70,10 @@ fn forge_preview_stages_raw_matter_only_with_no_magic_boxes() {
         "no prebuilt bellows chambers at spawn"
     );
     assert!(
-        w.hot.entries.is_empty(),
-        "no pre-registered hot sites at spawn"
+        w.hot.entries.iter().all(|e| e.site.sleeping()),
+        "nothing burns at spawn"
     );
-    assert_eq!(site.staged_items().len(), 22);
+    assert_eq!(site.staged_items().len(), 25);
     for (label, id) in site.staged_items() {
         let idx = w
             .index(id)

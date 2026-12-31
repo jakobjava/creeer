@@ -279,40 +279,15 @@ impl ServerWorld {
         let Some(row) = densities.material(name) else {
             return;
         };
-        let cp = row.specific_heat.at(bulk.temperature);
-        if !(bulk.mass > 0.0 && cp > 0.0 && q > 0.0) {
+        let Some((face_k, heat)) = self.lit_face(bid, densities) else {
+            return;
+        };
+        if row.reaction.is_none() || q <= 0.0 {
             return;
         }
-        let t_new = (bulk.temperature + q / (bulk.mass * cp)).min(t_cap);
-        let q_eff = ((t_new - bulk.temperature) * bulk.mass * cp).clamp(0.0, q);
-        if q_eff <= 0.0 {
-            return;
-        }
-        let site_awake = self.hot.entries.iter().any(|e| {
-            e.bed == bid
-                && (e.site.bed_temperature_k() >= super::hot_site::SLEEP_K
-                    || e.site.charge_temperature_k() >= super::hot_site::SLEEP_K)
-        });
-        if site_awake {
-            if let Some(entry) = self.hot.entries.iter_mut().find(|e| e.bed == bid) {
-                let total: f64 = entry
-                    .site
-                    .hearth
-                    .lumps
-                    .iter()
-                    .map(|h| h.lump.mass_kg())
-                    .sum();
-                if total > 0.0 {
-                    for h in &mut entry.site.hearth.lumps {
-                        h.lump.add_sensible_j(q_eff * h.lump.mass_kg() / total);
-                    }
-                }
-            }
-            return;
-        }
-        if let Some(Item::Bulk(b)) = self.items.bodies.get_mut(&bid) {
-            b.temperature = t_new;
-            b.specific_heat = row.specific_heat.at(t_new);
+        let q_eff = ((t_cap - face_k) * heat).clamp(0.0, q);
+        if q_eff > 0.0 {
+            self.heat_bed(bid, q_eff, densities);
         }
     }
 }

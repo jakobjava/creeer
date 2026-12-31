@@ -172,7 +172,7 @@ fn unbuildable_replacement_charge_is_not_overwritten_by_old_site() {
         w.step();
     }
     assert!(
-        w.hot.entries.is_empty(),
+        w.hot.entries.iter().all(|e| e.crucible.is_none()),
         "the stale site drops when its replacement charge cannot build"
     );
     for _ in 0..12 {

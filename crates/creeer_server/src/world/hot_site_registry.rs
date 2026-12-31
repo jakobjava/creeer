@@ -9,7 +9,7 @@
 use super::hot_site::HotSite;
 use super::hot_site_data::ReductionTable;
 use super::hot_site_discover::Discovered;
-use super::hot_site_discover::HotSites;
+use super::hot_site_discover::{HotSites, SiteKey};
 use super::hot_site_shaft::ShaftSite;
 use super::hot_site_shaft_data::ShaftParams;
 use super::hot_site_shaft_discover::ShaftDiscovered;
@@ -55,11 +55,16 @@ impl HotSites {
 /// A cached site and the bed row its write-back heat capacity reads.
 #[derive(Debug)]
 pub(super) struct Entry {
-    pub(super) crucible: EntityId,
+    /// The vessel in the fire, if there is one.
+    pub(super) crucible: Option<EntityId>,
     pub(super) solid: EntityId,
     pub(super) bed: EntityId,
     pub(super) bed_row: String,
     pub(super) site: HotSite,
+    /// The bed bulk's mass (kg) and temperature (K) the site was built from,
+    /// until it first writes back: equal lumps sum to them only within
+    /// rounding, and an unlit bed must not be rebuilt every pass for that.
+    pub(super) built_from: (f64, f64),
     /// Parked-step credit (s): an unobserved site accumulates the
     /// 10 Hz calls' dt here and steps once per parked second
     /// (`hot_site_parked.rs`); an observed site holds it at zero.
@@ -67,8 +72,18 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    pub(super) fn key(&self) -> (EntityId, EntityId, EntityId) {
+    pub(super) fn key(&self) -> SiteKey {
         (self.crucible, self.solid, self.bed)
+    }
+
+    /// Whether the bed's matter moved under this site (the bed half of
+    /// [`Self::stale`]).
+    #[allow(clippy::float_cmp)] // bit-exact sync compares, see `stale`
+    pub(super) fn bed_moved(&self, d: &Discovered) -> bool {
+        let now = (d.bed_bulk.mass, d.bed_bulk.temperature);
+        d.bed_row != self.bed_row
+            || (now != (self.site.bed_mass_kg(), self.site.bed_temperature_k())
+                && now != self.built_from)
     }
 
     /// Whether the matter moved under this site (a pour, a feeding, a
@@ -79,12 +94,9 @@ impl Entry {
     /// equal mass/temperature must rebuild, never be reverted) plus
     /// the bed row and its written mass/temperature. Any difference
     /// at all is external matter moving, by construction.
-    #[allow(clippy::float_cmp)] // bit-exact sync compares, see above
     pub(super) fn stale(&self, d: &Discovered) -> bool {
-        d.charge != *self.site.charge_bulk()
-            || d.bed_row != self.bed_row
-            || d.bed_bulk.mass != self.site.bed_mass_kg()
-            || d.bed_bulk.temperature != self.site.bed_temperature_k()
+        (d.vessel.as_ref()).is_some_and(|v| v.charge != *self.site.charge_bulk())
+            || self.bed_moved(d)
     }
 }
 
