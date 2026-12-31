@@ -98,10 +98,7 @@ pub(in crate::world) fn compound_mass(
             .get(pid)
             .filter(|h| h.revision == solid.revision)
             .map_or_else(
-                || {
-                    super::measures::piece_measures_cached(solids, *pid, solid)
-                        .unwrap_or_else(|| solid.mass_properties())
-                },
+                || solid.mass_properties(),
                 |h| (h.mass, h.centroid, h.inertia),
             );
         let rot = DMat3::from_quat(*turn);

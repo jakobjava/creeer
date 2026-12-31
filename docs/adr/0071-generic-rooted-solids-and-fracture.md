@@ -2417,10 +2417,12 @@ each piece's foliage bond up with a linear `bonds.iter().find` over all bonds pe
   `rooted_body` returns its `compound_mass` triple and `restand_rooted_body` /
   `materialise_with` hand it to `refresh_compound_cache_measured(root, Some(meas))` (a wrapper
   keeps every other caller on `refresh_compound_cache(root)`).
-- Piece exact local measures memoised per (piece id, revision) in `Solids::piece_measures`
-  (`piece_measures_of` fills at attach for branch pieces and the stem; a refresh fill pass
-  memoises on first read). Same bits: the memo returns exactly what `mass_properties()` returns
-  for the same revision, summation order untouched, revision bump misses and refreshes.
+- A solid keeps its own mass properties for the exact cells and density they were worked out of
+  (`creeer_sim::solid::body::Measured`; it holds those cells, as its hull cache does). Same bits.
+  Measured and rejected on review (2026-12-31): the same kept in the world by (piece id, revision). A
+  felled tree's stump is a fresh solid under the trunk's id and at its revision, and was reckoned at the
+  whole trunk's 484.5 kg, 6.5 m up, instead of its 53.8 kg
+  (`a_spinning_disc_cuts_a_part_still_carrying_its_crown`).
 - The foliage bond lookup in the cache rebuild scopes to the root's own bonds (branch ids unique,
   first match unchanged).
 

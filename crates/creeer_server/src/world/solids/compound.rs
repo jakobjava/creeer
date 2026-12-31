@@ -110,29 +110,23 @@ impl ServerWorld {
             .collect();
         let mut cached: Vec<(EntityId, u32, f64, DVec3, DVec3, DVec3)> =
             Vec::with_capacity(pieces.len());
-        let mut fills: Vec<EntityId> = Vec::new();
         for (pid, pos, turn) in &pieces {
             let Some(solid) = self.solids.bodies.get(pid) else {
                 self.solids.compound_cache.remove(&root);
                 return;
             };
-            let hulls_hit = self
+            let (wood, cen) = self
                 .solids
                 .piece_hulls
                 .get(pid)
                 .filter(|h| h.revision == solid.revision)
-                .map(|h| (h.mass, h.centroid));
-            let (wood, cen) = match hulls_hit {
-                Some((m, c)) => (m, c),
-                None => match super::measures::piece_measures_cached(&self.solids, *pid, solid) {
-                    Some((m, c, _)) => (m, c),
-                    None => {
-                        fills.push(*pid);
+                .map_or_else(
+                    || {
                         let (m, c, _) = solid.mass_properties();
                         (m, c)
-                    }
-                },
-            };
+                    },
+                    |h| (h.mass, h.centroid),
+                );
             let foliage = if *pid == root {
                 0.0
             } else {
@@ -160,9 +154,6 @@ impl ServerWorld {
                 None => (centre_i, centre_i),
             };
             cached.push((*pid, solid.revision, wood + foliage, centre_i, lo, hi));
-        }
-        for pid in fills {
-            super::measures::piece_measures_of(&mut self.solids, pid);
         }
         self.solids.compound_cache.insert(
             root,

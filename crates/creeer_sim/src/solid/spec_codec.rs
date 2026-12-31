@@ -91,6 +91,7 @@ impl SolidBody {
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),
+            measured: std::cell::RefCell::new(None),
             pith: spec.pith,
         };
         // A pre-pith payload (a v18/v20 save) carries no axis: derive a recipe stem's

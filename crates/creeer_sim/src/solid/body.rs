@@ -2,6 +2,16 @@
 
 use super::{ConvexCell, FaceSurface, Shape, SolidBody, SolidHit};
 use creeer_math::glam::{DMat3, DVec3};
+use std::sync::Arc;
+
+/// The mass properties of one exact cell slice at one density. It holds the slice, so no other can
+/// come to lie where it is: another shape is never taken for it, whatever its revision says.
+#[derive(Clone, Debug)]
+pub(super) struct Measured {
+    cells: Arc<[ConvexCell]>,
+    density: f64,
+    is: (f64, DVec3, DMat3),
+}
 
 impl SolidBody {
     /// Overall bounding box `(min, max)` in body-local coordinates.
@@ -16,6 +26,22 @@ impl SolidBody {
     /// Exact `(mass, centroid, inertia_about_centroid)` in body-local coordinates.
     pub fn mass_properties(&self) -> (f64, DVec3, DMat3) {
         let cells = self.cells();
+        if let Some(m) = &*self.measured.borrow()
+            && Arc::ptr_eq(&m.cells, &cells)
+            && m.density.to_bits() == self.density.to_bits()
+        {
+            return m.is;
+        }
+        let is = self.measure(&cells);
+        *self.measured.borrow_mut() = Some(Measured {
+            cells,
+            density: self.density,
+            is,
+        });
+        is
+    }
+
+    fn measure(&self, cells: &[ConvexCell]) -> (f64, DVec3, DMat3) {
         let vol: f64 = cells.iter().map(|c| c.volume).sum();
         if vol <= 0.0 {
             return (0.0, DVec3::ZERO, DMat3::ZERO);
@@ -105,5 +131,51 @@ impl SolidBody {
         }
         self.translate_cells(-centroid);
         centroid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{FaceSurface, SolidBase, SolidCut};
+    use super::*;
+
+    /// What is kept is never of another shape: asked after each change, it is what a fresh solid of
+    /// the same cells says, also of one put in its place at the same revision.
+    #[test]
+    fn the_mass_properties_are_of_the_shape_it_has_now() {
+        let block = |half: DVec3| {
+            let surface = FaceSurface::CutWood;
+            SolidBody::from_base(SolidBase::Box { half, surface }, "spruce", 450.0, None)
+        };
+        let is_its_own = |s: &SolidBody| {
+            let fresh = SolidBody::from_cells(s.cells().to_vec(), "spruce", s.density, None);
+            let own = s.mass_properties();
+            assert_eq!(own, fresh.mass_properties());
+            assert_eq!(own, s.mass_properties(), "asked again");
+            own.0
+        };
+        let mut s = block(DVec3::new(0.3, 0.1, 0.1));
+        let whole = is_its_own(&s);
+        let halved = SolidCut::Plane {
+            point: DVec3::X * 0.1,
+            normal: DVec3::X,
+            kerf: 0.01,
+            extent: None,
+            surface: FaceSurface::CutWood,
+        };
+        assert!(s.apply(halved).changed);
+        let cut = is_its_own(&s);
+        assert!(cut < 0.99 * whole, "{cut} of {whole} kg");
+        s.translate_cells(DVec3::new(0.0, 0.5, 0.0));
+        is_its_own(&s);
+        s.density = 900.0;
+        assert!((is_its_own(&s) - 2.0 * cut).abs() < 1e-9 * cut);
+        s.drop_cache();
+        is_its_own(&s);
+        let (large, mut small) = (block(DVec3::splat(0.2)), block(DVec3::splat(0.1)));
+        assert_eq!(large.revision, small.revision);
+        is_its_own(&large);
+        small.measured = large.measured.clone();
+        assert!((is_its_own(&small) - 3.6).abs() < 1e-9);
     }
 }

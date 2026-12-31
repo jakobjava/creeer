@@ -141,7 +141,6 @@ impl ServerWorld {
         let stem = stem.unwrap_or_else(|| grown.stem_solid(0.0, grown.height, &wood));
         let root = self.alloc_id();
         self.solids.bodies.insert(root, stem);
-        super::solids::piece_measures_of(&mut self.solids, root);
         self.solids.stems.insert(root, standing.id);
         let kept = grown.branches_between(0.0, grown.height);
         let first_batch = branch_batch.map_or(kept.len(), |n| n.min(kept.len()));

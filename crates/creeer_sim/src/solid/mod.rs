@@ -249,10 +249,10 @@ pub struct SolidBody {
     /// Droppable derived cache (rule d): a recipe's cells, keyed by revision.
     /// Never truth — rebuilt on demand, excluded from equality.
     cache: std::cell::RefCell<Option<(u32, std::sync::Arc<[ConvexCell]>)>>,
-    /// Droppable derived cache (rule d): the physics-hull derivation for
-    /// one exact cell slice (`solid/hulls.rs`). Never truth — rebuilt on
-    /// demand, excluded from equality, dropped by `drop_cache`.
+    /// Droppable too (rule d): what was worked out of one exact cell slice, its physics hulls
+    /// (`hulls.rs`) and its mass properties (`body.rs`).
     hull_cache: std::cell::RefCell<Option<hulls::HullCache>>,
+    measured: std::cell::RefCell<Option<body::Measured>>,
 }
 
 impl PartialEq for SolidBody {
@@ -307,11 +307,11 @@ impl SolidBody {
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),
+            measured: std::cell::RefCell::new(None),
         }
     }
 
-    /// Builds a solid that already *is* its cells: a severed fragment (rule
-    /// b) or a decoded shape.
+    /// Builds a solid that already *is* its cells: a severed fragment (rule b) or a decoded shape.
     pub fn from_cells(
         cells: Vec<ConvexCell>,
         material: impl Into<String>,
@@ -336,12 +336,12 @@ impl SolidBody {
             severed: std::collections::BTreeSet::new(),
             cache: std::cell::RefCell::new(None),
             hull_cache: std::cell::RefCell::new(None),
+            measured: std::cell::RefCell::new(None),
         }
     }
 
-    /// This solid's cells now (shared, cheap to hand out): stored cells, or
-    /// a recipe's cells from the droppable per-revision cache (rule d),
-    /// built once and dropped when far (`drop_cache`).
+    /// This solid's cells now (shared, cheap to hand out): stored cells, or a recipe's from the
+    /// droppable per-revision cache (rule d), built once and dropped when far (`drop_cache`).
     pub fn cells(&self) -> std::sync::Arc<[ConvexCell]> {
         match &self.shape {
             Shape::Cells(cells) => cells.clone(),
@@ -358,11 +358,11 @@ impl SolidBody {
         }
     }
 
-    /// Drops the derived caches (rule d: droppable when far): the recipe
-    /// cells and the physics-hull derivation alike.
+    /// Drops the derived caches (rule d: droppable when far).
     pub fn drop_cache(&mut self) {
         *self.cache.borrow_mut() = None;
         *self.hull_cache.borrow_mut() = None;
+        *self.measured.borrow_mut() = None;
     }
 
     /// Turns a recipe into its cells in place (the first change does this).

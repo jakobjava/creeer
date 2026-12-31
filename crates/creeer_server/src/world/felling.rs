@@ -171,7 +171,6 @@ impl ServerWorld {
             let rel_pos = back * (bpos - root_origin);
             let rel_turn = (back * bturn).normalize();
             self.solids.bodies.insert(branch_id, bsolid);
-            super::solids::piece_measures_of(&mut self.solids, branch_id);
             self.solids.foliage.insert(branch_id, seed);
             self.solids
                 .piece_pose
