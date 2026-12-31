@@ -11,12 +11,14 @@
 pub mod bridge_demo;
 mod builders;
 pub mod cog;
+pub mod cut_cog;
 mod log_bridge;
 mod lumberjack;
 pub mod one_board;
 mod quarry;
 pub mod record;
 pub mod scenes;
+pub mod shaft_stand;
 mod steel;
 pub(crate) mod toolmaking;
 pub mod walking;

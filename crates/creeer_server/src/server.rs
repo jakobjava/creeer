@@ -226,6 +226,7 @@ impl Server {
         self.tell_inventories();
         self.tell_stances();
         let changed = self.world.take_changed();
+        let in_other_hands = self.world.take_in_other_hands();
         let aged = self.world.take_aged();
         let cut_notes = self.world.take_cut_notes();
         let marked = self.world.take_marked();
@@ -256,6 +257,9 @@ impl Server {
             }
             for (root, marks) in &marked {
                 session.marks(*root, marks);
+            }
+            for id in &in_other_hands {
+                session.matter(*id, world);
             }
             session.update_view(world, &grid, &mut self.shapes, self.net_tick);
             for (id, _) in &aged {

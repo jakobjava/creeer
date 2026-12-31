@@ -2,10 +2,11 @@
 //! it was over, across, and down again, as a hand takes a thing over what stands between; and no
 //! farther from the body than the hand has it.
 
-use super::super::{Holding, Placing, StepsUp, down_to};
+use super::super::{Holding, Home, Placing, StepsUp, down_to};
 use super::{SETS_OUT, SHORT};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_server::Connection;
+use creeer_server::client::Rests;
 use creeer_sim::reach;
 use std::time::Instant;
 
@@ -137,7 +138,7 @@ impl Placing {
         r.way = way;
         r.moves = r.back > 0.0 || way.angle_between(goal) > 1e-3;
         (self.spot, self.turn) = (spot, turn);
-        self.vice = c.in_vice((eye, way), so.0);
+        self.home = Home::at(c, (eye, way), so.0, &self.sides);
         true
     }
 
@@ -169,9 +170,9 @@ const OVER: f64 = 0.003;
 pub(in super::super) fn aimed(
     c: &Connection,
     (eye, way): (DVec3, DVec3),
-    turn: DQuat,
+    (turn, sides): (DQuat, &Rests),
 ) -> Option<DVec3> {
-    if c.in_vice((eye, way), turn).is_some() || c.vice_taken((eye, way), turn) {
+    if Home::at(c, (eye, way), turn, sides).is_some() || c.vice_taken((eye, way), turn) {
         return Some(way);
     }
     let me = c.avatar()?.position;
@@ -238,7 +239,7 @@ pub(in super::super) fn before_them(c: &Connection, (eye, way): (DVec3, DVec3)) 
     let ahead = way.reject_from(up).try_normalize()?;
     let feet = me - up * creeer_sim::character::heights().0;
     let way = (feet + ahead * BEFORE - eye).normalize();
-    aimed(c, (eye, way), DQuat::IDENTITY)
+    aimed(c, (eye, way), (DQuat::IDENTITY, &Rests::default()))
 }
 
 /// Slower than this (m/s) someone who walked has come to a stand.
@@ -269,7 +270,7 @@ impl Placing {
                 self.round.steps = true;
             }
         }
-        if let Some(way) = aimed(c, (eye, way), self.turn) {
+        if let Some(way) = aimed(c, (eye, way), (self.turn, &self.sides)) {
             if !self.tool {
                 // (From where the eyes are now it goes on from where it had come to. From its
                 // middle, a blank on its way to a vice hung back over the bench for as long as the
@@ -301,6 +302,9 @@ impl Holding {
             return;
         }
         let goes = p.round.steps;
+        if p.at_shaft.makes_room {
+            return;
+        }
         if !p.tool {
             // (In both hands: as far as the arms go from here.)
             let short = (p.spot - reach::within_arms(me, up, p.spot)).length();

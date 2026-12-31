@@ -115,7 +115,9 @@ impl ServerWorld {
             .map(|(c, store)| (c, view(&store, d)));
         // The hands' item: its item body, or the piece a held solid is
         // (a peeled branch promoted to a solid stays in the hands, GS-14).
-        let hands = self.held_item(id).as_ref().map(|i| item_view(i, d));
+        let hands = self
+            .held_item(id)
+            .map(|i| self.in_hand(id, item_view(&i, d)));
         Inventory {
             pockets,
             open,

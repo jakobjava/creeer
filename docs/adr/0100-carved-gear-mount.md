@@ -9,6 +9,8 @@
   crank-slider discovery precedent (ADR-0045 addendum 2026-12-13:
   datum-fitted edges re-discovered from placed matter, nothing stored).
 
+- **Put on and taken off by hand:** ADR-0166.
+
 ## Prior work
 
 | Source | What it does | For Creëer |

@@ -12,6 +12,7 @@ use creeer_net::message::{Command, Hold};
 use creeer_render::Camera;
 use creeer_server::Connection;
 use creeer_server::client::{InVice, Laying, Rests};
+use shaft::Home;
 use std::time::{Duration, Instant};
 
 /// So near its place (m) it is let go.
@@ -68,9 +69,10 @@ pub(crate) struct Placing {
     rolled: Option<f64>,
     /// How the player turns it.
     round: round::Round,
-    /// Between the jaws of a vice, if it is to go there.
-    vice: Option<InVice>,
+    /// Between the jaws of a vice or on a shaft, if it is to go there.
+    home: Option<Home>,
     at_vice: vice::AtVice,
+    at_shaft: shaft::AtShaft,
     /// Let go there, until the server has it so: the hands stay meanwhile.
     done: bool,
     /// Since when it goes there, and where it was last seen and when.
@@ -98,7 +100,7 @@ impl Holding {
         let sides = connection.resting_sides();
         let eye = camera.position;
         let so = (self.orientation, self.turned);
-        let Some(way) = round::aimed(connection, (eye, camera.forward()), so.0)
+        let Some(way) = round::aimed(connection, (eye, camera.forward()), (so.0, &sides))
             .or_else(|| round::before_them(connection, (eye, camera.forward())))
         else {
             return false;
@@ -106,6 +108,7 @@ impl Holding {
         let Some((spot, turn)) = connection.resting_spot(eye, way, so, &sides) else {
             return false;
         };
+        let home = Home::at(connection, (eye, way), so.0, &sides);
         let now = Instant::now();
         self.placing = Some(Placing {
             aiming: true,
@@ -123,8 +126,9 @@ impl Holding {
             lets_go: false,
             rolled: None,
             round: round::Round::new(turn, camera.forward()),
-            vice: connection.in_vice((eye, way), so.0),
+            home,
             at_vice: vice::AtVice::default(),
+            at_shaft: shaft::AtShaft::default(),
             since: now,
             seen: (spot, turn, now),
             last: now,
@@ -267,7 +271,7 @@ impl Holding {
             let (eye, way) = (self.aims).unwrap_or((camera.position, camera.forward()));
             p.aims((eye, way), connection);
         }
-        connection.at_vice = p.vice.is_some();
+        connection.at_vice = p.home.is_some_and(|h| h.vice().is_some());
         let avatar = connection.avatar()?.position;
         let pose = *connection.poses().get(&self.load?)?;
         let (at, turned) = (pose.position, pose.orientation);
@@ -305,8 +309,9 @@ impl Holding {
                 .min(OVER)
                 .max((ACROSS * aside).min(high));
         // A tool goes by a hand's way there, and lies there when that is done.
-        let over_it = over_it + up * p.round.over;
-        let mut to = (spot + over_it - avatar, p.round.turn);
+        let mut to = (spot + over_it + up * p.round.over - avatar, p.round.turn);
+        let on = p.home.and_then(|h| h.shaft());
+        p.steps.way = p.at_shaft.steps(on, avatar).unwrap_or(p.steps.way);
         let mut tried = tried;
         let mut arrived = !p.round.moves && !p.is_turning() && p.steps.way == DVec3::ZERO;
         if let Some(laying) = &mut p.laying {
@@ -326,14 +331,15 @@ impl Holding {
                 tried = Duration::from_secs_f64(there.max(0.0));
             }
         }
-        // (Into a vice, and out of it, by a way of its own.)
-        let into = p.vice.map(|v| InVice {
+        // (Into a vice, on a shaft, and out of or off that, by a way of its own.)
+        let into = p.home.and_then(|h| h.vice()).map(|v| InVice {
             spot: p.spot + up * p.round.over,
             turn: p.turn,
             deep: v.deep - p.round.over,
             ..v
         });
         let held = (p.at_vice).goes(into, &p.sides, (at, turned), (avatar, up), dt);
+        let held = held.or_else(|| (p.at_shaft).goes(on, (at, turned), avatar, dt));
         let mut tries = (TRY, MOST);
         if let Some(held) = held {
             (to, p.laying) = (held, None);
@@ -388,5 +394,7 @@ impl Holding {
 
 #[path = "placing_round.rs"]
 mod round;
+#[path = "placing_shaft.rs"]
+pub(super) mod shaft;
 #[path = "placing_vice.rs"]
 mod vice;

@@ -68,6 +68,7 @@ impl ServerWorld {
         let turn = self.world.bodies[i].structure.orientation[0];
         let body_pos = self.world.bodies[i].structure.position[0];
         let axis_local = (turn.conjugate() * axle.world_axis).normalize_or(DVec3::ZERO);
+        let axis_local = self.bored_along(entity, axis_local);
         let measured = self
             .mech
             .gear_cache
@@ -254,7 +255,7 @@ impl ServerWorld {
     }
 
     /// Unmounts one measured gear part, laying its solid back loose.
-    fn unmount_measured(&mut self, part_id: u32) {
+    pub(super) fn unmount_measured(&mut self, part_id: u32) {
         let entity = self
             .mech
             .world

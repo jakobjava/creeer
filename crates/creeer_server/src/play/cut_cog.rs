@@ -1,6 +1,7 @@
 //! A cog as a player really cuts it (ADR-0100): a square blank, its gaps sawn out between the
 //! flanks, each a little aslant and not quite as deep as the next, its corners and its rim sawn off,
-//! and its hole bored, first or last.
+//! and its hole bored, first or last. For the tests, and to try a shaft with (`one_board.rs`):
+//! staged, as a player leaves it after an hour's work.
 
 use creeer_math::det;
 use creeer_math::glam::DVec3;
@@ -10,7 +11,7 @@ use std::f64::consts::{PI, TAU};
 /// When its hole is bored, and how: all at once before the teeth, or after them; or after them bite
 /// by bite, as a brace does it (ADR-0157).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Bored {
+pub enum Bored {
     First,
     Last,
     Bites,
@@ -18,8 +19,9 @@ pub(super) enum Bored {
 
 /// What is drawn on the blank (m).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Drawn {
+pub struct Drawn {
     pub teeth: u32,
+    /// How far out its gaps' floors are, and its teeth's ends.
     pub root: f64,
     pub tip: f64,
     /// Half a tooth at its root (rad).
@@ -29,9 +31,11 @@ pub(super) struct Drawn {
     pub off: f64,
 }
 
-pub(super) const THICK: f64 = 0.022;
+/// How thick it is (m).
+pub const THICK: f64 = 0.022;
 
-pub(super) const TWELVE: Drawn = Drawn {
+/// Of twelve teeth, and of eight.
+pub const TWELVE: Drawn = Drawn {
     teeth: 12,
     root: 0.103,
     tip: 0.137,
@@ -40,7 +44,7 @@ pub(super) const TWELVE: Drawn = Drawn {
     off: 0.0,
 };
 
-pub(super) const EIGHT: Drawn = Drawn {
+pub const EIGHT: Drawn = Drawn {
     teeth: 8,
     root: 0.063,
     tip: 0.097,
@@ -88,7 +92,7 @@ fn sawn(solid: &mut SolidBody, way: DVec3, (from, to): (f64, f64), wide: f64) {
 }
 
 /// The cog, cut by a hand that is off as `seed` has it.
-pub(super) fn cut_cog(drawn: &Drawn, seed: u32, bored: Bored) -> SolidBody {
+pub fn cut_cog(drawn: &Drawn, seed: u32, bored: Bored) -> SolidBody {
     let base = SolidBase::Box {
         half: DVec3::new(0.16, 0.16, 0.5 * THICK),
         surface: FaceSurface::CutWood,

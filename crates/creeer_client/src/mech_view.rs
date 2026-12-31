@@ -303,6 +303,9 @@ fn draw_part(
     }
 }
 
+/// A shaft thinner than this goes in a hole made with a brace, its radius (m).
+const BORED: f64 = 0.02;
+
 #[allow(clippy::too_many_arguments)]
 fn draw_axle(
     scene: &mut Scene,
@@ -315,6 +318,11 @@ fn draw_axle(
     length: f64,
 ) {
     cyl(scene, meshes, p.pos, q, radius, length, TIMBER);
+    // (A thin one turns in a hole bored in what holds it: no housings and no key on it, through
+    // which a cog put on it went, ADR-0166.)
+    if radius < BORED {
+        return;
+    }
     bx(
         scene,
         meshes,

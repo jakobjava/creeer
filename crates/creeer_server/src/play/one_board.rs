@@ -4,12 +4,14 @@
 //! Staging only, as `woodworking.rs`: ordinary matter, nothing held.
 
 use super::cog::{CogSite, cog_world};
+use super::cut_cog;
+use super::shaft_stand::{self, Stand};
 use crate::ServerWorld;
-use crate::world::sawmill_preview::stage::{frame_quat, solid_box, tool_item};
+use crate::world::sawmill_preview::stage::{frame_quat, solid_at, solid_box, tool_item};
 use creeer_building::bench::{TOP_HEIGHT, TOP_WIDTH};
 use creeer_math::glam::DVec3;
 use creeer_net::entity::EntityId;
-use creeer_sim::solid::FaceSurface;
+use creeer_sim::solid::{FaceSurface, SolidBody};
 use creeer_terrain::Terrain;
 use std::sync::Arc;
 
@@ -36,16 +38,50 @@ pub struct BoardSite {
     pub tools: Vec<EntityId>,
     /// The vice's jaw, on the bench a blank lies on.
     pub vice: Option<EntityId>,
+    /// The stand with a shaft beside that bench (ADR-0166).
+    pub stand: Option<Stand>,
 }
 
 /// The bench with one board on it, settled.
 pub fn board_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
-    bench_with(terrain, BOARD, MIDDLE)
+    bench_with(terrain, Piece::Sawn(BOARD), MIDDLE)
 }
 
 /// The bench with a blank to cut a part from on it, settled.
 pub fn blank_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
-    let (mut w, mut site) = bench_with(terrain, BLANK, BLANK_MIDDLE);
+    furnished(bench_with(terrain, Piece::Sawn(BLANK), BLANK_MIDDLE))
+}
+
+/// That bench with the stand for what is cut from the blank beside it (ADR-0166): `--drawing`.
+pub fn drawing_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
+    with_stand(blank_world(terrain))
+}
+
+/// The same bench with a cog on it instead, sawn out of that blank by hand and bored, to put on the
+/// shaft beside it (ADR-0166).
+pub fn cut_cog_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
+    let cog = cut_cog::cut_cog(&cut_cog::TWELVE, 1, cut_cog::Bored::Bites);
+    let piece = Piece::Cut(Box::new(cog));
+    with_stand(furnished(bench_with(terrain, piece, BLANK_MIDDLE)))
+}
+
+/// With the stand with a shaft beside the bench, settled.
+fn with_stand((mut w, mut site): (ServerWorld, BoardSite)) -> (ServerWorld, BoardSite) {
+    site.stand = Some(shaft_stand::set_up(&mut w, &site.cog).expect("a stand"));
+    for _ in 0..90 {
+        w.step();
+    }
+    (w, site)
+}
+
+/// What lies on the bench: sawn to a size, or cut to a shape already, flat on its broad side (z).
+enum Piece {
+    Sawn(DVec3),
+    Cut(Box<SolidBody>),
+}
+
+/// That bench with its vice and a brace.
+fn furnished((mut w, mut site): (ServerWorld, BoardSite)) -> (ServerWorld, BoardSite) {
     let vices = creeer_sim::vices::load(&w.data).expect("the vices");
     let bench = &site.cog;
     let mouth = bench.at(VICE_AT, TOP_HEIGHT, -0.5 * TOP_WIDTH);
@@ -67,8 +103,8 @@ pub fn blank_world(terrain: Arc<Terrain>) -> (ServerWorld, BoardSite) {
     (w, site)
 }
 
-/// The bench with a piece of spruce of `size` on it, its middle at `middle`, and the tools.
-fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (ServerWorld, BoardSite) {
+/// The bench with `piece` on it, its middle at `middle`, and the tools.
+fn bench_with(terrain: Arc<Terrain>, piece: Piece, middle: (f64, f64)) -> (ServerWorld, BoardSite) {
     let (mut w, cog) = cog_world(terrain);
     let up = cog.up();
     // What the cog bench is worked with goes: the blank, its holdfast, the stones.
@@ -85,9 +121,18 @@ fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (Server
         }
     }
     let turn = frame_quat(cog.east, up, cog.north);
-    let centre = cog.at(middle.0, TOP_HEIGHT + 0.5 * size.y + 0.001, middle.1);
-    let cut = FaceSurface::CutWood;
-    let board = solid_box(&mut w, size, "spruce_c24", cut, centre, turn, false);
+    let over = |thick: f64| cog.at(middle.0, TOP_HEIGHT + 0.5 * thick + 0.001, middle.1);
+    let board = match piece {
+        Piece::Sawn(size) => {
+            let cut = FaceSurface::CutWood;
+            let at = over(size.y);
+            solid_box(&mut w, size, "spruce_c24", cut, at, turn, false)
+        }
+        Piece::Cut(solid) => {
+            let flat = frame_quat(cog.east, -cog.north, up);
+            solid_at(&mut w, *solid, over(cut_cog::THICK), flat)
+        }
+    };
     let flat = frame_quat(cog.north, cog.east, up);
     let along = frame_quat(cog.east, -cog.north, up);
     let tools = [
@@ -111,6 +156,7 @@ fn bench_with(terrain: Arc<Terrain>, size: DVec3, middle: (f64, f64)) -> (Server
             board,
             tools,
             vice: None,
+            stand: None,
         },
     )
 }
@@ -123,7 +169,7 @@ mod tests {
     /// Everything lies where it was put and stays there, on a whole bench.
     #[test]
     fn the_board_and_its_tools_lie_still_on_the_bench() {
-        for stage in [board_world, blank_world] {
+        for stage in [board_world, blank_world, drawing_world, cut_cog_world] {
             lies_still(stage(terrain()));
         }
     }
@@ -138,9 +184,13 @@ mod tests {
         let bench = w.index(site.cog.bench).expect("the bench");
         assert_eq!(w.world.bodies[bench].structure.elements_broken(), 0);
         // (The pad it stands on, itself, the board and the four tools, a vice's jaw, its two
-        // screws and a brace: no piece of it.)
-        let most = if site.vice.is_some() { 11 } else { 7 };
-        assert!(w.ids().len() <= most, "the bench came apart: {:?}", w.ids());
+        // screws, a brace and the shaft's two posts: no piece of it.)
+        let vice = if site.vice.is_some() { 4 } else { 0 };
+        let most = 7 + vice + site.stand.as_ref().map_or(0, |s| s.posts.len());
+        let all: Vec<_> = (w.ids().iter())
+            .map(|id| (*id, (at(&w, *id) - site.cog.ground).length()))
+            .collect();
+        assert!(all.len() <= most, "the bench came apart: {all:?}");
         let before: Vec<DVec3> = things.iter().map(|id| at(&w, *id)).collect();
         for _ in 0..180 {
             w.step();

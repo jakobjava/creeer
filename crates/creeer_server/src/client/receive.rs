@@ -4,7 +4,7 @@
 use super::Connection;
 use creeer_math::codec::{Reader, Writer};
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind};
+use creeer_net::entity::{EntityId, Kind, SolidEntity};
 use creeer_net::interp::Pose;
 use creeer_net::link::MemoryEnd;
 use creeer_net::message::{Command, RefusalKind, ServerMessage, StruckMember};
@@ -139,6 +139,13 @@ impl Connection {
                     }
                 }
                 self.kinds.insert(id, kind);
+            }
+            ServerMessage::Matter(id, now) => {
+                if let Some(Kind::Body(_, was) | Kind::Solid(SolidEntity { matter: was, .. })) =
+                    self.kinds.get_mut(&id)
+                {
+                    *was = now;
+                }
             }
             ServerMessage::Round(tick) => self.round(tick),
             // What the world drawn in the past shows changes when its round is drawn (`held.rs`).

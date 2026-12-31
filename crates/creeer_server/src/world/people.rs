@@ -116,6 +116,23 @@ impl ServerWorld {
         std::mem::take(&mut self.changed)
     }
 
+    /// `id` was taken in hand or let go of, held fast or freed: a carved piece keeps its shape, and
+    /// only what it is made of is told. (Anything else is told whole: it is small, and may be told
+    /// in another form in the hands, or have been set anew there, as dividers are.)
+    pub(super) fn changes_hands(&mut self, id: EntityId) {
+        if self.solids.bodies.contains_key(&id) {
+            self.in_other_hands.push(id);
+        } else {
+            self.changed.push(id);
+        }
+    }
+
+    /// The entities taken into hands or let go of, held fast or freed since the last call, their
+    /// shape the same: only what they are made of is told (ADR-0167).
+    pub fn take_in_other_hands(&mut self) -> Vec<EntityId> {
+        std::mem::take(&mut self.in_other_hands)
+    }
+
     /// Before the world's step: each person's parts' velocities.
     pub(super) fn people_before(&mut self) {
         let (world, index) = (&self.world, &self.index);

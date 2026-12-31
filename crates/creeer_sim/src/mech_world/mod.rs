@@ -8,6 +8,7 @@ mod gear_bore;
 pub mod gear_link;
 pub mod gear_measure;
 mod gear_mount;
+mod hole;
 mod persist;
 mod rotor;
 mod solver;
@@ -54,6 +55,7 @@ pub use gear_link::{
 };
 pub use gear_measure::measure_gear;
 pub use gear_mount::MeasuredMountError;
+pub use hole::Hole;
 pub use rotor::{float_wheel_torque, flume_flow_sample, pocket_wheel_torque};
 pub use solver::MechWorld;
 pub use types::{

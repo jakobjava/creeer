@@ -202,6 +202,18 @@ fn encode_shape(w: &mut Writer, shape: &Shape) {
     }
 }
 
+impl Encode for Matter {
+    fn encode(&self, w: &mut Writer) {
+        encode_matter(w, self);
+    }
+}
+
+impl Decode for Matter {
+    fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        matter(r)
+    }
+}
+
 fn encode_matter(w: &mut Writer, matter: &Matter) {
     for v in [matter.mass, matter.friction, matter.restitution] {
         w.f64(v);

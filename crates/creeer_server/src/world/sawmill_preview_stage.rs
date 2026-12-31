@@ -75,6 +75,21 @@ pub(crate) fn solid_box(
     id
 }
 
+/// `solid` with its middle at `centre`, turned `turn`.
+pub(crate) fn solid_at(
+    w: &mut ServerWorld,
+    mut solid: SolidBody,
+    centre: DVec3,
+    turn: DQuat,
+) -> EntityId {
+    let shift = solid.recenter();
+    let d = w.items.densities.as_ref();
+    let body = body_for_solid(&solid, centre + turn * shift, turn, d).expect("solid body");
+    let id = w.add_unlifted(body);
+    w.solids.bodies.insert(id, solid);
+    id
+}
+
 pub(crate) fn tool_item(
     w: &mut ServerWorld,
     name: &str,

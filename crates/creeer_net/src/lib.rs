@@ -108,4 +108,6 @@ pub use renet;
 /// 81 (save v40 unchanged): `Hold::lays`, what is being put down (ADR-0149).
 /// 82 (save v40 unchanged): `Stroke::narrow` of a pushed edge, one shaving across a piece (ADR-0160).
 /// 83 (save v42 unchanged): `DrawnEdge::teeth`, for the sound of a stroke (ADR-0037).
-pub const PROTOCOL_VERSION: u32 = 83;
+/// 84 (save v42 unchanged): `ServerMessage::Matter` (tag 26), what is taken in hand or let go of told
+/// without its shape again (ADR-0167).
+pub const PROTOCOL_VERSION: u32 = 84;

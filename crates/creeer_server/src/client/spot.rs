@@ -9,6 +9,7 @@ use super::place::support;
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::hull::Hull;
 use creeer_physics::world::shape::Shape;
+use creeer_sim::mech_world::Hole;
 use creeer_sim::reach;
 use std::sync::Arc;
 
@@ -67,6 +68,8 @@ pub struct Rests {
     reach: f64,
     planes: Vec<(DVec3, f64)>,
     outline: Option<(DVec3, [Shape; 1])>,
+    /// The hole through it, if there is one (its frame; ADR-0166).
+    pub(super) hole: Option<Hole>,
 }
 
 impl Rests {
@@ -101,6 +104,7 @@ impl Rests {
             reach,
             planes,
             outline: Some((off, [Shape::Hull(Arc::new(hull))])),
+            hole: None,
         }
     }
 
@@ -193,8 +197,11 @@ impl Rests {
 impl Connection {
     /// The flat sides of what the hands hold (worked out once a putting-down).
     pub fn resting_sides(&self) -> Rests {
-        (self.own_load().and_then(|l| self.corners(l)))
-            .map_or_else(Rests::default, |c| Rests::of(&c))
+        let load = self.own_load();
+        let rests =
+            (load.and_then(|l| self.corners(l))).map_or_else(Rests::default, |c| Rests::of(&c));
+        let hole = load.and_then(|l| Hole::of(self.solids.get(&l)?));
+        Rests { hole, ..rests }
     }
 
     /// The centre at which what the hands hold, held at `turn` (`meant`: turned so by the
@@ -211,6 +218,9 @@ impl Connection {
     ) -> Option<(DVec3, DQuat)> {
         if let Some(v) = self.in_vice((eye, way), turn) {
             return Some((v.spot, v.turn));
+        }
+        if let Some(s) = self.on_shaft((eye, way), turn, sides) {
+            return Some((s.spot, s.turn));
         }
         if let Some(over) = self.over_vice((eye, way), turn) {
             return Some(over);

@@ -32,7 +32,11 @@ struct Player {
 
 impl Player {
     fn joined() -> Self {
-        let (mut view, site, _) = crate::board_site::view(true).expect("the bench");
+        Self::at_bench(crate::board_site::Lies::Blank)
+    }
+
+    fn at_bench(lies: crate::board_site::Lies) -> Self {
+        let (mut view, site, _) = crate::board_site::view(lies).expect("the bench");
         view.walking = true;
         let mut p = Self {
             view,
@@ -359,6 +363,8 @@ mod knock_tests;
 mod line_tests;
 #[path = "work_vice_out_tests.rs"]
 mod out_tests;
+#[path = "work_shaft_tests.rs"]
+mod shaft_tests;
 #[path = "work_slip_tests.rs"]
 mod slip_tests;
 #[path = "work_vice_small_tests.rs"]

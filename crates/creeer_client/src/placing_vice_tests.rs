@@ -123,7 +123,8 @@ fn what_stops_it_is_not_pressed() {
 /// to the vice; and that being full, it stayed in the hand when G was let go.)
 #[test]
 fn aimed_into_a_gap_between_boards_it_is_meant_there() {
-    let (mut view, site, _) = crate::board_site::view(false).expect("the board");
+    let (mut view, site, _) =
+        crate::board_site::view(crate::board_site::Lies::Board).expect("the board");
     let still = (DVec3::ZERO, false, DVec3::ZERO);
     for _ in 0..300 {
         view.session.update(0.01, still);
@@ -139,7 +140,7 @@ fn aimed_into_a_gap_between_boards_it_is_meant_there() {
             continue;
         }
         let way = (at - eye).normalize();
-        let aimed = super::super::round::aimed(c, (eye, way), DQuat::IDENTITY);
+        let aimed = super::super::round::aimed(c, (eye, way), (DQuat::IDENTITY, &Rests::default()));
         let off = aimed.map_or(f64::MAX, |a| a.angle_between(way));
         (seen, worst) = (seen + 1, worst.max(off));
     }

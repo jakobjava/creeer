@@ -385,11 +385,13 @@ mod hold;
 mod in_vice;
 mod laying;
 mod marks;
+mod on_shaft;
 mod place;
 mod receive;
 mod spot;
 pub use in_vice::InVice;
 pub use laying::Laying;
+pub use on_shaft::OnShaft;
 pub use spot::Rests;
 mod steered;
 #[cfg(test)]

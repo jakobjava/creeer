@@ -65,7 +65,7 @@ pub(super) struct Vice {
 pub(super) type Vices = Vec<Vice>;
 
 impl ServerWorld {
-    fn pose_of(&self, id: EntityId) -> Option<Frame64> {
+    pub(super) fn pose_of(&self, id: EntityId) -> Option<Frame64> {
         self.node_pose((id, 0))
     }
 
@@ -87,7 +87,7 @@ impl ServerWorld {
     /// Freed, it goes by them until it is clear of them (`parting.rs`).
     fn frees(&mut self, by: &[EntityId], id: EntityId) {
         self.stands_fast(id, false);
-        self.changed.push(id);
+        self.changes_hands(id);
         for by in by {
             self.part((*by, id));
         }
@@ -158,7 +158,7 @@ impl ServerWorld {
             if !stays {
                 for id in v.parts.iter().chain(v.holds.iter().map(|h| &h.id)) {
                     self.stands_fast(*id, false);
-                    self.changed.push(*id);
+                    self.changes_hands(*id);
                 }
             }
             stays
@@ -244,7 +244,7 @@ impl ServerWorld {
             if fast {
                 self.grips(v, id);
                 if !known {
-                    self.changed.push(id);
+                    self.changes_hands(id);
                 }
             } else if known {
                 let by: Vec<EntityId> = v.parts.iter().copied().chain([v.host.0]).collect();
@@ -299,7 +299,7 @@ impl ServerWorld {
                 revision: self.solids.bodies[&id].revision,
             });
             self.grips(v, id);
-            self.changed.push(id);
+            self.changes_hands(id);
             break;
         }
         self.vices = vices;

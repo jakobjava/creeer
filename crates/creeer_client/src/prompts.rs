@@ -71,6 +71,8 @@ pub struct Seen {
     pub vice_taken: bool,
     /// Or at an empty one.
     pub vice: bool,
+    /// Or on a shaft: whether that goes through its hole.
+    pub on_shaft: Option<bool>,
     /// It has a blade that is laid on wood and drawn (`work_view.rs`), and what the crosshair
     /// is on is wood to lay it on.
     pub blade: bool,
@@ -139,7 +141,15 @@ pub fn prompts(seen: &Seen) -> Prompts {
             out.hands
                 .push(prompt(Action::Take, "Let go: keep it in hand"));
         } else if aiming {
-            out.hands.push(prompt(Action::Take, "Let go: put it down"));
+            let verb = match seen.on_shaft {
+                Some(true) => "Let go: it stays on the shaft",
+                Some(false) => "Let go: keep it in hand",
+                None => "Let go: put it down",
+            };
+            if seen.on_shaft == Some(false) {
+                out.state.push("its hole does not fit this shaft".into());
+            }
+            out.hands.push(prompt(Action::Take, verb));
             out.hands.push(prompt(Action::Slide, "Turn it round"));
             if seen.vice {
                 out.hands.push(prompt(Action::StandOrLay, "Flip it over"));

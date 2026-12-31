@@ -198,8 +198,8 @@ impl Holding {
         let held = p.aiming && held;
         // (On its jaws: where what goes in between them ends up is higher or lower with that. On it
         // the eyes went down as it did, the crosshair on with them, and it with that: 12 cm.)
-        if let Some(v) = p.vice {
-            return held.then_some(v.on);
+        if let Some(h) = p.home {
+            return held.then_some(h.on());
         }
         let far = (p.spot - eye).dot(up) / way.dot(up);
         (held && way.dot(up) < -0.05 && far > 0.0).then(|| eye + way * far)
@@ -233,7 +233,13 @@ impl Holding {
 
     /// Whether it is held at a vice something else is in, or lies across.
     pub(crate) fn finds_vice_taken(&self) -> bool {
-        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.vice.is_none() && p.round.taken)
+        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.home.is_none() && p.round.taken)
+    }
+
+    /// If it is held at a shaft: whether that goes through its hole.
+    pub(crate) fn at_shaft(&self) -> Option<bool> {
+        let p = self.placing.as_ref().filter(|p| p.aiming)?;
+        Some(p.home?.shaft()?.fits)
     }
 
     /// If something is being put down: whether it is still aimed.
@@ -255,13 +261,13 @@ impl Holding {
     /// frame, and how far that way their top is (m).
     pub(crate) fn sinks(&self) -> Option<(DVec3, f64)> {
         let p = self.placing.as_ref()?;
-        let (v, up) = (p.vice?, p.spot.normalize());
+        let (v, up) = (p.home?.vice()?, p.spot.normalize());
         Some((p.turn.inverse() * up, up.dot(v.on - p.spot)))
     }
 
-    /// Whether it is let go of already, and goes on down between the jaws of a vice.
+    /// Whether it is let go of already, and goes on down between the jaws of a vice or on a shaft.
     pub(crate) fn sinks_in(&self) -> bool {
-        (self.placing.as_ref()).is_some_and(|p| !p.aiming && p.vice.is_some())
+        (self.placing.as_ref()).is_some_and(|p| !p.aiming && p.home.is_some())
     }
 
     /// Where the player steps up to what they lay down, by themself.
@@ -277,31 +283,31 @@ impl Holding {
         };
         if p.tool {
             p.round.notches += notches;
-        } else if let Some(v) = p.vice {
-            // (On its edge between the jaws, it is turned round there.)
-            let turn = DQuat::from_axis_angle(v.out, notches * NOTCH);
+        } else if let Some(h) = p.home {
+            // (On its edge between the jaws or on a shaft, it is turned round there.)
+            let turn = DQuat::from_axis_angle(h.out(), notches * NOTCH);
             self.orientation = (turn * self.orientation).normalize();
         } else {
             self.pending_yaw -= notches * NOTCH;
         }
     }
 
-    /// Turned over about the way along the jaws, if it is going between those of a vice: its other
-    /// side to the jaw and its lower end up. Says whether it is.
+    /// Turned over about the way along the jaws, if it is going between those of a vice, or the level
+    /// way across a shaft: its other side to it and its lower end up. Says whether it is.
     pub(crate) fn turns_over(&mut self) -> bool {
-        let v = (self.placing.as_ref())
+        let h = (self.placing.as_ref())
             .filter(|p| p.aiming && !p.lets_go && !p.tool)
-            .and_then(|p| p.vice);
-        if let Some(v) = v {
-            let along = v.out.cross(v.spot).normalize_or_zero();
+            .and_then(|p| p.home);
+        if let Some(h) = h {
+            let along = h.out().cross(h.on()).normalize_or_zero();
             let over = DQuat::from_axis_angle(along, 0.5 * TAU);
-            self.orientation = (over * v.turn).normalize();
+            self.orientation = (over * h.turn()).normalize();
         }
-        v.is_some()
+        h.is_some()
     }
 
-    /// Whether it may be: it is aimed at an empty vice.
+    /// Whether it may be: it is aimed at an empty vice or a shaft.
     pub(crate) fn may_turn_over(&self) -> bool {
-        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.vice.is_some())
+        (self.placing.as_ref()).is_some_and(|p| p.aiming && p.home.is_some())
     }
 }

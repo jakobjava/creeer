@@ -196,6 +196,10 @@ impl ServerWorld {
             None => self.ahead((load, node), point, i, facing),
         };
         self.vice_lets_go(id)?;
+        if self.world.bodies[load].structure.held_fast(node) && self.bears_a_shaft(id) {
+            return Err("it stands fast".into());
+        }
+        self.shaft_lets_go(id);
         self.carrying.insert(
             by,
             Carry {
@@ -241,7 +245,8 @@ impl ServerWorld {
         self.world.let_pass(i, load);
         // (Told anew, the load is no longer predicted on its own: in the hands.) The player is
         // told what the hands hold (G1.6).
-        self.changed.extend([by, id]);
+        self.changed.push(by);
+        self.changes_hands(id);
         self.items.changed.insert(by);
         Ok(())
     }
@@ -252,7 +257,8 @@ impl ServerWorld {
             // (Once it is out of the body's box: `parting.rs`.)
             self.part((by, c.load));
             self.vice_takes(c.load);
-            self.changed.extend([by, c.load]);
+            self.changed.push(by);
+            self.changes_hands(c.load);
             self.items.changed.insert(by);
             // Nailed while held, it was kept still until now (`building_held.rs`).
             self.building.pinned.remove(&by);

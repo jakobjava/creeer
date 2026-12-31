@@ -51,6 +51,11 @@ impl ServerWorld {
                         .iter()
                         .any(|a| (*a - p).length_squared() <= keep * keep)
                 });
+                // (On a shaft it has none of its own, and is taken off by hand: ADR-0166.)
+                let close = close
+                    || self.mech.mounted_solids.contains_key(id)
+                        && (avatars.iter())
+                            .any(|a| (*a - s.position[0]).length_squared() <= KEPT * KEPT);
                 if close {
                     let nodes = s
                         .position
@@ -135,6 +140,11 @@ impl ServerWorld {
         let then = self.then(id, seen).ok_or("not near a player when seen")?;
         let body = &self.world.bodies[index];
         let single_node = body.structure.node_count() == 1;
+        if body.shapes.is_empty()
+            && let Some(reached) = then.first().and_then(|t| self.on_mounted(id, at, *t, ON))
+        {
+            return Ok(reached);
+        }
         let (node, shape) = (body.shapes.iter())
             .min_by(|a, b| {
                 let d = |(n, sh): &(usize, creeer_physics::world::shape::Shape)| {

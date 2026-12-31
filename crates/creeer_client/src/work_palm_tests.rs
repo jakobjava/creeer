@@ -67,7 +67,8 @@ impl Player {
 /// the wood where the hand went, and it is smudged there.
 #[test]
 fn a_drawing_goes_from_the_pad_onto_the_wood() {
-    let (mut view, site, _) = crate::board_site::view(true).expect("the bench");
+    let (mut view, site, _) =
+        crate::board_site::view(crate::board_site::Lies::Blank).expect("the bench");
     view.walking = true;
     let mut p = Player { view, site };
     let joined = |v: &PlanetView| v.session.connection.avatar().is_some();

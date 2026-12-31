@@ -86,6 +86,19 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
     }
 }
 
+/// What clients are told `body` is made of (as [`kind`] tells it), where its shape goes without it.
+pub fn matter_of(body: &Body, drawn: &Drawn, joined: bool) -> Option<Matter> {
+    match drawn {
+        Drawn::Solid { colour, pieces, .. } => {
+            Some(matter(body, joined || !pieces.is_empty(), *colour))
+        }
+        _ => match kind(body, drawn, joined) {
+            Kind::Body(_, matter) => Some(matter),
+            _ => None,
+        },
+    }
+}
+
 /// The hull about all of `shapes`, on one node.
 fn about(shapes: &[(usize, Shape)]) -> NetShape {
     let corners = |shape: &Shape| match shape {

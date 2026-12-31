@@ -3,6 +3,7 @@
 
 use super::super::arms::tests::{KEY, engineer};
 use super::super::{Animator, Body};
+use crate::board_site::{self, Lies};
 use crate::planet_view::PlanetView;
 use creeer_building::bench::TOP_HEIGHT;
 use creeer_math::Frame64;
@@ -32,7 +33,7 @@ const TRIES: usize = 4;
 
 impl Player {
     fn new() -> Self {
-        let (mut view, site, _) = crate::board_site::view(false).expect("the board");
+        let (mut view, site, _) = board_site::view(Lies::Board).expect("the board");
         view.walking = true;
         let mut animator = Animator::default();
         animator.set_hands(engineer());
@@ -372,10 +373,8 @@ fn a_tool_is_taken_up_by_the_hand_that_has_gone_to_it() {
             player.puts_back(lay);
             took = player.takes(word);
         }
-        assert_eq!(
-            player.view.session.connection.own_load(),
-            Some(player.tool(word).0)
-        );
+        let load = player.view.session.connection.own_load();
+        assert_eq!(load, Some(player.tool(word).0));
         println!("{word}: {took:.3?}");
         // (The saw's handle is farther than the arm goes: they step along the bench to it.)
         let steps = if word == "bow saw" { 0.6 } else { 0.0 };

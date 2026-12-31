@@ -102,20 +102,39 @@ impl AtVice {
             to = up * (v.deep + OVER_JAWS);
         }
         self.jaws = Some(v);
-        let (held, turn) = self.held.unwrap_or((at - body, turned));
-        let eased = 1.0 - creeer_math::det::exp(-SLOWS * dt);
-        let goes = v.spot + to - body - held;
-        let held = held + goes * eased.min(fast * dt / goes.length().max(1e-9));
-        let held = at - body + (held - (at - body)).clamp_length_max(AHEAD);
-        let turn = if turns {
-            let far = turn.angle_between(v.turn);
-            turn.slerp(v.turn, eased.min(TURNS * dt / far.max(1e-9)))
-                .normalize()
-        } else {
-            turn
+        let held = self.held.unwrap_or((at - body, turned));
+        let goes = Brings {
+            to: v.spot + to - body,
+            fast,
+            turn: turns.then_some(v.turn),
         };
-        self.held = Some((held, turn));
+        self.held = Some(goes.step(held, at - body, dt));
         self.held
+    }
+}
+
+/// Where the hands bring it next, off the body (m), how fast (m/s), and how it is to be turned (none:
+/// as it is).
+pub(super) struct Brings {
+    pub to: DVec3,
+    pub fast: f64,
+    pub turn: Option<DQuat>,
+}
+
+impl Brings {
+    /// Where it is `held`, and how turned, `dt` seconds on, itself being at `at` (off the body, m).
+    pub(super) fn step(self, held: (DVec3, DQuat), at: DVec3, dt: f64) -> (DVec3, DQuat) {
+        let (held, turn) = held;
+        let eased = 1.0 - creeer_math::det::exp(-SLOWS * dt);
+        let goes = self.to - held;
+        let held = held + goes * eased.min(self.fast * dt / goes.length().max(1e-9));
+        let held = at + (held - at).clamp_length_max(AHEAD);
+        let turn = self.turn.map_or(turn, |to| {
+            let far = turn.angle_between(to);
+            turn.slerp(to, eased.min(TURNS * dt / far.max(1e-9)))
+                .normalize()
+        });
+        (held, turn)
     }
 }
 

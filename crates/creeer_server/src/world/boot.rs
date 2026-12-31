@@ -68,6 +68,7 @@ impl ServerWorld {
             reactions: Vec::new(),
             people: std::collections::BTreeMap::new(),
             changed: Vec::new(),
+            in_other_hands: Vec::new(),
             structural: super::solid_tick::StructuralTickState::default(),
             ages: ageing::Ages::default(),
             looks: std::collections::BTreeMap::new(),

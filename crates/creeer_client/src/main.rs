@@ -347,8 +347,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some((server, name)) => app::Start::Connect(server, name),
         None if args.iter().any(|a| a == "--bridge") => app::Start::Bridge,
         None if args.iter().any(|a| a == "--mech") => app::Start::Mech,
-        None if args.iter().any(|a| a == "--board") => app::Start::Board(false),
-        None if args.iter().any(|a| a == "--drawing") => app::Start::Board(true),
+        None if args.iter().any(|a| a == "--board") => app::Start::Board(board_site::Lies::Board),
+        None if args.iter().any(|a| a == "--drawing") => {
+            app::Start::Board(board_site::Lies::Drawing)
+        }
+        None if args.iter().any(|a| a == "--shaft") => app::Start::Board(board_site::Lies::Cog),
         None if args.iter().any(|a| a == "--cog") => app::Start::Cog,
         None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
         None if args.iter().any(|a| a == "--sawmill-preview") => app::Start::Sawmill,

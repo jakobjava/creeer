@@ -7,6 +7,7 @@
 //! the shared reading of held things and pocket bast by law and extents.
 
 use super::*;
+use creeer_net::message::ItemView;
 use creeer_sim::items::{Item, Piece};
 use creeer_sim::making;
 
@@ -97,6 +98,16 @@ impl ServerWorld {
             .get(&held)
             .cloned()
             .or_else(|| self.solid_piece(held))
+    }
+
+    /// What avatar `by` holds, as it is told: wood that is no rod and no board is worked timber. (It
+    /// was a stone: a cog, 2026-12-31.)
+    pub(super) fn in_hand(&self, by: EntityId, mut told: ItemView) -> ItemView {
+        let solid = self.carried(by).and_then(|l| self.solids.bodies.get(&l));
+        if told.word == "stone" && solid.is_some_and(|s| s.grain.is_some()) {
+            told.word = "worked timber".into();
+        }
+        told
     }
 
     /// Whether `piece` is bast by law: some material row in the packs names

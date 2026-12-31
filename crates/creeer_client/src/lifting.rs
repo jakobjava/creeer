@@ -25,6 +25,8 @@ const COMES_IN: f64 = 0.45;
 const FRAME: f64 = 1.0 / 30.0;
 /// Held up by something, it is carried as ever after so long anyway (s).
 const LONG: f64 = 1.5;
+/// So far ahead of where it is the hands pull it along a shaft it is on (m).
+const PULLS: f64 = 0.08;
 /// It sinks so fast at most (m/s).
 const SINKS: f64 = 0.4;
 
@@ -96,6 +98,16 @@ impl Holding {
         });
         lift.there |= theirs;
         if theirs {
+            return;
+        }
+        // (Off the shaft that goes through it first, along that.)
+        if let Some(s) = c.off_shaft((pose.position, pose.orientation), &lift.sides) {
+            let place = (pose.position - s.spot).dot(s.out);
+            let on = (s.far - place).clamp(0.0, PULLS);
+            // (On the shaft's own line: from where it is, it sagged and rose off that.)
+            to.offset = s.spot + s.out * (place + on) - me.position;
+            to.turn = s.turn;
+            (lift.from, lift.since) = ((pose.position, pose.orientation), now);
             return;
         }
         let (from, turn) = lift.from;

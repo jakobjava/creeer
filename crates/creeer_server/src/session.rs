@@ -67,6 +67,12 @@ pub struct Session {
     allowance: crate::session_mech::Allowance,
 }
 
+/// A joint's side, or a load in someone's hands: not predicted on its own.
+pub(crate) fn joined(world: &ServerWorld, id: EntityId, i: usize) -> bool {
+    world.in_hands(id)
+        || (world.world.joints().iter()).any(|j| j.a.0 == i || j.b.is_some_and(|b| b.0 == i))
+}
+
 impl Session {
     /// A session for connection `client`.
     pub fn new(client: ClientId) -> Self {
@@ -190,10 +196,7 @@ impl Session {
         came.dedup();
         for id in came {
             let Some(i) = world.index(id) else { continue };
-            // (A joint's side, or a load in someone's hands: not predicted on its own.)
-            let joined = world.in_hands(id)
-                || (world.world.joints().iter())
-                    .any(|j| j.a.0 == i || j.b.is_some_and(|b| b.0 == i));
+            let joined = joined(world, id, i);
             let drawn = world.drawn(i);
             let kind = shapes.kind(id, &world.world.bodies[i], (&drawn, joined), world.tick);
             let mut msgs = vec![Queued {

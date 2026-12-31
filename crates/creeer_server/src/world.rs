@@ -40,6 +40,7 @@ pub struct ServerWorld {
     reactions: Vec<character::Reaction>,
     people: std::collections::BTreeMap<EntityId, people::Person>,
     changed: Vec<EntityId>,
+    in_other_hands: Vec<EntityId>, // or fast, or freed: of the same shape (ADR-0167)
     structural: solid_tick::StructuralTickState,
     ages: ageing::Ages, // every entity's age (G1.3c)
     looks: std::collections::BTreeMap<String, creeer_net::entity::Look>,
@@ -219,8 +220,6 @@ mod making_tests2;
 mod marks_tests;
 mod measured_gear;
 #[cfg(test)]
-mod measured_gear_fixture;
-#[cfg(test)]
 mod measured_gear_tests;
 #[cfg(test)]
 mod measured_gear_tests2;
@@ -247,6 +246,7 @@ mod mech_tests;
 #[cfg(test)]
 mod mech_tests2;
 mod nailing;
+mod on_shaft;
 mod pare;
 mod parting;
 mod peel;

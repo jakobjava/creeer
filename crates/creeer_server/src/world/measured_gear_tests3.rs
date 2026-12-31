@@ -1,9 +1,9 @@
 //! A cog as a player really cuts it, measured, mounted and meshed (ADR-0100).
 
 use super::ServerWorld;
-use super::measured_gear_fixture::{Bored, Drawn, EIGHT, THICK, TWELVE, cut_cog};
 use super::measured_gear_tests::{gear_part, mount_axle, staged_solid};
 use super::tests::world;
+use crate::play::cut_cog::{Bored, Drawn, EIGHT, THICK, TWELVE, cut_cog};
 use creeer_math::glam::DVec3;
 use creeer_net::message::{MechCommand, MechSpec};
 use creeer_sim::mech_world::gear_measure::measure_gear;

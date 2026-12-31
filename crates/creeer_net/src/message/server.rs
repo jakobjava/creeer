@@ -5,7 +5,7 @@ pub use super::inventory::{Inventory, ItemView, StoreView};
 pub use super::plastic::Plastic;
 pub use super::server_types::{Age, MachineView};
 use super::{read_text, text};
-use crate::entity::{EntityId, Kind};
+use crate::entity::{EntityId, Kind, Matter};
 use creeer_math::codec::{Decode, DecodeError, Encode, Reader, Writer};
 use creeer_math::glam::DVec3;
 
@@ -116,6 +116,8 @@ pub enum ServerMessage {
     },
     /// What is new of the lines drawn on a solid (ADR-0134).
     Marks(super::Marks),
+    /// What an entity the client has is made of now, its shape as told before (ADR-0167).
+    Matter(EntityId, Matter),
     /// The working stance held for this player (bench view, ADR 00XX): its measured
     /// surface, or none when left/refused/moved out of. Owner only, on every change.
     Stance(Option<super::StanceView>),
@@ -126,6 +128,12 @@ pub enum ServerMessage {
         normal: DVec3,
         energy_j: f64,
     },
+}
+
+/// A message of one part, after its tag.
+fn tagged(w: &mut Writer, tag: u8, part: &impl Encode) {
+    w.u8(tag);
+    w.put(part);
 }
 
 impl Encode for ServerMessage {
@@ -252,10 +260,7 @@ impl Encode for ServerMessage {
                 text(w, why);
                 w.put(kind);
             }
-            Self::Laid(laid) => {
-                w.u8(15);
-                w.put(laid);
-            }
+            Self::Laid(laid) => tagged(w, 15, laid),
             Self::Note(note) => {
                 w.u8(16);
                 text(w, note);
@@ -273,10 +278,7 @@ impl Encode for ServerMessage {
                 w.u8(19);
                 w.u32(*tick);
             }
-            Self::Mech(mech) => {
-                w.u8(20);
-                w.put(mech);
-            }
+            Self::Mech(mech) => tagged(w, 20, mech),
             Self::SolidCut {
                 entity,
                 revision,
@@ -287,14 +289,12 @@ impl Encode for ServerMessage {
                 w.u32(*revision);
                 w.bytes_with_length(cut);
             }
-            Self::Marks(marks) => {
-                w.u8(25);
-                w.put(marks);
+            Self::Marks(marks) => tagged(w, 25, marks),
+            Self::Matter(id, matter) => {
+                tagged(w, 26, id);
+                w.put(matter);
             }
-            Self::Stance(stance) => {
-                w.u8(23);
-                w.put(stance);
-            }
+            Self::Stance(stance) => tagged(w, 23, stance),
             Self::Sparks {
                 at,
                 normal,
@@ -393,6 +393,7 @@ impl Decode for ServerMessage {
                 energy_j: r.finite()?,
             },
             25 => Self::Marks(r.get()?),
+            26 => Self::Matter(r.get()?, r.get()?),
             _ => return Err(r.error("unknown server message")),
         })
     }

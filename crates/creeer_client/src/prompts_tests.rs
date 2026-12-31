@@ -322,4 +322,16 @@ fn being_put_down_a_thing_is_told_to_be_turned_and_nothing_else() {
     });
     let flips = [Action::Take, Action::Slide, Action::StandOrLay];
     assert_eq!(actions(&p.hands), flips);
+    // On a shaft: that it stays there, or why it does not.
+    let at = |fits| {
+        prompts(&Seen {
+            on_shaft: Some(fits),
+            placing: Some(true),
+            ..walking()
+        })
+    };
+    assert_eq!(at(true).hands[0].verb, "Let go: it stays on the shaft");
+    assert!(at(true).state.is_empty());
+    assert_eq!(at(false).hands[0].verb, "Let go: keep it in hand");
+    assert_eq!(at(false).state, ["its hole does not fit this shaft"]);
 }

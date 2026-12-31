@@ -219,9 +219,10 @@ fn two_cuts_take_a_wedge_out_and_the_rest_stays() {
 #[test]
 fn what_is_sawn_in_it_is_told_cut_by_cut() {
     let (mut w, site) = stood(0.0);
-    assert!(w.take_changed().contains(&site.board), "that it is held");
+    let told = |w: &mut ServerWorld| w.take_in_other_hands().contains(&site.board);
+    assert!(told(&mut w), "that it is held");
     w.vice_lets_go(site.board).expect("out");
-    assert!(w.take_changed().contains(&site.board), "that it is free");
+    assert!(told(&mut w), "that it is free");
     let mut all = sawyer();
     all.0.take_changed();
     all.0.take_cut_notes();

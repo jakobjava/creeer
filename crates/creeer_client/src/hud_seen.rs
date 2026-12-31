@@ -129,6 +129,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         placing: view.holding.turning_down(),
         vice_taken: view.holding.finds_vice_taken(),
         vice: view.holding.may_turn_over(),
+        on_shaft: view.holding.at_shaft(),
         blade: view.has_blade(),
         point: view.has_point(),
         to_lay: target.is_some_and(|t| view.may_lay(t)),
