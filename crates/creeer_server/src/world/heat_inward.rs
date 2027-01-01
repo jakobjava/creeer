@@ -206,15 +206,12 @@ impl ServerWorld {
                 self.heat_live.inward.partners.get(&id).cloned(),
                 self.index(id),
             ) {
+                // (Asked of the partners alone: all a whole crown touches took 5 to 40 ms.)
                 let margin = self.heat_live.defaults.contact_margin_m;
-                let touches: Vec<EntityId> = self
-                    .world
-                    .touching(i, margin)
-                    .iter()
-                    .filter_map(|t| t.other.map(|(b, _)| b))
-                    .filter_map(|b| self.ids().get(b).copied())
-                    .collect();
-                if partners.iter().any(|p| touches.contains(p)) {
+                let touches = |p: &EntityId| {
+                    (self.index(*p)).is_some_and(|j| self.world.touches_body(i, j, margin))
+                };
+                if partners.iter().any(touches) {
                     continue;
                 }
             }

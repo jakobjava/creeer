@@ -33,10 +33,16 @@ impl ServerWorld {
         self.trees.rooted.get(&tree).copied()
     }
 
-    /// Whether `id` is a rooted compound's root (standing stem or stump): such
-    /// roots are never replicated as solid entities (the standing trunk draws
-    /// procedurally and the stump through `TreeCut` bytes until GS-10's wire;
-    /// emitting a solid mesh for them would double-draw).
+    /// Whether `id` is told and drawn with its tree, not as a body of its own: a standing
+    /// stem. (A stump is a piece of wood like any other, one that is fast in the ground.)
+    pub(crate) fn told_with_tree(&self, id: EntityId) -> bool {
+        self.is_rooted_root(id)
+            && (self.solids.stems.get(&id)).is_some_and(|tree| {
+                self.trees.rooted.get(tree) == Some(&id) && !self.trees.down.contains_key(tree)
+            })
+    }
+
+    /// Whether `id` is a rooted compound's root (standing stem or stump).
     pub(crate) fn is_rooted_root(&self, id: EntityId) -> bool {
         self.trees.rooted_anchors.contains_key(&id)
     }

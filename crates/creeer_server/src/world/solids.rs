@@ -149,6 +149,7 @@ mod commit_compound;
 mod commit_root;
 mod compound;
 mod hinge;
+mod hinge_cut;
 mod load;
 #[cfg(test)]
 #[path = "tick_budget_tests.rs"]
@@ -182,10 +183,9 @@ impl ServerWorld {
 impl ServerWorld {
     /// Encoded `SolidSpec`, revision, colour and foliage seed for body `id`, if a solid.
     pub(super) fn solid_drawn(&self, id: EntityId) -> Option<DrawnSolid> {
-        // A rooted standing stem (or stump) emits no solid mesh (GS-9): the
-        // procedural trunk (standing) and the `TreeCut` stump bytes (down) are
-        // its one drawing until GS-10's wire replicates the compound itself.
-        if self.is_rooted_root(id) {
+        // A standing stem emits no solid mesh (GS-9): the trunk drawn with its
+        // tree is its one drawing until GS-10's wire replicates the compound.
+        if self.told_with_tree(id) {
             return None;
         }
         let solid = self.solids.bodies.get(&id)?;
@@ -214,10 +214,11 @@ impl ServerWorld {
     /// The compound pieces of root `id` as clients are told them: every
     /// non-root piece's shape and its pose in the entity (body) frame —
     /// origin at the compound centre of mass, axes the root piece's. Empty
-    /// for a single solid. And where the root piece's own origin is there.
+    /// for a single solid. And where the root piece's own origin is there (a stump's is its
+    /// tree's, at the foot).
     fn compound_drawn_pieces(&self, id: EntityId) -> (Vec<creeer_net::entity::SolidPiece>, DVec3) {
         let pieces = build::compound_pieces(&self.solids, id);
-        if pieces.len() < 2 {
+        if pieces.len() < 2 && !self.is_rooted_root(id) {
             return (Vec::new(), DVec3::ZERO);
         }
         let Some((_, centre, _)) = build::compound_mass(&self.solids, id, &pieces) else {

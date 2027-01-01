@@ -162,6 +162,7 @@ impl ServerWorld {
             .collect();
         nodes.sort_unstable();
         nodes.dedup();
+        let mut beside = self.touching_each(&nodes);
         let mut seen: BTreeMap<EntityId, usize> = BTreeMap::new();
         let mut comps: Vec<Vec<EntityId>> = Vec::new();
         for &start in &nodes {
@@ -175,11 +176,11 @@ impl ServerWorld {
             while head < members.len() {
                 let a = members[head];
                 head += 1;
-                for &b in &nodes {
-                    if !seen.contains_key(&b)
-                        && (self.bodies_contact(a, b) || self.bodies_contact(b, a))
-                    {
-                        seen.insert(b, id);
+                let mut next = beside.remove(&a).unwrap_or_default();
+                next.sort_unstable();
+                for b in next {
+                    if let std::collections::btree_map::Entry::Vacant(new) = seen.entry(b) {
+                        new.insert(id);
                         members.push(b);
                     }
                 }

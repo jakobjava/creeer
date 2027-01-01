@@ -102,6 +102,20 @@ impl ServerWorld {
         })
     }
 
+    /// What of `bodies` each of them touches (either way round), asked once for all of them.
+    pub(super) fn touching_each(&self, bodies: &[EntityId]) -> BTreeMap<EntityId, Vec<EntityId>> {
+        let (ids, at): (Vec<EntityId>, Vec<usize>) = (bodies.iter())
+            .filter_map(|id| Some((*id, self.index(*id)?)))
+            .unzip();
+        let margin = self.heat_live.defaults.contact_margin_m;
+        let mut each: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
+        for (i, j) in self.world.touching_among(&at, margin) {
+            each.entry(ids[i]).or_default().push(ids[j]);
+            each.entry(ids[j]).or_default().push(ids[i]);
+        }
+        each
+    }
+
     /// Whether `id` is formed chamber matter (stays a body while formed).
     pub(super) fn chamber_matter(&self, id: EntityId) -> bool {
         self.chambers.iter().any(|a| {

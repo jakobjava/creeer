@@ -164,12 +164,12 @@ impl Session {
         tick: u32,
     ) {
         let centre = self.centre(world);
-        // One search for both: what may stay, and of that what is near enough to come (rooted stems never spawn: GS-9).
+        // One search for both: what may stay, and of that what is near enough to come (standing stems never spawn: GS-9).
         let around = grid.around(centre, VIEW * LEAVE);
         let near: HashSet<EntityId> = around
             .iter()
             .filter(|(id, p)| {
-                (*p - centre).length_squared() <= VIEW * VIEW && !world.is_rooted_root(*id)
+                (*p - centre).length_squared() <= VIEW * VIEW && !world.told_with_tree(*id)
             })
             .map(|e| e.0)
             .collect();
@@ -195,7 +195,7 @@ impl Session {
         came.extend(
             self.refresh
                 .drain()
-                .filter(|id| kept.contains(id) && !world.is_rooted_root(*id)),
+                .filter(|id| kept.contains(id) && !world.told_with_tree(*id)),
         );
         came.sort_unstable();
         came.dedup();

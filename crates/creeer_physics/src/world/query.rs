@@ -5,6 +5,7 @@ use super::contact::Side;
 use super::ground;
 use super::narrow::{pose, shapes, with_static};
 use super::shape::{Pose, RawContact, Shape};
+use super::shape_cull::{overlaps, shape_bounds_and_ball};
 use crate::structure::NodeId;
 use creeer_math::glam::{DMat3, DVec3};
 
@@ -188,7 +189,7 @@ impl World {
         })
     }
 
-    fn touching_probes(
+    pub(super) fn touching_probes(
         &self,
         probes: &[(Pose, &Shape)],
         margin: f64,
@@ -252,6 +253,9 @@ impl World {
                     }
                 }
             }
+            // (Its box, and theirs: a branch's bounding ball is all about it, `shape_cull.rs`.)
+            let bounds = |shape: &Shape, at: &Pose| shape_bounds_and_ball(shape, at, false).0;
+            let mut own = None;
             let candidates = only.map_or(0..self.bodies.len(), |j| j..j + 1);
             for j in candidates.filter(|j| Some(*j) != except) {
                 let other = &self.bodies[j];
@@ -261,11 +265,12 @@ impl World {
                     if (o.position[*on] - at.position).length() > reach {
                         continue;
                     }
-                    for c in shapes(
-                        (at, shape),
-                        (pose(o.position[*on], o.orientation[*on]), os),
-                        margin,
-                    ) {
+                    let there = pose(o.position[*on], o.orientation[*on]);
+                    let own = *own.get_or_insert_with(|| bounds(shape, &at));
+                    if !overlaps(own, bounds(os, &there), margin) {
+                        continue;
+                    }
+                    for c in shapes((at, shape), (there, os), margin) {
                         if keep(c, Some((j, *on))) && only.is_some() {
                             return out;
                         }

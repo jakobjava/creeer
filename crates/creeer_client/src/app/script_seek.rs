@@ -30,8 +30,8 @@ impl Running {
         if word == "held" {
             return Some(poses.get(&beside?)?.position);
         }
-        if word.starts_with("log") {
-            return self.nearest_log(me, long, word == "logside");
+        if word.starts_with("log") || word == "stump" {
+            return self.nearest_log(me, long, word);
         }
         let rocks = &planet.terrain.planet().geology.rocks;
         let is = |t: &Thing| {
@@ -79,7 +79,7 @@ impl Running {
     }
 
     /// The nearest point to `me` of the middle line of a felled trunk so `long` (m), or its edge over it.
-    fn nearest_log(&self, me: DVec3, long: f64, edge: bool) -> Option<DVec3> {
+    fn nearest_log(&self, me: DVec3, long: f64, word: &str) -> Option<DVec3> {
         let c = &self.planet.as_ref()?.session.connection;
         let poses = c.poses();
         (c.kinds.iter())
@@ -89,17 +89,18 @@ impl Running {
                 };
                 let (solid, pose) = (c.solids.get(id)?, poses.get(id)?);
                 let (lo, hi) = solid.bounds()?;
-                if solid.pith.is_empty() || hi.z - lo.z < long {
+                let line = pose.orientation * DVec3::Z;
+                let stump = line.dot(me.normalize()) > 0.95 && hi.z - lo.z < 1.6;
+                if solid.pith.is_empty() || hi.z - lo.z < long || stump != (word == "stump") {
                     return None;
                 }
-                let line = pose.orientation * DVec3::Z;
                 let from = pose.position + pose.orientation * told.local_pos;
                 let along = (me - from).dot(line).clamp(lo.z + 0.3, hi.z - 0.3);
                 let at = from + line * along;
                 let aside = line.cross(at - self.camera.position).normalize_or_zero();
                 let aside = aside * aside.dot(me).signum();
                 let thick = (solid.volume() / (PI * (hi.z - lo.z))).sqrt();
-                Some(at + aside * if edge { thick } else { 0.0 })
+                Some(at + aside * if word == "logside" { thick } else { 0.0 })
             })
             .min_by(|a, b| (*a - me).length().total_cmp(&(*b - me).length()))
     }

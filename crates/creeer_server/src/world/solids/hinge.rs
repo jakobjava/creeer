@@ -23,12 +23,22 @@ impl ServerWorld {
         pivot_local: DVec3,
         across_local: DVec3,
     ) -> Option<(f64, f64, f64)> {
+        self.strip_strength(solid, (pivot_local, DVec3::Z), across_local)
+    }
+
+    /// As `hinge_strength`, of the section through `pivot_local` across `normal`.
+    pub(super) fn strip_strength(
+        &self,
+        solid: &SolidBody,
+        (pivot_local, normal): (DVec3, DVec3),
+        across_local: DVec3,
+    ) -> Option<(f64, f64, f64)> {
         let law = self.workpiece_law_solid(solid)?;
         if !law.f_m_par.is_finite() || law.f_m_par <= 0.0 || !law.f_v.is_finite() || law.f_v <= 0.0
         {
             return None;
         }
-        let sec = solid.slice_section(pivot_local, DVec3::Z)?;
+        let sec = solid.slice_section(pivot_local, normal)?;
         if sec.polygons.is_empty() {
             return None;
         }

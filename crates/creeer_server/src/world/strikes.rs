@@ -331,16 +331,7 @@ impl ServerWorld {
         if let Some((id, _)) = on {
             self.mark_compound_dirty(id);
         }
-        // The head's way: across the radius from the shoulders, forward and down, in the
-        // plane of up and the point.
-        let r = (at - reach::shoulders(centre, up)).normalize();
-        let axis = r.cross(up).normalize_or_zero();
-        let way = if axis == DVec3::ZERO {
-            -up
-        } else {
-            axis.cross(r)
-        };
-        let way = if way.dot(up) > 0.0 { -way } else { way };
+        let way = self.swung_way((centre, up), on.map(|(id, _)| id), at);
         let Some((id, node)) = on else {
             self.dig(s.by, at, &swing, s.locked.as_ref());
             return Some(Blow {
@@ -358,10 +349,19 @@ impl ServerWorld {
         let j = strike::impulse(swing.speed, swing.mass, mass, body.restitution);
         self.world.apply_impulse(index, node, way * j, at);
         // What the blow breaks (G1.6d, `making.rs`): its collision's energy into the struck.
-        let reduced = swing.mass * mass / (swing.mass + mass);
+        // (What is fast in the ground, a stump, takes all of it: its mass there is infinite.)
+        let reduced = if mass.is_finite() {
+            swing.mass * mass / (swing.mass + mass)
+        } else {
+            swing.mass
+        };
         let energy = 0.5 * reduced * swing.speed * swing.speed;
         let locked = s.locked.as_ref();
+        let strip = self.strip_at(id);
         let done = locked.and_then(|l| self.work_entity(Some(s.by), id, (at, way), (energy, j, l)));
+        if let Some(strip) = strip {
+            self.strip_struck(&strip);
+        }
         // The binding bears either way: on matter worked, the peak force
         // of the energy spent; on anything else, the whole impulse
         // stopped over the contact time. (The handler returns the volume

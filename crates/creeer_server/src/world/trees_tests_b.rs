@@ -87,16 +87,14 @@ fn a_tree_that_goes_over_keeps_its_notch_on_stump_and_butt() {
     let is_down = |w: &ServerWorld| tree_is_down(w, t.id);
     strike_until(&mut w, ada, &t, 400, is_down);
 
-    // The felled tree is told with its stump solid attached (never the empty solid).
+    // The felled tree is told as down, its stump as a body like any other.
     let cuts = w.trees_since(0).0;
-    let cut = cuts
-        .iter()
+    let cut = (cuts.iter())
         .find(|c| c.id == t.id && cut_is_down(c))
         .expect("the felled tree told");
-    assert!(
-        !cut.solid.is_empty(),
-        "the stump's solid is sent with the fall"
-    );
+    assert!(cut.solid.is_empty());
+    let stump = w.rooted_of(t.id).expect("rooted");
+    assert!(w.solid_drawn(stump).is_some(), "the stump is told");
 
     // Stump (standing-frame solid, unshifted) and butt (stem solid, recentered by the
     // fall: recover its shift from the piths' first points: the stump's is the standing
@@ -183,6 +181,7 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
     wait(&mut w, ada, 900);
     push_stem_down(&mut w, t.id, east);
     wait(&mut w, ada, 600);
+    super::stump_tests::till_it_lies(&mut w, ada);
 
     // The lowest mid-branch point (30–80% of its arc) of any bonded branch of at
     // least 1.5 m arc: where a standing player can reach it, as in play.
@@ -295,6 +294,7 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             .map(|off| axis_now + aside * off)
             .find_map(|p| Some(surface_point(&w, branch_id, p, aim_side)).filter(|at| *at != p))
             .unwrap_or(axis_now);
+        let turn = super::stump_tests::axe_across(&mut w, ada, branch_id);
         // The blow names the compound entity; the server finds the branch
         // piece the aimed point lies on.
         #[allow(clippy::cast_precision_loss)]
@@ -322,7 +322,7 @@ fn a_blow_on_a_down_branch_cuts_the_branch_where_it_lands() {
             }
             continue;
         }
-        wait(&mut w, ada, 35);
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, turn, 35);
         // Parted where aimed: the stub has shortened past the cut station and a
         // new solid (the outer piece) exists (a tapered tip at 70–80% of arc
         // holds <15% of the branch's mass, so check span rather than mass).

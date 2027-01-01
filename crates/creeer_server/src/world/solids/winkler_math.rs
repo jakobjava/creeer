@@ -10,6 +10,8 @@ pub(super) struct Spring {
     pub(super) h: f64,
     pub(super) delta_y: f64,
     pub(super) k: f64,
+    /// How long the piece is (m).
+    pub(super) long: f64,
     pub(super) u: f64,
     pub(super) v: f64,
     pub(super) at_world: DVec3,

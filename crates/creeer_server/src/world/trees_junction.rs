@@ -55,6 +55,9 @@ impl ServerWorld {
         // branches before the stem (at a whorl the branch tube overlaps the
         // stem), by AABB in the root frame, exact cells only on a tie.
         let mut bonded_supports: Vec<(EntityId, DVec3, DVec3, f64)> = Vec::new();
+        // (What bears on the ground is shared among all the pieces near it; what another body
+        // gives, a trunk, a log, is borne by the piece that touches it and by no other.)
+        let mut on_bodies: Vec<(EntityId, DVec3, DVec3)> = Vec::new();
         for sup in self.world.supports(idx) {
             let in_root = turn.conjugate() * (sup.point - pos) + cache.centre_root;
             // Tight AABB slack (10 cm covers the 2-hull sagitta without grabbing
@@ -114,10 +117,21 @@ impl ServerWorld {
             if pid == root {
                 continue;
             }
-            bonded_supports.push((pid, sup.point, sup.normal, sup.force));
+            match sup.other {
+                Some(_) => on_bodies.push((pid, sup.point, sup.normal * sup.force)),
+                None => bonded_supports.push((pid, sup.point, sup.normal, sup.force)),
+            }
         }
-        let (contact_loads, elastic_contacts, _) =
+        let (mut contact_loads, elastic_contacts, _) =
             self.distribute_elastic_supports(root, root_origin, turn, &cache, &bonded_supports);
+        for (pid, point, force) in on_bodies {
+            let Some(piece) = cache.pieces.iter().find(|p| p.0 == pid) else {
+                continue;
+            };
+            let load = contact_loads.entry(pid).or_default();
+            load.0 += force;
+            load.1 += (point - (root_origin + turn * piece.3)).cross(force);
+        }
         let mut severed: Vec<(super::solids::NodeBond, DVec3)> = Vec::new();
         let bond_indices: Vec<usize> = self
             .solids
@@ -162,7 +176,12 @@ impl ServerWorld {
             let r_base = bond.base_radius;
             let area = std::f64::consts::PI * r_base * r_base;
             let section = area * r_base / 4.0;
-            let stress = force.length() / area + moment.length() / section;
+            // Pressed along itself a thin piece bows, and past Euler's load it folds.
+            let bowed = match contact_loads.contains_key(&bond.branch) {
+                true => self.bowed(&bond, piece, turn.conjugate() * f_contact),
+                false => 1.0,
+            };
+            let stress = force.length() / area + moment.length() * bowed / section;
             if stress > bond.break_stress {
                 let over = bond.over_ticks.saturating_add(1);
                 self.solids.bonds[bi].over_ticks = over;

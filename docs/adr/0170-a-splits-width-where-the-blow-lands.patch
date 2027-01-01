@@ -1,0 +1,43 @@
+diff --git a/crates/creeer_sim/src/solid/work/patch.rs b/crates/creeer_sim/src/solid/work/patch.rs
+--- a/crates/creeer_sim/src/solid/work/patch.rs
++++ b/crates/creeer_sim/src/solid/work/patch.rs
+@@ -64,6 +64,27 @@ pub(super) fn cleave_extent(
+     }
+ }
+ 
++/// How wide `solid` is along `across` (m) where `at` lies along its `grain`: of the cells standing
++/// there only. (A bent branch's whole box is a metre wide where its wood is three centimetres.)
++pub(super) fn width_at(solid: &SolidBody, at: DVec3, grain: DVec3, across: DVec3) -> f64 {
++    let span = |(lo, hi): (DVec3, DVec3), way: DVec3| {
++        let (mid, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
++        let (m, h) = (mid.dot(way), half.dot(way.abs()));
++        (m - h, m + h)
++    };
++    let here = at.dot(grain);
++    let (lo, hi) = (solid.cells().iter())
++        .filter(|c| {
++            let (lo, hi) = span(c.bounds, grain);
++            (lo - 1e-3..=hi + 1e-3).contains(&here)
++        })
++        .map(|c| span(c.bounds, across))
++        .fold((f64::INFINITY, f64::NEG_INFINITY), |a, b| {
++            (a.0.min(b.0), a.1.max(b.1))
++        });
++    (hi - lo).max(0.0)
++}
++
+ /// `crack` run on from where the matter is parted already: each way along the grain its reach
+ /// begins at the end of the open split it lies in (the solid's own shape tells how far that is),
+ /// as a wedge driven into a split drives the split on. In whole matter it is `crack` itself.
+diff --git a/crates/creeer_sim/src/solid/work/sizing.rs b/crates/creeer_sim/src/solid/work/sizing.rs
+--- a/crates/creeer_sim/src/solid/work/sizing.rs
++++ b/crates/creeer_sim/src/solid/work/sizing.rs
+@@ -338,7 +338,7 @@ pub(super) fn plan(
+             let ext = hi - lo;
+             (
+                 ext.x * grain.x.abs() + ext.y * grain.y.abs() + ext.z * grain.z.abs(),
+-                ext.x * width_dir.x.abs() + ext.y * width_dir.y.abs() + ext.z * width_dir.z.abs(),
++                super::patch::width_at(solid, hit.point, grain, width_dir),
+             )
+         });
+         let split_reach = cleave_area / split_width.max(0.02);

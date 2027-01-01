@@ -116,7 +116,9 @@ impl Connection {
     /// A tree's cut told: kept with the whole of its stem as it is now, each blow's cut made
     /// again as the server made it (ADR-0170).
     pub(crate) fn tree_cut(&mut self, mut told: creeer_net::message::TreeCut) {
+        // (Of one that is down nothing is drawn with the tree: its stump is a body.)
         if told.solid.is_empty()
+            && !told.down
             && let Some(had) = self.trees.get(&told.id)
         {
             told.solid.clone_from(&had.solid);

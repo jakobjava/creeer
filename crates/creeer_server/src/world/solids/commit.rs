@@ -63,6 +63,8 @@ impl ServerWorld {
             return (0, DVec3::ZERO);
         };
         let was_solid = self.solids.bodies.contains_key(&id);
+        // (A stump's wood has its tree's own frame, its origin at the foot, till it is cut.)
+        let rooted = (self.is_rooted_root(id)).then(|| self.root_world_pose(id));
         // Commit makes a staged promotion real: apply its alignment about
         // the body origin, drop superseded registry entries (C6).
         let align = self
@@ -72,12 +74,15 @@ impl ServerWorld {
             .map_or(DQuat::IDENTITY, |(_, align)| align);
         self.finish_promotion(id);
         let s = &self.world.bodies[idx].structure;
-        let (pos, turn) = (s.position[0], (s.orientation[0] * align).normalize());
+        let origin = (rooted.flatten()).map_or(s.position[0], |(origin, _)| origin);
+        let (pos, turn) = (origin, (s.orientation[0] * align).normalize());
         let (vel, spin) = (s.velocity[0], s.angular_velocity[0]);
 
         // Stem tag and hinge pivot involving `id`, taken out now (removal below
         // would drop them) and reinserted remapped to the new frame(s).
         let stem_tree = self.solids.stems.remove(&id);
+        // (Which tree stands on it: removing `id` below drops that too.)
+        let stands = stem_tree.filter(|tree| self.trees.rooted.get(tree) == Some(&id));
         let hinge = self.trees.hinged_pivots.remove(&id);
         let hinge_strength = self.trees.hinged_strength.remove(&id);
         let rooted_anchor = self.trees.rooted_anchors.remove(&id);
@@ -258,18 +263,14 @@ impl ServerWorld {
             match spawned.get(fi) {
                 Some(Some((fid, shift, _, _))) => {
                     self.trees.rooted_anchors.insert(*fid, anchor - shift);
-                    if let Some(tid) = stem_tree
-                        && self.trees.rooted.get(&tid) == Some(&id)
-                    {
-                        self.trees.rooted.insert(tid, *fid);
+                    if let Some(tree) = stands {
+                        self.trees.rooted.insert(tree, *fid);
                     }
                     self.clamp_rooted_body(*fid);
                 }
                 _ => {
-                    if let Some(tid) = stem_tree
-                        && self.trees.rooted.get(&tid) == Some(&id)
-                    {
-                        self.trees.rooted.remove(&tid);
+                    if let Some(tree) = stands {
+                        self.trees.rooted.remove(&tree);
                     }
                 }
             }

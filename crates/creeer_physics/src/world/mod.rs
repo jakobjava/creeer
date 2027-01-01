@@ -64,6 +64,7 @@ mod pile_tests;
 #[cfg(test)]
 mod planet_tests;
 mod query;
+mod query_among;
 pub mod ray;
 #[cfg(test)]
 mod regression_tests;

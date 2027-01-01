@@ -55,6 +55,9 @@ impl ServerWorld {
         }
         let rooted_anchor = self.trees.rooted_anchors.remove(&root);
         let stem_tree = self.solids.stems.get(&root).copied();
+        // The heaviest part keeps the id and the body: a splinter that took them left the trunk's
+        // body behind with nothing in it to see or strike.
+        frags.sort_by(|a, b| b.mass().total_cmp(&a.mass()));
         let frag_info: Vec<(Vec<DVec3>, f64)> = frags
             .iter()
             .map(|f| (f.cells().iter().map(|c| c.centroid).collect(), f.mass()))
@@ -236,6 +239,10 @@ impl ServerWorld {
             );
             if self.rebuild_compound_body(root, snap2) {
                 built += 1;
+            } else {
+                // (Nothing of it heavy enough for a body: it lies as chips, its body with it.)
+                self.lay_compound_residue(root, root_origin + root_turn * shifts[0]);
+                self.remove_entity(root);
             }
         }
         for fi in 1..frag_pids.len() {
@@ -250,6 +257,7 @@ impl ServerWorld {
                 root_turn,
                 self.items.densities.as_ref(),
             ) else {
+                self.lay_compound_residue(frag_pids[fi], origin);
                 continue;
             };
             body.structure.velocity[0] = vel + spin.cross(body.structure.position[0] - old_pos);

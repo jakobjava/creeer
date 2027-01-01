@@ -164,9 +164,11 @@ impl ServerWorld {
         if self.players[load].is_some() || self.carrying.values().any(|c| c.load == id) {
             return Err("not to be carried".into());
         }
-        // Two hands can raise at least one end of what weighs up to twice their strength (its
-        // other end resting where it lies); beyond, nothing moves it. What stands on it counts:
-        // a hearth's floor does not come up from under its walls and its fire.
+        if self.is_rooted_root(id) {
+            return Err("fast in the ground".into());
+        }
+        // Two hands can raise one end of what weighs up to twice their strength, with what
+        // stands on it: a hearth's floor does not come up from under its fire.
         let (mass, all) = (self.mass_of(load), self.burden(load));
         let s = &self.world.bodies[i].structure;
         let centre = s.position[0];
@@ -180,7 +182,6 @@ impl ServerWorld {
             .normalize_or(up.any_orthonormal_vector());
         let l = &self.world.bodies[load].structure;
         let (c, q) = (l.position[node], l.orientation[node]);
-        // A made tool in one hand at its balance, its haft forward; anything else where grabbed.
         let tool = match self.items.bodies.get(&id) {
             Some(creeer_sim::items::Item::Made(a)) => {
                 let (_, centroid) = super::item_bodies::made_hull(a);

@@ -11,10 +11,50 @@ use super::*;
 use creeer_math::glam::DMat3;
 use std::collections::BTreeMap;
 
+/// As far as a branch bends with its load as a straight beam's (share of its length): its tip's
+/// way, 0.302 of the length where the straight beam's is 0.333 (Bisshopp & Drucker 1945).
+const BENDS: f64 = 0.3;
+
 /// Active elastically-contacting bonded piece: `(pid, point_world, normal, fn, k, in_tgs)`.
 pub(in crate::world) type ElasticContact = (EntityId, DVec3, DVec3, f64, f64, bool);
 
 impl ServerWorld {
+    /// How much more bonded piece `bond.branch` bends for being pressed along itself by `push`
+    /// (N, root frame): `1 / (1 − N/N_E)`, Euler's load `N_E = π²·E·I/(4·L²)` that of a slender
+    /// piece held at its base and free at its tip (Timoshenko & Gere 1961 §1.11, §2.1), `I` the
+    /// mean section's as its matter tells it. Without end from Euler's load on: it folds.
+    pub(in crate::world) fn bowed(
+        &self,
+        bond: &NodeBond,
+        piece: &(EntityId, u32, f64, DVec3, DVec3, DVec3),
+        push: DVec3,
+    ) -> f64 {
+        let along = (piece.3 - bond.stem_local).normalize_or_zero();
+        let pressed = -push.dot(along);
+        let Some(solid) = self.solids.bodies.get(&bond.branch) else {
+            return 1.0;
+        };
+        let stiff = (self.workpiece_law_solid(solid)).and_then(|l| l.e_par);
+        let Some(e) = stiff.filter(|e| pressed > 0.0 && e.is_finite() && *e > 0.0) else {
+            return 1.0;
+        };
+        let tip = piece_extreme_vertex(&self.solids, bond.branch, piece.4, piece.5, -along);
+        let long = (tip - bond.stem_local)
+            .dot(along)
+            .max(2.0 * bond.base_radius);
+        let base = std::f64::consts::PI * bond.base_radius * bond.base_radius;
+        let wood = (self.solids.piece_hulls.get(&bond.branch))
+            .filter(|h| h.revision == solid.revision)
+            .map_or_else(|| solid.mass_properties().0, |h| h.mass);
+        let area = (wood / (solid.density * long)).min(base);
+        let euler = std::f64::consts::PI * e * area * area / (16.0 * long * long);
+        if pressed < euler {
+            1.0 / (1.0 - pressed / euler)
+        } else {
+            f64::INFINITY
+        }
+    }
+
     /// Distributes bonded-piece support forces across a compound's bonded pieces
     /// by 3-DOF Winkler elastic-foundation equilibrium: solves for rigid-body
     /// elastic settlement `(Δ₀, g_u, g_v)` about the contacts' centre of
@@ -115,6 +155,7 @@ impl ServerWorld {
                     h: gap,
                     delta_y: 0.0,
                     k: e_root * char_r,
+                    long: f64::INFINITY,
                     u: rel.dot(t1),
                     v: rel.dot(t2),
                     at_world,
@@ -188,13 +229,20 @@ impl ServerWorld {
                 h: gap,
                 delta_y,
                 k,
+                long: d_len,
                 u: rel.dot(t1),
                 v: rel.dot(t2),
                 at_world,
                 com_world: root_origin + turn * piece.3,
             });
         }
-        if springs.is_empty() {
+        let a = (!springs.is_empty()).then(|| solve_winkler_3dof(&springs, root, f_tot));
+        // (Where those it lies on would have to bend further than they do before the others bear
+        // their part, there is no sharing: they carry what lies on them, and break under it.)
+        let a = a.filter(|a| {
+            (springs.iter()).all(|s| a.x + a.y * s.u + a.z * s.v - s.h <= BENDS * s.long)
+        });
+        let Some(a) = a else {
             for &(pid, pt, n, f) in bonded_supports {
                 let force = n * f;
                 let com = cache
@@ -207,8 +255,7 @@ impl ServerWorld {
                 e.1 += (pt - com).cross(force);
             }
             return (loads, elastic_contacts, x_cop);
-        }
-        let a = solve_winkler_3dof(&springs, root, f_tot);
+        };
         let mut raw_sum = 0.0;
         let mut active: Vec<(&Spring, f64)> = Vec::new();
         for s in &springs {

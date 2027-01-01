@@ -307,9 +307,12 @@ mod strike_aim_tests;
 mod strike_height_tests;
 mod strikes;
 mod stroke;
+#[cfg(test)]
+mod stump_tests;
 mod survival;
 #[cfg(test)]
 mod survival_tests;
+mod swing_way;
 mod tacking;
 #[cfg(test)]
 mod tacking_tests;

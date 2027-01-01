@@ -68,7 +68,8 @@ impl ServerWorld {
     }
 
     /// Tree `id`'s cut, for a client that has its trunk as it was at revision `had`, if it has:
-    /// a standing stem's solid, or a stump's. They draw the cut by its own faces.
+    /// a standing stem's solid. They draw the cut by its own faces. (Of one that is down only
+    /// that it is: its stump is a body like any other.)
     fn tree_cut(&self, id: u64, had: Option<u32>) -> Option<TreeCut> {
         let stem = (self.trees.rooted.get(&id)).and_then(|root| self.solids.bodies.get(root));
         if let Some(&z) = self.trees.down.get(&id) {
@@ -76,7 +77,7 @@ impl ServerWorld {
                 id,
                 z,
                 down: true,
-                solid: stem.map(encode_solid).unwrap_or_default(),
+                solid: Vec::new(),
                 cuts: Vec::new(),
             });
         }
