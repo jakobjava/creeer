@@ -147,7 +147,7 @@ fn crosshair_on_a_trunk_with_no_ground_behind_it_still_names_the_tree() {
         creeer_net::message::TreeCut {
             id: t.id,
             z: 0.8,
-            notches: Vec::new(),
+            cuts: Vec::new(),
             down: true,
             solid: Vec::new(),
         },

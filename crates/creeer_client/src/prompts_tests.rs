@@ -3,6 +3,7 @@ use super::*;
 fn walking() -> Seen {
     Seen {
         walking: true,
+        choice: true,
         fastener: Some("bast lashing".into()),
         lifts: (58.6, 117.2),
         ..Seen::default()

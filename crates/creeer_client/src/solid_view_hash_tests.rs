@@ -89,7 +89,7 @@ fn notched_view() -> (PlanetView, u64, String, Vec<u8>) {
         TreeCut {
             id: near.id,
             z: 0.8,
-            notches: Vec::new(),
+            cuts: Vec::new(),
             down: false,
             solid: bytes.clone(),
         },
@@ -101,8 +101,13 @@ fn notched_view() -> (PlanetView, u64, String, Vec<u8>) {
 fn emit_frame(view: &mut PlanetView, arena: &mut MeshArena) -> Scene {
     let mut scene = Scene::default();
     let trees = view.trees.as_ref().expect("trees about the camera");
-    view.solids
-        .emit_standing_notches(trees, &view.session.connection, arena, &mut scene);
+    view.solids.emit_standing_notches(
+        trees,
+        &crate::part_meshes::PartMeshes::default(),
+        &view.session.connection,
+        arena,
+        &mut scene,
+    );
     scene
 }
 

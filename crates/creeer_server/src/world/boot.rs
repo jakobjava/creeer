@@ -29,7 +29,7 @@ impl ServerWorld {
         let tools = creeer_sim::tools::Recipe::all(&data).unwrap_or_default();
         let items = items::Items::from_data(&data, &terrain);
         persist::tag_ground(&mut world, items.densities.as_ref());
-        let trees = trees::Trees::from_data(&data, &terrain, spawn);
+        let trees = trees::Trees::from_data(&data, &terrain, &planet);
         let building = building::Building::from_data(&data);
         // B1: the reduction table is attempted once, here, reusing
         // the startup species table above — the tick path never

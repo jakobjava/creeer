@@ -61,6 +61,8 @@ const SLIDING: (f64, f64) = (1.7, 12.0);
 pub(super) struct Steady {
     thing: Option<Load>,
     on: bool,
+    /// It is held up before the body, not where it lies (ADR-0170).
+    up: bool,
     reaching: f64,
     hold: Option<Reach>,
     /// Where the hand is now in the thing's frame, on its way to that hold.
@@ -70,12 +72,14 @@ pub(super) struct Steady {
 
 impl super::Animator {
     /// What character `key`'s free hand holds down this frame, if anything.
-    pub fn steadying(&mut self, key: u32, thing: Option<&Load>) {
+    pub fn steadying(&mut self, key: u32, thing: Option<&(Load, bool)>) {
         let Some(s) = self.states.get_mut(&key).map(|s| &mut s.steady) else {
             return;
         };
         s.on = thing.is_some();
-        if let Some(thing) = thing {
+        if let Some((thing, up)) = thing {
+            s.hold = s.hold.take().filter(|_| s.up == *up);
+            s.up = *up;
             // Another thing, or this one knapped into another shape (or made a body by the
             // blow): held anew, from where the hand is.
             if let Some(was) = &s.thing
@@ -103,9 +107,14 @@ impl Steady {
         Some(thing.frame.transform_point(thing.centre) + up * high)
     }
 
-    /// Where what it steadies is, while it does.
+    /// What it holds down where it lies, while it does.
+    fn lying(&self) -> Option<&Load> {
+        self.thing.as_ref().filter(|_| self.on && !self.up)
+    }
+
+    /// Where that is.
     pub(super) fn at_work(&self) -> Option<DVec3> {
-        self.thing.as_ref().filter(|_| self.on).map(Load::held)
+        self.lying().map(Load::held)
     }
 }
 
@@ -157,7 +166,7 @@ impl State {
     /// reaches it, as people work at the ground. (The hips back first, he bent double with them
     /// in the air: the user, 2026-12-23.)
     pub(super) fn stoop_to_steady(&self, up: DVec3, forward: DVec3) -> [f64; 4] {
-        let steadied = self.steady.thing.as_ref().filter(|_| self.steady.on);
+        let steadied = self.steady.lying();
         // Each from its shoulder drawn standing (the model's frame: x its left, y up, z the way
         // it faces), and how far that arm reaches easily.
         let feet = self.centre - up * (character::heights().0 + self.drop);
@@ -312,24 +321,23 @@ impl State {
             let body = Reaching { torso, up, forward };
             let hands = (&self.hands, self.fingers.as_deref());
             // (It lies on something: no hand comes under it, nor its fingers into the ground.)
-            let shape = Shape::of(&thing);
+            let (shape, lies) = (Shape::of(&thing), !self.steady.up);
             self.steady.hold = thing
-                .choose_with(FREE, thing.frame, &shape, &body, hands, true)
+                .choose_with(FREE, thing.frame, &shape, &body, hands, lies)
                 .map(|r| {
+                    if !lies {
+                        return r;
+                    }
                     let down = thing.frame.rotation.inverse() * -up;
                     let low = shape.support(down);
                     // (Its fingers sloping down no further than ends them above the ground.)
-                    let (along, high) = (
-                        r.frame.rotation * DVec3::Z,
-                        low - down.dot(r.frame.position),
-                    );
+                    let along = r.frame.rotation * DVec3::Z;
+                    let high = low - down.dot(r.frame.position);
                     let steepest = ((high - FINGERTIP) / FINGERS).clamp(-1.0, 1.0);
                     let asin = creeer_math::det::asin;
                     let lift = asin(along.dot(down).clamp(-1.0, 1.0)) - asin(steepest);
-                    let tip = DQuat::from_axis_angle(
-                        along.cross(-down).normalize_or(DVec3::X),
-                        lift.clamp(0.0, 0.7),
-                    );
+                    let about = along.cross(-down).normalize_or(DVec3::X);
+                    let tip = DQuat::from_axis_angle(about, lift.clamp(0.0, 0.7));
                     let r = Reach {
                         frame: Frame64::new(r.frame.position, tip * r.frame.rotation),
                         ..r
@@ -376,7 +384,8 @@ impl State {
         };
         let hand = arm.bones[2] * rest;
         let tips = hand.position + hand.rotation * DVec3::Z * FINGERS - up * FINGERTIP;
-        let under = (ground - SPARE - tips.dot(up)).clamp(0.0, FINGERTIP);
+        let most = if self.steady.up { 0.0 } else { FINGERTIP };
+        let under = (ground - SPARE - tips.dot(up)).clamp(0.0, most);
         if under > 0.0 {
             arm = reached(Frame64::new(held.position + up * under, held.rotation));
         }

@@ -14,11 +14,11 @@ only with things a scene lays out; *missing* = cannot be done.
 
 | # | Step | What it takes | State today | What is missing |
 |---|---|---|---|---|
-| 1 | Arrive with clothes only | Survival start | Tested (`survival_tests`) | A way to start it from the menu, with nothing staged |
-| 2 | Find a hard stone and a flint | Loose stones by the ground they lie on | Tested | Chert lies only on limestone. **To measure: how far that is from the spawn** |
-| 3 | Knap a flake | A blow of stone on flint | Tested, clumsy | The struck stone flies metres off: the other hand must hold it, as it holds small things at the forge |
-| 4 | Stick, bark strip, stone axe | Peel bast, bind head to haft | Tested | Never played since hands and tools were rebuilt |
-| 5 | Fell a tree | Notch and back cut | Tested with a made axe | The same; the axe's feel is older than the saw's and the knife's |
+| 1 | Arrive with clothes only | Survival start | By script in play (`--from-nothing`, ADR-0170) | A way to start it from the menu |
+| 2 | Find a hard stone and a flint | Loose stones by the ground they lie on | By script in play: the start lies on andesite, which knaps | Chert only on limestone, far from there |
+| 3 | Knap a flake | A blow of stone on flint | By script in play: the other hand holds it | The user's verdict |
+| 4 | Stick, bark strip, stone axe | Peel bast, bind head to haft | By script in play | The user's verdict |
+| 5 | Fell a tree | Notch and back cut | By script in play with the stone axe: 17 cm in 54 s | A tree hung in its neighbour; the axe's feel is older than the saw's and the knife's |
 | 6 | Limb, cut to length, take the bark off | Axe, edge | Tested in parts | One go, by hand, on one trunk |
 | 7 | Planks **without a saw** | Split with wedges, hew flat | Splitting tested | Wooden wedges cut by hand; boards flat enough to nail or peg. A saw needs steel, so it comes after step 13 |
 | 8 | A place to work | Bench from split wood, holding by pegs | Staged | The benches so far have steel tools and a vice lying on them |

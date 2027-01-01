@@ -24,6 +24,9 @@ pub const TICK_RATE: u32 = 60;
 pub const SEND_EVERY: u32 = 2;
 /// The budget a client is held to, on the wire (bytes a second: 256 kbit/s).
 pub const BYTES_PER_SECOND: f64 = 32_000.0;
+/// The same for a client in the server's own process (a singleplayer game's): no wire is between
+/// them, and a frame's share of this is still soon read (ADR-0170).
+pub const LOCAL_BYTES_PER_SECOND: f64 = 8_000_000.0;
 /// What a packet costs beyond its payload: IPv4 (20) and UDP (8) headers, netcode's prefix,
 /// sequence and tag (up to 25), renet's packet header (up to 11).
 pub const PACKET_OVERHEAD: usize = 64;
@@ -70,6 +73,8 @@ pub fn config() -> ConnectionConfig {
 #[derive(Clone, Copy, Debug)]
 pub struct Pacer {
     tokens: f64,
+    /// What it fills by (bytes a second).
+    rate: f64,
     round: usize,
     /// This round's refused head message, capped as in [`Self::may_send`] (bytes, message
     /// overhead included). Set by a refusal, cleared by an approval and by [`Self::flush`].
@@ -80,6 +85,7 @@ impl Default for Pacer {
     fn default() -> Self {
         Self {
             tokens: Self::BURST,
+            rate: BYTES_PER_SECOND,
             round: 0,
             pending: None,
         }
@@ -98,9 +104,19 @@ impl Pacer {
     /// The most the bucket holds (bytes).
     pub const BURST: f64 = BYTES_PER_SECOND / 5.0;
 
+    /// For a client in the server's own process ([`LOCAL_BYTES_PER_SECOND`]).
+    #[must_use]
+    pub fn local() -> Self {
+        Self {
+            tokens: LOCAL_BYTES_PER_SECOND / 5.0,
+            rate: LOCAL_BYTES_PER_SECOND,
+            ..Self::default()
+        }
+    }
+
     /// `seconds` passed.
     pub fn refill(&mut self, seconds: f64) {
-        self.tokens = (self.tokens + BYTES_PER_SECOND * seconds).min(Self::BURST);
+        self.tokens = (self.tokens + self.rate * seconds).min(self.rate / 5.0);
     }
 
     /// What this round costs so far and would with `more` bytes of messages and a snapshot
@@ -161,7 +177,7 @@ impl Pacer {
             + SNAPSHOT_FLOOR
             + MESSAGE_OVERHEAD
             + PACKET_OVERHEAD) as f64;
-        let round_refill = BYTES_PER_SECOND * f64::from(SEND_EVERY) / f64::from(TICK_RATE);
+        let round_refill = self.rate * f64::from(SEND_EVERY) / f64::from(TICK_RATE);
         if head_cost <= round_refill {
             return plain;
         }

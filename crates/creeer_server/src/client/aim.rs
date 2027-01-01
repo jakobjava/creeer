@@ -251,7 +251,7 @@ impl Connection {
                     let root = decode_solid(&sol.spec)?;
                     let mut pieces = vec![SolidPieceAim {
                         aim: root,
-                        local_pos: DVec3::ZERO,
+                        local_pos: sol.local_pos,
                         local_turn: creeer_math::glam::DQuat::IDENTITY,
                     }];
                     for piece in &sol.pieces {

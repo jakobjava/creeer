@@ -11,6 +11,8 @@ mod planet;
 mod planet_act;
 mod sandbox_ui;
 mod script;
+mod script_seek;
+mod start;
 pub(crate) mod system;
 
 #[derive(Default)]
@@ -19,7 +21,7 @@ pub(crate) struct App {
     pub(crate) error: Option<String>,
     pub(crate) start: Start,
 }
-pub(crate) use planet::Start;
+pub(crate) use start::Start;
 
 #[derive(Debug)]
 struct Settings {

@@ -365,6 +365,14 @@ fn edge(e: crate::items::Edge) -> String {
     )
 }
 
+/// Whether a block of `size` (m) is a strip: as thin as a sheet, or a thin long ribbon (bast torn
+/// off with its bark, 8 mm thick, was called a block; 2027-01-01).
+fn is_strip(size: creeer_math::glam::DVec3) -> bool {
+    let (long, thin) = (size.max_element(), size.min_element());
+    let mid = size.element_sum() - long - thin;
+    thin < 0.004 || thin < 0.01 && mid > 2.0 * thin && long > 3.0 * mid
+}
+
 /// A word for an item, by its shape (never its material: principle 9).
 pub fn word(item: &Item) -> &'static str {
     match item {
@@ -376,7 +384,7 @@ pub fn word(item: &Item) -> &'static str {
                 None => "stone",
             },
             Form::Rod { .. } => "stick",
-            Form::Block { size } if size.min_element() < 0.004 => "strip",
+            Form::Block { size } if is_strip(size) => "strip",
             Form::Block { .. } => "block",
         },
         Item::Made(_) => "tool",

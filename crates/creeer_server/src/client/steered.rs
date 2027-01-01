@@ -70,6 +70,8 @@ pub(crate) struct Steered {
     begun: f64,
     /// The tick drawn from which it comes from where it lay to the hands (`steered/drawn.rs`).
     came: Option<f64>,
+    /// What the other hand holds up, and the tick drawn from which it comes to it.
+    beside: Option<(EntityId, f64)>,
     /// Latest frame-rate hold target from `set_hold` for smooth sub-tick render interpolation.
     pub(super) live_hold: Option<Hold>,
     /// The tick drawn when the player last reached for something to take (`hold.rs`).
@@ -271,6 +273,11 @@ impl Connection {
     pub(super) fn steered_input(&mut self, input: &AvatarInput) {
         let load = self.own_load();
         let live = self.steered.live_hold;
+        let beside = self.own_beside().map(|id| {
+            let since = self.steered.beside.filter(|b| b.0 == id);
+            since.unwrap_or((id, self.drawn_at))
+        });
+        let had = std::mem::replace(&mut self.steered.beside, beside);
         if load != self.steered.load {
             // Taken anew (or let go): the law starts afresh.
             let mut was = std::mem::take(&mut self.steered);
@@ -278,6 +285,9 @@ impl Connection {
             self.steered = Steered {
                 load,
                 live_hold: live,
+                beside,
+                // (From the other hand it has come already.)
+                came: had.filter(|b| Some(b.0) == load).map(|b| b.1),
                 let_go: was.load.is_some().then(|| Box::new(was)),
                 ..Steered::default()
             };

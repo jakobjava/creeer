@@ -74,7 +74,7 @@ impl PlanetSession {
     pub fn hosting(world: ServerWorld) -> Result<(Self, Arc<Terrain>), String> {
         let (data, creative) = (Arc::clone(&world.data), world.creative);
         let mut server = Server::new(world);
-        let end = server.connect_memory();
+        let end = server.connect_local();
         let mut connection = Connection::memory(end, PLAYER, data.hash());
         let terrain = load_terrain(&data, PLANET)?;
         connection.attach_terrain(Arc::clone(&terrain), &data);

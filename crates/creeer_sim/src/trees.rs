@@ -61,8 +61,8 @@ const CHECKED_EVERY: f64 = 0.5;
 pub struct Forest {
     cells: crate::scatter::Cells,
     pub species: Vec<Species>,
-    /// A clearing no tree stands in: its centre and radius (m).
-    clearing: Option<(DVec3, f64)>,
+    /// The clearings no tree stands in: their centres and radii (m).
+    clearings: Vec<(DVec3, f64)>,
     /// Grown-tree cache keyed by (species, seed, dbh bits): growing an archetype
     /// skeleton costs ~0.25 ms, and trunk collision/clearance ask for the same trees
     /// every few ticks — cached clones (cleared wholesale past the cap) keep the
@@ -94,11 +94,11 @@ impl Forest {
         Ok(Self::new(species::load(data)?, terrain))
     }
 
-    /// The same forest with a clearing of `radius` (m) about `centre`, where no tree stands (the
+    /// The same forest with one more clearing, of `radius` (m) about `centre`, where no tree stands (the
     /// spawn's: a player starts in the open).
     #[must_use]
     pub fn with_clearing(mut self, centre: DVec3, radius: f64) -> Self {
-        self.clearing = Some((centre, radius));
+        self.clearings.push((centre, radius));
         self
     }
 

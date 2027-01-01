@@ -148,8 +148,8 @@ impl ServerWorld {
         let built = matches!(commit, Commit::Built { .. });
         let grain = solid.grain.unwrap_or(DVec3::Z);
         // The blow's edge (GS-3): the locked head's edge axis under the
-        // held tool's pose, in this body's frame; rolling turns it
-        // along/across grain. No wedge edge (or an explicit machine
+        // held tool's pose, in this body's frame, as the swing brings it
+        // (`edge_struck`); rolling turns it along/across grain. No wedge edge (or an explicit machine
         // edge): across grain (a groove-wall normal along the grain
         // degenerates the cross, so the drive across the grain stands
         // in). Sizing projects the edge square to the drive.
@@ -166,7 +166,7 @@ impl ServerWorld {
         let edge_local = match edge_w {
             Some(w) => frame.local_dir(w),
             None => self
-                .locked_edge_world(locked)
+                .locked_edge_world(locked, frame.world_dir(aim_local))
                 .map(|w| frame.local_dir(w))
                 .unwrap_or(perp),
         };

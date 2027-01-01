@@ -273,6 +273,7 @@ fn no_guide_shape_computed_when_nothing_is_staked() {
         },
         foliage_seed: None,
         pieces: Vec::new(),
+        local_pos: creeer_math::glam::DVec3::ZERO,
     });
     let mut drafting = Drafting::default();
     assert!(

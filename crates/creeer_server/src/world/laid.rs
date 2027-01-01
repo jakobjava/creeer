@@ -177,18 +177,21 @@ impl ServerWorld {
     /// and where a hand holds it there (at its balance on the haft: G1.10).
     pub fn item_look(&self, id: EntityId) -> Option<creeer_net::message::ItemLook> {
         let item = self.items.bodies.get(&id)?;
+        let swung = matches!(item, Item::Made(made) if made.is_swung());
         let mut look = creeer_net::message::ItemLook {
             word: creeer_sim::items::kit::word(item).to_owned(),
             parts: Vec::new(),
             mass: item.mass(),
             grip: None,
             swing: None,
-            drag_engages: item.head().is_some_and(|head| {
-                creeer_sim::items::engages_drag(
-                    &head.contact(),
-                    head.working.as_ref().and_then(|w| w.mark_style()),
-                )
-            }),
+            // (An axe is swung at what it is aimed at, lying or standing.)
+            drag_engages: !swung
+                && item.head().is_some_and(|head| {
+                    creeer_sim::items::engages_drag(
+                        &head.contact(),
+                        head.working.as_ref().and_then(|w| w.mark_style()),
+                    )
+                }),
             edge: None,
             jaws: self.jaws_of(id),
             head: item.head().map_or_else(String::new, |p| p.material.clone()),

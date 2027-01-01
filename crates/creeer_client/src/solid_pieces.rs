@@ -29,7 +29,7 @@ impl SolidView {
                 &sol.spec,
                 sol.matter.colour,
                 Some(sol.matter.glow),
-                pose.position,
+                pose.position + pose.orientation * sol.local_pos,
                 pose.orientation,
                 arena,
                 scene,

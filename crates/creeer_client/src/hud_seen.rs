@@ -103,6 +103,17 @@ fn named(word: &str, l: Look, (standing, kit): (bool, bool), along: f64) -> Stri
     }
 }
 
+/// What there is to fasten with, in words ("a 75 mm nail", not "nail 75"); empty, the hand's own
+/// choice. Without the creative kit that is the bast in the pockets, or nothing.
+fn fastener(view: &PlanetView) -> Option<String> {
+    let c = &view.session.connection;
+    if view.session.inspection_available() {
+        return view.fastening.name().map(fastener_words);
+    }
+    let mut items = (c.inventory.pockets.iter()).flat_map(|p| &p.items);
+    (items.any(|i| i.word == "strip")).then(|| "a strip of bast".to_owned())
+}
+
 /// What the player has and sees, and the crosshair's name for what it is on.
 pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<String>) {
     let c = &view.session.connection;
@@ -126,6 +137,7 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
         hands_part,
         hands_pocketable: held.and_then(kind_look).is_none_or(|l| l.volume <= POCKET),
         tool: view.tool_in_hand(),
+        rolls: view.holding.rolls(),
         placing: view.holding.turning_down(),
         vice_taken: view.holding.finds_vice_taken(),
         vice: view.holding.may_turn_over(),
@@ -142,11 +154,12 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
             .welcome
             .as_ref()
             .is_some_and(|w| c.swinging(w.avatar).is_some()),
-        // In words ("a 75 mm nail", not "nail 75"); empty, the hand's own choice.
-        fastener: view.fastening.name().map(fastener_words),
+        choice: view.session.inspection_available(),
+        fastener: fastener(view),
         fly_tool: (!view.walking).then(|| tool_name(view)),
         lifts: (lifts, 2.0 * lifts),
         aimed: None,
+        beside: target.is_some_and(|t| view.takes_beside(t)),
     };
     let Some(t) = target else {
         return (seen, None);
@@ -168,6 +181,9 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
             .any(|w| t.what.starts_with(w)),
         ..Aimed::default()
     };
+    aimed.pocketable = (t.loose)
+        .and_then(|id| crate::held_load::loose_load(view, id))
+        .is_some_and(|l| 8.0 * l.half.element_product() <= POCKET);
     let mut name = t.what.clone();
     if (t.aimed.body).is_some_and(|id| matches!(c.kinds.get(&id), Some(Kind::Structure(_))))
         && view.is_bench(t)
@@ -227,6 +243,8 @@ pub(crate) fn seen(view: &PlanetView, target: Option<&Target>) -> (Seen, Option<
             aimed.part =
                 !(c.solids.get(&id)).is_some_and(|s| s.is_sheet() || !d.is_wood(&s.material));
             aimed.mass = Some(sol.matter.mass);
+            // (A piece struck off a stone, or what it was struck off: a head to bind on.)
+            aimed.stone |= (c.solids.get(&id)).is_some_and(|s| d.breaks(&s.material).is_some());
             // Its mass is not known by sight (law 8, ADR-0053): it is felt when lifted,
             // and then the hands' panel names what is held.
             name = crate::planet_aim::solid_name(c, id);

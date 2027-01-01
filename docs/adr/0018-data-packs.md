@@ -28,7 +28,7 @@ Tools and tests read the `data/` of the source tree they were built from, as it 
 It loads everything the game would load from the merged packs and reports errors (the data would not load) and warnings (it loads, but looks wrong), each named by pack, file and entry:
 
 - every table, each entry built and checked as the solvers need it (materials' positive properties and ordered strengths, species' ranges, rocks' mineral fractions);
-- every planet of `planets/` (its geology, its air's gases among the species); a file of `planets/` that is neither a planet nor any planet's geology is a warning;
+- every planet of `planets/` (its geology, its air's gases among the species); a file of `planets/` that is neither a planet nor any planet's geology or start (ADR-0170) is a warning;
 - every system of `systems/`, and that each planet template it names is a planet;
 - data integrity (plan.md §6) over the merged data: every species' heat capacity positive over its range (sampled every 10 K), its enthalpy continuous where its ranges join (a jump over 2·10⁻³ RT is a warning: NASA's own fits join within 1.3·10⁻³ RT, and two jumps are kept as NASA gives them, ADR-0013: SnS(cr) and ALN(L)), and the sign of ΔG at 298 K of four reactions whose direction is beyond doubt (water from its elements, limestone not calcining, iron rusting, methane burning), so a mod's species cannot make water fall apart by itself.
 

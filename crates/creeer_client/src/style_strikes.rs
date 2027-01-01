@@ -116,7 +116,8 @@ fn strikes_sheet(
             let trunk = animator.trunk(1).unwrap_or(DVec3::Z);
             held.frame = held.borne(centre, DVec3::Y, trunk);
             animator.holding(1, Some(&held));
-            animator.steadying(1, (high < 0.1).then_some(&struck));
+            let held = (struck.clone(), false);
+            animator.steadying(1, (high < 0.1).then_some(&held));
             animator.swing(1, swing, 0.0);
             animator.aims(1, swing.map(|_| at + DVec3::Y * 0.03));
             posed = animator.bones(1, &body, DT, &Floor);

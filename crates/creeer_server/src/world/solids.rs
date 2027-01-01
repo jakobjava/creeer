@@ -72,13 +72,15 @@ pub(super) struct CachedPieceHulls {
 }
 
 /// A solid as it is drawn: encoded spec bytes, revision, sRGB colour, foliage
-/// seed, and the compound's other pieces as clients are told them.
+/// seed, the compound's other pieces as clients are told them, and where the
+/// solid itself sits among them.
 pub(super) type DrawnSolid = (
     Vec<u8>,
     u32,
     Option<[u8; 3]>,
     Option<u64>,
     Vec<creeer_net::entity::SolidPiece>,
+    DVec3,
 );
 
 /// Server-owned runtime state for editable compound-convex solids.
@@ -193,13 +195,14 @@ impl ServerWorld {
             .as_ref()
             .and_then(|d| d.colour_for_solid(solid));
         let foliage_seed = self.solids.foliage.get(&id).copied();
-        let pieces = self.compound_drawn_pieces(id);
+        let (pieces, local_pos) = self.compound_drawn_pieces(id);
         Some((
             encode_solid(solid),
             solid.revision,
             colour,
             foliage_seed,
             pieces,
+            local_pos,
         ))
     }
 
@@ -211,17 +214,16 @@ impl ServerWorld {
     /// The compound pieces of root `id` as clients are told them: every
     /// non-root piece's shape and its pose in the entity (body) frame —
     /// origin at the compound centre of mass, axes the root piece's. Empty
-    /// for a single solid.
-    fn compound_drawn_pieces(&self, id: EntityId) -> Vec<creeer_net::entity::SolidPiece> {
+    /// for a single solid. And where the root piece's own origin is there.
+    fn compound_drawn_pieces(&self, id: EntityId) -> (Vec<creeer_net::entity::SolidPiece>, DVec3) {
         let pieces = build::compound_pieces(&self.solids, id);
         if pieces.len() < 2 {
-            return Vec::new();
+            return (Vec::new(), DVec3::ZERO);
         }
         let Some((_, centre, _)) = build::compound_mass(&self.solids, id, &pieces) else {
-            return Vec::new();
+            return (Vec::new(), DVec3::ZERO);
         };
-        pieces
-            .iter()
+        let others = (pieces.iter())
             .skip(1)
             .filter_map(|(pid, pos, turn)| {
                 let solid = self.solids.bodies.get(pid)?;
@@ -234,7 +236,8 @@ impl ServerWorld {
                     local_turn: (*turn).normalize(),
                 })
             })
-            .collect()
+            .collect();
+        (others, -centre)
     }
 
     /// Whether `id` carries workable solid matter: a committed solid

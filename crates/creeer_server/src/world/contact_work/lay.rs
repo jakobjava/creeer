@@ -146,9 +146,9 @@ impl ServerWorld {
         let length = (mass / count) / rho / (width * thick);
         let up = character::plumb(&self.world, at);
         let (side, _) = creeer_terrain::geology::deposits::tangent_frame(up);
+        let spread = if count > 1.0 { 1.0 } else { 0.0 };
         let mut i = 0.0;
         while i < count {
-            let offset = 0.18 + i * (width + 0.015);
             let strip = Item::Piece(
                 Piece::solid(
                     &bast_name,
@@ -159,10 +159,18 @@ impl ServerWorld {
                 ),
                 Vec::new(),
             );
+            // (They fall as they like, not in a row like slats.)
+            let any = |k: f64| {
+                let x = (i + 1.0) * k;
+                2.0 * (x - x.floor()) - 1.0
+            };
+            let apart = side * (0.18 + 0.12 * any(0.618) * spread)
+                + side.cross(up) * (0.16 * any(0.414) * spread);
             self.lay(
                 strip,
-                at + side * offset + up * 0.08,
-                DQuat::from_rotation_arc(DVec3::Z, up),
+                at + apart + up * 0.08,
+                DQuat::from_axis_angle(up, 1.4 * any(0.732) * spread)
+                    * DQuat::from_rotation_arc(DVec3::Z, up),
             );
             i += 1.0;
         }

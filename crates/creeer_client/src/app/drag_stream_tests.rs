@@ -134,6 +134,7 @@ fn wiring_reads_the_replicated_facts() {
             },
             foliage_seed: None,
             pieces: Vec::new(),
+            local_pos: creeer_math::glam::DVec3::ZERO,
         }),
     );
     assert!(target_on_solid(c, Some(solid_body)), "solid kind streams");

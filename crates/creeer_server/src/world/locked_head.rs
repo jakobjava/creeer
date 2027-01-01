@@ -70,3 +70,64 @@ pub(super) fn edge_axis_of(_form: Form, profile: ContactProfile, _turn: DQuat) -
         DVec3::ZERO
     }
 }
+
+/// An edge facing farther back than this from the way it is swung is turned over (the cosine).
+const BACK: f64 = -0.5;
+
+/// The way the edge lies as it strikes along `drive`, the tool held with its edge along `haft` and
+/// that edge facing `blade` (unit, all in one frame): the swing brings the edge round to face the
+/// way it strikes, by the shortest way, and the whole tool turns with it. Nothing about what is
+/// struck is asked: how it is held and where it is swung decide, and the grain under it decides
+/// whether that parts the wood or notches it. (Read off the tool as carried, without the swing, it
+/// was what little was out of line with the blow: a trunk was slit along its grain, 2027-01-01.)
+pub(super) fn edge_struck(haft: DVec3, blade: DVec3, drive: DVec3) -> DVec3 {
+    // (Facing back, it is turned over in the hands about its haft first: the shortest way round
+    // from straight behind is any way at all.)
+    let blade = if blade.dot(drive) < BACK {
+        -blade
+    } else {
+        blade
+    };
+    (DQuat::from_rotation_arc(blade, drive) * haft).normalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AHEAD: DVec3 = DVec3::X;
+    const LEFT: DVec3 = DVec3::Y;
+    const UP: DVec3 = DVec3::Z;
+
+    #[test]
+    fn the_edge_goes_where_the_tool_is_turned_and_swung() {
+        // Haft ahead, swung ahead: the blade to the side cuts level, the blade down cuts upright.
+        assert!(edge_struck(AHEAD, LEFT, AHEAD).dot(LEFT).abs() > 0.999);
+        assert!(edge_struck(AHEAD, -UP, AHEAD).dot(UP).abs() > 0.999);
+        // Swung straight down with the blade down it lies as the haft does.
+        assert!(edge_struck(AHEAD, -UP, -UP).dot(AHEAD).abs() > 0.999);
+        // The haft held across the blow: the edge lies along it.
+        assert!(edge_struck(LEFT, UP, AHEAD).dot(LEFT).abs() > 0.999);
+        assert!(edge_struck(UP, LEFT, AHEAD).dot(UP).abs() > 0.999);
+        // And still does with the blade facing back, however little it is off that.
+        for off in [UP, -UP, LEFT, -LEFT] {
+            let turn = DQuat::from_rotation_arc(-AHEAD, (off * 0.05 - AHEAD).normalize());
+            let edge = edge_struck(turn * LEFT, turn * -AHEAD, AHEAD);
+            assert!(edge.dot(LEFT).abs() > 0.99, "{edge}");
+        }
+    }
+
+    #[test]
+    fn rolled_little_by_little_the_edge_turns_with_it_and_stays_square() {
+        let mut was: Option<DVec3> = None;
+        for k in 0..=90 {
+            let roll = DQuat::from_axis_angle(AHEAD, f64::from(k).to_radians());
+            let edge = edge_struck(AHEAD, roll * LEFT, AHEAD);
+            assert!(edge.dot(AHEAD).abs() < 1e-9, "{edge}");
+            if let Some(was) = was {
+                assert!((edge.angle_between(was).to_degrees() - 1.0).abs() < 1e-6);
+            }
+            was = Some(edge);
+        }
+    }
+}

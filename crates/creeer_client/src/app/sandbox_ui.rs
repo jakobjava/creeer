@@ -9,6 +9,12 @@ impl Running {
             .default_pos([12.0, 330.0])
             .resizable(false)
             .show(ctx, |ui| {
+                // The game itself (ADR-0170: also `--from-nothing`).
+                if ui.button("Begin with nothing ▸").clicked()
+                    && let Err(e) = self.enter_nothing(false)
+                {
+                    eprintln!("could not begin: {e}");
+                }
                 if ui.button("Planet sandbox (F3) ▸").clicked() {
                     self.enter_planet();
                 }

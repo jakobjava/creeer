@@ -385,7 +385,7 @@ impl Connection {
 }
 
 /// A solid's whole-shape bytes as a body (the spawn/resync path).
-fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
+pub(super) fn decode_solid(bytes: &[u8]) -> Option<SolidBody> {
     let spec: creeer_sim::solid::codec::SolidSpec = Reader::new(bytes).get().ok()?;
     Some(SolidBody::from_spec(spec))
 }

@@ -22,7 +22,7 @@ fn it_lies_on_a_stone_before_the_feet() {
         let standing = animator.bones(KEY, &body, DT, &Flat);
         let mut bones = Vec::new();
         for _ in 0..60 {
-            animator.steadying(KEY, Some(&stone));
+            animator.steadying(KEY, Some(&(stone.clone(), false)));
             bones = animator.bones(KEY, &body, DT, &Flat);
         }
         let state = &animator.states[&KEY];
@@ -76,7 +76,7 @@ fn it_stays_over_the_stone_wherever_the_eyes_look() {
         let (mut low, mut off) = (f64::MAX, 0.0f64);
         for k in 0..400 {
             let on = (60..300).contains(&k);
-            animator.steadying(KEY, on.then_some(&stone));
+            animator.steadying(KEY, on.then_some(&(stone.clone(), false)));
             let turned = if (100..250).contains(&k) { -way } else { way };
             animator.looking(KEY, Some(turned - DVec3::Y));
             let bones = animator.bones(KEY, &body, DT, &Flat);

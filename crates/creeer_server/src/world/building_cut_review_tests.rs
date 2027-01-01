@@ -318,9 +318,8 @@ fn repeated_blows_do_not_grow_the_struck_members_hulls() {
     // whenever a half's cells make more than one hull: measured on
     // this pole at 10 J a blow (its solid's cells run 1-6 as the notch
     // deepens), the old refresh took the body from 4 shapes to 16 by
-    // the eighth blow. Retiring the half's stale hulls first holds
-    // the count at the hulls the half's cells actually make (5 after
-    // eight blows here, within 2 of the 4 the pole was born with).
+    // the eighth blow. Retiring the half's stale hulls first holds the count at the hulls the
+    // half's cells actually make (within 2 of the 4 the pole was born with).
     use super::building_tests::pole;
     let mut w = world();
     let ada = w.avatar_of("ada");
@@ -333,6 +332,8 @@ fn repeated_blows_do_not_grow_the_struck_members_hulls() {
     let id = w.add_item(pole(), ground + up * 0.03, true);
     w.make_built(id).expect("a member");
     wait(&mut w, ada, 30);
+    super::tools_items_tests3::blade_upright(&mut w, ada);
+    let held = super::tools_items_tests3::held_turn(&w, ada);
     let shapes0 = w.world.bodies[w.index(id).unwrap()].shapes.len();
     for b in 1..=8 {
         let (at, way) = face_at(&w, id, 0.4);
@@ -342,7 +343,7 @@ fn repeated_blows_do_not_grow_the_struck_members_hulls() {
             !w.take_notes().iter().any(|(_, n)| n == "cut through"),
             "severed at blow {b} (10 J severs this pole at the eleventh)"
         );
-        wait(&mut w, ada, 2);
+        super::tools_items_tests3::steer_held_turn(&mut w, ada, held, 2);
     }
     let shapes8 = w.world.bodies[w.index(id).unwrap()].shapes.len();
     assert!(
@@ -353,11 +354,10 @@ fn repeated_blows_do_not_grow_the_struck_members_hulls() {
 
 #[test]
 fn a_tiny_removal_still_lays_its_chips() {
-    // A 1 J blow removes 6.4e-8 m3 (5.1e-5 kg at 800 kg/m3): below the
-    // 1e-4 kg chip threshold the solid lost the volume and no chips
-    // were laid for it, so mass left the world. Any removal lays its
-    // chips, however small (LAWS 3); the ledger closes to 1e-9 kg.
+    // A 1 J blow removes 6.4e-8 m3 (5.1e-5 kg): below the 1e-4 kg chip threshold no chips were
+    // laid, so mass left the world. Any removal lays its chips (LAWS 3), to 1e-9 kg.
     let (mut w, ada, id) = board();
+    super::tools_items_tests3::blade_upright(&mut w, ada);
     let (at, way) = mid_face(&w, id);
     let chips0 = laid_bulk(&w);
     let removed = blow(&mut w, ada, id, 1.0, at, way).expect("a blow");

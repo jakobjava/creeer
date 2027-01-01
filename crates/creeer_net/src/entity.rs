@@ -146,6 +146,9 @@ pub struct SolidEntity {
     /// its own right with the pose it sits at in this entity's frame). Empty for
     /// an ordinary single solid.
     pub pieces: Vec<SolidPiece>,
+    /// Where this (the root) solid's own origin sits in the entity's frame (m), as its
+    /// pieces' do: the entity's pose is at the centre of mass of them all. Zero without pieces.
+    pub local_pos: DVec3,
 }
 
 /// One non-root piece of a compound solid entity (see [`SolidEntity::pieces`]).
@@ -178,6 +181,8 @@ pub const GRIP_SCALE: f64 = crate::message::OFFSET_SCALE;
 pub enum Steadied {
     Body(EntityId),
     Lying(u64),
+    /// A body taken up and held before the body (ADR-0170).
+    Held(EntityId),
 }
 
 /// What a character's hands hold (G1.4f; G2.10, ADR-0036): the thing, the point they hold it

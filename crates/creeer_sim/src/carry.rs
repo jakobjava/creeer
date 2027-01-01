@@ -78,6 +78,16 @@ pub const TWO_HAND_MASS: f64 = 3.0;
 pub fn two_hands(radius: f64, mass: f64) -> bool {
     radius >= LONG || mass >= TWO_HAND_MASS
 }
+
+/// The largest (m, about its middle) and the heaviest (kg: the wrist bears it a hand's breadth
+/// off) thing the other hand takes up while one has something in it (ADR-0170).
+pub const BESIDE: (f64, f64) = (0.45, 4.0);
+
+/// Whether the other hand takes up a thing of bounding `radius` (m) and `mass` (kg).
+pub fn beside(radius: f64, mass: f64) -> bool {
+    radius <= BESIDE.0 && mass <= BESIDE.1
+}
+
 /// Below this share of its largest moment a load's least is about its own long axis: a pole,
 /// held and drawn along that axis (G2.10).
 pub const SLENDER: f64 = 0.1;
@@ -243,8 +253,14 @@ pub fn facing_frame(facing: DVec3, up: DVec3) -> DQuat {
 }
 
 /// How a tool carried at the side is turned from the way the body faces: its haft, its x, ahead.
-pub fn tool_ahead() -> DQuat {
-    DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2)
+/// What is `swung` by its haft has its edge, its y, in to the left, as the right arm brings it
+/// round: rolled in the hands it is swung so instead.
+pub fn tool_ahead(swung: bool) -> DQuat {
+    if swung {
+        DQuat::from_mat3(&DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y)).normalize()
+    } else {
+        DQuat::from_rotation_y(-std::f64::consts::FRAC_PI_2)
+    }
 }
 
 /// How far before the body's axis the hands hold a load at least (m): a forearm.

@@ -98,6 +98,7 @@ pub mod save;
 pub mod scatter;
 pub mod sea;
 pub mod solid;
+pub mod start;
 #[cfg(test)]
 mod state_codec_tests;
 #[cfg(test)]

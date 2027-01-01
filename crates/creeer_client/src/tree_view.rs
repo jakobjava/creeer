@@ -6,7 +6,7 @@
 
 use crate::physics_sandbox::PhysicsSnapshot;
 use crate::tree_aim::{aim_points, segment_hit};
-use crate::tree_draw::{TreeInstance, standing_tone};
+use crate::tree_draw::{TreeInstance, instance};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_physics::world::shape::StaticShape;
 use creeer_sim::scatter::Cell;
@@ -54,10 +54,8 @@ pub struct TreeView {
 impl TreeView {
     /// For `terrain`, from the packs; none if they have no trees.
     pub fn new(terrain: &Terrain) -> Option<Self> {
-        let spawn = creeer_server::world::spawn_point(terrain);
-        let clearing = creeer_server::world::trees::SPAWN_CLEARING;
-        let forest = Forest::from_data(&crate::content::data(), terrain).ok()?;
-        let forest = forest.with_clearing(spawn, clearing);
+        let (data, planet) = (crate::content::data(), crate::planet_net::PLANET);
+        let forest = creeer_server::world::beginning::forest(&data, terrain, planet).ok()?;
         Some(Self {
             forest: Arc::new(forest),
             cells: BTreeMap::new(),
@@ -100,6 +98,11 @@ impl TreeView {
         }
     }
 
+    /// Where it is seen from.
+    pub(crate) fn eye(&self) -> DVec3 {
+        self.eye
+    }
+
     /// Draws standing procedural trees with smooth Bayer LOD cross-fades, plus notched/down
     /// stems and down log parts.
     #[allow(clippy::cast_possible_truncation)] // colour variation to the instance word
@@ -113,10 +116,12 @@ impl TreeView {
             let species = &self.forest.species[usize::from(t.species)];
             let cut_info = c.trees.get(&t.id);
             let down = cut_info.filter(|cut| cut.down).map(|cut| cut.z);
-            // A standing tree draws procedurally whole (GS-9: its rooted stem
-            // is server-side collision/aim until GS-10's wire replicates it;
-            // no solid mesh is emitted for it, so nothing double-draws).
+            // A standing tree is drawn whole, one cut into near by with its cut
+            // (`standing_notch.rs`).
             if down.is_none() {
+                if cut_info.is_some_and(|cut| !cut.solid.is_empty()) && d < NOTCH_SEEN {
+                    continue;
+                }
                 emit_standing_tree(out, t, species, d);
                 continue;
             }
@@ -143,7 +148,7 @@ impl TreeView {
                 &sol.spec,
                 sol.foliage_seed,
                 pose,
-                DVec3::ZERO,
+                sol.local_pos,
                 DQuat::IDENTITY,
                 eye,
             );
@@ -224,6 +229,13 @@ impl TreeView {
             }
         }
         best
+    }
+
+    /// The middle of tree `t`'s trunk `high` m up it, as it leans and bends (world).
+    pub fn axis(&self, t: &Standing, high: f64) -> DVec3 {
+        let curve = self.forest.species[usize::from(t.species)].form.trunk_curve;
+        let leaned = creeer_sim::trees::spine::leaned_stem_turn(t.turn, t.seed, curve);
+        t.base + leaned * self.forest.grow(t).centreline_at(high)
     }
 
     /// The standing tree about the camera at least `dbh` thick (m) nearest `p`, if any.
@@ -320,6 +332,9 @@ impl TreeView {
     }
 }
 
+/// How far off a cut in a standing trunk is drawn (m).
+pub(crate) const NOTCH_SEEN: f64 = LOD1_OUT;
+
 /// Emits 1 (or 2 complementary Bayer cross-fading) procedural whole-tree instance(s).
 #[allow(clippy::cast_possible_truncation)]
 fn emit_standing_tree(
@@ -328,27 +343,8 @@ fn emit_standing_tree(
     species: &creeer_sim::trees::Species,
     d: f64,
 ) {
-    let variant = creeer_sim::trees::spine::variant_of(species, t.dbh, t.seed);
-    let turn = creeer_sim::trees::spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve);
-    let tone = standing_tone(t.seed);
-    let variation = crate::tree_draw::tree_variation(species);
-    let dbh = t.dbh as f32;
-    let height = species.height_at(t.dbh) as f32;
-
-    let mut push = |lod: u8, fade: f32| {
-        out.trees.push(TreeInstance {
-            base: t.base,
-            turn,
-            dbh,
-            height,
-            species: t.species,
-            variant,
-            lod,
-            tone,
-            fade,
-            variation,
-        });
-    };
+    let whole = instance(t, species);
+    let mut push = |lod: u8, fade: f32| out.trees.push(TreeInstance { lod, fade, ..whole });
 
     if d < LOD0_OUT {
         push(0, 1.0);

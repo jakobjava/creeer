@@ -125,6 +125,14 @@ impl Assembly {
         (haft.piece.edge.is_none() && works && beyond).then_some((haft, blade))
     }
 
+    /// Whether it works by being swung: nothing on it is drawn, pushed or turned along its work.
+    pub fn is_swung(&self) -> bool {
+        self.drawn_edge().is_none()
+            && self.pushed_edge().is_none()
+            && self.bit().is_none()
+            && self.line_point().is_none()
+    }
+
     /// Its edge, if it is one pushed across itself: as [`Self::drawn_edge`] tells a saw's.
     pub fn pushed_edge(&self) -> Option<(DVec3, DVec3, DVec3, f64)> {
         let (_, blade) = self.in_line()?;

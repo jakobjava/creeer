@@ -88,6 +88,7 @@ mod ageing;
 #[cfg(test)]
 mod ageing_tests;
 mod apart;
+pub mod beginning;
 #[cfg(test)]
 mod bench_contract_tests;
 #[cfg(test)]
@@ -251,6 +252,7 @@ mod mech_tests;
 mod mech_tests2;
 mod nailing;
 mod on_shaft;
+mod other_hand;
 mod pare;
 mod parting;
 mod peel;
@@ -294,6 +296,8 @@ mod solids_sever_load_tests;
 #[cfg(test)]
 mod solids_sever_tests;
 mod spawn;
+#[cfg(test)]
+mod spawn_walk_tests;
 pub mod steadying;
 mod stem_sever;
 mod step;
@@ -353,6 +357,7 @@ mod trees_tests_e;
 mod trees_tests_f;
 #[cfg(test)]
 mod trees_tests_g;
+mod trees_told;
 mod twist;
 mod unbuilding;
 mod vice;

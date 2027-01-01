@@ -190,7 +190,7 @@ fn vitals_text(health: f64, hurt: [f64; 4], fallen: bool, gas: f64) -> String {
     if fallen {
         parts.push("down".into());
     }
-    if gas > 0.0 {
+    if gas >= 0.005 {
         parts.push(format!("jetpack gas {gas:.2} kg"));
     }
     parts.join("  ·  ")

@@ -40,7 +40,7 @@ impl ServerWorld {
         let Some(snap) = self.compound_snapshot(root) else {
             return;
         };
-        self.trees.log.push(tree);
+        self.tree_changed(tree);
         self.trees.rooted_cut.remove(&tree);
         // The hinge pair arrives in stem-frame coordinates (the frame the
         // section was sliced in); the stem piece frame may have been

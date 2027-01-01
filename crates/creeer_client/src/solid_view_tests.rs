@@ -58,7 +58,9 @@ fn bark_names_the_species_token_and_cut_faces_are_log_ends() {
     for (i, sp) in species().iter().enumerate() {
         let (bark, cut, _, _) = {
             let solid = stem(&sp.wood);
-            let paint = standing_paint(sp, &standing(i as u16, 12345), &solid);
+            let mut paint = standing_paint(sp, &standing(i as u16, 12345), &solid);
+            // (As a log lies: a standing trunk goes on past its ends, and they are not drawn.)
+            paint.open_ends = false;
             solid_to_meshes(&solid, &paint)
         };
         assert!(!bark.indices.is_empty(), "{}: no bark", sp.name);
@@ -323,35 +325,22 @@ fn render_is_identical_after_a_store_load_round_trip() {
 /// An uncut stem has no cut wood at its ring boundaries: every frustum cell
 /// tags both caps `CutWood`, and two cells share each interior ring, so those
 /// caps are one internal bond face seen from both sides — the tan rings the
-/// player saw at the foot and seam (2026-12-11). Only the recipe's true ends
-/// may draw: the bottom cap (buried on a real standing stem), and the top only
-/// when the paint does not say the trunk carries on above it (`open_top`: the
-/// seam face is exterior to the solid — no second cell shares it — so the
-/// generic cull cannot cover it and the paint must).
+/// player saw at the foot and seam (2026-12-11). Its own ends draw only when the
+/// paint does not say the trunk carries on beyond them (`open_ends`: an end face is
+/// exterior to the solid — no second cell shares it — so the generic cull cannot
+/// cover it and the paint must).
 #[test]
 fn an_uncut_stem_meshes_no_cut_wood() {
     let sp = &species()[0];
     let solid = stem(&sp.wood);
     let paint = standing_paint(sp, &standing(0, 12345), &solid);
     let (_, cut, _, _) = solid_to_meshes(&solid, &paint);
-    // Canonical y is the solid's z: rings at 0, 0.7, 1.4, top 2.1 (open).
-    assert_eq!(
-        cut.indices.len() / 3,
-        8,
-        "only the bottom end's 10-gon fan: {} cut triangles",
-        cut.indices.len() / 3
-    );
-    for &i in &cut.indices {
-        let v = &cut.vertices[usize::try_from(i).expect("index")];
-        assert!(
-            v.position[1].abs() < 1e-4,
-            "cut face at interior ring y={}",
-            v.position[1]
-        );
-    }
+    // Canonical y is the solid's z: rings at 0, 0.7, 1.4, 2.1; below 0 and above 2.1 the trunk
+    // drawn beside it goes on (`standing_notch.rs`).
+    assert!(cut.indices.is_empty(), "nothing is cut, and none is drawn");
     // A log's ends (no open seam): bottom and top caps, still no interiors.
     let mut log_paint = paint;
-    log_paint.open_top = false;
+    log_paint.open_ends = false;
     let (_, ends, _, _) = solid_to_meshes(&solid, &log_paint);
     assert_eq!(ends.indices.len() / 3, 16, "two end caps, no ring caps");
     for &i in &ends.indices {

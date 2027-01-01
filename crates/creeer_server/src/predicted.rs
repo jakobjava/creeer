@@ -122,7 +122,7 @@ fn steadied(kinds: &BTreeMap<EntityId, Kind>) -> Vec<EntityId> {
     (kinds.values())
         .filter_map(|k| match k {
             Kind::Character { carries, .. } => match (*carries)?.steadies? {
-                Steadied::Body(id) => Some(id),
+                Steadied::Body(id) | Steadied::Held(id) => Some(id),
                 Steadied::Lying(_) => None,
             },
             _ => None,

@@ -393,8 +393,8 @@ mod receive;
 mod spot;
 pub use {in_vice::InVice, laying::Laying, on_shaft::OnShaft, spot::Rests};
 mod steered;
-mod tipped;
 #[cfg(test)]
 pub(crate) use tipped::tipped;
+mod tipped;
 #[cfg(test)]
 mod told_tests;

@@ -124,6 +124,11 @@ impl ServerWorld {
             .any(|m| m.bark_material.as_deref() == Some(piece.material.as_str()))
     }
 
+    /// Whether `item` gives in the fingers, so that it folds into a pocket: fresh bast does.
+    pub(super) fn is_soft(&self, item: &Item) -> bool {
+        matches!(item, Item::Piece(p, _) if self.is_bast(p))
+    }
+
     /// Avatar `by`'s pocket bast pieces, in pocket order: each with its
     /// pocket and place, for a lashing or a binding wound from the pockets.
     pub(super) fn pocket_bast(&self, by: EntityId) -> Vec<(usize, usize, Piece)> {

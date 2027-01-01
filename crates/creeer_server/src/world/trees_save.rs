@@ -145,8 +145,9 @@ impl ServerWorld {
             .keys()
             .chain(t.cuts.keys())
             .chain(t.down.keys())
-            .copied()
+            .map(|id| (*id, 0))
             .collect();
+        t.trails.clear();
         t.pending = saved.pending.into_iter().map(Cell::from_key).collect();
         // (Legacy parts migrate in `migrate_saved_parts`, called by `persist`.)
         #[allow(clippy::cast_possible_truncation)] // as many as there were

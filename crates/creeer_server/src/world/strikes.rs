@@ -144,7 +144,7 @@ impl ServerWorld {
         })
     }
 
-    /// The locked head's edge axis in the world at the blow (GS-3): the
+    /// The locked head's edge axis in the world at the blow along `drive` (GS-3): the
     /// locked entity's pose now composed with its locked piece axis — the
     /// same "follow the body" rule `Aim::Body` applies to the aim point, so
     /// rolling the held tool during the raise turns the edge, while a tool
@@ -154,6 +154,7 @@ impl ServerWorld {
     pub(super) fn locked_edge_world(
         &self,
         locked: &super::locked_head::LockedHead,
+        drive: DVec3,
     ) -> Option<DVec3> {
         if locked.edge_axis_piece == DVec3::ZERO {
             return None;
@@ -161,8 +162,11 @@ impl ServerWorld {
         let entity = locked.entity?;
         let i = self.index(entity)?;
         let pose = self.world.bodies[i].structure.orientation[0];
-        let edge = (pose * locked.edge_axis_piece).normalize_or_zero();
-        (edge != DVec3::ZERO).then_some(edge)
+        let haft = (pose * locked.edge_axis_piece).normalize_or_zero();
+        // (A made thing's edge faces its frame's +y: `items/assembly.rs`.)
+        let drive = drive.try_normalize()?;
+        let edge = super::locked_head::edge_struck(haft, pose * DVec3::Y, drive);
+        (haft != DVec3::ZERO).then_some(edge)
     }
 
     /// Whether avatar `by` may begin a swing at its tick `started`, `bare` hands allowed (on the

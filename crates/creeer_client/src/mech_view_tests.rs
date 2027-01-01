@@ -114,7 +114,7 @@ fn measured_gear_rendered_outline_matches_its_cells() {
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,
-        open_top: false,
+        open_ends: false,
         height: crate::solid_meshes::HeightMode::Flat,
         cut_token: None,
         ring_width_m: 0.0018,

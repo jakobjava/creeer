@@ -303,7 +303,8 @@ fn a_save_keeps_what_was_done_to_the_trees() {
         "untouched rooted trees dematerialised for save"
     );
     assert_eq!(back.to_save().to_bytes(), save.to_bytes());
-    assert_eq!(back.trees_since(0).0, w.trees_since(0).0);
+    let heard = super::trees_told::tests::heard;
+    assert!(heard(&back) == heard(&w), "told as they were");
 }
 
 #[test]

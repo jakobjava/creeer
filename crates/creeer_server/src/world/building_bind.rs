@@ -216,11 +216,8 @@ impl ServerWorld {
             }
             BindHead::Lying(id) => self.take_lying(id),
         }
-        let note = format!(
-            "bound: {}; it holds {:.0} N",
-            creeer_sim::items::kit::describe(&Item::Made(Box::new(made.clone()))),
-            made.hold
-        );
+        // (What is seen of it: its weight and how well it holds are felt in the using, law 8.)
+        let note = "the head is bound fast".to_owned();
         self.swap_held(by, Item::Made(Box::new(made)))?;
         Ok(note)
     }
@@ -282,10 +279,7 @@ impl ServerWorld {
             None => Err(
                 "no bast in your pockets to wind about the head: peel bark and pick it up".into(),
             ),
-            Some((len, material)) => Err(format!(
-                "the bast in your pockets winds {len:.2} m of {material}: two turns \
-                 ({needed:.2} m) about the joint would hold"
-            )),
+            Some(_) => Err("the bast you have does not go round twice: peel some more".into()),
         }
     }
 }

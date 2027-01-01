@@ -42,6 +42,8 @@ pub enum Drawn {
         foliage_seed: Option<u64>,
         /// Its compound's other pieces (a bonded crown's branches), if any.
         pieces: Vec<creeer_net::entity::SolidPiece>,
+        /// Where it sits itself among them (`SolidEntity::local_pos`).
+        local_pos: creeer_math::glam::DVec3,
         /// How it glows (`glows.rs`).
         glow: Option<creeer_net::entity::Glow>,
     },
@@ -119,13 +121,16 @@ impl ServerWorld {
                 };
             }
         }
-        if let Some((spec, revision, colour, foliage_seed, pieces)) = self.solid_drawn(id) {
+        if let Some((spec, revision, colour, foliage_seed, pieces, local_pos)) =
+            self.solid_drawn(id)
+        {
             return Drawn::Solid {
                 spec,
                 revision,
                 colour,
                 foliage_seed,
                 pieces,
+                local_pos,
                 glow: self.glow(id),
             };
         }

@@ -302,6 +302,7 @@ fn a_solid_part_in_the_slot_fills_it() {
         matter: test_matter(),
         foliage_seed: None,
         pieces: Vec::new(),
+        local_pos: creeer_math::glam::DVec3::ZERO,
     });
     let id = creeer_net::entity::EntityId(9);
     let (kinds, poses) = body_at(id, kind, slot.centre, slot.turn);

@@ -6,11 +6,15 @@
 use super::locked_head::LockedHead;
 use super::*;
 use creeer_math::glam::DVec3;
+use creeer_sim::items::ContactProfile;
 use creeer_sim::reach;
 use creeer_sim::solid::SolidCut;
 use creeer_sim::solid::work::{Contact, apply_contact_hot};
 use creeer_sim::strike::Swing;
 use creeer_sim::trees::spine;
+
+/// Half the width with which a head without an edge meets a stem (m).
+const HEAD_HALF: f64 = 0.015;
 
 impl ServerWorld {
     /// Unified strike handler on a standing tree (`tree`) at the aimed point `at`, along
@@ -62,7 +66,6 @@ impl ServerWorld {
         // Resolved before the stem piece is borrowed mutably below.
         let law = self.workpiece_law(&species.wood);
         let friction = self.tool_friction(&locked.material, &species.wood);
-        let edge_world = self.locked_edge_world(locked);
         let mut solid = self.solids.bodies.get(&root)?.clone();
         // The drive azimuth: the look's horizontal component in the stem frame, falling
         // back to squarely into the aimed face when the look is near-vertical. The cast
@@ -79,7 +82,17 @@ impl ServerWorld {
         // height froze at 98% after five blows. The swing's azimuth is what finds the
         // face; its pitch is the arm's arc, not the groove's direction.)
         let ray_origin = aimed_piece - drive_dir * 0.6;
-        let Some(hit) = solid.raycast(ray_origin, drive_dir, 2.0) else {
+        // (An edge has a width: one that reaches past the trunk's side still meets it there.)
+        let half = match locked.profile {
+            ContactProfile::Wedge(w) => 0.5 * w.length,
+            _ => HEAD_HALF,
+        };
+        let inwards = -facing.reject_from(drive_dir).normalize_or_zero();
+        let met = (0..=3).find_map(|k| {
+            let from = ray_origin + inwards * (half * f64::from(k) / 3.0);
+            solid.raycast(from, drive_dir, 2.0)
+        });
+        let Some(hit) = met else {
             // Reached, but no wood along the look: say so, never silently nothing.
             self.note(by, "no wood there: the swing missed the stem".into());
             return None;
@@ -89,20 +102,8 @@ impl ServerWorld {
         // (a grazing azimuth still glances or peels, as `apply_contact` judges it
         // against the hit's normal).
         let horiz = DVec3::Z.cross(drive_dir).normalize_or(DVec3::Y);
-        // GS-3 round 1: a derived edge parallel to the drive degenerates
-        // under sizing's projection (it would substitute an arbitrary
-        // orthonormal azimuth) — take the across-grain fallback here, at
-        // the caller, exactly as a no-edge head does. 1e-9 is the
-        // unit-edge degeneracy threshold (the edge is unit-length).
-        let edge_local = edge_world.map_or(horiz, |w| {
-            let e = inv_piece * w;
-            let projected = e - drive_dir * e.dot(drive_dir);
-            if projected.length_squared() <= 1e-18 {
-                horiz
-            } else {
-                e
-            }
-        });
+        let edge_local =
+            (self.locked_edge_world(locked, pturn * drive_dir)).map_or(horiz, |w| inv_piece * w);
         // The member struck, told with the blow so it sounds on its wood (the stem about
         // the blow on its centreline, 0.8 m each way, at the solid's surface radius).
         let member = creeer_net::message::StruckMember {
@@ -170,14 +171,15 @@ impl ServerWorld {
         // when the groove parts it. The last blow's height is kept for the
         // telling (`TreeCut.z`); no summary volume is mirrored anywhere.
         if outcome.changed {
+            self.trees.rooted_cut.insert(tree, z);
             if solid.components_with_law(Some(&law)).len() > 1 {
                 self.commit_solid(root, solid.clone(), Some(outcome.cut.clone()));
+                self.tree_changed(tree);
             } else {
+                self.tree_struck(tree, root, &solid, &outcome);
                 self.replace_stem_piece(root, solid.clone());
             }
         }
-        self.trees.rooted_cut.insert(tree, z);
-        self.trees.log.push(tree);
 
         // Spawn exact mass-conserving chips or bark strip from what was removed: per blow,
         // from the volume this blow actually took (the fall lays no summary chips any more).

@@ -224,7 +224,10 @@ fn whatever_it_does_no_joint_goes_past_a_persons() {
             };
             a.swing(KEY, swing, pitch);
             a.aims(KEY, swing.map(|_| at + DVec3::Y * 0.03));
-            a.steadying(KEY, (steadied && swing.is_some()).then_some(&struck));
+            a.steadying(
+                KEY,
+                (steadied && swing.is_some()).then_some(&(struck.clone(), false)),
+            );
             let bones = a.bones(KEY, &Body::Standing(centre(), DQuat::IDENTITY), DT, &Flat);
             // At the blow the stone is on what it strikes, as far as the arm reaches.
             if t > 0.0 && (t - 0.42).abs() < 0.5 * DT {

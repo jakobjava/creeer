@@ -37,6 +37,7 @@ fn solid_kind(half: DVec3) -> Kind {
         },
         foliage_seed: None,
         pieces: Vec::new(),
+        local_pos: creeer_math::glam::DVec3::ZERO,
     })
 }
 

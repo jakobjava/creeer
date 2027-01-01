@@ -227,7 +227,10 @@ impl ServerWorld {
         };
         let item = self.items.bodies.get(&id).ok_or("not an item")?;
         let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
-        let pocket = pockets.iter().position(|p| p.refuses(item).is_none());
+        let soft = self.is_soft(item);
+        let pocket = pockets
+            .iter()
+            .position(|p| p.refuses_as(item, soft).is_none());
         let pocket = pocket.ok_or_else(|| {
             let why = pockets.first().and_then(|p| p.refuses(item));
             format!("fits no pocket ({})", why.unwrap_or_default())
@@ -237,7 +240,7 @@ impl ServerWorld {
         }
         let item = self.remove_item(id).ok_or("gone")?;
         let at = self.hands_point(by);
-        self.change_pockets(by, |p| p[pocket].put(item))
+        self.change_pockets(by, |p| p[pocket].put_as(item, soft))
             .map_err(|refused| self.give_back(*refused, at))
     }
 

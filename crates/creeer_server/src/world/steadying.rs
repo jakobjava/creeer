@@ -9,12 +9,11 @@
 use super::*;
 use creeer_math::glam::DQuat;
 use creeer_net::entity::Steadied as Told;
-use creeer_physics::world::grip::Grip;
-use creeer_sim::{carry, reach};
+use creeer_sim::reach;
 
 /// The largest thing a hand steadies while it is struck (m, about its middle): larger, the hand
 /// would lie out of the striking arm's way beyond its own reach.
-const SPANNED: f64 = 0.35;
+const SPANNED: f64 = creeer_sim::carry::BESIDE.0;
 /// How long the hand stays on it after a swing is over (ticks): the next of a run finds it there.
 const STAYS: u64 = 45;
 /// Torn this far from where it was held (m), it is out of the hand.
@@ -41,20 +40,53 @@ pub(super) struct Steadied {
     /// The tick the hand leaves it.
     until: u64,
     /// What the hand pulled it with over the last step (N): the body bears it back.
-    pull: DVec3,
+    pub(super) pull: DVec3,
+    /// Taken up and held before the body (`other_hand.rs`), not where it lies.
+    pub(super) borne: Option<super::other_hand::Borne>,
+}
+
+impl Steadied {
+    /// `thing` held where it is (`at`, `turn`), of `mass`, till tick `until`.
+    pub(super) fn new(
+        thing: EntityId,
+        (at, turn): (DVec3, DQuat),
+        mass: f64,
+        until: u64,
+        borne: Option<super::other_hand::Borne>,
+    ) -> Self {
+        Self {
+            thing,
+            at,
+            turn,
+            mass,
+            until,
+            pull: DVec3::ZERO,
+            borne,
+        }
+    }
+
+    /// Where the hand holds it, and how turned.
+    pub(super) fn place(&self) -> (DVec3, DQuat) {
+        (self.at, self.turn)
+    }
+
+    /// It is held there now.
+    pub(super) fn set(&mut self, (at, turn): (DVec3, DQuat)) {
+        (self.at, self.turn) = (at, turn);
+    }
 }
 
 /// What every avatar's free hand holds down, or goes to: what lies there (its id) at which its
 /// first blow has yet to fall, for which it stays scenery (`strike_loose`), until its tick.
 #[derive(Debug, Default)]
 pub(super) struct Steadying {
-    held: std::collections::BTreeMap<EntityId, Steadied>,
-    going: std::collections::BTreeMap<EntityId, (u64, u64)>,
+    pub(super) held: std::collections::BTreeMap<EntityId, Steadied>,
+    pub(super) going: std::collections::BTreeMap<EntityId, (u64, u64)>,
 }
 
 impl ServerWorld {
     /// Whether avatar `by` has a hand free to hold a thing down: one holds what it strikes with.
-    fn hand_free(&self, by: EntityId) -> bool {
+    pub(super) fn hand_free(&self, by: EntityId) -> bool {
         (self.carrying.get(&by)).is_some_and(|c| c.one_hand || c.tool)
             && !self.building.under_way.contains_key(&by)
             && !self.people.get(&by).is_some_and(people::Person::fallen)
@@ -79,7 +111,7 @@ impl ServerWorld {
     /// Avatar `by` has begun to strike what lies at `id` (its middle `at`, `radius` about it): its
     /// free hand goes to it.
     pub(super) fn going_to_steady(&mut self, by: EntityId, id: u64, at: DVec3, radius: f64) {
-        if radius < SPANNED && self.hand_free(by) && self.hand_reaches(by, at) {
+        if radius < SPANNED && self.other_hand_free(by) && self.hand_reaches(by, at) {
             let until = (self.swings.iter().rev())
                 .find(|s| s.striker() == by)
                 .map_or(self.tick, super::strikes::Swinging::over);
@@ -92,23 +124,30 @@ impl ServerWorld {
     /// rest until now (the blow already on it).
     fn can_steady(&self, by: EntityId, b: usize, lying: bool) -> bool {
         let id = self.ids[b];
-        if !self.hand_free(by) || self.carried(by) == Some(id) {
+        if !self.other_hand_free(by) || self.carried(by) == Some(id) || !self.steadiable(b) {
+            return false;
+        }
+        if self.in_hands(id) || self.steadied.held.values().any(|s| s.thing == id) {
             return false;
         }
         let body = &self.world.bodies[b];
+        self.hand_reaches(by, body.structure.position[0])
+            && (lying || body.structure.velocity[0].length() < SLOW)
+    }
+
+    /// Whether one hand can take hold of body `b` at all: one loose piece, no larger than it lies
+    /// on, no hotter than it bears.
+    pub(super) fn steadiable(&self, b: usize) -> bool {
+        let (id, body) = (self.ids[b], &self.world.bodies[b]);
         let single = body.structure.node_count() == 1 && !body.structure.held_fast(0);
-        if !single || self.players[b].is_some() || self.in_hands(id) {
+        if !single || self.players[b].is_some() {
             return false;
         }
         let radius = (body.shapes.iter())
             .map(|(_, s)| s.bounding_radius())
             .fold(0.0, f64::max);
         let hot = (self.solids.bodies.get(&id)).is_some_and(|s| s.heat.surface_k > BEARABLE_K);
-        if radius > SPANNED || hot || self.steadied.held.values().any(|s| s.thing == id) {
-            return false;
-        }
-        self.hand_reaches(by, body.structure.position[0])
-            && (lying || body.structure.velocity[0].length() < SLOW)
+        radius <= SPANNED && !hot
     }
 
     /// Avatar `by`'s free hand comes to (or stays on) body `id`, struck by a swing over at tick `over`.
@@ -119,19 +158,17 @@ impl ServerWorld {
             s.until = s.until.max(until);
             return;
         }
+        // (What the other hand holds up it does not let go of to steady something else.)
+        if (self.steadied.held.get(&by)).is_some_and(|s| s.borne.is_some()) {
+            return;
+        }
         self.steadied.held.remove(&by);
         let Some(b) = self.index(id).filter(|&b| self.can_steady(by, b, lying)) else {
             return;
         };
         let s = &self.world.bodies[b].structure;
-        let held = Steadied {
-            thing: id,
-            at: s.position[0],
-            turn: s.orientation[0],
-            mass: self.mass_of(b),
-            until,
-            pull: DVec3::ZERO,
-        };
+        let place = (s.position[0], s.orientation[0]);
+        let held = Steadied::new(id, place, self.mass_of(b), until, None);
         self.steadied.held.insert(by, held);
         self.changed.push(by);
     }
@@ -157,8 +194,11 @@ impl ServerWorld {
         for by in hands {
             self.steady_what_is_left(by);
             if !self.steady_step(by) {
-                self.steadied.held.remove(&by);
+                let left = self.steadied.held.remove(&by);
                 self.changed.push(by);
+                if let Some(s) = left.filter(|s| s.borne.is_some()) {
+                    self.beside_lets_go(by, s.thing);
+                }
             }
         }
     }
@@ -180,7 +220,9 @@ impl ServerWorld {
             })
             .filter(|&b| self.mass_of(b) <= held.mass && self.can_steady(by, b, true))
             .max_by(|&a, &b| self.mass_of(a).total_cmp(&self.mass_of(b)));
-        if let Some(b) = piece {
+        if let Some(b) = piece.filter(|_| held.borne.is_some()) {
+            let _ = self.take_beside(by, b);
+        } else if let Some(b) = piece {
             self.steady(by, self.ids[b], held.until.saturating_sub(STAYS), true);
         }
     }
@@ -190,6 +232,13 @@ impl ServerWorld {
         let Some(mut held) = self.steadied.held.get(&by).copied() else {
             return false;
         };
+        if held.borne.is_some() {
+            let has = self.bear_beside(by, &mut held);
+            if has {
+                self.steadied.held.insert(by, held);
+            }
+            return has;
+        }
         let (Some(i), Some(b)) = (self.index(by), self.index(held.thing)) else {
             return false;
         };
@@ -206,37 +255,7 @@ impl ServerWorld {
         if (s.position[0] - held.at).length() > TORN {
             return false;
         }
-        let inertia = s.inertia_of(0);
-        let moments = [inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z];
-        let w = 2.0 * std::f64::consts::PI * carry::GRIP_HZ_LIGHT;
-        let (turn_stiffness, turn_damping) = Grip::principal_turn(moments, w);
-        self.world.add_grip(Grip {
-            a: (b, 0),
-            at_a: DVec3::ZERO,
-            target: held.at,
-            target_velocity: DVec3::ZERO,
-            turn: held.turn,
-            spin: DVec3::ZERO,
-            stiffness: mass * w * w,
-            damping: 2.0 * mass * w,
-            most: 0.5 * carry::STRENGTH,
-            turn_stiffness,
-            turn_damping,
-            most_torque: carry::WRIST,
-        });
-        // The body bears the hand's last pull back, as what it carries (`hands.rs`).
-        let was = self.world.bodies[i].held;
-        self.world.bodies[i].wake();
-        self.world.bodies[i].held = true;
-        self.world.bodies[i].structure.load[0] -= held.pull;
-        self.reactions.push(character::Reaction {
-            body: i,
-            node: 0,
-            force: -held.pull,
-            torque: DVec3::ZERO,
-            held: was,
-            mass: None,
-        });
+        self.grips_beside((i, b), &held, DVec3::ZERO);
         self.steadied.held.insert(by, held);
         true
     }
@@ -259,7 +278,10 @@ impl ServerWorld {
 
     /// What avatar `by`'s free hand holds down, or goes to, if anything.
     pub fn steadies(&self, by: EntityId) -> Option<Told> {
-        let held = self.steadied.held.get(&by).map(|s| Told::Body(s.thing));
+        let held = (self.steadied.held.get(&by)).map(|s| match s.borne {
+            Some(_) => Told::Held(s.thing),
+            None => Told::Body(s.thing),
+        });
         held.or_else(|| self.steadied.going.get(&by).map(|(id, _)| Told::Lying(*id)))
     }
 }

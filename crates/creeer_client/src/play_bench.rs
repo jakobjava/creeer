@@ -217,8 +217,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         people.draw(&snapshot.people, dt, &ground, &mut scene);
         if what == "aim" {
             // The solids as the app draws them: a notched stem's meshes rebuilt per blow.
-            let arena = &mut renderer.meshes;
-            crate::solid_view::SolidView::draw_planet(&mut view, arena, &mut scene, dt);
+            let (arena, parts) = (&mut renderer.meshes, &meshes.parts);
+            crate::solid_view::SolidView::draw_planet(&mut view, parts, arena, &mut scene, dt);
         }
         mark(4, &mut lap);
         let _ = crate::planet_aim::target(&view, &camera);

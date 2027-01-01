@@ -31,8 +31,8 @@ pub struct AvatarInput {
     /// Where the hands mean what they hold (G2.10), if the player steers it; none: as they
     /// hold it by themselves (a script's, a tool by the side).
     pub hold: Option<Hold>,
-    /// The way the player's body faces (world), told only while its hands hold something by
-    /// themselves (else zero): a tool hangs at that body's side (ADR-0140).
+    /// The way the player's body faces (world), told only while its hands hold something
+    /// (else zero): a tool hangs at that body's side (ADR-0140).
     pub facing: DVec3,
 }
 

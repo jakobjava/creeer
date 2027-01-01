@@ -217,3 +217,55 @@ fn a_made_axe_cuts_a_felled_stem_through_and_holds_together() {
         "it cut nothing: {before:?} -> {after:?}, {notes:?}"
     );
 }
+
+/// The axe made of what lies about where a game begins fells a thin tree before one tires of it, and
+/// notches it: carried pointing a little off the blow, as it hangs, it slit the trunk along its
+/// grain and swung through its own slit (2027-01-01).
+#[test]
+fn the_first_axe_notches_a_trunk_however_it_hangs() {
+    for off in [-0.08, 0.0, 0.08] {
+        let (mut w, ada, t, tree, east) = axehand();
+        stand(&mut w, ada, &t, east, tree.radius(0.9) + 0.6);
+        w.apply(&Command::Drop, Some(ada)).unwrap();
+        let axe = crate::world::beginning::found_axe().expect("it is bound");
+        w.put_in_hands(ada, Item::Made(Box::new(axe)))
+            .expect("in the hands");
+        wait(&mut w, ada, 60);
+        let wood = |w: &ServerWorld| w.solids.bodies[&w.rooted_of(t.id).expect("rooted")].volume();
+        let up = t.base.normalize();
+        let blow = |w: &mut ServerWorld| {
+            let Command::StrikeTree {
+                tree,
+                target,
+                look,
+                started,
+            } = strike_tree_command(w, ada, &t, &tree, 0.9)
+            else {
+                unreachable!()
+            };
+            let look = (look + up * off).normalize();
+            let strike = Command::StrikeTree {
+                tree,
+                target,
+                look,
+                started,
+            };
+            w.apply(&strike, Some(ada)).unwrap();
+            wait(w, ada, 125);
+        };
+        blow(&mut w);
+        let was = wood(&w);
+        for _ in 0..6 {
+            blow(&mut w);
+        }
+        let out = was - wood(&w);
+        // (A notch takes more with every blow; a slit takes next to none.)
+        assert!(out > 1.5e-4, "{out} m3 in six blows, {off} off it");
+        let split = (w.solids.bodies[&w.rooted_of(t.id).expect("rooted")]
+            .cells()
+            .iter())
+        .any(|c| (c.faces.iter()).any(|f| f.surface == creeer_sim::solid::FaceSurface::Split));
+        assert!(!split, "it was split along its grain, {off} off it");
+        assert!(w.carried(ada).is_some(), "the axe holds together");
+    }
+}

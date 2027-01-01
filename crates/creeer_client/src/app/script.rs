@@ -9,7 +9,7 @@
 //! walking keys, to stand there: east, north, within so long); `down Use`, `up Use`,
 //! `tap Take` (actions by their names in the settings file); `wheel -2`; `shot name`;
 //! `film name 2 6` (for seconds, every so many frames); `tell` (what the game says now);
-//! `click 400 300` (on a window that is open, where a picture shows the place).
+//! `seek`, `go` (`script_seek.rs`); `click 400 300` (on a window that is open, where a picture shows the place).
 
 use super::*;
 use crate::bindings::{Input, TABLE};
@@ -20,9 +20,6 @@ use std::path::{Path, PathBuf};
 
 /// A frame of a scripted game (s).
 const FRAME: f64 = 1.0 / 60.0;
-/// The mouse to turn the view by a radian (pixels, at the shipped sensitivity).
-const FACING: f64 = 400.0;
-
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Wait(f64),
@@ -30,6 +27,11 @@ enum Step {
     Circle((f64, f64), f64, f64),
     Face(DVec3, f64),
     Walk(DVec3, f64),
+    /// To the nearest thing of a word, so long at least: the view, or the feet till so near.
+    Seek(String, f64, f64),
+    Go(String, f64, f64, f64),
+    /// Walked to, looked at and taken in the hand.
+    Get(String, f64, f64),
     Key(Input, bool),
     Wheel(f64),
     Shot(String),
@@ -44,7 +46,11 @@ pub(crate) struct Script {
     steps: VecDeque<Step>,
     pictures: PathBuf,
     /// How long the step under way has lasted (s), and the pictures still to be taken.
-    into: f64,
+    pub(super) into: f64,
+    /// How far what is walked to was last (m).
+    pub(super) was: f64,
+    /// What the hands held as something was gone for, and when Take was last pressed for it.
+    pub(super) got: Option<(usize, f64)>,
     wanted: VecDeque<PathBuf>,
     film: Option<(String, u32, u32, u32)>,
     /// The frames since last told: how many, the longest and all of them (s).
@@ -90,6 +96,12 @@ fn parse(line: &str) -> Result<Option<Vec<Step>>, String> {
             DVec3::new(number(0)?, 0.0, number(1)?),
             number(2)?,
         )],
+        "seek" => vec![Step::Seek(name()?, 0.01 * number(1)?, number(2)?)],
+        "go" => vec![Step::Go(name()?, 0.01 * number(1)?, number(2)?, number(3)?)],
+        "get" => vec![
+            Step::Get(name()?, 0.01 * number(1)?, number(2)?),
+            Step::Wait(1.0),
+        ],
         "down" => vec![Step::Key(key()?, true)],
         "up" => vec![Step::Key(key()?, false)],
         "tap" => vec![
@@ -136,6 +148,8 @@ impl Script {
             steps,
             pictures,
             into: 0.0,
+            was: 0.0,
+            got: None,
             wanted: VecDeque::new(),
             frames: (0, 0.0, 0.0),
             said: None,
@@ -208,6 +222,9 @@ impl Running {
                 | Step::Mouse(_, _, s)
                 | Step::Circle(_, _, s)
                 | Step::Face(_, s)
+                | Step::Seek(_, _, s)
+                | Step::Go(_, _, _, s)
+                | Step::Get(_, _, s)
                 | Step::Walk(_, s) => s,
                 _ => 0.0,
             };
@@ -230,21 +247,26 @@ impl Running {
                     let Some(site) = &script.site else {
                         return;
                     };
-                    let to = site.at(at.x, at.y, at.z) - self.camera.position;
-                    let to = self.camera.frame.inverse() * to.normalize();
-                    let way = self.camera.frame.inverse() * self.camera.forward();
-                    let angles = |v: DVec3| {
-                        let yaw = creeer_math::det::atan2(-v.x, -v.z);
-                        (yaw, creeer_math::det::asin(v.y.clamp(-1.0, 1.0)))
-                    };
-                    let ((y1, p1), (y0, p0)) = (angles(to), angles(way));
-                    // (Evenly over its time, however many frames that has; over a long one as a
-                    // person does, on and on: the eyes move as the view turns.)
-                    let within = if s > 1.0 { 0.3 } else { s - script.into };
-                    let share = (dt / within.max(dt)).min(1.0) * FACING;
-                    // (The short way round: due south, it went once about.)
-                    let round = (y1 - y0 + PI).rem_euclid(2.0 * PI) - PI;
-                    self.mouse_moved((-round * share, -(p1 - p0) * share));
+                    self.turn_to(site.at(at.x, at.y, at.z), (s, script.into), dt);
+                }
+                Step::Seek(word, long, s) => match self.sought(&word, long) {
+                    Some(at) => self.turn_to(at, (s, script.into), dt),
+                    None if script.into == 0.0 => println!("no {word} seen"),
+                    None => {}
+                },
+                Step::Go(word, long, near, s) => {
+                    if self.go_to(script, &word, long, near, dt) || script.into + dt >= s {
+                        self.steps(DVec3::ZERO, 0.0, true);
+                        script.into = s;
+                    }
+                }
+                Step::Get(word, long, s) => {
+                    let has = self.get(script, &word, long, dt);
+                    if has || script.into + dt >= s {
+                        println!("{word}: {}", if has { "in hand" } else { "not got" });
+                        self.steps(DVec3::ZERO, 0.0, true);
+                        script.into = s;
+                    }
                 }
                 Step::Walk(to, s) => self.walk_to(script, to, script.into + dt >= s),
                 Step::Key(input, pressed) => self.input(input, pressed),
@@ -292,26 +314,8 @@ impl Running {
         let Some((stands, site)) = stands else {
             return;
         };
-        let up = site.up();
-        let off = (site.at(to.x, 0.0, to.z) - stands).reject_from(up);
-        let ahead = self.camera.forward().reject_from(up).normalize();
-        let aside = ahead.cross(up);
-        // (A few frames of every ten near it: that is a short step.)
-        let short = script.into % (1.0 / 3.0) < 0.07;
-        for (way, key) in [
-            (ahead, "forward"),
-            (-ahead, "back"),
-            (aside, "right"),
-            (-aside, "left"),
-        ] {
-            let left = off.dot(way);
-            let held = !over && (left > 0.4 || left > 0.03 && short);
-            if let Some(input) =
-                (TABLE.iter().find(|e| e.id == key)).and_then(|e| e.default.first())
-            {
-                self.input(*input, held);
-            }
-        }
+        let off = (site.at(to.x, 0.0, to.z) - stands).reject_from(site.up());
+        self.steps(off, script.into, over);
     }
 
     /// The mouse's button on a window that is open, at a picture's place (pixels).
@@ -327,54 +331,6 @@ impl Running {
             pressed,
             modifiers: Modifiers::default(),
         });
-    }
-
-    /// What the game shows and says now, on the console.
-    fn tell(&self, script: &Script) {
-        let Some(planet) = &self.planet else {
-            return;
-        };
-        let c = &planet.session.connection;
-        let place = |p: DVec3| {
-            script.site.as_ref().map_or(p, |s| {
-                let d = p - s.ground;
-                DVec3::new(d.dot(s.east), d.dot(s.up()), d.dot(s.north))
-            })
-        };
-        println!(
-            "stands {:.2}, eyes {:.3} looking {:.2}; hands {:?}; refused {:?}; noted {:?}",
-            c.avatar().map_or(DVec3::ZERO, |a| place(a.position)),
-            place(self.camera.position),
-            script.site.as_ref().map_or(DVec3::ZERO, |s| {
-                let f = self.camera.forward();
-                DVec3::new(f.dot(s.east), f.dot(s.up()), f.dot(s.north))
-            }),
-            c.inventory.hands.as_ref().map(|h| &h.word),
-            c.refused.as_ref().map(|r| &r.0),
-            c.noted.as_ref().map(|n| &n.0),
-        );
-        let ground = script.site.as_ref().map_or(DVec3::ZERO, |s| s.ground);
-        for (id, look) in &c.items {
-            if let Some(pose) = c.poses().get(id) {
-                let (at, up) = (pose.position, ground + pose.orientation * DVec3::Y);
-                let full = look.hollow.map_or((0.0, 0.0), |h| (1e3 * h.full, h.kelvin));
-                let (at, up, (deep, k)) = (place(at), place(up), full);
-                let word = &look.word;
-                println!("  {word} at {at:.3}, up {up:.2}: {deep:.1} mm deep, {k} K");
-            }
-        }
-        for (id, solid) in &c.solids {
-            if let Some(pose) = c.poses().get(id) {
-                println!(
-                    "  solid {id:?} at {:.4}, along {:.3}: {:.4} kg, {} cells, revision {}",
-                    place(pose.position),
-                    place(ground + pose.orientation * DVec3::X),
-                    solid.mass(),
-                    solid.cells().len(),
-                    solid.revision
-                );
-            }
-        }
     }
 }
 

@@ -10,6 +10,10 @@ impl Holding {
     /// Handles a holding-context key (`bindings.rs`). Returns whether it applied.
     pub fn key(&mut self, action: Action, pressed: bool) -> bool {
         let braced = self.manual_brace || self.nailed.is_some();
+        if self.rolls() && action == Action::Roll {
+            self.pending_roll += if pressed { FRAC_PI_2 } else { 0.0 };
+            return true;
+        }
         match action {
             Action::StandOrLay if pressed && self.holding() && !braced => {
                 // (Going in a vice it stands on its edge anyway: there it is turned over.)
@@ -51,6 +55,11 @@ impl Holding {
     /// body carry it again (or rolls it smoothly while `Q` is
     /// held; or, being put down, turned the way it is to lie). Returns whether it consumed the scroll.
     pub fn wheel(&mut self, notches: f64) -> bool {
+        if self.rolls() && self.turning {
+            let gain = if self.fine { FINE } else { 1.0 };
+            self.pending_roll += notches * ROLL_NOTCH * gain;
+            return true;
+        }
         if !self.holding() {
             return false;
         }

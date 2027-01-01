@@ -113,6 +113,33 @@ impl Connection {
         }
     }
 
+    /// A tree's cut told: kept with the whole of its stem as it is now, each blow's cut made
+    /// again as the server made it (ADR-0170).
+    pub(crate) fn tree_cut(&mut self, mut told: creeer_net::message::TreeCut) {
+        if told.solid.is_empty()
+            && let Some(had) = self.trees.get(&told.id)
+        {
+            told.solid.clone_from(&had.solid);
+        }
+        let cuts = std::mem::take(&mut told.cuts);
+        if !cuts.is_empty()
+            && let Some(mut stem) = super::receive::decode_solid(&told.solid)
+        {
+            for cut in cuts {
+                // (Told in order and none lost, it is the server's own to the last bit.)
+                if let Ok(cut) =
+                    creeer_math::codec::Reader::new(&cut).get::<creeer_sim::solid::SolidCut>()
+                {
+                    stem.apply(cut);
+                }
+            }
+            let mut w = creeer_math::codec::Writer::new();
+            w.put(&stem.spec());
+            told.solid = w.finish();
+        }
+        self.trees.insert(told.id, told);
+    }
+
     /// What `message` changes, now.
     fn apply(&mut self, message: ServerMessage) {
         match message {
@@ -145,7 +172,7 @@ impl Connection {
             }
             ServerMessage::Trees(cuts) => {
                 for c in cuts {
-                    self.trees.insert(c.id, c);
+                    self.tree_cut(c);
                 }
             }
             ServerMessage::SolidCut {

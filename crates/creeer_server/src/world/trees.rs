@@ -4,14 +4,10 @@
 //! Untouched compounds dematerialise back to their tree record.
 
 use super::*;
-use creeer_net::message::TreeCut;
 use creeer_sim::scatter::Cell;
 use creeer_sim::trees::{Cut, Forest, Standing, Tree};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The clearing about the spawn, where no tree stands (m): a player starts in the open, and the
-/// play scenes (within 11 m of it) keep their ground.
-pub const SPAWN_CLEARING: f64 = 30.0;
 /// Ticks between two materialisation scans about what moves.
 const MATERIALISE_EVERY: u64 = 10;
 /// Cells made a tick, at most (about 20 µs each on ground already generated).
@@ -30,7 +26,10 @@ pub(crate) struct Trees {
     /// Felled trees: the height they were cut at (their stumps stand to it).
     pub(super) down: BTreeMap<u64, f64>,
     /// The trees that changed, in order: clients are told from it.
-    pub(super) log: Vec<u64>,
+    /// With the revision each one's trunk then had.
+    pub(super) log: Vec<(u64, u32)>,
+    /// Standing trunks cut into, cut by cut (`trees_told.rs`).
+    pub(super) trails: BTreeMap<u64, super::trees_told::Trail>,
     /// Stems still on their hinge (a hinge joint to the world where the cut went over),
     /// by body id; the pivot and its across axis in the stem solid's local frame ride in
     /// `hinged_pivots` so a commit that recentres or parts the stem re-makes the hinge
@@ -53,8 +52,7 @@ pub(crate) struct Trees {
     /// a hinge pivot.
     pub(super) rooted_anchors: BTreeMap<EntityId, DVec3>,
     /// The height (m up the stem) of the last blow landed on each rooted tree:
-    /// what `TreeCut.z` tells clients for a notched standing tree until GS-10's
-    /// wire draws the stem itself. Runtime only until saved in `TREE` roots.
+    /// what `TreeCut.z` tells clients. Runtime only until saved in `TREE` roots.
     pub(super) rooted_cut: BTreeMap<u64, f64>,
     /// Severed stump/butt pairs let pass at the fall (GS-9), keyed
     /// (falling stem, stump root) → tick let pass. Non-hinged pairs expire
@@ -80,10 +78,10 @@ pub(crate) struct Trees {
 
 impl Trees {
     /// The packs' forest for `terrain`.
-    pub(super) fn from_data(data: &Data, terrain: &Terrain, spawn: DVec3) -> Self {
-        let forest = Forest::from_data(data, terrain).expect("the packs' trees load");
+    pub(super) fn from_data(data: &Data, terrain: &Terrain, planet: &str) -> Self {
+        let forest = super::beginning::forest(data, terrain, planet);
         Self {
-            forest: Some(Arc::new(forest.with_clearing(spawn, SPAWN_CLEARING))),
+            forest: Some(Arc::new(forest.expect("the packs' trees load"))),
             ..Self::default()
         }
     }
@@ -116,41 +114,6 @@ impl ServerWorld {
         if self.tick.is_multiple_of(MATERIALISE_EVERY) {
             self.update_rooted_trees(super::trees_rooted::MATERIALISE_PER_SCAN);
         }
-    }
-
-    /// Tree `id`'s cut as clients are told it. A down stump's severed solid rides
-    /// its bytes (the client draws those faces); a standing rooted stem is
-    /// collision/aim-only until GS-10's wire (no solid mesh is emitted for it:
-    /// the procedural tree stays the one drawn trunk, so nothing double-draws),
-    /// told only with the height of its last blow.
-    fn tree_cut(&self, id: u64) -> Option<TreeCut> {
-        if let Some(&z) = self.trees.down.get(&id) {
-            let solid = self
-                .trees
-                .rooted
-                .get(&id)
-                .and_then(|root| self.solids.bodies.get(root))
-                .map(super::solids::encode_solid)
-                .unwrap_or_default();
-            return Some(TreeCut {
-                id,
-                z,
-                notches: Vec::new(),
-                down: true,
-                solid,
-            });
-        }
-        let root = self.trees.rooted.get(&id)?;
-        if self.solids.bodies.get(root).is_none_or(|s| s.revision <= 1) {
-            return None;
-        }
-        Some(TreeCut {
-            id,
-            z: self.trees.rooted_cut.get(&id).copied().unwrap_or(0.8),
-            notches: Vec::new(),
-            down: false,
-            solid: Vec::new(),
-        })
     }
 }
 
@@ -193,18 +156,5 @@ impl ServerWorld {
         for id in ids {
             self.ensure_rooted(id);
         }
-    }
-}
-
-impl ServerWorld {
-    /// The trees changed since the first `told` of the log, as clients are told them (each
-    /// once, as it is now), and how long the log is now.
-    pub fn trees_since(&self, told: usize) -> (Vec<TreeCut>, usize) {
-        let mut seen = BTreeSet::new();
-        let new = (self.trees.log.get(told..).unwrap_or_default().iter())
-            .filter(|id| seen.insert(**id))
-            .filter_map(|&id| self.tree_cut(id))
-            .collect();
-        (new, self.trees.log.len())
     }
 }

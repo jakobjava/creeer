@@ -106,6 +106,7 @@ impl Player {
         );
         crate::solid_view::SolidView::draw_planet(
             &mut self.view,
+            &self.meshes.parts,
             &mut self.renderer.meshes,
             &mut scene,
             1.0 / 60.0,

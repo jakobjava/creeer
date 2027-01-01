@@ -7,7 +7,11 @@ impl Server {
         while let Some(event) = self.renet.get_event() {
             match event {
                 ServerEvent::ClientConnected { client_id } => {
-                    self.sessions.insert(client_id, Session::new(client_id));
+                    let mut session = Session::new(client_id);
+                    if self.local.contains(&client_id) {
+                        session.is_local();
+                    }
+                    self.sessions.insert(client_id, session);
                 }
                 ServerEvent::ClientDisconnected { client_id, .. } => {
                     self.profiling.watch(client_id, false);

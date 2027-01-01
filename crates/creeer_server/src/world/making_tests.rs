@@ -387,7 +387,7 @@ fn a_flake_left_by_a_blow_binds_onto_a_stick_by_a_fastening_contact() {
     assert!((items_mass(&w, ada) - total).abs() < 1e-9 * total);
     let notes = w.take_notes();
     assert!(
-        notes.iter().any(|(_, n)| n.starts_with("bound:")),
+        notes.iter().any(|(_, n)| n.contains("bound fast")),
         "{notes:?}"
     );
     assert!(

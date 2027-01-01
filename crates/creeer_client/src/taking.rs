@@ -5,12 +5,13 @@
 //! "picking up does not have an animation".)
 
 use super::Holding;
+use super::hanging::at_side;
 use super::stepping_up::{STEPS, StepsUp, down_to};
 use creeer_math::glam::{DQuat, DVec3};
 use creeer_net::message::{Command, Hold, Target};
 use creeer_server::Connection;
 use creeer_server::client::Laying;
-use creeer_sim::{carry, reach};
+use creeer_sim::reach;
 use std::time::{Duration, Instant};
 
 #[path = "taking_from.rs"]
@@ -99,16 +100,6 @@ pub(crate) struct Taking {
     last: Instant,
 }
 
-/// Where a tool carried at the side of the body has its middle (off the body's), and how it is
-/// turned: as the server's hands have it.
-fn at_side(c: &Connection, facing: DVec3, grip: DVec3) -> Option<(DVec3, DQuat)> {
-    let me = c.avatar()?;
-    let up = me.position.normalize();
-    let hand = carry::at_side(me.position, up, facing) - me.position;
-    let turn = (carry::facing_frame(facing, up) * carry::tool_ahead()).normalize();
-    Some((hand - turn * grip, turn))
-}
-
 impl Holding {
     /// Begins to take up the tool `of`, aimed at `point`; false for what has no handle.
     pub(crate) fn begin_taking(&mut self, of: Of, point: DVec3, c: &Connection) -> bool {
@@ -121,7 +112,7 @@ impl Holding {
             let (lo, hi) = crate::take::outline(parts)?;
             let handle = pose.0 + pose.1 * grip;
             let facing = handle - c.avatar()?.position;
-            let (side, turn) = at_side(c, facing, grip)?;
+            let (side, turn) = at_side(c, (of, facing), grip)?;
             let way = (handle - c.avatar()?.position - side - turn * grip).length();
             Some(Taking {
                 of,
@@ -358,7 +349,7 @@ impl Taking {
             return None;
         };
         let me = c.avatar()?.position;
-        let (from, hung) = at_side(c, self.facing, self.grip)?;
+        let (from, hung) = at_side(c, (self.of, self.facing), self.grip)?;
         let mut laying = Laying {
             from,
             hung,

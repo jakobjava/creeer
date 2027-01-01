@@ -134,10 +134,9 @@ impl MeshData {
     }
 }
 
+#[allow(clippy::cast_precision_loss)] // small mesh resolutions
 fn ratio(i: u32, n: u32) -> f32 {
-    #[allow(clippy::cast_precision_loss)] // small mesh resolutions
-    let r = i as f32 / n as f32;
-    r
+    i as f32 / n as f32
 }
 
 /// Handle to a mesh: slot + generation, so a stale id (slot reused) is ignored, not freed.
@@ -394,6 +393,8 @@ impl MeshArena {
     }
 }
 
+#[path = "mesh_read.rs"]
+mod read;
 #[cfg(test)]
 #[path = "mesh_tests.rs"]
 mod tests;

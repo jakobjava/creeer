@@ -70,6 +70,7 @@ fn a_solids_bounds_are_decoded_once() {
         },
         foliage_seed: None,
         pieces: Vec::new(),
+        local_pos: creeer_math::glam::DVec3::ZERO,
     });
     assert_eq!(solid_bounds_decodes(key), 0, "this spec was never decoded");
     for _ in 0..10 {

@@ -30,12 +30,13 @@ impl Encode for Kind {
                     (true, None) => 2,
                     (true, Some(Steadied::Body(_))) => 3,
                     (true, Some(Steadied::Lying(_))) => 4,
+                    (true, Some(Steadied::Held(_))) => 5,
                 }));
                 if let Some(c) = carries {
                     w.put(&c.load);
                     Quantised::new(c.grip, GRIP_SCALE).write(w, Quantised::default());
                     match c.steadies.filter(|_| c.one_hand) {
-                        Some(Steadied::Body(thing)) => w.put(&thing),
+                        Some(Steadied::Body(thing) | Steadied::Held(thing)) => w.put(&thing),
                         Some(Steadied::Lying(thing)) => w.u64(thing),
                         None => {}
                     }
@@ -80,6 +81,9 @@ impl Encode for Kind {
                     w.put(&p.local_pos);
                     w.put(&p.local_turn);
                 }
+                if !s.pieces.is_empty() {
+                    w.put(&s.local_pos);
+                }
             }
         }
     }
@@ -103,13 +107,14 @@ impl Decode for Kind {
                 fallen: flag(r)?,
                 carries: match r.u8()? {
                     0 => None,
-                    hands @ 1..=4 => Some(Carried {
+                    hands @ 1..=5 => Some(Carried {
                         load: r.get()?,
                         grip: Quantised::read(r, Quantised::default())?.value(GRIP_SCALE),
                         one_hand: hands > 1,
                         steadies: match hands {
                             3 => Some(Steadied::Body(r.get()?)),
                             4 => Some(Steadied::Lying(r.u64()?)),
+                            5 => Some(Steadied::Held(r.get()?)),
                             _ => None,
                         },
                     }),
@@ -145,24 +150,31 @@ impl Decode for Kind {
                     boxes,
                 })
             }
-            7 => Self::Solid(SolidEntity {
-                spec: r.bytes_with_length()?.to_vec(),
-                revision: r.u32()?,
-                matter: matter(r)?,
-                foliage_seed: decode_seed(r)?,
-                pieces: (0..r.count(10)?)
-                    .map(|_| {
-                        Ok(SolidPiece {
-                            id: r.u32()?,
-                            spec: r.bytes_with_length()?.to_vec(),
-                            revision: r.u32()?,
-                            foliage_seed: decode_seed(r)?,
-                            local_pos: r.get()?,
-                            local_turn: r.get()?,
+            7 => {
+                let mut s = SolidEntity {
+                    spec: r.bytes_with_length()?.to_vec(),
+                    revision: r.u32()?,
+                    matter: matter(r)?,
+                    foliage_seed: decode_seed(r)?,
+                    local_pos: DVec3::ZERO,
+                    pieces: (0..r.count(10)?)
+                        .map(|_| {
+                            Ok(SolidPiece {
+                                id: r.u32()?,
+                                spec: r.bytes_with_length()?.to_vec(),
+                                revision: r.u32()?,
+                                foliage_seed: decode_seed(r)?,
+                                local_pos: r.get()?,
+                                local_turn: r.get()?,
+                            })
                         })
-                    })
-                    .collect::<Result<_, DecodeError>>()?,
-            }),
+                        .collect::<Result<_, DecodeError>>()?,
+                };
+                if !s.pieces.is_empty() {
+                    s.local_pos = r.get()?;
+                }
+                Self::Solid(s)
+            }
             _ => return Err(r.error("unknown kind of entity")),
         })
     }

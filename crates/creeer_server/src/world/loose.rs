@@ -45,14 +45,21 @@ impl ServerWorld {
         }
         if pocket {
             let pockets = self.items.pockets.get(&by).unwrap_or(&self.items.outfit);
-            let k = (pockets.iter().position(|p| p.refuses(&item).is_none()))
-                .ok_or_else(|| format!("fits no pocket ({})", too_large(&item)))?;
+            let soft = self.is_soft(&item);
+            let k = (pockets
+                .iter()
+                .position(|p| p.refuses_as(&item, soft).is_none()))
+            .ok_or_else(|| format!("fits no pocket ({})", too_large(&item)))?;
             self.take_lying(id);
             return self
-                .change_pockets(by, |p| p[k].put(item))
+                .change_pockets(by, |p| p[k].put_as(item, soft))
                 .map_err(|refused| refused.1);
         }
-        self.hands_free(by)?;
+        if !self.other_hand_free(by) {
+            self.hands_free(by)?;
+        } else if let Some(why) = self.not_beside(&item) {
+            return Err(why);
+        }
         self.take_lying(id);
         let (i, top) = self.rouse(item, centre, turn, is_deadwood);
         self.take_hold(by, (i, 0), centre + centre.normalize() * top)

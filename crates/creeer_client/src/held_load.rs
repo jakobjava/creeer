@@ -35,20 +35,20 @@ pub fn load(
     })
 }
 
-/// The body a free hand steadies, held about its middle (as [`load`]).
+/// The body a free hand steadies, held about its middle (as [`load`]), and whether it is held up.
 pub fn steadied(
     thing: Steadied,
     kinds: &BTreeMap<EntityId, Kind>,
     poses: &BTreeMap<EntityId, Pose>,
-) -> Option<Load> {
-    let Steadied::Body(id) = thing else {
-        return None; // What lies there: `steady_lying`.
+) -> Option<(Load, bool)> {
+    let (id, up) = match thing {
+        Steadied::Body(id) => (id, false),
+        Steadied::Held(id) => (id, true),
+        Steadied::Lying(_) => return None, // What lies there: `steady_lying`.
     };
     let load = load(&Carried::new(id, DVec3::ZERO, true), kinds, poses)?;
-    Some(Load {
-        grip: load.centre,
-        ..load
-    })
+    let grip = load.centre;
+    Some((Load { grip, ..load }, up))
 }
 
 /// Shared hull corners (see `shared_points`).
@@ -291,7 +291,7 @@ fn predicted_one_hand(kind: Option<&Kind>) -> bool {
 }
 
 /// The loose thing `id` as a load its predicted hands reach for, where it lies.
-fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
+pub(crate) fn loose_load(view: &PlanetView, id: u64) -> Option<Load> {
     let loose = view.loose.as_ref()?;
     let rocks = &view.terrain.planet().geology.rocks;
     let thing = loose
@@ -330,7 +330,7 @@ pub fn steady_lying(view: &PlanetView, out: &mut PhysicsSnapshot) {
         let Some(Steadied::Lying(id)) = carried.steadies else {
             continue;
         };
-        person.steadying = loose_load(view, id).map(|load| Load {
+        let lies = loose_load(view, id).map(|load| Load {
             points: (0..48)
                 .map(|k| {
                     let y = 1.0 - 2.0 * (f64::from(k) + 0.5) / 48.0;
@@ -342,6 +342,7 @@ pub fn steady_lying(view: &PlanetView, out: &mut PhysicsSnapshot) {
             one_hand: true,
             ..load
         });
+        person.steadying = lies.map(|load| (load, false));
     }
 }
 

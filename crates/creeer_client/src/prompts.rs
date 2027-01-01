@@ -65,6 +65,8 @@ pub struct Seen {
     pub hands_pocketable: bool,
     /// A tool in hand (1 to 4).
     pub tool: bool,
+    /// One that is swung, and rolled in the hand to turn its edge.
+    pub rolls: bool,
     /// If it is being put down: whether it is aimed yet, G held.
     pub placing: Option<bool>,
     /// And at a vice that has something in its way there.
@@ -94,7 +96,11 @@ pub struct Seen {
     pub swinging: bool,
     /// What the crosshair is on, near enough to be named.
     pub aimed: Option<Aimed>,
-    /// The fastener chosen.
+    /// The other hand is free, and what the crosshair is on is something for it.
+    pub beside: bool,
+    /// Whether there are others to fasten with.
+    pub choice: bool,
+    /// The fastener chosen, if any is at hand.
     pub fastener: Option<String>,
     /// Flying: the sandbox tool a click uses.
     pub fly_tool: Option<String>,
@@ -182,13 +188,23 @@ pub fn prompts(seen: &Seen) -> Prompts {
         aimed(seen, a, &mut out);
     }
     if let Some(word) = &seen.hands {
+        if seen.beside {
+            // (Take is that now: what is held is put down where nothing else is to be taken.)
+            out.aimed
+                .push(prompt(Action::Take, "Take in the other hand"));
+            return out;
+        }
         let mut add = |action, verb| out.hands.push(prompt(action, verb));
         if seen.tool {
-            if seen.blade {
+            let at_bench = seen.aimed.is_some_and(|a| a.bench);
+            if seen.blade || !at_bench {
                 add(Action::Take, "Put down (hold: aim and turn it)");
             } else {
                 add(Action::Take, "Focus / leave work surface");
                 add(Action::ToolAway, "Put down");
+            }
+            if seen.rolls {
+                add(Action::Roll, "Roll it: its edge turns");
             }
             return out;
         }
@@ -246,8 +262,11 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     let fastener = match seen.fastener.as_deref() {
         Some("") => "a nail at hand",
         Some(f) => f,
-        None => "nothing chosen",
+        None => "",
     };
+    // (With nothing to fasten with, none is offered: bare hands read of a nail at hand that
+    // there was not; ADR-0170.)
+    let at_hand = seen.fastener.is_some();
     let fasten = format!("Fasten ({fastener})");
     // (A part to build with is laid and fastened, not swung: G2.11 Q, a stringer carried to the
     // gully offered to dig the ground with it.)
@@ -309,13 +328,13 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
             if empty { "Look inside" } else { "Put inside" },
         );
     }
-    if a.stone && seen.hands.is_some() {
+    if a.stone && at_hand && seen.hands.as_deref().is_some_and(|h| h != "stone") {
         // A head aimed at with a haft in the hands: fastening it there with
         // a lashing winds it on (GS-14); the fastener chosen decides.
         add(Action::Fasten, &fasten);
     }
     // Fastening where parts touch (a part or built frame against another, or to a tree's trunk).
-    let fastens = a.part || a.built || (a.what == What::Tree && seen.holding);
+    let fastens = at_hand && (a.part || a.built || (a.what == What::Tree && seen.holding));
     if fastens {
         add(Action::Fasten, &fasten);
     }
@@ -325,7 +344,7 @@ fn aimed(seen: &Seen, a: Aimed, out: &mut Prompts) {
     if a.built && empty {
         add(Action::Unfasten, "Take apart");
     }
-    if fastens {
+    if fastens && seen.choice {
         add(Action::NextFastener, "Another fastener");
     }
 }

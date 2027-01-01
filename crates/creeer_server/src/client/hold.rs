@@ -3,7 +3,7 @@
 
 use super::Connection;
 use creeer_math::glam::{DQuat, DVec3};
-use creeer_net::entity::{Carried, EntityId, Kind};
+use creeer_net::entity::{Carried, EntityId, Kind, Steadied};
 
 /// How long after reaching for something it may take to hear that it is held (ticks).
 const REACHING: f64 = 60.0;
@@ -52,6 +52,14 @@ pub fn heading(view: DQuat, up: DVec3) -> DQuat {
 }
 
 impl Connection {
+    /// What the player's own other hand holds up, if anything (ADR-0170).
+    pub fn own_beside(&self) -> Option<EntityId> {
+        match self.own_carried()?.steadies? {
+            Steadied::Held(id) => Some(id),
+            Steadied::Body(_) | Steadied::Lying(_) => None,
+        }
+    }
+
     /// What the player's own avatar carries as the server last told it: the load, the point
     /// held in the frame it is drawn in, one hand or two.
     pub fn own_carried(&self) -> Option<Carried> {

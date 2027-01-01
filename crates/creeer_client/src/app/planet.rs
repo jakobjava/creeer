@@ -6,21 +6,6 @@ use crate::bindings::Action;
 use crate::planet_ui::Request;
 use crate::planet_view::PlanetView;
 
-/// How the game starts (`main.rs`).
-#[derive(Debug, Default)]
-pub(crate) enum Start {
-    #[default]
-    Demo,
-    Connect(std::net::SocketAddr, String),
-    Bridge,
-    Mech,
-    Cog,
-    Board(crate::board_site::Lies),
-    Forge,
-    Sawmill,
-    Woodworking,
-}
-
 const BACK: &str = "Back to the tech sandbox";
 const WALK: f64 = 3.0;
 const RUN: f64 = 6.5;
@@ -39,37 +24,6 @@ impl Running {
         }
     }
 
-    pub(super) fn start(&mut self, start: Start) -> Result<(), String> {
-        let started = match start {
-            Start::Demo => Ok(()),
-            Start::Connect(server, name) => self.enter_connected(server, &name),
-            Start::Bridge => self.enter_bridge(),
-            Start::Mech => crate::bridge_site::mech_view()
-                .map(|(v, c)| self.enter_site(v, c, "Creëer: mechanical showcase")),
-            Start::Cog => self.enter_cog(),
-            Start::Board(lies) => crate::board_site::view(lies).map(|(v, site, camera)| {
-                self.enter_site(v, camera, "Creëer: one board");
-                self.places(site);
-            }),
-            Start::Woodworking => crate::woodworking_site::view().map(|(v, s)| {
-                self.enter_site(v, crate::cog_site::camera(&s), "Creëer: woodworking")
-            }),
-            Start::Forge => crate::forge_site::view().map(|(v, s)| {
-                self.enter_site(v, crate::forge_site::camera(&s), "Creëer: forge clearing");
-                self.places(crate::forge_site::places(&s));
-            }),
-            Start::Sawmill => crate::sawmill_site::view().map(|(v, s)| {
-                self.enter_site(
-                    v,
-                    crate::sawmill_site::camera(&s),
-                    "Creëer: sawmill clearing",
-                )
-            }),
-        };
-        self.screen.back = None;
-        started
-    }
-
     /// Opens the bridge site (G2.11, ADR-0039).
     pub(super) fn enter_bridge(&mut self) -> Result<(), String> {
         let (v, s) = crate::bridge_site::view()?;
@@ -82,7 +36,7 @@ impl Running {
         self.enter_site(v, crate::cog_site::camera(&s), "Creëer: the cog bench");
         Ok(())
     }
-    fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
+    pub(super) fn enter_site(&mut self, view: PlanetView, cam: Camera, title: &str) {
         self.camera = cam;
         self.window.set_title(title);
         self.planet = Some(view);
@@ -221,6 +175,7 @@ impl Running {
         planet.mech.draw_preview(&mut self.lines, &self.camera, c);
         crate::solid_view::SolidView::draw_planet(
             planet,
+            &self.meshes.parts,
             &mut self.renderer.meshes,
             &mut self.scene,
             dt,

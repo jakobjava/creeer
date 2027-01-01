@@ -1,0 +1,17 @@
+// Where a player who has nothing begins on the planet of `home.ron` (ADR-0170): a place where all
+// that the first tools are made of lies within a short walk. The planet is as it is; this only
+// names one place on it, so that nothing is put there for the player's sake.
+//
+// Latitude (° north of the equator, from the planet's axis) and longitude (° from +X towards +Z).
+//
+// Chosen from the ground there is (`spawn_walk_tests.rs`, which also prints the table for any other
+// place): level soil over andesite 21 m above the sea, whose flows leave obsidian on the ground
+// (21 m off), dry branches fit for a haft (6 m), young birches with their bast (33 m), and the sea
+// 700 m to the north. Flint has none: limestone lies bare on one place in 18,000 of the land.
+//
+// To move it: change the two numbers, run the table, and the test beside it says whether a player
+// can begin there. A planet without such a file begins where scenes are staged (`spawn.rs`).
+(
+    latitude: "-33.8779 deg",
+    longitude: "171.8346 deg",
+)

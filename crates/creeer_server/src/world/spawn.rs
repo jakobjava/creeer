@@ -23,7 +23,7 @@ pub fn spawn_point(terrain: &Terrain) -> DVec3 {
 
 /// Whether the ground about `up` is flat enough to build on: rising or falling at most 1.5° in
 /// every direction out to 5 m, 15 m and 40 m.
-fn flat(terrain: &Terrain, up: DVec3) -> bool {
+pub(super) fn flat(terrain: &Terrain, up: DVec3) -> bool {
     let radius = terrain.planet().radius;
     let (east, north) = creeer_terrain::geology::deposits::tangent_frame(up);
     let here = terrain.surface_height(up);
@@ -118,7 +118,7 @@ impl super::ServerWorld {
         }
         self.replace_stem_piece(root, solid);
         self.trees.rooted_cut.insert(tree, z);
-        self.trees.log.push(tree);
+        self.tree_changed(tree);
         true
     }
 

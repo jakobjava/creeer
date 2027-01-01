@@ -30,10 +30,23 @@ pub fn take(people: &mut [DrawnPerson], things: &mut Vec<Thing>) {
     }
 }
 
+/// The cosine off the way the trunk faces that a head turns to (70 degrees).
+const NECK_GOES: f64 = 0.34;
+
 impl People {
     /// The way person `key`'s trunk faces as last drawn (what they carry goes with it).
     pub fn trunk(&self, key: u32) -> Option<DVec3> {
         self.animator.trunk(key)
+    }
+
+    /// Whether person `key` looks further round than a neck goes, the trunk still on its way: seen
+    /// from within they would look down on their own hood (turning back at once with a stone picked
+    /// up; 2027-01-01).
+    pub(super) fn looks_round(&self, key: u32) -> bool {
+        (self.looking.zip(self.trunk(key)).zip(self.eye())).is_some_and(|((way, trunk), eye)| {
+            let level = way.reject_from(eye.normalize()).normalize_or_zero();
+            level.dot(trunk) < NECK_GOES
+        })
     }
 
     /// Draws `people` as [`People::draw`] does, and what is in their hands: made tools' pieces,

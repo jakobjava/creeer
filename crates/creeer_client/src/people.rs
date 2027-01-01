@@ -51,7 +51,8 @@ pub struct DrawnPerson {
     pub in_hand: Vec<crate::part_view::Thing>,
     /// What its hands hold (G1.4f) but a made tool (`made`), and what its free hand steadies.
     pub holding: Option<crate::animate::grasp::Load>,
-    pub steadying: Option<crate::animate::grasp::Load>,
+    /// (With whether it holds that up, before the body.)
+    pub steadying: Option<(crate::animate::grasp::Load, bool)>,
     /// A made tool in its right hand (G1.10): its pieces about its centre, and the grip there.
     pub made: Option<(Vec<creeer_net::message::Part>, DVec3)>,
 }
@@ -297,7 +298,7 @@ impl People {
             }
             let seen = match work.filter(Work::close) {
                 Some(_) if headless => 2,
-                _ if headless && self.leant() => 3,
+                _ if headless && (self.leant() || self.looks_round(p.key)) => 3,
                 _ => usize::from(headless),
             };
             scene

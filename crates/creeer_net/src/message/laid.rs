@@ -147,6 +147,7 @@ pub struct ItemLook {
     /// Whether this item's head engages a drag stroke (the sim's
     /// `items::engages_drag` on its head piece): the minimum profile
     /// fact the client needs to stream aims only for heads that drag.
+    /// Never of a tool that is swung (ADR-0170): it strikes what it is aimed at.
     pub drag_engages: bool,
     /// Its blade, if it has one that is drawn along what it cuts (a saw's).
     pub edge: Option<super::DrawnEdge>,

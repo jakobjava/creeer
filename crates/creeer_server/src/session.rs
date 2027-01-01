@@ -82,6 +82,11 @@ impl Session {
         }
     }
 
+    /// It is in the server's own process: what it is sent goes over no wire.
+    pub fn is_local(&mut self) {
+        self.pacer = Pacer::local();
+    }
+
     /// The newest snapshot the client says it has.
     pub fn acknowledged(&mut self, tick: u32) {
         self.sender.ack(tick);

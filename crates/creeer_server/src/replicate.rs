@@ -56,6 +56,7 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
             colour,
             foliage_seed,
             pieces,
+            local_pos,
             glow,
         } => {
             return Kind::Solid(creeer_net::entity::SolidEntity {
@@ -69,6 +70,7 @@ pub fn kind(body: &Body, drawn: &Drawn, joined: bool) -> Kind {
                 },
                 foliage_seed: *foliage_seed,
                 pieces: pieces.clone(),
+                local_pos: *local_pos,
             });
         }
         Drawn::Thing | Drawn::Item { .. } => {}

@@ -283,7 +283,7 @@ fn binding_a_head_to_a_haft_by_contact_holds_under_load() {
     );
     w.change_pockets(ada, |p| p[0].put(short).unwrap());
     let why = w.apply(&fasten_head(&w), Some(ada)).unwrap_err();
-    assert!(why.contains("two turns"), "{why}");
+    assert!(why.contains("round twice"), "{why}");
     // Enough bast by mass in the pockets: the winding begins, not instantly done.
     let strip = Item::Piece(
         Piece::solid(

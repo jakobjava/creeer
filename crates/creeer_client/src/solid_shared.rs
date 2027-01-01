@@ -54,7 +54,7 @@ mod tests {
             bark_token: None,
             marks_token: None,
             bark_tone: 0.5,
-            open_top: false,
+            open_ends: false,
             height: HeightMode::Flat,
             cut_token: None,
             ring_width_m: 0.0018,

@@ -259,12 +259,20 @@ fn planets(data: &Data, species: Option<&SpeciesTable>, report: &mut Report) {
         }
     }
     report.counts.push(("planets", count));
+    let worlds = files.iter().filter(|p| data.file(p).is_ok_and(is_planet));
+    let mut starts = Vec::new();
+    for planet in worlds {
+        starts.push(crate::start::file(planet));
+        if let Err(e) = crate::start::direction(data, planet) {
+            report.errors.push(format!("{}: {e}", origin(data, planet)));
+        }
+    }
     for path in files {
-        let used = geologies.iter().any(|g| g == path);
+        let used = geologies.iter().chain(&starts).any(|g| g == path);
         let planet = data.file(path).is_ok_and(is_planet);
         if !used && !planet {
             report.warnings.push(format!(
-                "{}: {path}: neither a planet nor any planet's geology",
+                "{}: {path}: neither a planet nor any planet's geology or start",
                 origin(data, path)
             ));
         }

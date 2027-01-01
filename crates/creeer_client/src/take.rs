@@ -8,13 +8,17 @@ use crate::bench_camera::measure_top;
 use crate::planet_aim::Target;
 use crate::planet_view::PlanetView;
 use creeer_math::glam::DVec3;
-use creeer_net::entity::{EntityId, Kind};
-use creeer_net::message::Part;
+use creeer_net::entity::{Carried, EntityId, Kind, Steadied};
+use creeer_net::message::{Command, Part};
 use creeer_render::Camera;
 use creeer_sim::reach;
 
 /// How far past its outline a thing still counts as aimed at (m).
 const ROUND: f64 = 0.015;
+/// And what the player's own other hand holds up, half hidden in it (m): they know it is there.
+const IN_HAND: f64 = 0.03;
+/// Higher over the feet than this (m) a thing lies up on something: over the knee.
+const UP: f64 = 0.45;
 /// How far behind what the crosshair is on a thing's outline may begin (m).
 const BEHIND: f64 = 0.03;
 
@@ -67,9 +71,55 @@ impl PlanetView {
         look().is_some()
     }
 
+    /// What the player's other hand holds up, if the crosshair is on it or a finger's breadth
+    /// beside, before anything behind it (ADR-0170).
+    fn in_other_hand(&self, camera: &Camera, on: Option<&Target>) -> Option<Target> {
+        let c = &self.session.connection;
+        let id = c.own_beside()?;
+        let poses = c.poses_shared();
+        let load = crate::held_load::load(&Carried::new(id, DVec3::ZERO, true), &c.kinds, &poses)?;
+        let into = load.frame.inverse();
+        let (from, way) = (
+            into.transform_point(camera.position) - load.centre,
+            into.rotation * camera.forward(),
+        );
+        let half = load.half + DVec3::splat(IN_HAND);
+        let at = met(from, way, (-half, half))?;
+        if on.is_some_and(|t| t.aimed.distance < at || t.aimed.body == Some(id)) {
+            return None;
+        }
+        // (The point of it nearest to the line of sight.)
+        let near = from + way * -from.dot(way);
+        let own = load.centre + near.clamp(-load.half, load.half);
+        let point = load.frame.transform_point(own);
+        let avatar = c.avatar()?.position;
+        let aimed = creeer_server::client::Aimed {
+            body: Some(id),
+            point,
+            distance: (point - camera.position).length(),
+            seen: c.drawn_at(),
+        };
+        Some(Target {
+            what: crate::planet_aim::name(aimed, c),
+            from_hands: (point - reach::hands(avatar, avatar.normalize())).length(),
+            in_reach: true,
+            loose: None,
+            tree: None,
+            mass: None,
+            aimed,
+        })
+    }
+
+    /// `on`, what the crosshair is on, or what it is as good as on.
+    pub(crate) fn meant(&self, camera: &Camera, on: Option<Target>) -> Option<Target> {
+        self.in_other_hand(camera, on.as_ref())
+            .or_else(|| self.within_outline(camera, on.as_ref()?))
+            .or(on)
+    }
+
     /// With empty hands, the thing whose outline the crosshair is in, where the crosshair itself
     /// is on the ground or on something built. The smallest, if several.
-    pub(crate) fn within_outline(&self, camera: &Camera, on: &Target) -> Option<Target> {
+    fn within_outline(&self, camera: &Camera, on: &Target) -> Option<Target> {
         let c = &self.session.connection;
         let built =
             (on.aimed.body).is_none_or(|id| matches!(c.kinds.get(&id), Some(Kind::Structure(_))));
@@ -127,11 +177,68 @@ impl PlanetView {
         })
     }
 
+    /// Whether `point` is up off the ground the player stands on, as on a bench.
+    fn off_the_ground(&self, point: DVec3) -> bool {
+        let feet = creeer_sim::character::heights().0;
+        (self.session.connection.avatar())
+            .is_some_and(|a| (point - a.position).dot(a.position.normalize()) > UP - feet)
+    }
+
+    /// Whether Take takes that up in the other hand: one hand has something in it (for a
+    /// blade, what lies up on a bench is its work: that is not taken up), the other nothing, and it is small and light
+    /// enough for that one (ADR-0170).
+    pub(crate) fn takes_beside(&self, t: &Target) -> bool {
+        let c = &self.session.connection;
+        let Some(held) = c.own_carried().filter(|h| h.one_hand) else {
+            return false;
+        };
+        if !t.in_reach || t.tree.is_some() || self.holding.turning_down().is_some() {
+            return false;
+        }
+        if held
+            .steadies
+            .is_some_and(|s| matches!(s, Steadied::Held(_)))
+            || self.has_blade() && self.off_the_ground(t.aimed.point)
+        {
+            return false;
+        }
+        let (radius, mass) = match (t.loose, t.aimed.body) {
+            (Some(id), _) => match crate::held_load::loose_load(self, id) {
+                Some(load) => (load.half.length(), t.mass),
+                None => return false,
+            },
+            (_, Some(id)) if id != held.load => {
+                let it = Carried::new(id, DVec3::ZERO, true);
+                match crate::held_load::load(&it, &c.kinds, &c.poses()) {
+                    Some(load) => (load.half.length(), t.mass),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        creeer_sim::carry::beside(radius, mass.unwrap_or(0.0))
+    }
+
     /// Take: picks up what the crosshair is on or in the outline of, and puts down what the
     /// hands hold. A bench is worked at, not picked up: it stays.
     pub(crate) fn take(&mut self, camera: &Camera) {
         if self.bench.is_active() {
             return self.leave_bench(camera);
+        }
+        if let Some(t) = self.aimed_now(camera).filter(|t| self.takes_beside(t)) {
+            let command = match (t.loose, t.aimed.body) {
+                (Some(loose), _) => {
+                    let pocket = false;
+                    Command::Pick { loose, pocket }
+                }
+                (_, body) => Command::Grab(creeer_net::message::Target {
+                    body,
+                    at: t.aimed.point,
+                    seen: t.aimed.seen,
+                }),
+            };
+            self.send(command);
+            return;
         }
         // A blade worked by aiming (a knife) still leans over the bench (ADR-0129).
         let c = &self.session.connection;

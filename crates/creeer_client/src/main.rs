@@ -53,6 +53,9 @@
 //! (`sawmill_site.rs`): anchored timber frame, shafts, meshed gears, belt drive, crank, steel
 //! circular saw, spruce stock, granite block, and hand framing tools.
 //!
+//! `creeer_client --from-nothing` starts the game itself (`nothing_site.rs`): in the woods with
+//! clothes on and nothing else, survival, nothing staged; `--first-axe` there, the axe made.
+//!
 //! `creeer_client --board` starts before a bench with one board on it, `--drawing` before one
 //! with a blank to cut a drawn part from (`board_site.rs`).
 //!
@@ -130,6 +133,7 @@ mod member_runs;
 mod menu;
 mod menu_controls;
 mod models;
+mod nothing_site;
 mod part_crate;
 mod part_fit;
 mod part_meshes;
@@ -199,6 +203,7 @@ mod sounds_breaks;
 mod sounds_strokes;
 mod sounds_things;
 mod spark_fx;
+mod standing_notch;
 mod stress_view;
 #[cfg(test)]
 mod struck_bench_tests;
@@ -360,6 +365,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None if args.iter().any(|a| a == "--forge-preview") => app::Start::Forge,
         None if args.iter().any(|a| a == "--sawmill-preview") => app::Start::Sawmill,
         None if args.iter().any(|a| a == "--woodworking-preview") => app::Start::Woodworking,
+        None if args.iter().any(|a| a == "--from-nothing") => app::Start::Nothing,
+        None if args.iter().any(|a| a == "--first-axe") => app::Start::WithAxe,
         None => app::Start::Demo,
     };
     event_loop.run_app(&mut app)?;

@@ -6,8 +6,8 @@ use creeer_math::Frame64;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_render::tree_mesh::{CrownProfile, TreeSpec};
 use creeer_render::{Grain, Instance, Material, Scene};
-use creeer_sim::trees::Species;
 use creeer_sim::trees::species::{LeafShape, Outline};
+use creeer_sim::trees::{Species, spine};
 
 /// A mass of foliage's shape on felled branches: the standing builder's cluster layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +193,23 @@ pub(crate) fn variant_skeleton(
     (skeleton::variant_seed(&s.name, variant), data)
 }
 
+/// A standing tree drawn whole at its finest.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn instance(t: &creeer_sim::trees::Standing, species: &Species) -> TreeInstance {
+    TreeInstance {
+        base: t.base,
+        turn: spine::mesh_turn(t.turn, t.seed, species.form.trunk_curve),
+        dbh: t.dbh as f32,
+        height: species.height_at(t.dbh) as f32,
+        species: t.species,
+        variant: spine::variant_of(species, t.dbh, t.seed),
+        lod: 0,
+        tone: standing_tone(t.seed),
+        fade: 1.0,
+        variation: tree_variation(species),
+    }
+}
+
 /// Draws procedural whole-tree instances (fluted wood + botanical leaf-spray cards).
 pub fn draw_trees(
     scene: &mut Scene,
@@ -201,27 +218,46 @@ pub fn draw_trees(
     trees: &[TreeInstance],
 ) {
     for t in trees {
-        let Some(variants) = meshes.tree_variants(usize::from(t.species)) else {
-            continue;
-        };
-        let Some(var) = variants
-            .get(usize::from(t.variant))
-            .or_else(|| variants.first())
-        else {
-            continue;
-        };
-        let lod = usize::from(t.lod).min(var.wood.len() - 1);
-        let r_scale = (t.dbh / var.ref_dbh.max(0.05)).clamp(0.65, 1.55);
-        let h_scale = (t.height / var.ref_height.max(1.0)).clamp(0.70, 1.45);
-        let inst = Instance {
-            frame: Frame64::new(origin + t.base, t.turn),
-            scale: Vec3::new(r_scale, h_scale, r_scale),
-            material: Material::tree(t.tone, t.fade, t.variation),
-            heat: Some(creeer_render::SURROUNDINGS),
-        };
-        scene.add(var.wood[lod], inst);
-        scene.add(var.foliage[lod], inst);
+        draw_tree(scene, meshes, origin, t, None);
     }
+}
+
+/// Draws one of them, its wood as `wood` if given.
+pub(crate) fn draw_tree(
+    scene: &mut Scene,
+    meshes: &crate::part_meshes::PartMeshes,
+    origin: DVec3,
+    t: &TreeInstance,
+    wood: Option<creeer_render::MeshId>,
+) {
+    let Some(var) = variant(meshes, t) else {
+        return;
+    };
+    let lod = usize::from(t.lod).min(var.wood.len() - 1);
+    let inst = Instance {
+        frame: Frame64::new(origin + t.base, t.turn),
+        scale: scale(var, t),
+        material: Material::tree(t.tone, t.fade, t.variation),
+        heat: Some(creeer_render::SURROUNDINGS),
+    };
+    scene.add(wood.unwrap_or(var.wood[lod]), inst);
+    scene.add(var.foliage[lod], inst);
+}
+
+/// The meshes `t` is drawn with.
+pub(crate) fn variant<'a>(
+    meshes: &'a crate::part_meshes::PartMeshes,
+    t: &TreeInstance,
+) -> Option<&'a crate::part_meshes::TreeVariantMeshes> {
+    let variants = meshes.tree_variants(usize::from(t.species))?;
+    (variants.get(usize::from(t.variant))).or_else(|| variants.first())
+}
+
+/// How they are scaled to it.
+pub(crate) fn scale(var: &crate::part_meshes::TreeVariantMeshes, t: &TreeInstance) -> Vec3 {
+    let across = (t.dbh / var.ref_dbh.max(0.05)).clamp(0.65, 1.55);
+    let up = (t.height / var.ref_height.max(1.0)).clamp(0.70, 1.45);
+    Vec3::new(across, up, across)
 }
 
 /// Draws legacy clump/tier foliage on felled branches.

@@ -46,6 +46,8 @@ pub struct Server {
     closing: Vec<(ClientId, u64)>,
     events: Vec<Event>,
     next_memory: ClientId,
+    /// Which of them are a singleplayer game's own.
+    local: std::collections::BTreeSet<ClientId>,
     /// Ticks since the server started: what snapshots are numbered by (the world's own
     /// tick goes back when a save is loaded; a connection's must not).
     net_tick: u32,
@@ -74,15 +76,29 @@ impl Server {
             closing: Vec::new(),
             events: Vec::new(),
             next_memory: 1,
+            local: std::collections::BTreeSet::new(),
             net_tick: 0,
             profiling: crate::profiling::Profiling::default(),
         }
     }
 
-    /// A connection in process (a singleplayer game's): the client's end of it.
+    /// A singleplayer game's connection, as [`Server::connect_memory`] and sent to without the
+    /// budget of a wire (ADR-0170).
+    pub fn connect_local(&mut self) -> MemoryEnd {
+        let id = self.next_memory_id();
+        self.local.insert(id);
+        self.connect_memory()
+    }
+
+    /// The next connection in process has this id: in the top 2³² (a UDP client picking one by
+    /// chance: one in 2³²), in order.
+    fn next_memory_id(&self) -> ClientId {
+        (u64::MAX - u64::from(u32::MAX)) + self.next_memory
+    }
+
+    /// A connection in process, held to the budget of one over a wire: the client's end of it.
     pub fn connect_memory(&mut self) -> MemoryEnd {
-        // Ids in the top 2³² (a UDP client picking one by chance: one in 2³²), in order.
-        let id = (u64::MAX - u64::from(u32::MAX)) + self.next_memory;
+        let id = self.next_memory_id();
         self.next_memory += 1;
         let (server_end, client_end) = memory();
         self.renet.add_connection(id);

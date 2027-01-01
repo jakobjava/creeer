@@ -51,6 +51,7 @@ fn solid_kind(half: f64, revision: u32) -> Kind {
         },
         foliage_seed: None,
         pieces: Vec::new(),
+        local_pos: creeer_math::glam::DVec3::ZERO,
     })
 }
 
@@ -159,6 +160,7 @@ fn a_first_aim_at_a_long_solid_hits_across_its_whole_length() {
             },
             foliage_seed: None,
             pieces: Vec::new(),
+            local_pos: creeer_math::glam::DVec3::ZERO,
         }),
     );
     // From 5 m along the trunk off its centre, looking along +Z at its far-from-centre span:
@@ -220,6 +222,7 @@ fn box_solid(half: DVec3) -> (Kind, SolidBody) {
             },
             foliage_seed: None,
             pieces: Vec::new(),
+            local_pos: creeer_math::glam::DVec3::ZERO,
         }),
         body,
     )

@@ -158,7 +158,7 @@ impl ServerWorld {
             return Err("down".into());
         }
         if self.carrying.contains_key(&by) {
-            return Err("hands full".into());
+            return self.take_beside(by, load);
         }
         let id = self.ids[load];
         if self.players[load].is_some() || self.carrying.values().any(|c| c.load == id) {
@@ -184,10 +184,12 @@ impl ServerWorld {
         let tool = match self.items.bodies.get(&id) {
             Some(creeer_sim::items::Item::Made(a)) => {
                 let (_, centroid) = super::item_bodies::made_hull(a);
-                Some(a.grip_offset() - centroid)
+                Some((a.grip_offset() - centroid, a.is_swung()))
             }
             _ => None,
         };
+        let swung = tool.is_some_and(|(_, swung)| swung);
+        let tool = tool.map(|(grip, _)| grip);
         let grip = tool.unwrap_or(q.conjugate() * (point - c));
         // One hand for what is light and levered little about it; else both.
         let lever = (q * grip).reject_from(up).length();
@@ -210,7 +212,7 @@ impl ServerWorld {
                 taken: grip,
                 // (A tool's haft, its x, the way the body faces.)
                 turn: match tool {
-                    Some(_) => carry::tool_ahead(),
+                    Some(_) => carry::tool_ahead(swung),
                     None => facing_frame(facing, up).conjugate() * q,
                 },
                 ahead,
@@ -297,7 +299,7 @@ impl ServerWorld {
 
     /// Whether entity `id` is carried by someone (not then predicted by a client on its own).
     pub fn in_hands(&self, id: EntityId) -> bool {
-        self.carrying.values().any(|c| c.load == id)
+        self.carrying.values().any(|c| c.load == id) || self.beside(id)
     }
 
     /// Whether avatar `by`'s hands have lifted their load to where they hold it (for scripts:

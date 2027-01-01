@@ -93,6 +93,8 @@ pub struct Holding {
     pub aims: Option<(DVec3, DVec3)>,
     /// A tool being taken up (`taking.rs`), and what was asked for meanwhile, now due.
     taking: Option<taking::Taking>,
+    /// A tool to swing in the hands, and how far it is rolled in them (rad; `hanging.rs`).
+    rolled: Option<(EntityId, f64)>,
     /// What was picked up, on its way up from where it lay (`lifting.rs`).
     lift: Option<lifting::Lift>,
     due: Option<taking::Then>,
@@ -125,6 +127,7 @@ impl Default for Holding {
             tipping: None,
             aims: None,
             taking: None,
+            rolled: None,
             lift: None,
             due: None,
             gentle: None,
@@ -232,7 +235,8 @@ impl Holding {
         }
         if self.load.is_none() {
             self.gentle = None;
-            connection.set_hold(None);
+            let swung = self.swung(connection, (level_forward, up));
+            connection.set_hold(swung);
             return;
         }
         // The server refused what `J` was to fasten: only its own brace is released, not `H`'s.
@@ -259,13 +263,8 @@ impl Holding {
                 && !connection.hold_two_handed()
                 && max_dist < reach::PLACING
                 && level_forward != DVec3::ZERO
-                && let Some(axis) = connection.hold_long_axis(orient)
             {
-                let right = level_forward.cross(up).normalize_or(DVec3::X);
-                // (As a stick lies in a fist held out thumb up, the wrist at ease: ADR-0128.)
-                let want = (level_forward * 0.30 - right * 0.42 + up * 0.85).normalize();
-                let from = if axis.dot(want) < 0.0 { -axis } else { axis };
-                orient = (DQuat::from_rotation_arc(from, want) * orient).normalize();
+                orient = hanging::hangs(connection, orient, (level_forward, up));
             }
             // A large thing is turned square to whoever takes it up, not carried cornerwise.
             if !self.initialized && connection.hold_two_handed() {
@@ -378,6 +377,8 @@ impl Holding {
 
 #[path = "gentle.rs"]
 mod gentle;
+#[path = "hanging.rs"]
+mod hanging;
 #[path = "holding_input.rs"]
 mod input;
 #[path = "lifting.rs"]

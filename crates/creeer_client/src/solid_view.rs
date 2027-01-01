@@ -8,17 +8,14 @@ use crate::solid_marks::Look;
 use crate::solid_meshes::{
     CUT_TOKEN, HeightMode, SolidPaint, plain_paints, solid_meshes, trunk_height_mode,
 };
-use crate::tree_view::TreeView;
 use creeer_math::Frame64;
 use creeer_math::codec::Reader;
 use creeer_math::glam::{DQuat, DVec3, Vec3};
 use creeer_net::entity::{EntityId, Glow};
 use creeer_render::{Instance, Material, MeshArena, MeshData, MeshId, SURROUNDINGS, Scene};
-use creeer_server::client::Connection;
 use creeer_sim::solid::SolidBody;
 use creeer_sim::solid::codec::SolidSpec;
 use creeer_sim::trees::Species;
-use creeer_sim::trees::spine;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 #[derive(Clone, Debug)]
@@ -47,81 +44,32 @@ pub(crate) struct CachedSolid {
 pub struct SolidView {
     /// Per drawn piece: (entity, piece solid id).
     pub(crate) entities: BTreeMap<(EntityId, u32), CachedSolid>,
-    standing: BTreeMap<u64, CachedSolid>,
-    standing_specs: BTreeMap<u64, Vec<u8>>,
+    pub(crate) standing: BTreeMap<u64, CachedSolid>,
+    pub(crate) standing_specs: BTreeMap<u64, Vec<u8>>,
+    /// Cut trees' trunks without what is cut (`standing_notch.rs`).
+    pub(crate) holes: BTreeMap<u64, crate::standing_notch::Hole>,
     pub(crate) entities_specs: BTreeMap<(EntityId, u32), Vec<u8>>, // entity sequel
     pub(crate) shavings: crate::shaving_fx::Shavings,
 }
 
 impl SolidView {
     /// Draws editable solids and carved standing-tree notches (law 8, ADR-0053).
-    pub fn draw_planet(planet: &mut PlanetView, arena: &mut MeshArena, scene: &mut Scene, dt: f64) {
+    pub fn draw_planet(
+        planet: &mut PlanetView,
+        parts: &crate::part_meshes::PartMeshes,
+        arena: &mut MeshArena,
+        scene: &mut Scene,
+        dt: f64,
+    ) {
         let c = &planet.session.connection;
         planet.solids.emit_entities(c, arena, scene);
         planet
             .solids
             .draw_shavings((c, planet.work.pushing()), arena, scene, dt);
         if let Some(trees) = &planet.trees {
-            planet.solids.emit_standing_notches(trees, c, arena, scene);
-        }
-    }
-
-    /// Emits carved standing-tree lower trunks (`TreeCut.solid`) in their exact leaned frame.
-    pub fn emit_standing_notches(
-        &mut self,
-        trees: &TreeView,
-        conn: &Connection,
-        arena: &mut MeshArena,
-        scene: &mut Scene,
-    ) {
-        let mut live = Vec::new();
-        for (&tree_id, cut) in &conn.trees {
-            if cut.solid.is_empty() {
-                continue;
-            }
-            let Some((standing, forest)) = trees.standing(tree_id) else {
-                continue;
-            };
-            live.push(tree_id);
-            let species = &forest.species[usize::from(standing.species)];
-            // Staleness by byte equality against cached spec (memcmp, m14(c)).
-            let stale = self
-                .standing_specs
-                .get(&tree_id)
-                .is_none_or(|s| s.as_slice() != cut.solid.as_slice());
-            if stale && let Some(solid) = decode_solid(&cut.solid) {
-                let h = fnv64(&cut.solid);
-                let mut paint = standing_paint(species, &standing, &solid);
-                if cut.down {
-                    paint.open_top = false;
-                }
-                let old = self.standing.get(&tree_id);
-                let cached = build_cached(solid, paint, h, arena, old);
-                self.standing_specs.insert(tree_id, cut.solid.clone());
-                self.standing.insert(tree_id, cached);
-            }
-            let Some(cached) = self.standing.get(&tree_id) else {
-                continue;
-            };
-            let turn =
-                spine::leaned_stem_turn(standing.turn, standing.seed, species.form.trunk_curve);
-            let frame = Frame64::new(
-                standing.base + turn * cached.to_mesh_offset,
-                turn * cached.to_mesh,
-            );
-            emit_paint(cached, frame, None, scene);
-        }
-        let dead: Vec<u64> = self
-            .standing
-            .keys()
-            .filter(|id| !live.contains(id))
-            .copied()
-            .collect();
-        for id in dead {
-            self.standing_specs.remove(&id);
-            if let Some(cached) = self.standing.remove(&id) {
-                free_cached(arena, &cached);
-            }
+            planet
+                .solids
+                .emit_standing_notches(trees, parts, c, arena, scene);
         }
     }
 }
@@ -232,7 +180,7 @@ pub(crate) fn standing_paint(
         bark_token: token_of_bark(species, wood),
         marks_token: species.tokens.marks.as_deref().and_then(token_index),
         bark_tone: 0.5,
-        open_top: true,
+        open_ends: true,
         height: trunk_height_mode(species, standing.dbh, standing.seed),
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
         ring_width_m: species.growth.ring_width as f32,
@@ -277,7 +225,7 @@ pub(crate) fn entity_paint(
             bark_token: token_of_bark(species, true),
             marks_token: species.tokens.marks.as_deref().and_then(token_index),
             bark_tone: tone,
-            open_top: false,
+            open_ends: false,
             height: HeightMode::Flat,
             cut_token: token_index(CUT_TOKEN),
             ring_width_m: species.growth.ring_width as f32,
@@ -308,7 +256,7 @@ pub(crate) fn entity_paint(
         bark_token: None,
         marks_token: None,
         bark_tone: 0.5,
-        open_top: false,
+        open_ends: false,
         height: HeightMode::Flat,
         cut_token: wood.then(|| token_index(CUT_TOKEN)).flatten(),
         ring_width_m: 0.0018,

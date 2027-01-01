@@ -133,21 +133,26 @@ pub(crate) fn solid_meshes(
     // Faces two cells share are internal bond faces, never surfaces (`solid_shared`):
     // every stem ring boundary's paired caps vanish here, for every solid.
     let internal = crate::solid_shared::shared_faces(solid);
-    // A standing stem's top end (the plane its highest vertices lie in) carries on as the
-    // drawn trunk: not drawn. This one is *not* covered by the shared-face rule — the
-    // seam cap is exterior to the solid (no second cell shares it; the trunk above is
-    // drawn separately), so the paint keeps saying so (kept, with its test).
-    let open_top = paint.open_top.then(|| {
+    // A standing stem's ends (the planes its highest and lowest vertices lie in) carry on as the
+    // drawn trunk: not drawn. These are *not* covered by the shared-face rule — a seam cap is
+    // exterior to the solid (no second cell shares it; the trunk beyond is drawn separately).
+    let open_ends = paint.open_ends.then(|| {
         (solid.cells().iter())
             .flat_map(|c| c.vertices.iter().map(|v| v.z))
-            .fold(f64::NEG_INFINITY, f64::max)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| {
+                (lo.min(z), hi.max(z))
+            })
     });
-    let is_open_top = |face: &creeer_sim::solid::ConvexFace| {
-        open_top.is_some_and(|top| face.normal.z > 0.999 && (face.offset - top).abs() < 1e-6)
+    let is_open_end = |face: &creeer_sim::solid::ConvexFace| {
+        open_ends.is_some_and(|(lo, hi)| {
+            let n = face.normal.z;
+            n > 0.999 && (face.offset - hi).abs() < 1e-6
+                || n < -0.999 && (face.offset + lo).abs() < 1e-6
+        })
     };
     for (ci, cell) in solid.cells().iter().enumerate() {
         for (fi, face) in cell.faces.iter().enumerate() {
-            if face.ring.len() < 3 || internal[ci][fi] || is_open_top(face) {
+            if face.ring.len() < 3 || internal[ci][fi] || is_open_end(face) {
                 continue;
             }
             let strips = crate::solid_shaved::on_face(&solid.shaved, face);

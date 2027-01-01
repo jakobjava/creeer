@@ -42,16 +42,20 @@ impl Connection {
         interpolated: Option<Pose>,
         predicted: Pose,
     ) {
-        let (Some(load), Some(from)) = (self.own_load(), interpolated) else {
+        let Some(from) = interpolated else {
             return;
         };
         let s = &self.steered;
-        let came =
-            (s.came.filter(|_| s.load == Some(load))).map_or(0.0, |t| come(self.drawn_at - t));
-        if let Some(pose) = poses.get_mut(&load) {
-            let borne = about(*pose, from, predicted);
-            pose.position = pose.position.lerp(borne.position, came);
-            pose.orientation = pose.orientation.slerp(borne.orientation, came).normalize();
+        let main = (self.own_load()).map(|id| (id, s.came.filter(|_| s.load == Some(id))));
+        let beside =
+            (self.own_beside()).map(|id| (id, s.beside.filter(|b| b.0 == id).map(|b| b.1)));
+        for (load, since) in main.into_iter().chain(beside) {
+            let came = since.map_or(0.0, |t| come(self.drawn_at - t));
+            if let Some(pose) = poses.get_mut(&load) {
+                let borne = about(*pose, from, predicted);
+                pose.position = pose.position.lerp(borne.position, came);
+                pose.orientation = pose.orientation.slerp(borne.orientation, came).normalize();
+            }
         }
     }
 

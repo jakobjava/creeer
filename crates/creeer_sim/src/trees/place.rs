@@ -25,7 +25,7 @@ impl Forest {
         Self {
             cells: Cells::new(TREE_CELL, planet.radius, planet.seed),
             species,
-            clearing: None,
+            clearings: Vec::new(),
             grown: std::sync::Arc::new(std::sync::RwLock::new(std::collections::BTreeMap::new())),
         }
     }
@@ -37,10 +37,9 @@ impl Forest {
             return Vec::new();
         };
         let up = mid.direction();
-        // A cell wholly in the clearing has none (and needs no ground found).
+        // A cell wholly in a clearing has none (and needs no ground found).
         let cleared = |d: DVec3, margin: f64| {
-            self.clearing
-                .is_some_and(|(c, r)| (d * c.length() - c).length() + margin < r)
+            (self.clearings.iter()).any(|&(c, r)| (d * c.length() - c).length() + margin < r)
         };
         if cleared(up, TREE_CELL) {
             return Vec::new();

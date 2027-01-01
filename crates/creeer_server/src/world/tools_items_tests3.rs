@@ -6,7 +6,7 @@ use super::tools_items_tests::steel_axe;
 use super::tools_items_tests::{held_swing, log_and_ada};
 use super::trees_tests::wait;
 use super::*;
-use creeer_math::glam::DQuat;
+use creeer_math::glam::{DMat3, DQuat};
 use creeer_net::message::{Hold, Target};
 use creeer_sim::items::{Form, Item, Piece};
 use creeer_sim::solid::FaceSurface;
@@ -178,9 +178,23 @@ pub(super) fn steer_haft_along(w: &mut ServerWorld, ada: EntityId, want: DVec3) 
     let haft = q * DVec3::X;
     let want = want.normalize();
     let want = if want.dot(haft) < 0.0 { -want } else { want };
-    let turn = (DQuat::from_rotation_arc(haft, want) * q).normalize();
+    // The blade upright over the haft, as these blows were staged from the first: which way it
+    // faces turns the edge too (ADR-0170).
+    let up = w.world.bodies[w.index(ada).expect("ada")]
+        .structure
+        .position[0];
+    let turn = up.reject_from(want).try_normalize().map_or_else(
+        || (DQuat::from_rotation_arc(haft, want) * q).normalize(),
+        |blade| DQuat::from_mat3(&DMat3::from_cols(want, blade, want.cross(blade))).normalize(),
+    );
     steer_held_turn(w, ada, turn, 120);
     turn
+}
+
+/// Steer what ada holds to have its blade upright, its haft as it points.
+pub(super) fn blade_upright(w: &mut ServerWorld, ada: EntityId) {
+    let haft = held_turn(w, ada) * DVec3::X;
+    steer_haft_along(w, ada, haft);
 }
 
 /// Steer what ada holds haft-across solid `id`'s grain (the notch pose),

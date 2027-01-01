@@ -270,7 +270,24 @@ impl Store {
     /// Why `item` does not fit (none: it fits): wider than the store in some direction, or
     /// more than the room left.
     pub fn refuses(&self, item: &Item) -> Option<String> {
-        if let Some(e) = item.extents()
+        self.refuses_as(item, false)
+    }
+
+    /// As [`Self::refuses`], `soft` if it gives in the fingers (fresh bast): a ribbon of that is
+    /// folded to the store's depth, however long it is.
+    pub fn refuses_as(&self, item: &Item, soft: bool) -> Option<String> {
+        let folded = |e: [f64; 3]| {
+            let [long, wide, thin] = e;
+            let folds = (long / self.size[0].max(1e-9)).ceil().max(1.0);
+            let mut e = if soft && folds > 1.0 {
+                [long / folds, wide, thin * folds]
+            } else {
+                e
+            };
+            e.sort_by(|a, b| b.total_cmp(a));
+            e
+        };
+        if let Some(e) = item.extents().map(folded)
             && e.iter().zip(&self.size).any(|(a, b)| a > b)
         {
             return Some(format!(
@@ -289,7 +306,15 @@ impl Store {
     /// # Errors
     /// The item, and why it does not fit.
     pub fn put(&mut self, item: Item) -> Result<(), Box<(Item, String)>> {
-        if let Some(why) = self.refuses(&item) {
+        self.put_as(item, false)
+    }
+
+    /// As [`Self::put`], `soft` as in [`Self::refuses_as`].
+    ///
+    /// # Errors
+    /// The item, and why it does not fit.
+    pub fn put_as(&mut self, item: Item, soft: bool) -> Result<(), Box<(Item, String)>> {
+        if let Some(why) = self.refuses_as(&item, soft) {
             return Err(Box::new((item, why)));
         }
         if let Item::Bulk(b) = &item

@@ -5,6 +5,7 @@
 
 use super::trees_tests::{a_tree, stand, wait};
 use super::*;
+use creeer_math::glam::{DMat3, DQuat};
 use creeer_net::message::Target;
 use creeer_sim::trees::{Standing, Tree, spine};
 
@@ -313,10 +314,10 @@ fn client_offer_and_server_accept_agree_on_reach() {
 }
 
 #[test]
-fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback() {
-    // GS-3 round 1: a haft parallel to the drive degenerates sizing's
-    // projection; the caller takes the across-grain fallback exactly.
-    let run = |zero_edge: bool| -> (f64, bool) {
+fn a_haft_pointing_at_the_trunk_cuts_as_its_blade_is_rolled() {
+    // The haft points straight at what it strikes: how the tool is rolled in the hands is then
+    // all that turns its edge (ADR-0170), across the grain or along it.
+    let run = |zero_edge: bool, rolled: bool| -> (f64, bool) {
         let (mut w, ada, t, tree, east, north) = ada_by_a_tree();
         let r = tree.radius(0.7);
         // A diagonal stance: at the square-east azimuth sizing's arbitrary
@@ -351,15 +352,11 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
         // runs between the snap and the blow.
         let axe = w.carried(ada).expect("the axe in hand");
         let ai = w.index(axe).unwrap();
-        let q = w.world.bodies[ai].structure.orientation[0];
-        let haft = q * DVec3::X;
-        let want = if drive_w.dot(haft) < 0.0 {
-            -drive_w
-        } else {
-            drive_w
-        };
+        // The blade to the side, square to the grain; or rolled a quarter turn, along it.
+        let side = turn * DVec3::Z.cross(drive_local).normalize();
+        let blade = if rolled { side.cross(drive_w) } else { side };
         w.world.bodies[ai].structure.orientation[0] =
-            (creeer_math::glam::DQuat::from_rotation_arc(haft, want) * q).normalize();
+            DQuat::from_mat3(&DMat3::from_cols(drive_w, blade, drive_w.cross(blade))).normalize();
         let mut locked = w.lock_head(ada).expect("the axe head");
         if zero_edge {
             locked.edge_axis_piece = DVec3::ZERO;
@@ -383,18 +380,20 @@ fn a_standing_blow_with_the_haft_along_the_drive_keeps_the_across_grain_fallback
         });
         (virgin - solid.volume(), split)
     };
-    let (parallel_vol, parallel_split) = run(false);
-    let (fallback_vol, fallback_split) = run(true);
-    println!(
-        "haft-parallel removed {parallel_vol:.6e} m3 (split {parallel_split}); fallback {fallback_vol:.6e} m3 (split {fallback_split})"
-    );
-    assert!(fallback_vol > 0.0, "the fallback blow bit nothing");
-    assert_eq!(
-        parallel_vol, fallback_vol,
-        "a haft-parallel blow must take the across-grain fallback exactly"
+    let (level_vol, level_split) = run(false, false);
+    let (across_vol, across_split) = run(true, false);
+    let (_, rolled_split) = run(false, true);
+    assert!(across_vol > 0.0, "the blow across the grain bit nothing");
+    assert!(
+        (level_vol - across_vol).abs() < 1e-9 * across_vol,
+        "swung with the blade to the side it must cut across the grain: {level_vol} {across_vol}"
     );
     assert_eq!(
-        parallel_split, fallback_split,
+        level_split, across_split,
         "both blows must leave the same face kinds"
+    );
+    assert!(
+        rolled_split && !level_split,
+        "rolled a quarter turn in the hands the same swing parts it along its grain"
     );
 }

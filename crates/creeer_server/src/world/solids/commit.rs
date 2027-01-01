@@ -155,6 +155,7 @@ impl ServerWorld {
         for av in holders {
             self.let_go(av);
         }
+        let beside = self.parted_beside(id);
         // Fragment facts in the old local frame, before any recentring.
         let frag_info: Vec<(Vec<DVec3>, f64)> = parts
             .iter()
@@ -210,6 +211,12 @@ impl ServerWorld {
             let new_id = self.add_unlifted(body);
             self.solids.bodies.insert(new_id, frag);
             spawned.push(Some((new_id, shift, frag_pos, turn)));
+        }
+        if let (Some(by), Some(Some(kept))) = (beside, spawned.get(containing(DVec3::ZERO)))
+            && let Some(b) = self.index(kept.0)
+        {
+            // (Too much or too awkward for the one hand now, it falls.)
+            let _ = self.take_beside(by, b);
         }
         if let Some(tree_id) = stem_tree {
             for fid in spawned.iter().flatten() {

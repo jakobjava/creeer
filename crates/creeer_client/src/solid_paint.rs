@@ -126,7 +126,7 @@ pub(crate) struct SolidPaint {
     /// ring, the user's play 2026-12-11). Kept beside the mesher's shared-face cull
     /// (`solid_shared`): the seam cap has no partner cell inside this solid, so it is
     /// exterior here and only the paint knows the trunk continues above it.
-    pub open_top: bool,
+    pub open_ends: bool,
     /// Instance material and overlay heat of the bark / cut / natural meshes.
     pub bark_material: Material,
     pub bark_heat: Option<f32>,

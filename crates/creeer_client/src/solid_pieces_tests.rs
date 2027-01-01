@@ -4,8 +4,7 @@
 
 use crate::planet_view::PlanetView;
 use crate::solid_view::{fnv64, fnv64_calls, reset_fnv64_calls};
-use creeer_math::codec::Writer;
-use creeer_math::glam::DVec3;
+use creeer_math::{codec::Writer, glam::DVec3};
 use creeer_net::entity::{EntityId, Kind};
 use creeer_render::{MeshArena, MeshId, Scene};
 use creeer_server::client::Status;
@@ -78,6 +77,7 @@ fn entity_view() -> (PlanetView, EntityId) {
             matter: matter(),
             foliage_seed: None,
             pieces: Vec::new(),
+            local_pos: creeer_math::glam::DVec3::ZERO,
         }),
     );
     (view, avatar)
@@ -325,13 +325,8 @@ fn a_piece_leaving_the_compound_frees_its_meshes() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut view = joined_view();
-    let avatar = view
-        .session
-        .connection
-        .welcome
-        .as_ref()
-        .expect("welcome")
-        .avatar;
+    let welcome = view.session.connection.welcome.as_ref();
+    let avatar = welcome.expect("welcome").avatar;
     let root = SolidBody::from_base(
         SolidBase::Box {
             half: DVec3::new(0.2, 0.1, 0.1),
@@ -357,6 +352,7 @@ fn a_piece_leaving_the_compound_frees_its_meshes() {
             revision: root.revision,
             matter: matter(),
             foliage_seed: None,
+            local_pos: DVec3::new(-0.1, 0.0, 0.0),
             pieces: vec![creeer_net::entity::SolidPiece {
                 id: 77,
                 spec: enc(&branch),
@@ -374,13 +370,17 @@ fn a_piece_leaving_the_compound_frees_its_meshes() {
         view.solids.entities.contains_key(&(avatar, 77)),
         "the piece is cached"
     );
+    // Each drawn where it sits about the centre of mass of both (the trunk of a felled tree was
+    // drawn half a metre up itself from where it was: ADR-0170).
+    let at = |id: u32| {
+        let cached = &view.solids.entities[&(avatar, id)];
+        let mesh = cached.natural.or(cached.cut).expect("a mesh");
+        scene.instances_of(mesh)[0].frame.position
+    };
+    assert!((at(77).distance(at(avatar.0)) - 0.4).abs() < 1e-9);
     let live_with = arena.len();
-    let kind = view
-        .session
-        .connection
-        .kinds
-        .get_mut(&avatar)
-        .expect("told");
+    let kinds = &mut view.session.connection.kinds;
+    let kind = kinds.get_mut(&avatar).expect("told");
     let Kind::Solid(sol) = kind else {
         panic!("a solid");
     };

@@ -281,7 +281,7 @@ impl PlanetView {
         let hit = if self.bench.is_active() {
             target_bench(self, camera)
         } else {
-            target(self, camera).map(|t| self.within_outline(camera, &t).unwrap_or(t))
+            self.meant(camera, target(self, camera))
         };
         *self.aim_cache.borrow_mut() = Some((key.0, key.1, key.2, hit.clone()));
         hit
